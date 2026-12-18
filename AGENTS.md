@@ -202,6 +202,14 @@ then `DECISIONS.md`. Wherever these rules say "DECISIONS" with a date, they mean
 entry of that date in either place; wherever they say to write a decision down, they mean
 a new file in the folder.
 
+**A ruling Chandler gives in a chat is written down the same day** (HIR-1120). Not only
+decisions made while working a ticket go in the log: when he settles something in a chat
+(how agents should behave, what ships, what reaches him), the agent in that chat writes
+the file before the chat ends, with his words and the date. If no ticket exists, file one
+first, because the file name needs a ticket number. Chat memory is not the log: agents
+that build and review pull requests read only the repository. He does not paste entries or
+commit them himself.
+
 Out of scope (deliberately): résumé matching or tailoring, email parsing, applicant
 counts, anything that requires LinkedIn. One narrow exception, since 2026-11-01 (HIR-14):
 a CV may be read **in the browser** to pre-select the profile's skill chips, which the
@@ -525,9 +533,10 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   finished round's results, says whether the run starts another round. Does NOT pick
   tickets (`scripts/lead_pick.py` does), talk to Linear or GitHub, or start anything.
 - `scripts/lead_wake.py` — starts the lead agent between its hourly and on-merge starts
-  (HIR-1015): run every 15 minutes by `.github/workflows/lead-wake.yml`, it calls the
-  scheduled task's API trigger only when no run is going and a Todo ticket agents may run
-  is new since the last run. Needs `LEAD_AGENT_FIRE_URL` and `LEAD_AGENT_FIRE_TOKEN`.
+  (HIR-1015): run by `.github/workflows/lead-wake.yml` on a 15-minute schedule that GitHub
+  keeps hours late, so it promises nothing beyond the hourly start (HIR-1095). It calls the
+  scheduled task's API trigger only when agents are not paused, no run is going (read from
+  the newest log comments) and a Todo ticket agents may run is new since the last run. Needs `LEAD_AGENT_FIRE_URL` and `LEAD_AGENT_FIRE_TOKEN`.
 - `scripts/collision.py` — what a repair of a collided pull request may settle without
   judgment (HIR-305): run mid-merge, it keeps both sides where both only added text at one
   place in a prose file, and lists every other collided file for the senior agent,
@@ -1257,13 +1266,14 @@ fix asked for. The reviewer labels the PR `sent-back` and writes the fixes in on
 headed **Review: sent back**. The author fixes it (the same session, or a fresh worker on
 the same branch — `/work-issue` "Fixing a sent-back PR"), and a **fresh** reviewer reviews
 again. The second fix round is not the same author's: a finding that survives one fix is
-handed to a **fresh worker on the strongest model** (the ladder below), on the same branch.
+handed to a **fresh worker on Opus** (the ladder below), on the same branch.
 At most two rounds: a third send-back becomes `needs-chandler` **with no @mention**, and
 reaches Chandler in the Monday summary, not as a ping.
 
 **Three passes before a merge, each with one job** (HIR-1036). On 17 Dec, 14 past changes
 that shipped bugs were replayed: reviewers that skipped the paperwork and ran things when in
-doubt stopped 13; the live reviews, busy with paperwork, had passed all 14. So:
+doubt stopped 6 of them for their known bug, with the old instructions and the new alike;
+the live reviews, busy with paperwork, had passed all 14. So:
 
 - **The "Paperwork" check** (`scripts/paperwork_check.py`, run beside the rules gate from
   main's copy) fails, naming each fix, on a missing section of the PR template, a follow-up
@@ -1285,11 +1295,11 @@ Chandler is the last rung only for an item on the big side of his list:
   (`.claude/agents/decider.md`).
 - **A hard technical question** — a design choice inside the ticket's scope, a bug it
   cannot find, a test it cannot make pass after two tries → the `senior` agent
-  (`.claude/agents/senior.md`): strongest model, the repo read-only, plus the worker's
+  (`.claude/agents/senior.md`): Opus, the repo read-only, plus the worker's
   notes. It answers with a decision and a reason; the worker carries it out and records it
   under "Decisions taken".
-- **A reviewer finding that survives one fix round** → a fresh worker on the strongest
-  model (above).
+- **A reviewer finding that survives one fix round** → a fresh worker on Opus (the
+  ladder below).
 - **A small call on Chandler's list** ("What Chandler is asked", above) → the decider
   names it, the `senior` agent decides it, and it is reported on Monday.
 - Only when the senior agent says a big call is still his does it reach him ("A
@@ -1300,16 +1310,15 @@ Chandler is the last rung only for an item on the big side of his list:
 Every escalation is recorded in the PR body under **Escalations**: who asked, what, what
 was answered — so the Monday summary can say how often it happened.
 
-**The model ladder — the one place it is written.** The reviewer pins the strongest model,
-and a fresh worker sent to fix a second round is started on it. The decider and the senior
-agent pin Opus, the second rung, to save Chandler's plan usage (HIR-1118, Chandler 18 Dec).
-If a spawn fails because its model is unavailable (credits, access, outage), spawn the
-same agent again on the next rung down, and say which one answered under "Decisions
-taken":
+**The model ladder — the one place it is written.** No agent ever runs on Fable: it is
+Chandler's own (HIR-1148, Chandler 18 Dec: "That's only something I can use"). The reviewer,
+the bug hunter, the decider, the senior agent and a fresh worker sent to fix a second round
+all start on Opus. If a spawn fails because its model is unavailable (credits, access,
+outage), spawn the same agent again on the next rung down, and say which one answered under
+"Decisions taken":
 
-1. Fable 5.1 (`claude-fable-5-1`; the Agent tool's `fable`)
-2. Opus 5.5 (`claude-opus-5-5`), effort `xhigh`
-3. Sonnet 5.5 (`claude-sonnet-5-5`), effort `xhigh`
+1. Opus 5.5 (`claude-opus-5-5`; the Agent tool's `opus`), effort `xhigh`
+2. Sonnet 5.5 (`claude-sonnet-5-5`), effort `xhigh`
 
 Retry on availability errors only. A wrong answer is not a reason to try a bigger model.
 
@@ -1344,7 +1353,7 @@ stops and the merge log with its same-day alert, which apply to every run regard
 label.
 
 **Who merges.** A worker never merges its own PR. For an `autopilot` issue the
-`reviewer` agent (`.claude/agents/reviewer.md`, fresh context, Fable) merges when CI is
+`reviewer` agent (`.claude/agents/reviewer.md`, fresh context, Opus) merges when CI is
 green, the diff stays in scope and holds nothing on Chandler's list that is still his, "Needs Chandler" is empty,
 every decision has an undo and every follow-up a ticket. A finding not on his list is sent
 back to the author (above); one on its big side gets `needs-chandler` and an @mention.
@@ -1498,9 +1507,9 @@ number in the lead agent's instructions:
   `config/lead_agent.json`) writes nothing and ends. A run that died stops being in the
   way once its comment is 90 minutes old.
 - **How many at once.** The lead agent hands each batch to the orchestrator with
-  `max 6`: six workers at a time (the orchestrator's own default is three). HIR-945
+  `max N`, N from `scripts/lead_round.py start` (6; 3 until Chandler's plan resets on 24 Dec, with no run starting 23:00–07:00 Berlin, HIR-1149) (the orchestrator's own default is three). HIR-945
   measured it: in 20 rounds no batch reached six and none failed; what held work back
-  was one ticket per area, not the six. It rises only once rounds with six show no
+  was one ticket per area, or free areas with no ticket ready, never the six. It rises only once rounds with six show no
   failure from the machine. One ticket per area still holds, so a batch is at most 13.
 - **When a run ends.** It goes round again unless the round moved nothing (a pull
   request a reviewer left exactly as it was, and a repair that failed, do not count), the spending
@@ -1654,7 +1663,7 @@ issue to a PR; `/work-issue-orchestrator` runs a batch of issues through work, r
 merge; `/lead-agent` is the scheduled run that picks the batch ("The lead agent", above); `/check-url` audits feed coverage for careers-page URLs; `/mutation-test` checks
 whether tests catch deliberate breaks (on demand, ~25 min, never per PR). `.claude/agents/` holds
 the `decider` (answers questions from the rules), the `senior` agent (answers hard technical
-questions, strongest model) and the `reviewer` (merges autopilot PRs, or
+questions, Opus) and the `reviewer` (merges autopilot PRs, or
 sends them back to their author). When a procedure
 has been typed into a session twice, it belongs here; when one fails, fix the skill, not
 the conversation.

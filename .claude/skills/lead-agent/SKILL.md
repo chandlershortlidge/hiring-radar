@@ -570,7 +570,7 @@ below.
   `eval`, `ci`, `deploy`, `agents`, `docs`. Only three areas run one ticket at a time:
   `extractor`, `skill-list` and `deploy` (a second one would set off a second paid
   re-read, or change the live server twice at once). In every other area all ready
-  tickets start together, up to the six workers, and a clash with main is fixed
+  tickets start together, up to the `workers` number, and a clash with main is fixed
   afterwards by the repair step (HIR-1021, Chandler 17 Dec: like his CLI sessions). A ticket that changes two areas
   gets the one where it changes more. Taken from the ticket's area label when it has
   one (above).
@@ -650,9 +650,10 @@ told the next run what it started and what it may have spent.
 
 ## 5. Run them
 
-Invoke the `work-issue-orchestrator` skill with exactly the picked ids and `max 6`
-(`/work-issue-orchestrator HIR-a HIR-b HIR-c … max 6`). It starts one worker per ticket,
-six at a time until all have run (HIR-934; its own default is three), and reviews and
+Invoke the `work-issue-orchestrator` skill with exactly the picked ids and `max N`,
+where N is the `workers` number in step 0's `start` answer (3 until Chandler's plan
+resets on 24 Dec, 6 after; HIR-1149) (`/work-issue-orchestrator HIR-a HIR-b HIR-c … max N`). It starts one worker per ticket,
+N at a time until all have run (HIR-934, HIR-1149; its own default is three), and reviews and
 merges through the `reviewer`. The number is not yours to raise: it is what one cloud
 session is trusted to run at once. HIR-945 measured it on 17 Dec: in 20 rounds no batch
 reached six (the most was five) and none failed, so six stays until rounds with six show no
@@ -869,7 +870,7 @@ Sorted: <tickets labelled, moved to Todo, closed or canceled in this run, with t
 Queue: <how many run-alone tickets are waiting in Todo after this run, and which were pulled in; or "nothing left to pull">
 Unstuck: <pull requests given a fresh worker or reviewer, among them each one fixed after it was sent back and reviewed again and each whose passed label was refused before, or "nothing">
 Held back by: <for each open pull request that held back a picked ticket in this round, "#n (HIR-a, HIR-b)"; or "nothing">
-Pinged Chandler: <only when a message went out in this round: the script's `line` after the colon, "#n">
+Pinged Chandler: <only when a message went out in this round: the script's `line` after the colon, "#n (sent <Berlin day and time> Berlin time)">
 Usage limit: <only when it was reached: "reached", and what was cut short>
 Design review: <Fridays only, the first run of the day>
 ```
@@ -919,27 +920,33 @@ orchestrator and any repair have reported and before you write `Status` in step 
      when nothing was held back that way. A ticket held back by the usage limit, or by
      a second review going first, is not held back by a pull request.
    - `log`: every comment on the "Lead agent log" issue from the last seven days, each
-     with its `createdAt` and `body`, this round's own included (the script ignores a
-     comment that still says `Status: working`).
-2. Run `uv run python scripts/lead_ping.py <file>`. It names a pull request under `ping`
-   when it holds back a picked ticket now, every log comment back to one at least 24
-   hours old names it, and no log comment today (Berlin) says `Pinged Chandler:` for it.
-   Its answer is not advice: you send what it names and nothing it does not.
+     with its `createdAt`, `updatedAt` and `body`, this round's own included (the script
+     ignores a comment that still says `Status: working`).
+2. Run `uv run python scripts/lead_ping.py <file>` right before sending. It names a pull
+   request under `ping` when it holds back a picked ticket now, the log first named it as
+   a problem at least 24 hours ago (under "Needs you", on "Held back by:", or on a
+   repair or check-fix line that `failed` or is `waiting`; a mention that it was opened,
+   repaired or unstuck does not count, and a round whose comment leaves it out does not
+   start that count again, HIR-1101), and no message about it went out today (Berlin). Its answer is not
+   advice: you send what it names and nothing it does not.
 3. For each pull request under `ping`, send Chandler one push notification, with the
    run's push-notification tool. Plain words, no ticket or pull request numbers as
    shorthand, at most four short sentences:
-   - first, what is stuck and how much it holds back ("The fix that closes taken-down
-     jobs has blocked agent work for 31 hours: 2 picked tickets and about 29 more in the
-     queue wait behind it.");
+   - first, what is stuck and how much it holds back now ("The fix that closes
+     taken-down jobs has been stuck for 31 hours and now blocks agent work: 2 picked
+     tickets and about 29 more in the queue wait behind it."). The script's `hours` is
+     how long the pull request has been in the log as a problem, not how long it has
+     blocked work: never write "blocked for <hours>";
    - then why ("It clashes with main, and the agents' two repair tries failed.");
    - then the one thing he must do ("Bring main into it in a live session, or close it.");
    - then the pull request's link.
    If the run has no push-notification tool, post the same text as a comment on the log
    issue with an @mention of him: that reaches his phone too.
-4. Once it has gone out, write the script's `line` in the round's log comment as the
-   `Pinged Chandler:` line, and fill `Held back by:` from the `held` you gave it. The
-   line is what keeps a later round or run today from sending it again; a message that
-   did not go out gets no line, so the next round tries again.
+4. Once it has gone out, write the script's `line`, unchanged, in the round's log
+   comment as the `Pinged Chandler:` line, and fill `Held back by:` from the `held` you
+   gave it. The line carries the Berlin day it was sent, and is what keeps a later round
+   or run that day from sending it again, even when this round began before midnight; a
+   message that did not go out gets no line, so the next round tries again.
 
 A pull request the script names under `ping` is a "tell Chandler now" case. Never write
 that a round is "not a 'tell Chandler now' case" while the script named one.
@@ -1067,6 +1074,8 @@ Then write a JSON file in the scratch folder:
 - `stop`: the `stop` of this round's `scripts/lead_pick.py` answer, `null` when it had
   none.
 - `usage_limit`: true when this round wrote `Usage limit: reached`.
+- `now`: the time now (UTC, ISO 8601). Until Chandler's plan resets on 24 Dec, `next`
+  answers no in the quiet hours 23:00–07:00 Berlin, whatever the round did (HIR-1149).
 
 ```bash
 uv run python scripts/lead_round.py next <file>
@@ -1109,8 +1118,8 @@ most once a day each:
 Two sentences: what happened, what he has to do.
 
 The fourth is a push notification to his phone, at most once a day for each pull
-request (HIR-819): an open pull request that has been in the log for a day or more and
-holds back a ticket this round picked. `scripts/lead_ping.py` decides it, and step 7,
+request (HIR-819): an open pull request that the log first named as a problem a day or more ago and
+that holds back a ticket this round picked. `scripts/lead_ping.py` decides it, and step 7,
 "A pull request holding back picked work", says how to send it and what it says.
 
 The fifth is also a push notification: a pull request whose passed label was refused

@@ -128,6 +128,7 @@ def run_extraction(
     cost_kind=run_cost.REREAD,
     first_reads_only=False,
     wait_open_batches=True,
+    trace_idle=True,
 ):
     """Extract pending jobs; `job_ids` narrows to those jobs. The add commands pass the one job
     they added, so adding a posting never triggers a full re-extract after a version bump.
@@ -149,6 +150,7 @@ def run_extraction(
         batch=batch,
         first_reads_only=first_reads_only,
         wait_open_batches=wait_open_batches,
+        trace_idle=trace_idle,
     )
     run_cost.record(conn, cost_kind, report, started, batch)
     print(report.line())
@@ -289,8 +291,9 @@ def fill_full_texts(conn):
         print(f"full texts: FAILED {type(e).__name__}: {str(e)[:200]}")
 
 
-def read_new_jobs(conn, wait_open_batches=True):
-    """Read every stored job that has never been read, and nothing else."""
+def read_new_jobs(conn, wait_open_batches=True, trace_idle=True):
+    """Read every stored job that has never been read, and nothing else. `trace_idle=False`
+    (the hourly catch-up) sends no LangSmith trace when there is nothing to read (HIR-1112)."""
     return run_extraction(
         conn,
         run_kind=langsmith_live.POLL,
@@ -298,6 +301,7 @@ def read_new_jobs(conn, wait_open_batches=True):
         cost_kind=run_cost.POLL,
         first_reads_only=True,
         wait_open_batches=wait_open_batches,
+        trace_idle=trace_idle,
     )
 
 
@@ -352,7 +356,7 @@ def cmd_catch_up(args):
     unread for over UNREAD_ALARM_HOURS. Normally there is nothing to read and it costs
     nothing. It never re-reads, and it is not started while a poll is running."""
     conn = open_db()
-    read_new_jobs(conn, wait_open_batches=False)
+    read_new_jobs(conn, wait_open_batches=False, trace_idle=False)
     left = old_unread_jobs(conn)
     if left:
         raise JobsLeftUnread(

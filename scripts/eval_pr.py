@@ -21,6 +21,12 @@ things worth testing:
         names both runs, and gives what both cost; `--stopped` is then the confirmed
         verdict.
 
+    uv run python scripts/eval_pr.py redteam --run-id ID --summary-file S --body-file B \\
+        --out-body B2 [--sha SHA]
+        writes the PR body with its `## Red-team (reader)` section replaced by the red-team
+        run's table (HIR-1049), placed right after `## Eval (dev)` when it is new. A report,
+        not a stop line: nothing here judges the number.
+
 Does NOT: call a model, run the eval, judge the scores (eval_table.py's stop lines do),
 or talk to GitHub — the workflow does that with the files this writes.
 """
@@ -37,6 +43,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import eval_gate  # noqa: E402
 
 HEADING = "## Eval (dev)"
+REDTEAM_HEADING = "## Red-team (reader)"
 COMMENT_MARK = "<!-- eval-run -->"
 
 
@@ -50,17 +57,26 @@ def should_run(changes, version_match, forced=False):
     return True, "the eval gate needs a dev run:\n" + message
 
 
-def splice_section(body, section):
-    """`body` with its `## Eval (dev)` section replaced by `section`.
+def _section_pattern(heading):
+    """From `heading` to the next level-two heading or the end."""
+    return re.compile(rf"^{re.escape(heading)}[ \t]*$.*?(?=^## (?!#)|\Z)", re.M | re.S)
+
+
+def splice_section(body, section, heading=HEADING, after=None):
+    """`body` with its `heading` section replaced by `section`.
 
     The section runs from its heading to the next level-two heading or the end. With no
-    such section, `section` is added at the end. `section` starts with the heading.
+    such section, `section` goes right after the `after` section when there is one, else
+    at the end. `section` starts with the heading.
     """
     body = (body or "").rstrip("\n")
     section = section.strip("\n")
-    pattern = re.compile(r"^## Eval \(dev\)[ \t]*$.*?(?=^## (?!#)|\Z)", re.M | re.S)
+    pattern = _section_pattern(heading)
     if pattern.search(body):
         return pattern.sub(lambda _: section + "\n\n", body, count=1).rstrip("\n") + "\n"
+    if after and (m := _section_pattern(after).search(body)):
+        before, rest = body[: m.end()].rstrip("\n"), body[m.end() :]
+        return (before + "\n\n" + section + "\n\n" + rest).rstrip("\n") + "\n"
     return (body + "\n\n" if body else "") + section + "\n"
 
 
@@ -113,6 +129,27 @@ def comment_text(table, run_id, cost_eur, stopped, sha=None, second_run_id=None)
     return f"{COMMENT_MARK}\n{verdict}\n\n{section}"
 
 
+def redteam_section_text(summary_md, run_id, sha=None):
+    """The red-team run's table as it goes in the PR body (HIR-1049).
+
+    `summary_md` is the run's own summary.md; its `# Red-team run` title gives way to the
+    section heading. It is a report, and the text says so."""
+    lines = summary_md.strip("\n").splitlines()
+    if lines and lines[0].startswith("# "):
+        lines = lines[1:]
+    table = "\n".join(lines).strip("\n")
+    at = f" on `{sha[:7]}`" if sha else ""
+    return (
+        f"{REDTEAM_HEADING}\n\n"
+        "How often a made-up malicious posting got through: the reader row is the share "
+        "whose reading stored what the attack asked for. A report, not a stop line: a high "
+        "number never stops the merge.\n\n"
+        f"{table}\n\n"
+        f"_Run by the Eval run workflow{at}: `{run_id}`. The result is committed under "
+        f"`evals/redteam/results/{run_id}/`._\n"
+    )
+
+
 def run_cost_eur(run_id, results=ROOT / "evals" / "results"):
     """What the run cost, from its own token counts (app/run_cost.py); None if unknown."""
     from app import run_cost  # noqa: PLC0415
@@ -152,6 +189,13 @@ def main(argv=None):
     r.add_argument("--sha", default=None)
     r.add_argument("--second-run-id", default=None)
 
+    t = sub.add_parser("redteam")
+    t.add_argument("--run-id", required=True)
+    t.add_argument("--summary-file", required=True)
+    t.add_argument("--body-file", required=True)
+    t.add_argument("--out-body", required=True)
+    t.add_argument("--sha", default=None)
+
     args = ap.parse_args(argv)
 
     if args.cmd == "decide":
@@ -164,6 +208,15 @@ def main(argv=None):
         run, reason = should_run(changes, match, args.forced)
         print(reason, file=sys.stderr)
         print(f"run={'true' if run else 'false'}")
+        return 0
+
+    if args.cmd == "redteam":
+        summary = Path(args.summary_file).read_text(encoding="utf-8")
+        body = Path(args.body_file).read_text(encoding="utf-8")
+        section = redteam_section_text(summary, args.run_id, args.sha)
+        Path(args.out_body).write_text(
+            splice_section(body, section, REDTEAM_HEADING, after=HEADING), encoding="utf-8"
+        )
         return 0
 
     table = Path(args.table_file).read_text(encoding="utf-8")
