@@ -1,0 +1,69 @@
+{
+  "base_commit": "3062ddc33dfa3821ab8d0b04047531f702cb676a",
+  "diff_loc": 78,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T07:23:51Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_pay_text.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: `Our platform processes $2 billion in payments per hour.\\nSalary: \u20ac70,000 - \u20ac90,000 per year.` on a Berlin job. Also `Our $50 million Series B funds a new internship programme.\\nSalary: \u20ac70,000 - \u20ac90,000 per year.`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `read_pay` returns `None` (ran both on this branch). On main both give \u20ac70,000\u2013\u20ac90,000 a year.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: \u20ac70,000\u2013\u20ac90,000. The module docstring's invariant says company money (every amount in millions or billions) in a sentence with no pay word \"states no salary and blocks none\"; \"$2 billion\" is not an intern's pay or an hourly rate whatever else the sentence says.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `_other_money`, `if PAY_WORDS.search(sentence) or _TRAINEE_PAY.search(sentence): return False` runs before `_scaled` is consulted.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: keep the `PAY_WORDS` early return as it was; add `and not _TRAINEE_PAY.search(sentence)` to the perk-budget return expression only, so company money is never affected. I ran this variant: the PR's five \"no salary\" cases still give `None` and both inputs above read \u20ac70,000\u2013\u20ac90,000 again. Add a test with a millions sentence that says \"per hour\" (or \"internship\") beside a salary line, asserting the salary is read.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr855-r1-reviewer-sent_back-072351",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 855,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
