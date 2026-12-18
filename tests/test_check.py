@@ -194,6 +194,105 @@ def test_json_ld_description_with_escaped_tags_becomes_text():
     assert how == "json-ld" and p.description_text == JD + "\n\n- R&D\xa0team"
 
 
+# HIR-1124: Exxeta's JobPosting keeps the tasks in "description" and the requirements,
+# fluent German among them, in "responsibilities".
+EXXETA_TASKS = (
+    "<p>Deine Aufgaben: Du entwirfst agentische Plattformen für unsere Kunden und "
+    "begleitest sie vom Konzept bis in den Betrieb.</p>"
+)
+EXXETA_REQUIREMENTS = (
+    "<p>Persönlicher Background:</p><ul><li>Mehrjährige Erfahrung mit Python und LLMs</li>"
+    "<li>Du sprichst fließend Deutsch und Englisch</li></ul>"
+)
+
+
+def exxeta_ld(**fields) -> dict:
+    return {
+        "@context": "https://schema.org",
+        "@graph": [
+            {"@type": "Organization", "name": "Exxeta"},
+            {
+                "@type": "JobPosting",
+                "title": "Senior AI Architect - Agentic platforms (all genders)",
+                "hiringOrganization": {"@type": "Organization", "name": "Exxeta"},
+                "description": EXXETA_TASKS,
+                "incentiveCompensation": "<p>30 Tage Urlaub</p>",
+                **fields,
+            },
+        ],
+    }
+
+
+def test_json_ld_requirements_kept_outside_description_are_read():
+    notes: list[str] = []
+    p, how = posting_from_html(
+        "https://jobs.exxeta.com/jobs/x/77aa",
+        page(ld=exxeta_ld(responsibilities=EXXETA_REQUIREMENTS)),
+        notes=notes,
+    )
+    assert how == "json-ld"
+    assert p.description_text == (
+        "Deine Aufgaben: Du entwirfst agentische Plattformen für unsere Kunden und "
+        "begleitest sie vom Konzept bis in den Betrieb.\n\n"
+        "Persönlicher Background:\n\n"
+        "- Mehrjährige Erfahrung mit Python und LLMs\n\n"
+        "- Du sprichst fließend Deutsch und Englisch"
+    )
+    assert "30 Tage Urlaub" not in p.description_text  # benefits are not requirements
+    assert notes == ["posting text also read from the page's responsibilities"]
+
+
+def test_json_ld_whole_posting_in_description_reads_as_before():
+    """A page that repeats its requirements in another field gains nothing twice."""
+    whole = EXXETA_TASKS + EXXETA_REQUIREMENTS
+    alone, _ = posting_from_html("https://acme.com/j/1", page(ld=exxeta_ld(description=whole)))
+    notes: list[str] = []
+    repeated, how = posting_from_html(
+        "https://acme.com/j/1",
+        page(
+            ld=exxeta_ld(
+                description=whole,
+                # same text, other spacing and case, as plain text and as a list
+                qualifications="  persönlicher background:\n- MEHRJÄHRIGE Erfahrung mit Python und LLMs",
+                skills=["Du sprichst fließend Deutsch und Englisch"],
+            )
+        ),
+        notes=notes,
+    )
+    assert how == "json-ld" and repeated.description_text == alone.description_text
+    assert repeated.description_text.count("fließend Deutsch") == 1
+    assert notes == []
+
+
+def test_json_ld_other_requirement_fields_in_order_without_repeats():
+    p, _ = posting_from_html(
+        "https://acme.com/j/1",
+        page(
+            ld=exxeta_ld(
+                qualifications=["Python", "<b>Kubernetes</b>"],
+                skills="Python",  # already added under qualifications
+                experienceRequirements={
+                    "@type": "OccupationalExperienceRequirements",
+                    "monthsOfExperience": 36,
+                },
+                educationRequirements={
+                    "@type": "EducationalOccupationalCredential",
+                    "description": "Studium der Informatik",
+                },
+            )
+        ),
+    )
+    assert p.description_text.endswith("Betrieb.\n\nPython\nKubernetes\n\nStudium der Informatik")
+
+
+def test_json_ld_without_description_still_reads_the_page():
+    """Unchanged: no description means the page text, even when other fields are set."""
+    ld = exxeta_ld(responsibilities=EXXETA_REQUIREMENTS)
+    ld["@graph"][1].pop("description")
+    p, how = posting_from_html("https://acme.com/j/1", page(ld=ld))
+    assert how == "json-ld" and "Imprint" in p.description_text
+
+
 def test_company_name_missing_from_page():
     ld = {
         "@context": "https://schema.org",

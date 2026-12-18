@@ -366,6 +366,55 @@ def _job_postings(obj) -> list[dict]:
     return _job_postings(obj.get("@graph", []))
 
 
+# schema.org JobPosting fields that some pages fill with the half of the posting their
+# "description" leaves out (HIR-1124: Exxeta puts the requirements in "responsibilities").
+JOBPOSTING_TEXT_FIELDS = (
+    "responsibilities",
+    "qualifications",
+    "skills",
+    "experienceRequirements",
+    "educationRequirements",
+)
+
+
+def _ld_field_text(value) -> str:
+    """One JobPosting text field as plain text: a string, a list of them, or a node's
+    description or name. Numbers and nodes with neither (monthsOfExperience) give ""."""
+    if isinstance(value, str):
+        return html_to_text(value)
+    if isinstance(value, list):
+        return "\n".join(t for v in value if (t := _ld_field_text(v)))
+    if isinstance(value, dict):
+        for key in ("description", "name"):
+            if isinstance(value.get(key), str):
+                return html_to_text(value[key])
+    return ""
+
+
+def _squashed(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def jobposting_text(jp: dict) -> tuple[str, list[str]]:
+    """The posting's text out of a JobPosting node, and the fields added to its description.
+
+    The description comes first, unchanged. Each of JOBPOSTING_TEXT_FIELDS follows it,
+    after a blank line, only when its text is not already there (spacing and case aside),
+    so a page that writes the whole posting into "description" reads exactly as before.
+    A node with no description gives "" and no fields: the caller then reads the page.
+    """
+    text = html_to_text(jp.get("description") or "")
+    added: list[str] = []
+    if not text:
+        return "", added
+    for name in JOBPOSTING_TEXT_FIELDS:
+        extra = _ld_field_text(jp.get(name))
+        if extra and _squashed(extra) not in _squashed(text):
+            text = f"{text}\n\n{extra}"
+            added.append(name)
+    return text, added
+
+
 def _address_text(addr) -> str | None:
     if isinstance(addr, str):
         return addr.strip() or None
@@ -553,7 +602,8 @@ def posting_from_html(
 ) -> tuple[Posting, str]:
     """Build a Posting from a careers page. Returns (posting, how), how ∈ {'json-ld', 'page-text', 'meta-description', 'page-data'}.
 
-    JSON-LD JobPosting wins when present: its description is the posting alone. Otherwise
+    JSON-LD JobPosting wins when present: its description is the posting alone, plus any
+    requirements a page keeps in other JobPosting fields (`jobposting_text`). Otherwise
     the whole page's text is the description and the caller's --company/--title fill in
     what the page cannot say for itself. A JavaScript-rendered page (jobs.gem.com) has
     almost no body text; when its meta description is longer, that is the description.
@@ -590,7 +640,9 @@ def posting_from_html(
                 if isinstance(org, dict)
                 else (org if isinstance(org, str) else None)
             )
-            text = html_to_text(jp.get("description") or "")
+            text, added = jobposting_text(jp)
+            if added and notes is not None:
+                notes.append(f"posting text also read from the page's {', '.join(added)}")
             ld_location = _location_of(jp)
             if personio and not location:
                 ld_location = _with_personio_offices(ld_location, markup)
