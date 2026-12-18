@@ -151,8 +151,9 @@ For the PR you are given:
    repeats it.
 2a. **The bug hunter went first** (HIR-1036). Every pull request is hunted for defects by
    a fresh `bug-hunter` agent before you are started; that hunt, not you, is where defects
-   are looked for (on 17 Dec live reviews busy with paperwork passed 14 changes that
-   shipped bugs; a hunt that did nothing else stopped 13). And the paperwork you used to
+   are looked for (live reviews busy with paperwork passed every one of the past changes
+   that shipped bugs; replayed reviews told to skip the paperwork stopped some). And the
+   paperwork you used to
    check by hand — the description's sections, a ticket id on every follow-up, a named
    agent on every commit, a path stop on an unapproved ticket, a collision with main — is
    the "Paperwork" check's (`scripts/paperwork_check.py`), which names the fix to the
@@ -164,8 +165,10 @@ For the PR you are given:
    older commit** → no review: add no label, post nothing, and start your reply to your
    caller with `NO HUNT`. Your caller starts a bug hunter and then a fresh reviewer. With
    it, start from its list of what was checked; a defect you still notice on the way is
-   SENT BACK like any other finding, with the input and the wrong result. Your comment
-   opens with a line `Defects:` that quotes the hunt's verdict and commit.
+   SENT BACK like any other finding, with the input and the wrong result. Your comment's
+   first line is the verdict's own (`**Review: sent back**` on a send-back, the line your
+   caller and the round count look for); the line right after it is `Defects:`, quoting
+   the hunt's verdict and commit.
 
 3. **Check, in order.** A failure is SENT BACK unless the check says CHANDLER; one comment
    for all of them, naming each check:
