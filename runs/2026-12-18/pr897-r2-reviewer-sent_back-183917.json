@@ -1,0 +1,72 @@
+{
+  "base_commit": "799741cd59cc5b2b6b53b6d88be6603b46ff426a",
+  "diff_loc": 331,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T18:39:17Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    "scripts/bug_trace.py",
+    "scripts/review_runs.py",
+    "tests/test_bug_trace.py",
+    "tests/test_review_runs.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "The midnight case from the last round. Reviewer before or after GitHub, and summaries of the day before, the day and the day after: each verdict is counted once.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Rounds agree between the two sources for a pass, a send-back, the bug hunter's send-back and the third-failure needs-Chandler.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Missing day folders on either side of the summary day.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "The bug trace drops duplicates per pull request.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`uv run pytest -q tests/test_review_runs.py tests/test_bug_trace.py`: 83 passed.",
+      "file": "tests/test_review_runs.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr897-r2-reviewer-sent_back-183917",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 897,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
