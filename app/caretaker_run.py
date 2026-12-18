@@ -18,6 +18,8 @@ Does:
   - on Mondays, add the week's model spend by kind of run (app/run_cost.py, HIR-449);
   - on Mondays, add the week's MCP tool calls per tool, with errors and the slowest call
     (app/mcp_usage.py, HIR-448);
+  - on Mondays, add the red-team set's two scores from its newest committed runs
+    (app/redteam.py, HIR-1052);
   - count the job links checked by hand that we had missed, by reason (app/misses.py,
     HIR-290): the last 7 days go into the Monday summary, and a reason that reaches
     misses.WEEKLY_TICKET_THRESHOLD in 7 days gets a Linear ticket of its own, at most once
@@ -59,7 +61,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from app import caretaker as ct
-from app import boards_to_add, fixes_only, geo, mcp_usage, misses, poll, run_cost
+from app import boards_to_add, fixes_only, geo, mcp_usage, misses, poll, redteam, run_cost
 from app.caretaker import Budget, FeedRun, Finding
 from app.sources import jsearch, registry
 
@@ -79,6 +81,8 @@ HIT_RATE_DOC_ID = "63f0dc92-56fd-4b7b-8073-3d5d63ec4aee"
 BACKUP_STAMP = Path("/var/lib/hiring-radar/last-backup-ok")
 # The committed eval results, costed into the Monday summary's model spend (HIR-449).
 EVAL_RESULTS = ct.ROOT / "evals" / "results"
+# The committed red-team runs, whose two scores go into the Monday summary (HIR-1052).
+REDTEAM_RESULTS = ct.ROOT / "evals" / "redteam" / "results"
 # Log rows that are bookkeeping, not findings; the weekly summary leaves them out.
 BOOKKEEPING = (
     "spend",
@@ -449,6 +453,8 @@ def report(
             + run_cost.week_text(run_cost.week_rows(conn, start, end, EVAL_RESULTS), start, end)
             + "\n"
             + mcp_usage.week_text(conn, start, end)
+            + "\n"
+            + redteam.week_text(REDTEAM_RESULTS)
             + (
                 ("\n" + background)
                 if (background := incubating_text(conn, week=(start, end)))
