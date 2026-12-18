@@ -1,0 +1,69 @@
+{
+  "base_commit": "a9c0083c825e4f35740d33c3c5474bb3dcc9eb79",
+  "diff_loc": 659,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T08:34:00Z",
+  "files": [
+    "scripts/swe_skill_draft_hir397.py",
+    "tests/test_swe_skill_draft_hir397.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: the merge call (the one Sonnet call that groups spellings) answers with a skill whose `members` is `null` or a single number instead of a list, or with `\"skills\": null`. Example: `{\"skills\": [{\"name\": \"Go\", \"group\": \"languages\", \"members\": null}]}`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `clusters()` (scripts/swe_skill_draft_hir397.py:271, `for m in c.get(\"members\", [])`) raises `TypeError: 'NoneType' object is not iterable`; `main` calls it at line 428, outside the `try` that protects the merge call (lines 416-423), so nothing catches it. The script dies with a traceback, the draft is never printed, and the repair run ends red. By then all 120 labelling calls have been made (about EUR 1.5-2), and they are spent for nothing; the next run pays again.",
+      "file": "scripts/swe_skill_draft_hir397.py",
+      "line": 271,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the merge step's own fallback (\"failed (...), spellings merged by letters only\") should apply to a bad answer shape too, so the draft is still printed with the spellings merged by letters. The docstring of `clusters()` promises exactly that (\"An index the model left out, repeated or made up never loses or doubles a term\").",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: a copy of `test_main_labels_merges_and_reports_overlap_with_todays_list` with the fake client's cluster answer set to the JSON above; `script.main([], client=client)` raises `TypeError` at line 428 instead of printing the report. The same crash shows directly: `script.clusters({\"skills\": None}, terms)` and `script.clusters({\"skills\": [{\"name\": \"AWS\", \"group\": \"infra\", \"members\": 0}]}, terms)` both raise `TypeError`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: in `clusters()`, treat a `members` that is not a list (and a `skills` that is not a list) as empty, so the affected terms fall through to the singleton loop; or move the `clusters(answer, terms)` call inside the existing `try` and set `answer = None` on failure. Either way, add a test with a cluster answer whose `members` is `null` and assert the report is still printed and every term appears once. While there, `proposals()` turns a `null` skill name into a skill called \"None\" (`str(None)`); treat a null name as missing.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr863-r1-reviewer-sent_back-083400",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 863,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
