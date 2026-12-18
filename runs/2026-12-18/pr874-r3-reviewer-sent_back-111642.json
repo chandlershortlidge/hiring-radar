@@ -1,0 +1,95 @@
+{
+  "base_commit": "f85aac47809b1cb4bdc10c152d0ecd5bc4805ca3",
+  "diff_loc": 649,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T11:16:42Z",
+  "files": [
+    "app/check.py",
+    "scripts/refresh_split_postings_hir1124.py",
+    "tests/test_check.py",
+    "tests/test_refresh_split_postings_hir1124.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`uv run pytest -q tests/test_check.py tests/test_refresh_split_postings_hir1124.py`: 207 passed; the 16 test files that touch the checker: 1143 passed. `python3 scripts/repair_guard.py refresh_split_postings_hir1124.py`: ok. `main()` on an empty throwaway database prints its summary and exits.",
+      "file": "tests/test_check.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "The saved get-in-it.de page reads as its description alone (4372 \u2192 4372, nothing added). The two other saved pages have no JobPosting block and are untouched.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "A field whose items are the description's bullets, in any of: JSON list, `<br>` lines, `<ol>` numbering, `&nbsp;` inside the item, upper case with \u00df (casefold), description as `<br>` lines and the field as `<li>`: nothing added. A double-escaped description (`&lt;ul&gt;\u2026`) with the field repeating its items: nothing added, and the old reading equals what the add flow stores.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "A teaser description plus a field holding the whole posting: only the lines not already there are appended, the teaser once.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Blank or whitespace-only description still gives \"\" and falls back to the page text; a page whose first JobPosting has no description is read the same way by the repair and by `posting_from_html` (the repair fetches it and leaves it alone).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Link classification: Greenhouse (boards and job-boards hosts), Lever and Ashby with real ids, Workday, Workable are not fetched; embed links with only `gh_jid`, empty and malformed URLs are classed as pages without raising.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Resume, time limit, failed fetches, dry run writing nothing, retired copies: as the round-2 comment found.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "The extractor reads the whole stored text, so requirements appended at the end are seen.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr874-r3-reviewer-sent_back-111642",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 874,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
