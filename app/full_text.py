@@ -370,12 +370,15 @@ def _place_fits(job: Thin, p: Posting) -> bool:
     raw = re.sub(r"\s*•.*", "", p.location_raw or "")
     # A place the summary itself names ("based in Tokyo", "Scottsdale; Boston").
     # The word "remote" is no place: "Remote, India" does not fit a summary saying "Remote."
+    # Nor is "Anywhere" or "Worldwide" (HIR-1087): "Work from Anywhere in the US" in the
+    # summary must not let a remote ad that names no country stand in for a US job.
     remote = re.compile(r"\bremote\b", re.I)
+    nowhere = re.compile(r"\b(?:remote|anywhere|worldwide)\b", re.I)
     for part in re.split(r"[,;|/()]", raw):
         part = part.strip()
         if (
             len(part) > 3
-            and not remote.search(part)
+            and not nowhere.search(part)
             and re.search(rf"\b{re.escape(part)}\b", job.summary)
         ):
             return True

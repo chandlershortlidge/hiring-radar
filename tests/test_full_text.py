@@ -234,6 +234,17 @@ def test_a_remote_ad_with_no_country_is_not_taken_as_the_searched_one(fields, fi
     assert (v.reason != "another place") is fits
 
 
+@pytest.mark.parametrize(("country", "fits"), [(None, False), ("US", True)])
+def test_anywhere_in_the_summary_is_no_place_the_ad_can_match(country, fits):
+    """HIR-1087 review: a summary saying "Work from Anywhere in the US" let a remote ad with
+    no country and location "Anywhere" pass as a place the summary names."""
+    job = _remote_job(4197, "Austin", "us")
+    job = replace(job, text=job.text + " Work from Anywhere in the US.")
+    ad = _remote_ad("self", job_location="Anywhere", job_country=country)
+    (v,) = ft.verdicts_on(job, [ad], RARITY)
+    assert (v.reason != "another place") is fits
+
+
 @pytest.mark.parametrize("country", ["us", "de", "gb"])
 def test_a_remote_eu_job_never_takes_a_remote_us_ad(country):
     """HIR-1087: a Remote (EU) job whose text names the US is searched as "us"; its own
