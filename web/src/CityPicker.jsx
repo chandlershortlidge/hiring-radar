@@ -19,7 +19,10 @@ import { Search } from "./icons.jsx";
 //
 // Keyboard: the button opens the list and focus goes to the search box; up and down move
 // the highlight and scroll the list just enough to keep it in view (the mouse never scrolls
-// it), Enter picks it, Escape closes. Clicking outside closes it too and, like Escape,
+// it), Enter picks it, Escape closes. Only a real mouse movement moves the highlight: when
+// the list scrolls under a mouse resting on it, the browser reports the pointer entering
+// the row now under it, and following that sent the arrow keys back to that row (HIR-1053).
+// Clicking outside closes it too and, like Escape,
 // forgets the typed text, so the next opening shows every place (HIR-975).
 // On a touch screen (no hover) the keyboard hints are hidden and the esc key reads Close
 // (HIR-659); a tap anywhere on a row picks that place.
@@ -46,6 +49,9 @@ export default function CityPicker({
   const box = useRef(null);
   const input = useRef(null);
   const list = useRef(null);
+  // Where the pointer last was over the list, so a row sliding under a still pointer (the
+  // list scrolled) is told apart from the pointer moving onto it.
+  const pointer = useRef(null);
 
   const chosen = placeBySlug(value);
   // `counts` is null until they arrive: "…" then, never a number from another question.
@@ -89,13 +95,21 @@ export default function CityPicker({
     return () => document.removeEventListener("mousedown", away);
   }, [open]);
 
-  const openList = () => { setOrderBy(counts); setAtKey(null); setOpen(true); };
+  const openList = () => { setOrderBy(counts); setAtKey(null); pointer.current = null; setOpen(true); };
   const close = () => { setOpen(false); setQ(""); };
   const pick = (p) => { close(); onPick(p.slug); };
 
   const optId = (f) => `city-opt-${f.group}-${f.place.slug}`;
   // A keyboard move only: the row is already drawn, so it is scrolled to before the
   // highlight lands on it. Hovering calls setAt directly and never scrolls.
+  // The mouse moves the highlight only when the pointer itself moved: a mouse event at the
+  // spot of the last one is the browser re-reporting a still pointer after a scroll.
+  const hover = (i, e) => {
+    const was = pointer.current;
+    pointer.current = { x: e.screenX, y: e.screenY };
+    if (was && was.x === e.screenX && was.y === e.screenY) return;
+    if (i !== at) setAt(i);
+  };
   const moveTo = (i) => {
     setAt(i);
     const id = flat[i] && optId(flat[i]);
@@ -143,7 +157,7 @@ export default function CityPicker({
                     <div key={p.slug} id={`city-opt-${g.name}-${p.slug}`} role="option"
                       aria-selected={p.slug === value}
                       className={`pop-opt${i === at ? " at" : ""}${p.slug === value ? " on" : ""}`}
-                      onMouseEnter={() => setAt(i)} onClick={() => pick(p)}>
+                      onMouseMove={(e) => hover(i, e)} onClick={() => pick(p)}>
                       <span className="nm">{p.name}{p.slug === value && <b aria-hidden="true"> ✓</b>}</span>
                       <span className="n">{count(p) ?? "…"}</span>
                     </div>
