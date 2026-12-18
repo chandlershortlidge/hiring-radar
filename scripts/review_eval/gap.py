@@ -131,20 +131,25 @@ def _arm_row(name: str, runs: list[dict], n_bugs: int, ratio: float, pr_of: dict
     per = {o: [sum(v == o for v in r["bugs"].values()) for r in runs] for o in OUTCOMES}
     fa = [sum(f for _, f in r["controls"].values()) for r in runs]
     nc = [len(r["controls"]) for r in runs]
-    # False send-backs per real catch at the live mix: (false alarms per clean change ×
-    # clean changes per buggy one) / (bugs caught per buggy change), per run. Both sides
-    # count per buggy change: `ratio` is per change, and a change can hold several bugs.
-    cost = []
-    for r, f, n, caught in zip(runs, fa, nc, per["caught"]):
-        changes = len({pr_of[t] for t in r["bugs"]})
-        if n and caught:
-            cost.append(round(f / n * ratio / (caught / changes), 1))
+    # False send-backs per real catch at the live mix, once per version over all its runs
+    # together: (false alarms per clean change × clean changes per buggy one) / (bugs
+    # caught per buggy change). Both sides count per buggy change: `ratio` is per change,
+    # and a change can hold several bugs. Not a mean of per-run costs: the runs that raise
+    # the false alarms need not be the ones that catch something.
+    changes = sum(len({pr_of[t] for t in r["bugs"]}) for r in runs)
+    alarms, clean, catches = sum(fa), sum(nc), sum(per["caught"])
+    if not clean or not (alarms or catches):
+        cost = "–"
+    elif not catches:
+        cost = "no real catch"
+    else:
+        cost = f"{round(alarms / clean * ratio / (catches / changes), 1):g}"
     unk = sum(per["unknown"])
     return (
         f"| {name} | {len(runs)} | {_mean_range(per['caught'])} of {n_bugs} "
         f"| {_mean_range(per['blocked_other'])} | {_mean_range(per['passed'])}"
         + (f" (+{unk} with no verdict on record)" if unk else "")
-        + f" | {_mean_range(fa)} of {nc[0] if nc else 0} | {_mean_range(cost)} |"
+        + f" | {_mean_range(fa)} of {nc[0] if nc else 0} | {cost} |"
     )
 
 
@@ -317,7 +322,12 @@ def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
             return "ruled out as the main cause"
         return f"not settled (replay ahead on {more} bugs, live on {fewer}: too few to tell from chance, p {p:.2g})"
 
-    if hunt and first:
+    if hunt and first and not caught(hunt[0], first)[1]:
+        out.append(
+            "4. Round effects after a send-back: not tested yet: the bug-hunting replay has graded "
+            f"none of the {len(first)} bugs that ended live in the first round."
+        )
+    elif hunt and first:
         c, n = caught(hunt[0], first)
         lc, _ = caught("live", first)
         head = settle(first)
@@ -330,14 +340,19 @@ def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
     else:
         out.append("4. Round effects after a send-back: not tested: no live rounds on record.")
     yes = [t for t in tickets if cls[t] == "yes"]
-    if hunt and yes:
+    if hunt and yes and not caught(hunt[0], yes)[1]:
+        out.append(
+            "5. Bugs that need the running app: not tested yet: the bug-hunting replay has graded "
+            f"none of the {len(yes)} bugs visible in the diff."
+        )
+    elif hunt and yes:
         c, n = caught(hunt[0], yes)
         lc, ln = caught("live", yes)
         cn, nn = caught(hunt[0], [t for t in tickets if cls[t] == "no"])
         head = settle(yes)
         out.append(
             f"5. Bugs that need the running app: {head}: of the {len(yes)} bugs visible in the diff, live "
-            f"caught {lc:g} and the replay {c:g}; on the {nn} not visible in the diff the replay caught {cn:g}."
+            f"caught {lc:g} and the replay {c:g} of {n}; on the {nn} not visible in the diff the replay caught {cn:g}."
         )
     elif not hunt:
         out.append(f"5. Bugs that need the running app: not tested yet: {NO_HUNT}.")

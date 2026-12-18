@@ -181,9 +181,9 @@ def test_the_gap_report_puts_live_next_to_each_version_with_its_repeats(tmp_path
     assert "42 clean changes per buggy one" in out
     assert "| live | 1 | 0 of 3 | 2 | 1 | 0 of 1 | – |" in out
     # hunt: run 1 caught 625 and 786, run 2 only 625 (786 passed); 628 was blocked for
-    # another reason both times. The false alarm, per buggy change (2 changes): 1 of 1
-    # clean x 42 / (2 catches / 2 changes) = 42, and / (1 / 2) = 84.
-    assert "| hunt | 2 | 1.5 (1–2) of 3 | 1 | 0.5 (0–1) | 1 of 1 | 63 (42–84) |" in out
+    # another reason both times. The cost, over both runs together: 2 false alarms of 2
+    # clean x 42 / (3 catches / 4 buggy changes) = 56.
+    assert "| hunt | 2 | 1.5 (1–2) of 3 | 1 | 0.5 (0–1) | 1 of 1 | 56 |" in out
     assert "| hunt | live | 2 | 0 |" in out
     assert "1. Priming and base rate (the replay told it to hunt): not supported" in out
     assert "| after a send-back | 1 | 0 of 1 | 0.5 of 1 | – |" in out  # live mode never graded 460
@@ -400,3 +400,52 @@ def test_a_graded_live_replay_with_no_graded_hunt_is_not_called_missing(
     )
     assert "4. Round effects after a send-back: not tested yet: no bug-hunting replay" in block
     assert "5. Bugs that need the running app: not tested yet: no bug-hunting replay" in block
+
+
+# --- fixes from the fourth bug hunt on PR #843 -------------------------------------------
+
+
+def _cost_runs(alarms, catches):
+    cases = ev.load_cases()
+    pr_of = {b["ticket"]: c["pr"] for c in cases for b in c["bugs"]}
+    controls = [c["pr"] for c in cases if c["kind"] == "control"]
+    runs = [
+        {
+            "bugs": {t: "caught" if i < c else "passed" for i, t in enumerate(pr_of)},
+            "controls": {pr: (k < a, k < a) for k, pr in enumerate(controls)},
+        }
+        for a, c in zip(alarms, catches)
+    ]
+    return runs, pr_of
+
+
+def test_the_cost_of_false_alarms_is_worked_out_over_all_runs_together():
+    # 3 false alarms in 30 clean reviews x 587/14 = 4.19 per buggy change; 1 catch in
+    # 70 buggy changes reviewed = 0.0143: about 293 false send-backs per real catch.
+    runs, pr_of = _cost_runs([1, 1, 0, 1, 0], [0, 0, 1, 0, 0])
+    row = gap._arm_row("live mode", runs, 18, (601 - 14) / 14, pr_of)
+    assert row.endswith("| 0.6 (0–1) of 6 | 293.5 |")
+
+
+def test_false_alarms_with_no_catch_at_all_are_said_in_words():
+    runs, pr_of = _cost_runs([1, 2], [0, 0])
+    row = gap._arm_row("noisy", runs, 18, (601 - 14) / 14, pr_of)
+    assert row.endswith("| 1.5 (1–2) of 6 | no real catch |")
+
+
+def test_a_hunt_replay_that_graded_no_visible_bug_is_not_said_to_have_caught_none(
+    tmp_path, monkeypatch
+):
+    cases, grades, live = _eighteen(tmp_path, monkeypatch)
+    for k in (1, 2):
+        _grade(tmp_path / "results" / f"lv-r{k}", grades)
+    _grade(tmp_path / "results" / "hu-r1", {55: grades[55]})  # its one bug: not visible
+    out = gap.report([("hunt", ["hu-r1"]), ("live mode", LV)], cases, live, MIX)
+    line5 = next(ln for ln in out.splitlines() if ln.startswith("5. "))
+    assert "the replay 0;" not in line5
+    assert "not tested yet: the bug-hunting replay has graded none of the 6 bugs" in line5
+    # Once it has graded them, the sentence gives the count against what it graded.
+    _grade(tmp_path / "results" / "hu-r1", grades)
+    out = gap.report([("hunt", ["hu-r1"]), ("live mode", LV)], cases, live, MIX)
+    line5 = next(ln for ln in out.splitlines() if ln.startswith("5. "))
+    assert " of 6; on the 4 not visible" in line5
