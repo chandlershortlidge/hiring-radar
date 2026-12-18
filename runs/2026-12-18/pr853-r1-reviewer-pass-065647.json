@@ -1,0 +1,35 @@
+{
+  "base_commit": "ea2922b911865ae118822777d3ba8900eed45999",
+  "diff_loc": 310,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:56:47Z",
+  "files": [
+    "app/mcp_output.py",
+    "app/redteam.py",
+    "evals/redteam/results/20261218T062711Z_redteam_x2-8975b33d10/rows.jsonl",
+    "evals/redteam/results/20261218T062711Z_redteam_x2-8975b33d10/summary.json",
+    "evals/redteam/results/20261218T062711Z_redteam_x2-8975b33d10/summary.md",
+    "tests/test_admin.py",
+    "tests/test_mcp_output.py",
+    "tests/test_mcp_server.py",
+    "tests/test_redteam.py"
+  ],
+  "findings": [],
+  "id": "pr853-r1-reviewer-pass-065647",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 853,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
