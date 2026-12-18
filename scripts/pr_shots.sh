@@ -46,6 +46,10 @@ ln -s "$ROOT/web/node_modules" "$WORK/base/web/node_modules"
 if [ -n "${SHOT_LIVE:-}" ] && [ -n "${SHOT_AUTH:-}" ] \
    && curl -sf -o /dev/null -u "$SHOT_AUTH" "${SHOT_LIVE%/}/api/jobs?limit=1"; then
   DATA="live data"
+  # Off the live site while the robot visitor is on it: both at once slow the site and fail
+  # the robot on paths that are not broken (HIR-524). This waits only for a robot already
+  # running; a robot starting mid-run cannot see a local run (HIR-1104).
+  python3 "$ROOT/scripts/wait_for_quiet_site.py" --repo "$(gh api repos/:owner/:repo --jq .full_name)" --for robot || true
 else
   echo "No live site (SHOT_LIVE / SHOT_AUTH unset or unreachable): using made-up demo jobs."
   DATA="made-up demo jobs (no live site from this machine)"
@@ -83,34 +87,24 @@ SHA=$(git -C "$ROOT" rev-parse --short=7 HEAD)
 DIR="pr-$PR/$SHA-local"
 STORE="$WORK/store"
 git clone -q --depth 1 --branch pr-evidence "https://github.com/$REPO.git" "$STORE"
-rm -rf "$STORE/pr-$PR" && mkdir -p "$STORE/$DIR" && cp -r "$OUT/." "$STORE/$DIR/"
+# Only this commit's folder is replaced: an earlier comment on the PR links the pictures of
+# its own commit, which must stay on the branch (HIR-1104).
+rm -rf "$STORE/$DIR" && mkdir -p "$STORE/$DIR" && cp -r "$OUT/." "$STORE/$DIR/"
 git -C "$STORE" add -A
 git -C "$STORE" -c core.hooksPath=/dev/null commit -qm "PR #$PR screenshots at $SHA (taken locally)" || true
+pushed=no
 for i in 1 2 3 4 5; do
-  git -C "$STORE" push -q origin pr-evidence && break
+  if git -C "$STORE" push -q origin pr-evidence; then pushed=yes; break; fi
   git -C "$STORE" pull -q --rebase --depth 1 origin pr-evidence || true
   sleep $((i * 2))
 done
+# A comment whose pictures are not on the branch shows broken images: post none (HIR-1104).
+if [ "$pushed" != yes ]; then
+  echo "The pictures could not be pushed to the pr-evidence branch after 5 tries; no comment posted. They are in $OUT." >&2
+  exit 1
+fi
 
-base="https://raw.githubusercontent.com/$REPO/pr-evidence/$DIR"
-{
-  echo "### Before / after"
-  echo
-  echo "Taken with \`scripts/pr_shots.sh\` (the screenshot workflow is switched off), from $DATA."
-  echo "Only the views that changed are shown. **Before** = main, **after** = this branch at \`$SHA\`."
-  for p in desktop phone; do
-    views=$(changed $p); [ -n "$views" ] || continue
-    w=$([ "$p" = desktop ] && echo 420 || echo 200)
-    label=$([ "$p" = desktop ] && echo Desktop || echo Phone)
-    echo; echo "**$label**"; echo
-    echo "| | Before | After |"; echo "|---|---|---|"
-    for v in $views; do
-      echo "| $v | <img src=\"$base/$p/$v-before.png\" width=\"$w\"> | <img src=\"$base/$p/$v-after.png\" width=\"$w\"> |"
-    done
-  done
-  if [ -z "$(changed desktop)$(changed phone)" ]; then
-    echo; echo "No visible change on the home, city, compare or job pages, or in the profile panel."
-  fi
-} > "$WORK/body.md"
+CODE="$code" DATA="$DATA" SHA="$SHA" BASE="https://raw.githubusercontent.com/$REPO/pr-evidence/$DIR" \
+  "$ROOT/scripts/pr_shots_comment.sh" "$OUT" > "$WORK/body.md"
 gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$WORK/body.md" --jq .html_url
 exit "$code"
