@@ -91,6 +91,10 @@ Production = Literal[*q.PRODUCTION_FILTERS]  # type: ignore[valid-type]
 Sort = Literal[*q.SORTS]  # type: ignore[valid-type]
 
 MAX_JOBS = 50  # per call; page with `offset` for more
+# The largest whole number the database can compare against. A bigger job id, offset or
+# salary is refused here rather than crashing the query (HIR-973; the website does the same,
+# HIR-907). No job id, offset or salary in use comes anywhere near it.
+MAX_SQL_INT = 2**63 - 1
 
 # The degree a person holds, for match_profile: the dashboard profile's values, with "none"
 # in place of its empty string. tests/test_mcp_server.py checks they stay equal.
@@ -494,10 +498,10 @@ def build_server(
         """
         if not 1 <= limit <= MAX_JOBS:
             raise Refused("limit_range", f"limit must be between 1 and {MAX_JOBS}")
-        if offset < 0:
-            raise Refused("offset_range", "offset must be 0 or more")
-        if min_salary is not None and min_salary < 0:
-            raise Refused("salary_range", "min_salary must be 0 or more")
+        if not 0 <= offset <= MAX_SQL_INT:
+            raise Refused("offset_range", f"offset must be between 0 and {MAX_SQL_INT}")
+        if min_salary is not None and not 0 <= min_salary <= MAX_SQL_INT:
+            raise Refused("salary_range", f"min_salary must be between 0 and {MAX_SQL_INT}")
         if text.strip() and not q.fts_query(text):
             # Only symbols ("&"): searching for nothing would list every job (HIR-840).
             raise Refused("missing_text", 'text must name at least one word to find, e.g. "Claude"')
@@ -581,10 +585,10 @@ def build_server(
             raise Refused("missing_text", 'text must name at least one word to find, e.g. "Claude"')
         if not 0 <= limit <= MAX_JOBS:
             raise Refused("limit_range", f"limit must be between 0 and {MAX_JOBS}")
-        if offset < 0:
-            raise Refused("offset_range", "offset must be 0 or more")
-        if min_salary is not None and min_salary < 0:
-            raise Refused("salary_range", "min_salary must be 0 or more")
+        if not 0 <= offset <= MAX_SQL_INT:
+            raise Refused("offset_range", f"offset must be between 0 and {MAX_SQL_INT}")
+        if min_salary is not None and not 0 <= min_salary <= MAX_SQL_INT:
+            raise Refused("salary_range", f"min_salary must be between 0 and {MAX_SQL_INT}")
         try:
             f = q.make_filters(
                 tax.skills,
@@ -647,6 +651,8 @@ def build_server(
         Example: the details of job 42:
         get_job(job_id=42)
         """
+        if not 0 <= job_id <= MAX_SQL_INT:  # no job has such an id (HIR-973)
+            raise Refused("unknown_job", f"no job with id {job_id}")
         with connect() as conn:
             detail = q.job_detail(conn, job_id, now())
             if detail is None:
@@ -665,7 +671,7 @@ def build_server(
             "first_seen": detail["first_seen"][:10],
             "last_seen": detail["last_seen"][:10],
             "status": detail["status"],
-            "url": next((s["url"] for s in detail["sources"] if s["url"]), None),
+            "url": detail["apply_url"],
             "required_skills": required_skills,
             "nice_to_have_skills": nice_to_have_skills,
             "german": detail["german"],
@@ -929,8 +935,9 @@ def build_server(
         The score: a job's required skills are its requirements, and a group of
         alternatives ("Python, Go or Java") is one requirement, met by any one of them.
         A skill also meets the broader skills it falls under in our skill list (the
-        parents get_taxonomy shows): AWS meets Cloud, PostgreSQL meets SQL. A job asking
-        for Cloud and for "AWS or Azure" counts that as one requirement, not two.
+        parents in the hiring-radar://skills resource): AWS meets Cloud, PostgreSQL meets
+        SQL. A job asking for Cloud and for "AWS or Azure" counts that as one requirement,
+        not two.
         - covered / total: requirements the person meets, out of the job's requirements.
         - score: covered / total, from 0 to 1, what the dashboard's match badge shows;
           null when the job lists no required skill (unknown, not a bad fit). Jobs are
@@ -1052,7 +1059,7 @@ def _match(j: dict, f: dict, profile: dict) -> dict:
         "company": j["company"],
         "title": j["title"],
         "places": j["places"],
-        "url": next((s["url"] for s in j["sources"] if s["url"]), None),
+        "url": j["apply_url"],
         "first_seen": j["first_seen"][:10],
         "score": f["score"],
         "rank_score": f["rank_score"],
@@ -1096,7 +1103,7 @@ def _job(j: dict) -> dict:
         "first_seen": j["first_seen"][:10],
         "last_seen": j["last_seen"][:10],
         "status": j["status"],
-        "url": next((s["url"] for s in j["sources"] if s["url"]), None),
+        "url": j["apply_url"],
         "required_skills": fit.requirement_units(j),
         "nice_to_have_skills": _nice_units(j),
         "german": j["german"],
@@ -1261,13 +1268,22 @@ class Buckets:
             self.buckets[who] = (tokens, now)
             return (1 - tokens) / self.rate
         if len(self.buckets) >= _MAX_VISITORS and who not in self.buckets:
-            full = [
-                k for k, (t, at) in self.buckets.items() if t + (now - at) * self.rate >= self.burst
-            ]
-            for k in full or list(self.buckets):
-                del self.buckets[k]
+            self._make_room(now)
         self.buckets[who] = (tokens - 1, now)
         return 0.0
+
+    def _make_room(self, now: float) -> None:
+        """Forget idle visitors (allowance full again); if none is idle, the one seen longest
+        ago that is not being refused. A refused visitor is never forgotten, or forgetting
+        would hand it a full allowance (HIR-863): when every visitor is being refused the
+        table grows past the cap until the next new visitor finds one that is not."""
+        held = {k: t + (now - at) * self.rate for k, (t, at) in self.buckets.items()}
+        idle = [k for k, t in held.items() if t >= self.burst]
+        if not idle:
+            free = [k for k, t in held.items() if t >= 1]
+            idle = [min(free, key=lambda k: self.buckets[k][1])] if free else []
+        for k in idle:
+            del self.buckets[k]
 
 
 class RateLimit:

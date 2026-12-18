@@ -540,12 +540,17 @@
       "key": "transformers",
       "reason": "uncertain",
       "mode": "judge",
-      "by": "model",
+      "by": "human",
       "model": "gemini-4-argon",
       "proposed": "ok",
-      "decision": "ok",
+      "decision": "{\"skill_id\": \"hugging-face\"}",
       "judge_said": "ok",
-      "why": "Under Rule 1 and Rule 3, a minimum qualification bullet explicitly requires experience with \"Transformers\" (as a library alongside PyTorch), so the agreed required label is correct."
+      "why": "Under Rule 1 and Rule 3, a minimum qualification bullet explicitly requires experience with \"Transformers\" (as a library alongside PyTorch), so the agreed required label is correct.",
+      "overridden": {
+        "by": "Chandler, 20-21 Nov (HIR-410)",
+        "model_decision": "ok",
+        "why": "Chandler, 20-21 Nov (HIR-410): \"Transformers\" offered as a library is Hugging Face; the label moves to hugging-face, keeping its requirement and quote."
+      }
     },
     "66": {
       "n": 66,

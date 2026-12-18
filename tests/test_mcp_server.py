@@ -5,6 +5,7 @@ real MCP client over HTTP and covers every tool at once."""
 
 import asyncio
 import json
+import re
 import sqlite3
 import threading
 import types
@@ -397,6 +398,26 @@ def test_a_nice_to_have_group_is_one_item_in_every_job_tool(nice_grouped_server)
     # The score is untouched: a nice-to-have group never counts as a requirement.
     ranked = call(server, "match_profile", skills=["python"], limit=50).structured_content["jobs"]
     assert next(j for j in ranked if j["company"] == "Cobalt")["total"] == 1
+
+
+def test_descriptions_only_name_tools_the_server_offers(server):
+    # HIR-864: match_profile told assistants to call get_taxonomy, a dashboard route that
+    # is not a tool here, so following it earned an "unknown tool" refusal. Any
+    # tool-shaped name (verb_noun with a tool verb) in a tool or resource description
+    # must be a registered tool.
+    tools = asyncio.run(server.list_tools())
+    resources = asyncio.run(server.list_resources())
+    offered = {t.name for t in tools}
+    texts = [t.description or "" for t in tools] + [r.description or "" for r in resources]
+    named = {
+        m
+        for text in texts
+        for m in re.findall(r"\b(?:get|search|list|match|find|fetch|read)_[a-z_]+\b", text)
+    }
+    assert named, "the pattern should find tool names in the descriptions"
+    assert named <= offered, f"descriptions name tools the server lacks: {named - offered}"
+    match = next(t for t in tools if t.name == "match_profile").description
+    assert mcp_server.SKILLS_URI in match
 
 
 def test_the_job_tools_describe_nice_to_have_groups(server):
@@ -1632,6 +1653,54 @@ def test_rate_limit_holds_the_sessionless_protocol_version_to_the_address_ceilin
     assert [status for status, _ in results] == [200, 200, 200, 429]
     assert all("mcp-session-id" not in headers for _, headers in results)
     assert not limit.sessions.buckets and not limit.new_sessions.buckets
+
+
+def full_table(monkeypatch, cap=5):
+    """Buckets(burst 3, 1 a second) with a cap of `cap` visitors and a clock to move by hand;
+    'hammer' has used its whole allowance and `cap - 1` others one request each, so the
+    table is full and no visitor in it is idle."""
+    monkeypatch.setattr(mcp_server, "_MAX_VISITORS", cap)
+    t = [0.0]
+    b = mcp_server.Buckets(3, 1.0, lambda: t[0])
+    for _ in range(3):
+        assert b.take("hammer") == 0
+    assert b.take("hammer") > 0
+    for i in range(cap - 1):
+        t[0] += 0.01
+        assert b.take(f"v{i}") == 0
+    return b, t
+
+
+def test_a_full_visitor_table_keeps_a_refused_visitor_refused(monkeypatch):
+    # HIR-863: a new visitor at the cap used to wipe the table when nobody was idle,
+    # handing a refused visitor a full allowance.
+    b, _ = full_table(monkeypatch)
+    assert b.take("newcomer") == 0
+    assert "hammer" in b
+    assert b.take("hammer") > 0
+
+
+def test_a_full_visitor_table_forgets_only_the_oldest_when_nobody_is_idle(monkeypatch):
+    b, _ = full_table(monkeypatch)
+    assert b.take("newcomer") == 0
+    assert "v0" not in b
+    assert all(k in b for k in ("hammer", "v1", "v2", "v3", "newcomer"))
+
+
+def test_a_full_visitor_table_forgets_idle_visitors_first(monkeypatch):
+    b, t = full_table(monkeypatch)
+    t[0] += 2.5  # the others are full again; hammer has 2.5 of its 3 back
+    assert b.take("newcomer") == 0
+    assert set(b.buckets) == {"hammer", "newcomer"}
+
+
+def test_a_visitor_table_of_only_refused_visitors_grows_rather_than_forget_one(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_MAX_VISITORS", 2)
+    b = mcp_server.Buckets(1, 1.0, lambda: 0.0)
+    assert b.take("a") == 0 and b.take("b") == 0  # both now at 0: refused
+    assert b.take("c") == 0
+    assert all(k in b for k in "abc")
+    assert b.take("a") > 0
 
 
 def test_rate_limit_answers_405_to_a_listening_stream():
