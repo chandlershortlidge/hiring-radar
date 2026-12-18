@@ -77,6 +77,7 @@ REPEAT_DAYS = 30  # ...inside this many days, and the next ticket is Chandler's,
 MCP_PROJECT = (
     "mcp"  # the robot visitor's MCP checks (web/playwright.watch.config.js), not a screen width
 )
+ACCOUNT_PROJECT = "account"  # the account robot's sign-in check (HIR-565), not a screen width
 
 WHAT_HAPPENED = {
     "deploy": "The robot visitor failed right after a deploy. **The deploy was rolled back** to the "
@@ -194,6 +195,15 @@ def robot_ticket(kind: str, f: dict, args, first: list[dict] | None = None) -> d
             f"**Failing MCP tool:** {f['test']}. This is the "
             "connection people's Claude uses (/mcp), not a page of the dashboard; the error "
             "below says what the tool answered.",
+        ]
+    elif f["projects"] == [ACCOUNT_PROJECT]:
+        # The robot's own test account (web/e2e/account-watch.spec.js): sign-in, not a width.
+        lines = [
+            WHAT_HAPPENED[opening],
+            "",
+            f"**Failing sign-in check:** {f['test']}. The robot signs in to its own test "
+            "account, saves a job, edits the profile and signs out; the error below says "
+            "which step failed.",
         ]
     else:
         lines = [WHAT_HAPPENED[opening], "", f"**Failing path:** {f['test']} — at {widths} width."]
