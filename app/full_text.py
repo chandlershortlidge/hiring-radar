@@ -389,11 +389,14 @@ def _place_fits(job: Thin, p: Posting) -> bool:
         # Boards file a role open to the whole US under one city (Upstart's under Austin).
         return bool(re.search(r"\b(?:US|USA|United States)\b", raw))
     # Europe: an EU-wide region or Germany ("Remote (Germany)"), or the job's own country
-    # as JSearch writes it ("Remote (GB)" for a London job); never another country's.
+    # as JSearch writes it ("Remote (GB)" for a London job); never another country's. The
+    # country we searched is a guess for a Remote (EU) job and can be "us" when its text
+    # names the US (HIR-1087): that never makes a "Remote (US)" ad European.
+    own = job.country.lower() != "us" and re.search(rf"\b{re.escape(job.country.upper())}\b", raw)
     return bool(
         remote.search(job.summary + " " + job.title)
         and geo.EUROPE in regions
-        and (geo.names_eu_region(raw) or re.search(rf"\b{re.escape(job.country.upper())}\b", raw))
+        and (geo.names_eu_region(raw) or own)
     )
 
 
@@ -757,8 +760,10 @@ def _duplicate(job: Thin, p: Posting, v: Verdict) -> Decision:
 
 
 def verdicts_on(job: Thin, payloads: Iterable[dict], rarity: Rarity) -> list[Verdict]:
-    """Every result of the job's searches judged, one found by both only once."""
-    found = {p.source_job_id: p for a in payloads for p in jsearch.parse(a, job.country)}
+    """Every result of the job's searches judged, one found by both only once. Read without
+    the searched country (HIR-1087): a remote ad that states none would otherwise read
+    "Remote (US)" on a US search, and a Bengaluru ad would stand in for an Austin job."""
+    found = {p.source_job_id: p for a in payloads for p in jsearch.parse(a, None)}
     return [judge(job, p, rarity) for p in found.values()]
 
 

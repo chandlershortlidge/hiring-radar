@@ -201,6 +201,47 @@ def test_a_remote_ad_fits_only_when_its_location_names_our_jobs_region(
     assert ft._place_fits(job, _abroad("self", location)) is fits
 
 
+def _remote_ad(key: str, **fields) -> dict:
+    """`key`'s ad as JSearch answers it, flagged remote, with `fields` on top."""
+    p = _abroad(key, "")
+    item = {
+        "job_id": base64.b64encode(f"{key}:token".encode()).decode(),
+        "job_title": p.title,
+        "employer_name": p.company,
+        "job_description": p.description_text,
+        "job_apply_link": p.url,
+        "job_is_remote": True,
+        "job_country": None,
+    }
+    return {"data": [{**item, **fields}]}
+
+
+@pytest.mark.parametrize(
+    ("fields", "fits"),
+    [
+        ({"job_location": "Bengaluru, Karnataka, India"}, False),
+        ({"job_city": "Bengaluru", "job_location": "Bengaluru, Karnataka, India"}, False),
+        ({"job_location": "Anywhere"}, False),
+        ({"job_location": "Anywhere", "job_country": "US"}, True),
+        ({"job_location": "Bengaluru, Karnataka, India", "job_country": "IN"}, False),
+    ],
+)
+def test_a_remote_ad_with_no_country_is_not_taken_as_the_searched_one(fields, fits):
+    """HIR-1087: JSearch's remote ad with no `job_country` read "Remote (US)" on a US search,
+    so a Bengaluru ad fitted an Austin job."""
+    job = _remote_job(4197, "Austin", "us")
+    (v,) = ft.verdicts_on(job, [_remote_ad("self", **fields)], RARITY)
+    assert (v.reason != "another place") is fits
+
+
+@pytest.mark.parametrize("country", ["us", "de", "gb"])
+def test_a_remote_eu_job_never_takes_a_remote_us_ad(country):
+    """HIR-1087: a Remote (EU) job whose text names the US is searched as "us"; its own
+    country is then no European one, and "Remote (US)" must still be refused."""
+    job = _remote_job(4197, geo.REMOTE_EU, country)
+    assert ft._place_fits(job, _abroad("self", "Remote (US)")) is False
+
+
 def test_another_summary_or_a_cut_off_text_is_no_full_text():
     full = posting("self")
     short = replace(full, description_text=thin(4197).text)
