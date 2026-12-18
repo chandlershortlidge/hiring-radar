@@ -1,0 +1,48 @@
+{
+  "base_commit": "799741cd59cc5b2b6b53b6d88be6603b46ff426a",
+  "diff_loc": 262,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T18:32:59Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    "scripts/bug_trace.py",
+    "scripts/review_runs.py",
+    "tests/test_bug_trace.py",
+    "tests/test_review_runs.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "I did not test whether a reviewer in a cloud session can push to the review-runs branch through its own git remote. The GitHub workflow pushes with its own token. A refusal would only show up as the one-line failure.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "A review that adds the pass label and then sends the pull request back after a failed branch update or a failed check still gets a GitHub pass record. That record is not removed, because the reviewer's record has a different verdict. This double count existed before this change.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr897-r1-reviewer-sent_back-183259",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 897,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
