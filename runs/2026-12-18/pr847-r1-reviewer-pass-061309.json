@@ -1,0 +1,29 @@
+{
+  "base_commit": "d39bba8ed935195c4db955519e7b28951a5024db",
+  "diff_loc": 85,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:13:09Z",
+  "files": [
+    ".github/workflows/speed-probe.yml",
+    "scripts/speed_probe.js",
+    "tests/test_speed_probe.py"
+  ],
+  "findings": [],
+  "id": "pr847-r1-reviewer-pass-061309",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 847,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
