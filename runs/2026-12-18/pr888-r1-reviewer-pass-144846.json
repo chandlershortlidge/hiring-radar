@@ -1,0 +1,28 @@
+{
+  "base_commit": "c3538f060cd21a0cf36ca3dea152f517d8074273",
+  "diff_loc": 53,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:48:46Z",
+  "files": [
+    "evals/synthetic_panel/models.py",
+    "tests/test_synthetic_panel.py"
+  ],
+  "findings": [],
+  "id": "pr888-r1-reviewer-pass-144846",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 888,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
