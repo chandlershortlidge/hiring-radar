@@ -1,0 +1,29 @@
+{
+  "base_commit": "e2c0588de8e9eb2b9438fc3ee5c04852c16a82c4",
+  "diff_loc": 357,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T15:30:41Z",
+  "files": [
+    "web/src/account.js",
+    "web/src/account.test.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [],
+  "id": "pr889-r3-reviewer-pass-153041",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 889,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
