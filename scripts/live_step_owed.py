@@ -55,7 +55,11 @@ DONE_HEADING = re.compile(
     r"^\s*(?:#{1,6}\s*)?\**\s*(done when\b|what should be true when this is done)",
     re.IGNORECASE,
 )
-SECTION_END = re.compile(r"^\s*(#{1,6}\s|>>>|\+\+\+|likely files:)", re.IGNORECASE)
+# Also a bold label ("**Out of scope:** ...", "**Status (17 Dec):**") and a rule ("---").
+SECTION_END = re.compile(
+    r"^\s*(#{1,6}\s|>>>|\+\+\+|likely files:|\*\*[^*\n]+:\s*\*\*|\*\*[^*\n]+\*\*:|(?:-\s*){3,}$|(?:\*\s*){3,}$|(?:_\s*){3,}$)",
+    re.IGNORECASE,
+)
 
 # An item that needs the live site, the server, or a result posted on a ticket.
 LIVE = [
@@ -78,8 +82,9 @@ OWED_STATUS = re.compile(
     re.IGNORECASE,
 )
 
-CHECKED = re.compile(r"^\s*[-*]\s*\[[xX]\]")
-BULLET = re.compile(r"^\s*(?:[-*]|\d+\.)\s*(?:\[[ xX]\]\s*)?")
+# A bullet is "- ", "* " or "1. " with a space after: "**bold" and "---" are not bullets.
+CHECKED = re.compile(r"^\s*[-*]\s+\[[xX]\]")
+BULLET = re.compile(r"^\s*(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s*)?")
 
 
 def plain(text):
@@ -99,8 +104,9 @@ def body_without_notes(text):
 def done_when_items(description):
     """The items of the ticket's "Done when" list, each as (text, ticked)."""
     lines = body_without_notes(plain(description)).splitlines()
-    items, inside = [], False
+    items, inside, after_blank = [], False, False
     for line in lines:
+        blank = not line.strip()
         head = DONE_HEADING.match(line)
         if head:
             inside = True
@@ -112,12 +118,15 @@ def done_when_items(description):
         if inside and SECTION_END.match(line):
             inside = False
             continue
-        if inside and line.strip():
+        if inside and not blank and items and after_blank and not BULLET.match(line):
+            inside = False  # a paragraph after the list is not part of it
+        if inside and not blank:
             if BULLET.match(line) or not items:
                 items.append((BULLET.sub("", line).strip(), bool(CHECKED.match(line))))
             else:  # a wrapped line belongs to the item above
                 text, ticked = items[-1]
                 items[-1] = (f"{text} {line.strip()}", ticked)
+        after_blank = blank
     return items
 
 

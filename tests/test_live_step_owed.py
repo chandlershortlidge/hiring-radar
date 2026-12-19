@@ -121,6 +121,15 @@ Check it on the live site with a dry run.
 >>>
 """,
     "none": "Just a problem, no list.",
+    # Review of #959: a bold-label paragraph after the list is not a list item.
+    "bold-after": "**Done when:**\n- [ ] The parser skips empty titles; a test covers it.\n\n"
+    "**Out of scope:** the repair of stored jobs on the live database is HIR-1100.",
+    # Review of #959: nor is text after a "---" rule.
+    "rule-after": "## Done when\n- [ ] A test covers it.\n\n---\n\n"
+    "Context: last week's dry run posted on HIR-468 showed 12 jobs.",
+    # A plain paragraph after the list, separated by a blank line.
+    "paragraph-after": "## Done when\n\n- [ ] A test covers it.\n\n"
+    "Background: the dry run on the live site last week found 12 jobs.",
 }
 
 
