@@ -41,6 +41,7 @@ import json
 import os
 import re
 import sys
+import textwrap
 import threading
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -73,10 +74,12 @@ GROUPS = (
     "data",
     "other",
 )
-# Skills named by fewer postings than this are counted, not listed one by one: the report
-# is posted as a comment and keeps its last 400 lines.
+# Skills named by fewer postings than this are not listed one per line but named together
+# at the end, every one of them, wrapped at RARE_LINE_CHARS (HIR-1186): the report is
+# posted as a comment that keeps its last 400 lines, so the end is the part that survives.
 MIN_POSTINGS_LISTED = 2
-MAX_RARE_NAMES = 60
+RARE_LINE_CHARS = 200
+CLUSTER_MAX_TOKENS = 16_000
 
 PROPOSE_SYSTEM = f"""You read one software engineering job posting and list the skills it asks for.
 
@@ -106,7 +109,9 @@ Do not merge different skills because they are related ("React" and "Next.js" st
 "AWS" and "AWS Lambda" stay apart). Give each merged skill the name engineers usually
 write, and one group: {", ".join(GROUPS)}.
 
-Every index appears in exactly one skill. Answer with JSON only, no other text:
+List only the skills that merge two or more indices; an index you leave out stays a skill
+of its own, under its own name and group. No index appears in more than one skill. Answer
+with JSON only, no other text:
 {{"skills": [{{"name": "PostgreSQL", "group": "data", "members": [3, 17, 40]}}, ...]}}"""
 
 
@@ -160,7 +165,10 @@ class Spend:
             self.calls += 1
 
 
-def call(client, spend: Spend, model: str, system: str, user: str, max_tokens: int) -> str:
+def call(
+    client, spend: Spend, model: str, system: str, user: str, max_tokens: int
+) -> tuple[str, bool]:
+    """The answer's text, and whether it was cut off at `max_tokens`."""
     response = client.messages.create(
         model=model,
         max_tokens=max_tokens,
@@ -168,7 +176,8 @@ def call(client, spend: Spend, model: str, system: str, user: str, max_tokens: i
         messages=[{"role": "user", "content": user}],
     )
     spend.add(model, response.usage)
-    return "".join(b.text for b in response.content if getattr(b, "type", None) == "text")
+    text = "".join(b.text for b in response.content if getattr(b, "type", None) == "text")
+    return text, getattr(response, "stop_reason", None) == "max_tokens"
 
 
 def parse_json(text: str) -> dict:
@@ -200,7 +209,9 @@ def label_all(client, postings: list[dict], spend: Spend) -> tuple[dict, list[st
         if not spend.may_call():
             return (p["job_id"], who), None, "skipped: spending cap reached"
         try:
-            text = call(client, spend, LABELLERS[who], PROPOSE_SYSTEM, posting_input(p), 4096)
+            text, cut = call(client, spend, LABELLERS[who], PROPOSE_SYSTEM, posting_input(p), 4096)
+            if cut:
+                return (p["job_id"], who), None, "answer cut off at the length limit"
             return (p["job_id"], who), proposals(text), None
         except Exception as e:  # one bad answer must not lose the other 119
             return (p["job_id"], who), None, f"{type(e).__name__}: {e}"[:200]
@@ -258,6 +269,30 @@ def tally(labels: dict, postings: list[dict]) -> list[dict]:
 def cluster_input(terms: list[dict]) -> str:
     return "\n".join(
         f"{i} | {t['name']} | {len(t['jobs'])} | {t['group']}" for i, t in enumerate(terms)
+    )
+
+
+# One complete merged skill in the answer: an object holding a "members" list, no nesting.
+_CLUSTER_OBJ = re.compile(r'\{[^{}]*"members"\s*:\s*\[[^\]]*\][^{}]*\}')
+
+
+def merge_answer(text: str, cut: bool) -> tuple[dict, str]:
+    """The merge call's answer and the note the report gives it.
+
+    An answer cut off at the length limit is not thrown away (HIR-1186): every merged
+    skill written out in full before the cut is kept, and the terms after it stay apart."""
+    if not cut:
+        return parse_json(text), "done"
+    kept = []
+    for m in _CLUSTER_OBJ.finditer(text):
+        try:
+            kept.append(json.loads(m.group(0)))
+        except json.JSONDecodeError:
+            continue
+    return (
+        {"skills": kept},
+        f"answer cut off at the length limit; the {len(kept)} merges written before the cut "
+        "kept, the rest merged by letters only",
     )
 
 
@@ -375,13 +410,10 @@ def report(
             )
     if rare:
         names = [r["name"] for r in sorted(rare, key=lambda r: r["name"].lower())]
-        lines += [
-            "",
-            f"-- named by one posting only ({len(rare)}"
-            + (f", first {MAX_RARE_NAMES} by name" if len(names) > MAX_RARE_NAMES else "")
-            + ") --",
-            ", ".join(names[:MAX_RARE_NAMES]),
-        ]
+        lines += ["", f"-- named by one posting only ({len(rare)}) --"]
+        lines += textwrap.wrap(
+            ", ".join(names), RARE_LINE_CHARS, break_long_words=False, break_on_hyphens=False
+        )
     return lines
 
 
@@ -422,10 +454,15 @@ def main(argv: list[str] | None = None, client=None) -> int:
     answer, note = None, "not run"
     if terms and spend.may_call():
         try:
-            answer = parse_json(
-                call(client, spend, CLUSTER_MODEL, CLUSTER_SYSTEM, cluster_input(terms), 16_000)
+            text, cut = call(
+                client,
+                spend,
+                CLUSTER_MODEL,
+                CLUSTER_SYSTEM,
+                cluster_input(terms),
+                CLUSTER_MAX_TOKENS,
             )
-            note = "done"
+            answer, note = merge_answer(text, cut)
         except Exception as e:
             note = f"failed ({type(e).__name__}), spellings merged by letters only"
     elif terms:

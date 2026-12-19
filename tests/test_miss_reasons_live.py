@@ -88,3 +88,32 @@ def test_no_database_counts_nothing(tmp_path, monkeypatch, capsys):
 
 def test_the_repair_workflow_accepts_it():
     assert repair_guard.check("miss_reasons_live.py") is None
+
+
+def _miss(url, detail):
+    from app import misses
+
+    return misses.Miss(
+        url, "2026-12-01T08:00:00Z", None, None, JOB_BOARD, OTHER, detail, False, "inbox", ""
+    )
+
+
+def test_an_indeed_alert_with_its_own_detail_is_not_counted_as_a_board_copy():
+    """HIR-1186: every Indeed alert's job is saved under an Indeed address, so the site
+    alone would count a job "closed or re-posted" on its company's board as a copy."""
+    board, rest = live.other_split(
+        [
+            _miss("https://de.indeed.com/viewjob?jk=1", "no company link found"),
+            _miss("https://de.indeed.com/viewjob?jk=2", ""),
+            _miss(
+                "https://www.get-in-it.de/jobs/3",
+                "posted on a job board or recruiter site (www.get-in-it.de)",
+            ),
+            _miss(
+                "https://de.indeed.com/viewjob?jk=4",
+                "closed or re-posted under a new id on board greenhouse:acme",
+            ),
+        ]
+    )
+    assert [m.url[-1] for m in board] == ["1", "2", "3"]
+    assert [m.url[-1] for m in rest] == ["4"]
