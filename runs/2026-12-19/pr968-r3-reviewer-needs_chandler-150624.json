@@ -1,0 +1,40 @@
+{
+  "base_commit": "ca0dac8c5505bcd5f0f0f63c0ff5522d6049dfd1",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-628",
+      "HIR-625"
+    ],
+    "used": []
+  },
+  "diff_loc": 384,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T15:06:24Z",
+  "files": [
+    "web/src/JobList.failed.test.jsx",
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMore.test.jsx",
+    "web/src/JobList.loadMoreRace.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr968-r3-reviewer-needs_chandler-150624",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 968,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
