@@ -1,0 +1,57 @@
+{
+  "base_commit": "a9d1a45f5ffde43b4c6255acac6f3978ba061e19",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 1173,
+  "duration_s": 470,
+  "effort": null,
+  "ended_at": "2026-12-19T11:39:41Z",
+  "files": [
+    ".github/workflows/bug-curator.yml",
+    "scripts/bug_curator.py",
+    "scripts/review_scoreboard.py",
+    "tests/test_bug_curator.py",
+    "tests/test_review_eval.py",
+    "tests/test_review_eval_gap.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Python tests red in CI: test_what_curate_writes_leaves_the_replay_tests_green runs git diff on real commits (scripts/bug_curator.py:353) that a depth-1 checkout lacks; stub the changed-files lookup and show it passes in a shallow clone. Third failed review, so needs-chandler.",
+      "file": "tests/test_bug_curator.py",
+      "line": 724,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr955-r3-reviewer-needs_chandler-113941",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "check_logs",
+    "bug_hunt",
+    "rules_gate_run"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 955,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-19T11:31:51Z",
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
