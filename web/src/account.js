@@ -261,8 +261,16 @@ export function useAccount() {
     await load();
   }, [forget, load]);
   // Every device's sign-in ends, this one's too (HIR-1031); here it is like Sign out.
+  // Refused because this browser's sign-in had already ended (HIR-1168): nothing was signed
+  // out anywhere. Ask again who is signed in (the page then clears the ended copy itself) and
+  // pass the refusal on, so the Account page says so instead of looking done.
   const signOutEverywhere = useCallback(async () => {
-    await accountApi.signOutEverywhere();
+    try {
+      await accountApi.signOutEverywhere();
+    } catch (err) {
+      if (err.status === 401) await load();
+      throw err;
+    }
     forget();
     await load();
   }, [forget, load]);

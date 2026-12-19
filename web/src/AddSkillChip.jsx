@@ -29,6 +29,11 @@ export function popShift(chipLeft, popWidth, screenWidth) {
 //
 // With "Required only" off the suggestions count jobs that list a skill as nice-to-have too,
 // so the heading says "list", as the related-skills panel does (HIR-1117).
+//
+// It closes as the query row's filter menus do (HIR-797, HIR-1069): on a click elsewhere, on
+// Escape, on the chip, and on its Done button. On a screen that cannot hover (a phone) a tap
+// outside lands on a clear layer under the popover that only closes it: the tap used to go
+// on to the job row behind, and open that job or archive it.
 export default function AddSkillChip({ selected, suggestions, taxonomy, aliases, onAdd, requirement = "required" }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -36,6 +41,7 @@ export default function AddSkillChip({ selected, suggestions, taxonomy, aliases,
   const box = useRef(null);
   const input = useRef(null);
   const pop = useRef(null);
+  const chip = useRef(null);
   const [shift, setShift] = useState(0);
 
   // The popover hangs from the chip's left edge. A chip in the middle of a phone-width row
@@ -70,6 +76,8 @@ export default function AddSkillChip({ selected, suggestions, taxonomy, aliases,
   useEffect(() => { setCursor(0); }, [q, suggestions]);
 
   const close = () => { setOpen(false); setQ(""); setCursor(0); };
+  const done = () => { close(); chip.current?.focus(); };
+  const shut = (e) => { e.preventDefault(); e.stopPropagation(); close(); };
   const pick = (id) => { onAdd(id); setQ(""); setCursor(0); input.current?.focus(); };
 
   const onKeyDown = (e) => {
@@ -81,10 +89,11 @@ export default function AddSkillChip({ selected, suggestions, taxonomy, aliases,
 
   return (
     <span className="add-skill" ref={box}>
-      <button type="button" className="chip-add" aria-expanded={open} aria-haspopup="listbox"
+      <button type="button" ref={chip} className="chip-add" aria-expanded={open} aria-haspopup="listbox"
         onClick={() => (open ? close() : setOpen(true))}>
         <Plus size={12} /> Add skill
       </button>
+      {open && <div className="skill-back" aria-hidden="true" onClick={shut} />}
       {open && (
         <div className="skill-pop" ref={pop} style={shift ? { left: `${shift}px` } : undefined}>
           <label htmlFor="add-skill-q" className="sr">Find a skill to add to the filter</label>
@@ -105,6 +114,9 @@ export default function AddSkillChip({ selected, suggestions, taxonomy, aliases,
             ))}
           </ul>
           {!rows.length && <div className="pop-empty">{q.trim() ? `No skill matches “${q.trim()}”.` : "Nothing left to suggest."}</div>}
+          <div className="skill-pop-foot">
+            <button type="button" className="btn qdone" onClick={done}>Done</button>
+          </div>
         </div>
       )}
     </span>
