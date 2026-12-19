@@ -24,7 +24,9 @@ replay is testing. When nothing matches, nothing is named and the hunter reviews
 it did before this existed.
 
 `--exclude` hides cases by id: the replay of a past change (`scripts/review_eval/run.py
---memory`) hides the change's own bugs, or the replay would be handed the answer.
+--memory`) hides the change's own bugs, or the replay would be handed the answer. The
+bundle also blanks those ids wherever they appear in what it hands over, a rule's text
+included (HIR-1237).
 
 Reads only the `bug-memory/` folder; writes nothing.
 """
@@ -196,7 +198,23 @@ def bundle(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEM
         parts.append(f"### {c['id']} ({c['why']})\n\n{c['path'].read_text()}")
     for p in found["sections"]:
         parts.append(f"### {_rel(p)}\n\n{p.read_text()}")
-    return "\n".join(parts)
+    return hide_ids("\n".join(parts), exclude)
+
+
+HIDDEN = "(hidden case)"
+
+
+def hide_ids(text: str, exclude: set[str]) -> str:
+    """`text` with every hidden case's id blanked, in any case (HIR-1237).
+
+    A rule names the cases it was written from, and the rule a replay tests is the one
+    written from the replayed change's own case: handed over raw, it would give the replay
+    its answer's ticket id. The rule's wording stays; only the id goes. `HIR-81` is not
+    blanked inside `HIR-814`.
+    """
+    for cid in sorted(exclude, key=len, reverse=True):
+        text = re.sub(rf"(?<![A-Za-z0-9]){re.escape(cid)}(?!\d)", HIDDEN, text, flags=re.I)
+    return text
 
 
 def render(found: dict) -> str:

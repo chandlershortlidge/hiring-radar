@@ -618,3 +618,91 @@ def test_the_reviewers_own_bug_memory_wins_over_the_comment():
         dict(REVIEWER_REPORT, bug_memory=own), PR, FILES, "2026-12-17T20:10:00Z", [HUNT_COMMENT]
     )
     assert rec["bug_memory"] == own
+
+
+# --- versions and the next round's marks (HIR-1158) ---------------------------------------
+
+ROUND_TWO = dict(
+    REVIEWER_REPORT,
+    round=2,
+    verdict="MERGED",
+    findings=[],
+    previous_findings=[
+        {"claim": "The count query never registers it.", "outcome": "accepted"},
+        {
+            "claim": "Add a test that a blank company name is stored as no company.",
+            "outcome": "Rejected",
+            "reason": "the form never sends a blank name",
+        },
+    ],
+)
+
+
+def test_a_reviewer_record_names_the_versions_it_read(tmp_path):
+    repo = tmp_path / "checkout"
+    (repo / ".claude" / "agents").mkdir(parents=True)
+    (repo / "bug-memory").mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    commits = {}
+    for field, path in (
+        ("prompt_version", ".claude/agents/reviewer.md"),
+        ("playbook_version", "bug-memory/INDEX.md"),
+    ):
+        (repo / path).write_text(field)
+        rr.git("add", path, cwd=repo)
+        rr.git("commit", "-q", "-m", field, cwd=repo)
+        commits[field] = rr.git("rev-parse", "--short=12", "HEAD", cwd=repo).stdout.strip()
+    (repo / "README.md").write_text("later")
+    rr.git("add", "README.md", cwd=repo)
+    rr.git("commit", "-q", "-m", "unrelated", cwd=repo)
+    versions = rr.checkout_versions(str(repo))
+    assert versions == commits
+    rec = rr.from_reviewer(REVIEWER_REPORT, PR, FILES, "2026-12-17T20:10:00Z", versions=versions)
+    assert rec["prompt_version"] == commits["prompt_version"]
+    assert rec["playbook_version"] == commits["playbook_version"]
+    own = rr.from_reviewer(
+        dict(REVIEWER_REPORT, prompt_version="feed"),
+        PR,
+        FILES,
+        "2026-12-17T20:10:00Z",
+        versions=versions,
+    )
+    assert own["prompt_version"] == "feed"  # what the reviewer says it read wins
+
+
+def test_versions_are_none_outside_a_checkout(tmp_path):
+    assert rr.checkout_versions(str(tmp_path)) == {"prompt_version": None, "playbook_version": None}
+
+
+def test_a_second_round_marks_the_first_rounds_findings():
+    rec = rr.from_reviewer(ROUND_TWO, PR, FILES, "2026-12-18T09:00:00Z")
+    assert [(m["round"], m["outcome"]) for m in rec["previous_findings"]] == [
+        (1, "accepted"),
+        (1, "rejected"),
+    ]
+    assert rec["previous_findings"][1]["reason"] == "the form never sends a blank name"
+    assert (
+        rr.from_reviewer(REVIEWER_REPORT, PR, FILES, "2026-12-17T20:10:00Z")["previous_findings"]
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    "marks,rnd",
+    [
+        ([{"claim": "x", "outcome": "accepted"}], 1),  # round 1 has nothing before it
+        ([{"claim": "x", "outcome": "maybe"}], 2),
+        ([{"claim": "x", "outcome": "rejected"}], 2),  # pushed back without a reason
+        ([{"outcome": "accepted"}], 2),
+    ],
+)
+def test_a_bad_mark_is_refused(marks, rnd):
+    with pytest.raises(rr.BadRecord):
+        rr.from_reviewer(
+            dict(ROUND_TWO, round=rnd, previous_findings=marks), PR, FILES, "2026-12-18T09:00:00Z"
+        )
+
+
+def test_the_reviewer_is_told_to_mark_the_rounds_before():
+    text = (ROOT / ".claude" / "agents" / "reviewer.md").read_text()
+    assert "previous_findings" in text and '"rejected"' in text and '"reason"' in text

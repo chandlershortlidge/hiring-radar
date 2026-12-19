@@ -73,11 +73,13 @@ function Option({ on, onPick, children, n }) {
 // `text` a quarter-second after the last key; a reset from outside empties the box.
 // Closing the menu removes the box, so whatever is still waiting is written then
 // (HIR-857): typing a word and pressing Escape at once used to drop it.
-function PostingText({ text = "", set }) {
+// `resets` counts "Reset to my profile" clicks (HIR-1163): a reset that leaves `text` as
+// it was ("" before and after) did not empty the box, and the waiting word was written.
+function PostingText({ text = "", set, resets = 0 }) {
   const [draft, setDraft] = useState(text);
   const latest = useRef({});
   latest.current = { draft, text: text || "", set };
-  useEffect(() => { setDraft(text || ""); }, [text]);
+  useEffect(() => { setDraft(text || ""); }, [text, resets]);
   useEffect(() => {
     const t = setTimeout(() => { if (draft !== (text || "")) set({ text: draft }); }, 250);
     return () => clearTimeout(t);
@@ -99,7 +101,8 @@ function PostingText({ text = "", set }) {
 export default function QueryFilters({ filters, set, defaults, windows, profile, counts }) {
   const mine = profileFilters(profile, defaults);
   const opt = counts?.options || {};
-  const reset = () => set(mine);
+  const [resets, setResets] = useState(0);
+  const reset = () => { setResets((n) => n + 1); set(mine); };
   const footer = (
     <span className="qmenu-note">
       <span className="dim">Not saved to your profile</span>
@@ -156,7 +159,7 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
               <Option key={k} on={filters.window === k} n={opt.window?.[k]} onPick={() => set({ window: k })}>{v}</Option>
             ))}
           </fieldset>
-          <PostingText text={filters.text} set={set} />
+          <PostingText text={filters.text} set={set} resets={resets} />
         </div>
       </Menu>
     </div>

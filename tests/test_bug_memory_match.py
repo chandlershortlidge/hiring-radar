@@ -116,3 +116,26 @@ def test_the_command_prints_what_to_open(capsys):
     out = capsys.readouterr().out
     assert out.startswith("Read: bug-memory/INDEX.md\n")
     assert "Open: bug-memory/cases/2026-12-10-hir-786-sql-function-registered-on-one-path.md" in out
+
+
+def test_a_rule_written_from_a_hidden_case_keeps_its_signal_but_not_the_id(tmp_path):
+    """HIR-1237: the replay hides the change's own case, and the rule written from that
+    case still reaches it, but without the case's id (any case) in its text."""
+    mem = tmp_path / "bug-memory"
+    (mem / "cases").mkdir(parents=True)
+    (mem / "playbook" / "by-category").mkdir(parents=True)
+    (mem / "INDEX.md").write_text("| Case |\n| HIR-1 |\n| HIR-12 |\n")
+    for cid in ("HIR-1", "HIR-12"):
+        (mem / "cases" / f"2026-12-01-{cid.lower()}-x.md").write_text(
+            f"---\nid: {cid}\narea: search\ncategory: slow\nfiles: [app/queries.py]\n---\n# {cid}\n"
+        )
+    (mem / "playbook" / "by-category" / "slow.md").write_text(
+        "---\ncategory: slow\ncases: [HIR-1, HIR-12]\nareas: [search]\nfiles: [app/queries.py]\n"
+        "---\n## Signals\n- HIR-1: a loop runs a query per row (see hir-1-x.md)\n"
+        "- HIR-12: the cache is never read\n"
+    )
+    text = bm.bundle(["app/queries.py"], {"HIR-1"}, memory=mem)
+    assert "a loop runs a query per row" in text
+    assert "HIR-1:" not in text and "hir-1-" not in text and "| HIR-1 |" not in text
+    assert "HIR-12: the cache is never read" in text
+    assert bm.bundle(["app/queries.py"], memory=mem).count("HIR-1:") == 1

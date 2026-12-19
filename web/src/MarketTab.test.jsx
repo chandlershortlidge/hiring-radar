@@ -48,6 +48,14 @@ describe("the skills line above the job list", () => {
     expect(html).not.toContain("Explore");
   });
 
+  // HIR-1163: the wider touch gap is for chips with a ✕ only.
+  it("marks the line as holding removable chips only when skills are selected", () => {
+    const plain = renderToStaticMarkup(<FitLine place="Berlin" profile={profile} data={data} requirement="required" selected={[]} names={{}} onRemove={none} />);
+    expect(plain).toContain('class="fit-line"');
+    const chips = renderToStaticMarkup(<FitLine place="Berlin" profile={profile} data={data} requirement="required" selected={["s1"]} names={{ s1: "LLMs" }} onRemove={none} />);
+    expect(chips).toContain('class="fit-line has-x"');
+  });
+
   it("names no gap when the profile has them all", () => {
     expect(line({ profile: { skills: ["s1", "s2"] }, data: { total: 10, skills: ROWS.slice(0, 2) } }))
       .toBe("You have 2 of Berlin's top 2 skills");

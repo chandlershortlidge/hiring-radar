@@ -268,3 +268,50 @@ def test_a_change_merged_early_on_the_oldest_monday_is_counted(tmp_path, monkeyp
     out = capsys.readouterr().out
     assert "| 12 Oct 2026 | 2 |" in out
     assert "2 merged changes since 2026-10-12" in out
+
+
+# --- marks from earlier rounds (HIR-1158) -------------------------------------------------
+
+
+def test_a_second_rounds_marks_give_the_first_rounds_findings_a_share():
+    """HIR-1158: records are never edited, so round 2 marks round 1's findings."""
+    first = {
+        "pr": 7,
+        "round": 1,
+        "role": "reviewer",
+        "verdict": "sent_back",
+        "source": "reviewer",
+        "prompt_version": "v1",
+        "playbook_version": "m1",
+        "findings": [{"claim": "Fix `a`."}, {"claim": "Fix b."}, {"claim": "Fix c."}],
+    }
+    second = first | {
+        "round": 2,
+        "verdict": "pass",
+        "prompt_version": "v2",
+        "findings": [],
+        "previous_findings": [
+            {"round": 1, "claim": "fix a.", "outcome": "accepted"},
+            {"round": 1, "claim": "Fix b.", "outcome": "rejected", "reason": "not needed"},
+        ],
+    }
+    text = sb.findings_section([first, second])
+    assert "2 review records, 3 findings." in text
+    # judged under the version that made the finding, not the one that marked it
+    assert "| v1 | m1 | 3 | 2 | 1 | 50% |" in text
+    assert "| v2 | m1 | 0 | 0 | 0 |" in text
+
+
+def test_a_mark_whose_finding_has_no_record_still_counts():
+    second = {
+        "pr": 8,
+        "round": 2,
+        "role": "reviewer",
+        "verdict": "pass",
+        "source": "reviewer",
+        "prompt_version": "v2",
+        "findings": [],
+        "previous_findings": [{"round": 1, "claim": "Fix a.", "outcome": "fixed"}],
+    }
+    text = sb.findings_section([second])
+    assert "| not recorded | not recorded | 1 | 1 | 1 | 100% |" in text
