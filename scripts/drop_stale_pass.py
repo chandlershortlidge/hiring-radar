@@ -15,8 +15,8 @@ stays only when the push is a branch update from main and nothing else:
 - its tree is exactly what a clean, automatic merge of those two parents gives
   (`git merge-tree --write-tree`), so no hand edit rode along.
 
-That is what the reviewer's `update-branch` and the merger's own branch update make (60 of
-60 such commits on main matched on 17 Dec 2026). Anything else drops the label, whoever
+That is what the merger's branch update makes (60 of 60 such commits on main matched on
+17 Dec 2026; the reviewer made some of them then, and no longer updates branches, HIR-1100). Anything else drops the label, whoever
 pushed it: a new commit, several commits in one push, a rewritten or force-pushed branch,
 a merge with a hand-resolved conflict, or a push the script cannot read. Losing a pass by
 mistake costs one more review; keeping one by mistake is the bug this fixes.
