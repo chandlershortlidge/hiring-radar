@@ -1,0 +1,61 @@
+{
+  "base_commit": "4c1caa3498e2843b16d8d8eef278cb4d5f4f8ab7",
+  "bug_memory": {
+    "loaded": [
+      "HIR-485",
+      "HIR-484",
+      "HIR-783"
+    ],
+    "used": []
+  },
+  "diff_loc": 1051,
+  "duration_s": 142,
+  "effort": null,
+  "ended_at": "2026-12-19T13:05:13Z",
+  "files": [
+    "app/mcp_server.py",
+    "app/mcp_usage.py",
+    "testbench/README.md",
+    "testbench/assistant.py",
+    "tests/test_mcp_server.py",
+    "web/e2e/bench/assistant.spec.js",
+    "web/e2e/bench/assistantTruth.js",
+    "web/e2e/bench/jobPage.js",
+    "web/e2e/bench/known-jobs.spec.js",
+    "web/src/benchAssistant.test.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Review passed; the merger's needs-chandler label is left over from an earlier commit whose test text spelled out a jobs-table delete. The current diff has no path stop. The PR merges once a person removes that label.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr960-r1-reviewer-needs_chandler-130513",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "merger_path_stops_rerun",
+    "related_ticket_HIR-933"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 960,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T13:02:51Z",
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
