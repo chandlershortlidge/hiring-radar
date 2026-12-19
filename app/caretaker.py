@@ -748,6 +748,7 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
     only let a fix filed the week before hide this week's failed search, and are never
     listed themselves."""
     latest: dict[str, dict] = {}
+    held: dict[str, dict] = {}  # failed searches a filed fix keeps out of "needs you"
     for r in rows:
         before = latest.get(r["subject"])
         if (
@@ -755,10 +756,15 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
             and before is not None
             and before["action"] in ("switch", "pause")
         ):
+            held[r["subject"]] = r
             continue
         if r["action"] != "none" or before is None:
             latest[r["subject"]] = r
+            held.pop(r["subject"], None)
     latest = {k: r for k, r in latest.items() if r["day"] >= start}
+    # HIR-1188: a failed search held back by a fix filed before this week is still listed,
+    # outside "needs you", so a week with failed searches never reads as all clear.
+    held_over = [r for k, r in held.items() if r["day"] >= start and k not in latest]
     # Acting (HIR-261): a failed collection is re-run on the spot; an edit of the list of
     # job sources is filed as a ticket and made by the pull request that follows.
     fixed_title, paused_title = (
@@ -774,7 +780,7 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
         + ("" if acting else " (report-only: nothing was changed)"),
         "",
     ]
-    if not (broke or fixed or paused):
+    if not (broke or fixed or paused or held_over):
         return "\n".join(lines + ["Every source worked all week."])
     for title, group in (
         (fixed_title, fixed),
@@ -783,6 +789,12 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
     ):
         if group:
             lines += [f"## {title}", ""] + [f"- {r['day']}: {r['detail']}" for r in group] + [""]
+    if held_over:
+        lines += ["## Searches that failed (nothing to do: a fix was filed earlier)", ""] + [
+            f"- {r['day']}: the search for {r['subject']}'s new board failed; the fix or "
+            "pause filed for it before this week still stands."
+            for r in held_over
+        ]
     return "\n".join(lines).rstrip() + "\n"
 
 

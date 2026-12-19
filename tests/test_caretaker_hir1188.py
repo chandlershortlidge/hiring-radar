@@ -52,3 +52,35 @@ def test_a_short_board_found_by_the_search_is_not_taken_as_the_companys():
     postings = [posting(company="")]
     move = ct.find_moved_board(feed, search, ct.Budget(), set(), set(), lambda s, t: postings)
     assert move is None
+
+
+def _row(subject, finding, action, day):
+    return ct.as_row(ct.Finding(subject, finding, action, f"{finding}."), day, "act", True)
+
+
+def test_a_week_of_failed_searches_is_never_the_all_clear():
+    """A pause filed the week before, then the search failing every day of this week: the
+    summary lists the failures (not under "needs you") and never says all clear."""
+    rows = [_row("lever:pipedrive", "board_dead", "pause", "2026-11-08")] + [
+        _row("lever:pipedrive", "search_failed", "report", f"2026-11-{d:02d}") for d in range(9, 16)
+    ]
+    text = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=True)
+    assert "Every source worked all week." not in text
+    assert "needs you" not in text
+    assert "2026-11-15: the search for lever:pipedrive's new board failed" in text
+    assert "board_dead." not in text  # last week's pause is context, not listed
+
+
+def test_one_failed_search_on_monday_is_enough_to_drop_the_all_clear():
+    rows = [
+        _row("lever:pipedrive", "board_moved", "switch", "2026-11-08"),
+        _row("lever:pipedrive", "search_failed", "report", "2026-11-09"),
+    ]
+    text = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=True)
+    assert "Every source worked all week." not in text
+
+
+def test_a_quiet_week_is_still_all_clear():
+    rows = [_row("lever:pipedrive", "board_dead", "pause", "2026-11-08")]
+    text = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=True)
+    assert text.endswith("Every source worked all week.")
