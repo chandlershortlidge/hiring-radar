@@ -32,8 +32,11 @@ this machine.
    `replace` of that one line; never the whole description).
 4. When every item is met: remove the label (`removeLabels: ["live-step-owed"]`) and set
    the ticket to Done, with one comment naming where each item's proof is. If an item
-   cannot be met (the workflow refused, or it waits for Chandler or for a later date),
-   leave the label and the state, say why on the ticket in one plain sentence, and stop:
-   the lead agent lists it every round until it is met.
+   cannot be met yet (the workflow refused, or it waits for Chandler, a date, a deploy
+   or a dry run you started), leave the label and the state, post one comment starting
+   `**Live step waits:**` that says in one plain sentence what it waits for (for
+   Chandler: the question, and add the label `attended`), and stop. The lead agent then
+   only lists it, and returns it to Todo once that has happened; without that comment it
+   would send a new worker every round.
 
 Reply as in step 6, with the ticket's link instead of a pull request's.

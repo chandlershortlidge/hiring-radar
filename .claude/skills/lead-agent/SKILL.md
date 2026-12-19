@@ -430,19 +430,31 @@ Progress with the label `live-step-owed` and a comment headed **Live step owed**
 names the items (`.github/workflows/live-step-owed.yml`). Every round, list every open
 ticket with that label: `list_issues` with `label: "live-step-owed"`, any state but Done
 or Canceled. Each goes on the log's "Owed" line (step 7), and is handled before any other
-waiting ticket below, by what the comment names:
+waiting ticket below. Take the first case that fits:
 
+- **A worker on it now, or an open pull request** → leave it; it is still listed.
+- **Its worker left it waiting**: a comment starting `**Live step waits:**` is newer than
+  the last comment ending "returned to Todo for it" (`/work-issue`'s `live-step.md`, step
+  4) → never return it to Todo for that alone; list it on the "Owed" line with what it
+  waits for, and by the wait:
+  - for Chandler → add `attended` if missing and put its question under "Needs you", as
+    for any question to him (the "An answer from Chandler" bullet below); once an
+    **Answered** comment newer than the wait is on it (step 2a), the comment below and
+    Todo;
+  - for a date or a deploy → once the date has come, or the deploy carrying it has
+    finished (as "A check after a deploy" below), comment "Lead agent: what it waited
+    for has happened; returned to Todo for it" and set it to Todo; until then nothing;
+  - for a dry run → once that dry run's comment is on the ticket, the same comment and
+    Todo; until then nothing.
 - **A repair or a read-only report script on main** (the ticket or its pull request
   names a file in `scripts/`) and no comment starting
   `**Repair run (dry run): \`scripts/<that script>\`**` on the ticket since the merge →
   start its dry run now, exactly as the first bullet below. Its comment is the report,
   for a script that only reads.
-- **That dry run's comment is on the ticket**, or the owed item is anything else (a
-  check on the live site, a comment or report to post, a replay) → comment "Lead agent:
-  live step owed; returned to Todo for it" and set it to Todo. Step 4 picks it like any
-  other ticket; its worker does the owed step, not new code (`/work-issue`, "A ticket
-  whose live step is owed").
-- It has a worker on it now or an open pull request → leave it; it is still listed.
+- **Otherwise** (the dry run's comment is on the ticket, or the owed item is a check on
+  the live site, a comment or report to post, a replay) → comment "Lead agent: live
+  step owed; returned to Todo for it" and set it to Todo. Step 4 picks it like any other
+  ticket; its worker does the owed step, not new code (`/work-issue`, `live-step.md`).
 
 A `live-step-owed` ticket that is Done again without its label removed is not yours to
 reopen: list it under "Needs you" as "HIR-n was closed with its live step still owed".

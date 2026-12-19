@@ -366,3 +366,16 @@ def test_the_agents_who_act_on_the_label_are_told_of_it():
     step = (ROOT / ".claude/skills/work-issue/live-step.md").read_text()
     assert f'removeLabels: ["{lso.LABEL}"]' in step
     assert "**Live step owed**" in step and lso.comment(["x"], 1).startswith("**Live step owed.**")
+
+
+def test_a_ticket_its_worker_left_waiting_is_not_sent_a_worker_every_round():
+    """Review of #959: a live-step worker that stops on a wait leaves a marked comment,
+    and the lead agent only lists such a ticket until the wait is over."""
+    lead = " ".join((ROOT / ".claude/skills/lead-agent/SKILL.md").read_text().split())
+    block = lead[lead.index("**First, the merged tickets whose live step is owed**") :]
+    block = block[: block.index("Then, for every other ticket")]
+    assert "**Its worker left it waiting**: a comment starting `**Live step waits:**`" in block
+    assert "never return it to Todo for that alone" in block
+    assert block.index("**Its worker left it waiting**") < block.index("**Otherwise**")
+    step = " ".join((ROOT / ".claude/skills/work-issue/live-step.md").read_text().split())
+    assert "post one comment starting `**Live step waits:**`" in step
