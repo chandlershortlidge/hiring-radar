@@ -151,6 +151,10 @@ _PLAIN_ENDING = re.compile(
 )
 
 
+# A board name shorter than this (squashed) never proves on its own whose board it is.
+MIN_TOKEN_PROOF = 4
+
+
 def _names(want: str, name: str | None) -> bool:
     """`name` names the company `want` (both squashed): equal, or one is the other plus a
     plain ending. Never 'appears somewhere inside', which matched other companies."""
@@ -173,6 +177,10 @@ def same_company(company: str, token: str, employers: list[str | None]) -> bool:
     named = [e for e in employers if _squash(e)]
     if named:
         return any(_names(want, e) for e in named)
+    # HIR-1188: a board name this short ("web", "x") is too common a word to prove it is
+    # ours — "web" plus the ending "ai" read as webAI's. It needs its jobs to name us.
+    if len(_squash(token)) < MIN_TOKEN_PROOF:
+        return False
     return _names(want, token)
 
 

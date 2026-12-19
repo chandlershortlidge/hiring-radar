@@ -4,7 +4,7 @@ searches and board fetches are fakes."""
 from app import caretaker as ct
 from app import poll
 from app.caretaker import FeedRun
-from tests.test_caretaker import DAY
+from tests.test_caretaker import DAY, posting
 
 
 def _never_searched():
@@ -34,3 +34,21 @@ def test_a_storing_crash_whose_message_says_404_is_still_not_a_gone_board():
     run = FeedRun("lever:pipedrive", "board", ok=False, seen=1, error=error, day=DAY)
     found = ct.judge_board(feed, run, [], 5, "2026-11-11T08:00:00Z", _never_searched)
     assert [f.finding for f in found] == ["store_failed"]
+
+
+def test_a_board_name_under_four_letters_is_not_proof_on_its_own():
+    assert not ct.same_company("webAI", "web", [])
+    assert not ct.same_company("OKX", "okx", [])  # even an exact match needs its jobs
+    assert ct.same_company("OKX", "okx", ["OKX"])  # the jobs naming the company is the proof
+    assert not ct.same_company("webAI", "web", ["Web Studio"])
+    assert ct.same_company("Doctolib", "doctolib", [])  # four letters or more: as before
+
+
+def test_a_short_board_found_by_the_search_is_not_taken_as_the_companys():
+    """The search turns up a "web" board with jobs we would keep and no employer named on
+    them: webAI's board is not moved there."""
+    feed = {"type": "greenhouse", "token": "webai", "company": "webAI"}
+    search = lambda q: ["https://jobs.lever.co/web/0b8f6f8e-3a1c-4d5e-9f00-1a2b3c4d5e6f"]  # noqa: E731
+    postings = [posting(company="")]
+    move = ct.find_moved_board(feed, search, ct.Budget(), set(), set(), lambda s, t: postings)
+    assert move is None
