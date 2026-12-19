@@ -1,0 +1,58 @@
+{
+  "base_commit": "a9d1a45f5ffde43b4c6255acac6f3978ba061e19",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 1173,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:39:30Z",
+  "files": [
+    ".github/workflows/bug-curator.yml",
+    "scripts/bug_curator.py",
+    "scripts/review_scoreboard.py",
+    "tests/test_bug_curator.py",
+    "tests/test_review_eval.py",
+    "tests/test_review_eval_gap.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "A new automatic job runs every two hours, and whenever a bug note lands on main. For each new confirmed bug note it opens one draft pull request with the proposed checker rule for that kind of bug. It also adds the bug's change to the reviewers' practice set, so the rule can be tested. It opens at most five a run and never more than one open per rule. It rebuilds its own drafts when they collide with main.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Two tests that pinned the practice set at exactly its 15 December size now check that the original set is still there, allowing it to grow. Six other practice-set tests now count only the original set. The block for the two replaced tests is now in the description. The ticket explains both: it asks for new bugs to be added to the practice set.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr955-r3-reviewer-sent_back-113930",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 955,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
