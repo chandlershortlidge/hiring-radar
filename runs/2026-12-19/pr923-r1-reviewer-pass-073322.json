@@ -1,0 +1,40 @@
+{
+  "base_commit": "2f9eb7b3f29d828b64db0279eb8c51d2e6d6dfd0",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 444,
+  "duration_s": 444,
+  "effort": null,
+  "ended_at": "2026-12-19T07:33:22Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    "scripts/token_report.py",
+    "tests/test_token_report.py"
+  ],
+  "findings": [],
+  "id": "pr923-r1-reviewer-pass-073322",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "parent_ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 923,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T07:25:58Z",
+  "tokens": null,
+  "verdict": "pass"
+}
