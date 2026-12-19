@@ -31,7 +31,9 @@ CI runs it on every pull request as the check "Test bench (known jobs)".
    (`deploy/Caddyfile`, with only the address, the port and the password changed).
 4. **The browser.** `web/e2e/bench/known-jobs.spec.js` opens every job's page and the job
    lists it belongs in and compares what a visitor reads with the written-down answer.
-   `safety.spec.js` runs the safety probes.
+   `safety.spec.js` runs the safety probes. `add-skill-phone.spec.js` checks, in Chrome's
+   phone mode at 320px and 390px, that the "Add skill" box stays on screen as skills are
+   added (HIR-1160).
 
 ## A case
 
