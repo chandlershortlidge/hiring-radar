@@ -1,0 +1,88 @@
+{
+  "base_commit": "ca0dac8c5505bcd5f0f0f63c0ff5522d6049dfd1",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-628",
+      "HIR-625"
+    ],
+    "used": []
+  },
+  "diff_loc": 238,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T14:54:58Z",
+  "files": [
+    "web/src/JobList.failed.test.jsx",
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMore.test.jsx"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: open Saved while the server is failing (the alert shows). The server comes back, and the saved list changes: a save in another tab, the account sync after sign-in, or an archive. Any of these fires the reload in `useStoredIds`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: the view asks again for the ids that failed and gets them, so all rows are listed. But `pinFailed` is never cleared on success, so \"Couldn't load your saved jobs. Try again\" stays above the jobs. The foot's \"Showing all N saved\" stays hidden too.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: once every kept id has its answer, the alert goes and the count comes back.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `web/src/JobList.jsx`, the pin effect (around lines 270-286). `answer()` fills `pinJobs`, but only `retryPin` and opening the view reset `pinFailed`.",
+      "file": "web/src/JobList.jsx",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: a scratch vitest built on the `JobList.failed.test.jsx` stand-in server. Saved `[7, 8]`, open Saved while down, set `down = false`, then write `[7, 8, 9]` to the saved key and dispatch a `storage` event. Result: 3 rows, alert still \"Couldn't load your saved jobs. Try again\", foot empty.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: clear the failure when a later request for the view succeeds (for example `setPinFailed(false)` in `answer` when the round still matches), or derive it from ids that are still unanswered. Add a test: a failed Saved view whose list changes after the server recovers shows the jobs, no alert, and \"Showing all 3 saved\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr968-r1-reviewer-sent_back-145458",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 968,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
