@@ -1,0 +1,74 @@
+{
+  "base_commit": "2aadb6168eb88c8e5136f0d87a4179f1462e3023",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-628"
+    ],
+    "used": []
+  },
+  "diff_loc": 183,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:13:35Z",
+  "files": [
+    "web/src/cvProfile.js",
+    "web/src/cvProfile.test.js",
+    "web/src/cvSkills.js",
+    "web/src/cvSkills.test.js",
+    "web/src/cvText.js",
+    "web/src/cvText.test.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "between \"currently pursuing a\" and \"Master's\" (expect degree level \"\"),",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "between \"after finishing my\" and \"Master's\" after \"Available from\" (expect \"\"),",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "between \"Computer\" and \"Science\" (expect field \"Computer Science\"),",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "after \"Data Scientist /\" (expect role \"Data scientist\").",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr920-r1-reviewer-sent_back-071335",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 920,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
