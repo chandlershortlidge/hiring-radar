@@ -1,0 +1,43 @@
+{
+  "base_commit": "f68e3bb4f8ea897d7798b3a03474105a0d649aab",
+  "bug_memory": {
+    "loaded": [
+      "HIR-717",
+      "HIR-625",
+      "HIR-393"
+    ],
+    "used": []
+  },
+  "diff_loc": 342,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:18:24Z",
+  "files": [
+    "tests/test_account_data.py",
+    "web/src/Account.jsx",
+    "web/src/Account.page.test.jsx",
+    "web/src/App.jsx",
+    "web/src/ProfileDrawer.jsx",
+    "web/src/ProfileDrawer.test.jsx",
+    "web/src/account.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [],
+  "id": "pr954-r3-reviewer-needs_chandler-111824",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 954,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
