@@ -198,10 +198,13 @@ def traced(monkeypatch):
 
     class Tree:
         def __init__(self, kw):
-            self.kw, self.outputs = kw, {}
+            self.kw, self.outputs, self.error = kw, {}, None
 
         def add_outputs(self, outputs):
             self.outputs.update(outputs)
+
+        def end(self, error=None, **_):
+            self.error = error
 
     @contextlib.contextmanager
     def fake_trace(what, **kw):
@@ -351,6 +354,39 @@ def test_a_rate_limit_refusal_is_traced_unless_it_is_ours(traced, monkeypatch):
     ]
     assert hit((langsmith_live.AGENT_HEADER.encode(), b"inbox scan")) == 429
     assert len(traced) == 1  # ours: refused all the same, but not traced
+
+
+def test_a_failed_call_is_an_error_in_langsmith_and_a_good_one_is_not(server, traced):
+    """HIR-1191: the trace opens after the call, so the failure has to be put on it by hand;
+    its kind and outcome only, never the message."""
+    call(server, "get_job", job_id=1)
+    with pytest.raises(ToolError):
+        call(server, "search_jobs", skills=["zzsecretskillzz"])
+    langsmith_live.mcp_refused("address", "claude")
+    good, bad, refused = traced
+    assert good.error is None
+    assert bad.error.startswith("ToolError: validation_error")
+    assert "zzsecretskillzz" not in bad.error
+    assert refused.error == "failed: rate_limited"
+
+
+def test_a_failed_call_reaches_the_real_langsmith_as_an_error(server, monkeypatch):
+    """The real langsmith package, with only its network calls stubbed: what the run says
+    when it is sent is what LangSmith's error filter sees (HIR-1191)."""
+    from langsmith import run_trees
+
+    sent = []
+    monkeypatch.setenv("LANGSMITH_API_KEY", "test-key")
+    monkeypatch.setattr(langsmith_live, "_draw", lambda: 0.0)
+    monkeypatch.setattr(run_trees.RunTree, "post", lambda self, *a, **kw: None)
+    monkeypatch.setattr(
+        run_trees.RunTree, "patch", lambda self, *a, **kw: sent.append((self.name, self.error))
+    )
+    call(server, "get_job", job_id=1)
+    with pytest.raises(ToolError):
+        call(server, "search_jobs", skills=["zzsecretskillzz"])
+    assert [name for name, _ in sent] == ["mcp get_job", "mcp search_jobs"]
+    assert sent[0][1] is None and sent[1][1].startswith("ToolError: validation_error")
 
 
 def test_mcp_traces_stop_at_4000_this_month_and_extraction_runs_still_go(traced, monkeypatch):
