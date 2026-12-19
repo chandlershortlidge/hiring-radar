@@ -1,0 +1,75 @@
+{
+  "base_commit": "7c7f4609dd9db184f27233ae0a126aa829afd596",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 254,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T10:03:34Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py",
+    "tests/test_fix_employer_names.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: company `E-Solutions, Inc.`, text `Client: To Be Discussed Later` followed by an ordinary job text. The same happens for `Business Needs Inc`, `Tech Junction Ltd` and `Selby Jennings`, and with the label and value on separate lines.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: main stores \"E-Solutions, Inc.\"; this branch stores **\"To Be Discussed Later\"**.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: \"via E-Solutions\", as the same words give \"via Robotics Technologies\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `employer_of` in `app/employer.py` handles `REPOSTERS` before it looks at `_CLIENT_CUES`. For a reposter, `employer_in_text` reads \"To Be Discussed Later\" as a name through its `client:` cue. The new client wording is never reached. Recruiters already on the list (`Jobot`) and \"Confidential\" postings give the same wrong name on main too; this change adds the new recruiters to them.",
+      "file": "app/employer.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: \"To Be Discussed Later\" must never be returned as an employer by `employer_in_text`. Add tests for one new recruiter (want \"via E-Solutions\"), and for \"Confidential\" (want \"Unnamed client\"), with the value on the same line and on the next.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr945-r1-reviewer-sent_back-100334",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 945,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
