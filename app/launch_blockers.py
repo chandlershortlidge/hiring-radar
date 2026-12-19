@@ -17,8 +17,10 @@ which bugs get the label; the agent that files them adds it), or call a model.
 Invariants:
   - The count line is the same sentence the lead agent's log carries
     (scripts/lead_pick.py `launch_blockers`): "Launch blockers: N open (N in progress,
-    N waiting for you)". "In progress" is a ticket In Progress or In Review; "waiting for
-    you" is one labelled `attended`. tests/test_launch_blockers.py fails if they drift.
+    N waiting for you)". "Waiting for you" is a ticket labelled `attended`; "in progress"
+    is one In Progress or In Review and not waiting for you, so no ticket is in both
+    (HIR-981). A ticket closed as a duplicate is not open. tests/test_launch_blockers.py
+    fails if they drift.
   - If Linear cannot be read, or there is no key, the section says so in one line instead
     of raising: the rest of the Monday post must still go out.
 """
@@ -28,6 +30,7 @@ LABEL = "launch-blocker"
 HEADING = "# Launch blockers"
 UNDER_WAY = ("In Progress", "In Review")
 ATTENDED = "attended"
+CLOSED = ("Done", "Canceled", "Cancelled", "Duplicate")  # as scripts/lead_pick.py
 
 
 # --- pure --------------------------------------------------------------------------------
@@ -38,7 +41,7 @@ def _waiting(issue: dict) -> bool:
 
 
 def line(issues: list[dict]) -> str:
-    under_way = sum(1 for i in issues if i.get("state") in UNDER_WAY)
+    under_way = sum(1 for i in issues if i.get("state") in UNDER_WAY and not _waiting(i))
     waiting = sum(1 for i in issues if _waiting(i))
     return (
         f"Launch blockers: {len(issues)} open ({under_way} in progress, {waiting} waiting for you)"
@@ -73,7 +76,7 @@ def fetch(key: str, team_id: str, post_json) -> list[dict]:
     payload, headers) is injected so tests never reach Linear."""
     q = """query($team: ID!, $label: String!) { issues(first: 250, filter: {
              team: {id: {eq: $team}}, labels: {some: {name: {eqIgnoreCase: $label}}},
-             state: {type: {nin: ["completed", "canceled"]}}})
+             state: {type: {nin: ["completed", "canceled", "duplicate"]}}})
              { nodes { identifier title url state { name } labels { nodes { name } } } } }"""
     r = post_json(
         LINEAR_URL,
@@ -82,6 +85,9 @@ def fetch(key: str, team_id: str, post_json) -> list[dict]:
     )
     if r.get("errors") or "data" not in r:
         raise RuntimeError(f"Linear: {str(r.get('errors') or r)[:200]}")
+    nodes = [
+        n for n in r["data"]["issues"]["nodes"] if (n.get("state") or {}).get("name") not in CLOSED
+    ]
     return [
         {
             "id": n["identifier"],
@@ -90,7 +96,7 @@ def fetch(key: str, team_id: str, post_json) -> list[dict]:
             "state": (n.get("state") or {}).get("name"),
             "labels": [x["name"] for x in (n.get("labels") or {}).get("nodes", [])],
         }
-        for n in r["data"]["issues"]["nodes"]
+        for n in nodes
     ]
 
 
