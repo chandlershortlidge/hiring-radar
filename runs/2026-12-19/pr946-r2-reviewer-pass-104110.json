@@ -1,0 +1,42 @@
+{
+  "base_commit": "4477c11015da75052b0c27655a1267b80895a331",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 580,
+  "duration_s": 450,
+  "effort": null,
+  "ended_at": "2026-12-19T10:41:10Z",
+  "files": [
+    "scripts/merge_pairs_hir1215.py",
+    "tests/test_merge_pairs_hir1215_script.py"
+  ],
+  "findings": [],
+  "id": "pr946-r2-reviewer-pass-104110",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "pr_comments",
+    "local_test_run"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 946,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-19T10:33:40Z",
+  "tokens": null,
+  "verdict": "pass"
+}
