@@ -1,0 +1,96 @@
+{
+  "base_commit": "5e6ecee562777c2797e346a290c35a02a9efa11f",
+  "bug_memory": {
+    "loaded": [
+      "HIR-238",
+      "HIR-293",
+      "HIR-236"
+    ],
+    "used": []
+  },
+  "diff_loc": 306,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:39:29Z",
+  "files": [
+    "app/repair.py",
+    "decisions/2026-12-04-hir-591-duplicates-retired-not-deleted.md",
+    "deploy/README.md",
+    "scripts/fold_summary_copies_hir832.py",
+    "scripts/merge_cloover_hir581.py",
+    "scripts/merge_duplicates.py",
+    "scripts/merge_groups_hir1001.py",
+    "scripts/merge_pair_hir939.py",
+    "scripts/merge_pairs_hir1132.py",
+    "scripts/merge_pairs_hir1215.py",
+    "scripts/merge_pairs_hir77.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a copy with a `job_place_removed` row (a place a repair took off on purpose, e.g. `Remote (EU)` from the non-EU remote cleanup), folded into a job without one, then undone with the guide's block.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `merge_jobs` moves every table with a foreign key to `job`, including `job_place_removed`, onto the kept job. The block moves `job_source`, `job_place`, `skill_mention`, `extraction_reject`, `job_facts`, `full_text` back, but not `job_place_removed`. After the undo the correction sits on the kept job (blocking a place it may legitimately be posted for) and the copy has none, so the next sighting of the copy's own link adds the removed place back (`app/ingest.py` `_add_places` reads the removed list by job id). The cleanup the correction existed for is silently undone.",
+      "file": "app/ingest.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Should: the copy gets its corrections back and the kept job loses the ones only the copy had, as the block already does for `job_place`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `deploy/README.md`, the `undo-one-fold` block.",
+      "file": "deploy/README.md",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction (scratch test using the PR's own `_undo_one_fold`): after fold + undo, `job_place_removed` = `[(keep, 'Remote (EU)')]`; `_add_places(conn, copy, <sighting naming Remote (EU)>)` then gives the copy places `['Berlin', 'Remote (EU)']`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: in the block, `INSERT OR IGNORE INTO job_place_removed SELECT * FROM bk.job_place_removed WHERE job_id = :copy` and delete from the kept job the rows whose place is in the copy's backup rows and not in the kept job's backup rows. Test: give the copy a removed place in `_fold_with_backup_before` and add removed places to `_holding`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr965-r1-reviewer-sent_back-133929",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 965,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
