@@ -29,8 +29,15 @@ const FIELDS = ["input", "select", "textarea"];
 const isField = (sel) => FIELDS.some((f) => new RegExp(`(^|[\\s>+~])${f}([.:\\[]|$)`).test(sel));
 const px = (v) => parseFloat(v);
 
+// HIR-1065: the 16px rule has a block of its own that covers a phone upright (720px or
+// narrower) and held sideways (a touch screen no taller than 500px).
+const TEXT_QUERY = "max-width: 720px), (pointer: coarse) and (max-height: 500px";
+
 describe("text boxes on a phone (HIR-867)", () => {
-  const phone = parseRules(mediaBody(css, "max-width: 720px"));
+  const phone = [
+    ...parseRules(mediaBody(css, "max-width: 720px")),
+    ...parseRules(mediaBody(css, TEXT_QUERY) || ""),
+  ];
 
   it("the phone block sets every input, select and textarea to 16px, important", () => {
     const rule = phone.find((r) => FIELDS.every((f) => r.selectors.includes(f)));
@@ -67,5 +74,35 @@ describe("text boxes on a phone (HIR-867)", () => {
   it("the page still allows zoom", () => {
     const meta = html.match(/<meta[^>]*name="viewport"[^>]*>/)[0];
     expect(meta).not.toMatch(/maximum-scale|user-scalable\s*=\s*no/);
+  });
+});
+
+describe("phone text boxes, second look (HIR-1065)", () => {
+  const textBlock = parseRules(mediaBody(css, TEXT_QUERY) || "");
+  const upright = parseRules(mediaBody(css, "max-width: 720px"));
+  const drawer = readFileSync(new URL("./ProfileDrawer.jsx", import.meta.url), "utf8");
+
+  it("the 16px rule covers a phone held sideways: a touch screen no taller than 500px", () => {
+    const rule = textBlock.find((r) => FIELDS.every((f) => r.selectors.includes(f)));
+    expect(rule, "no 16px rule in the phone-or-sideways block").toBeTruthy();
+    expect(rule.decls["font-size"]).toBe("16px !important");
+  });
+
+  it("the home page's role picker stays 17px, the city picker's size", () => {
+    const landing = parseRules(css).find((r) => r.selectors.includes(".qbar.landing .qb-btn"));
+    expect(landing.decls["font-size"]).toBe("17px");
+    const role = textBlock.find((r) => r.selectors.includes(".qbar.landing select.qb-sel"));
+    expect(role, "the 16px rule would shrink the home role picker to 16px").toBeTruthy();
+    expect(role.decls["font-size"]).toBe("17px !important");
+  });
+
+  it("on a phone the degree level has a row of its own, so 'None / bootcamp' is not cut", () => {
+    expect(drawer).toMatch(/className="grid2 deg-row">\s*<select id="deg"/);
+    const row = upright.find((r) => r.selectors.includes(".deg-row"));
+    expect(row.decls["grid-template-columns"]).toBe("minmax(0, 1fr)");
+    // on a computer the drawer is 460px wide and the two boxes stay side by side
+    const base = parseRules(css).find((r) => r.selectors.includes(".grid2"));
+    expect(base.decls["grid-template-columns"]).toBe("repeat(2, minmax(0,1fr))");
+    expect(parseRules(css).some((r) => r.selectors.includes(".deg-row"))).toBe(false);
   });
 });
