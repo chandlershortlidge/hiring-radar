@@ -1,0 +1,38 @@
+{
+  "base_commit": "8d2c03fcd2506301b9572aa469277c1abefdfee8",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 370,
+  "duration_s": 330,
+  "effort": null,
+  "ended_at": "2026-12-19T06:45:43Z",
+  "files": [
+    "scripts/show_recruiter_texts_hir1179.py",
+    "tests/test_show_recruiter_texts_hir1179.py"
+  ],
+  "findings": [],
+  "id": "pr914-r1-reviewer-pass-064543",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 914,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T06:40:13Z",
+  "tokens": null,
+  "verdict": "pass"
+}
