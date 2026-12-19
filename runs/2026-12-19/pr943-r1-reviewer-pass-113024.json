@@ -1,0 +1,36 @@
+{
+  "base_commit": "7c7f4609dd9db184f27233ae0a126aa829afd596",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 185,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:30:24Z",
+  "files": [
+    "app/ingest.py",
+    "decisions/2026-12-19-hir-1226-ads-training-web-onboarding-product-owner-titles.md",
+    "scripts/refamily_jobs.py",
+    "tests/test_ingest.py",
+    "tests/test_refamily_jobs.py"
+  ],
+  "findings": [],
+  "id": "pr943-r1-reviewer-pass-113024",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 943,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
