@@ -1163,6 +1163,49 @@ def link_town_elsewhere(url: str | None) -> bool:
     return bool(_ARBEITNOW_OTHER_TOWN.match(url or ""))
 
 
+# beBee's German site puts the town of its search in the link ("…-wirtgen-gmbh-berlin--talent-…"
+# for two Wirtgen jobs in Windhagen, near Bonn, jobs 4622 and 4624, HIR-1227).
+_BEBEE_DE = re.compile(r"^https?://(?:www\.)?bebee\.com/de/", re.I)
+
+# A German address in a posting: "53578 Windhagen".
+_GERMAN_ADDRESS = re.compile(r"(?<![\w.,-])(?:D-)?(\d{5})\s+([A-ZÄÖÜ][\wäöüß-]+)")
+
+# The postcodes of each German city and of the towns people commute to it from, by their first
+# digits. An address there ("82166 Gräfelfing", "24558 Henstedt-Ulzburg") is never a place
+# elsewhere. Drawn wide on purpose: a city wrongly kept is what we had before the rule, a city
+# wrongly taken off hides the job.
+_POSTCODES_NEAR = {
+    "Berlin": ("03", "068", "069", "10", "12", "13", "14", "15", "16", "172", "193", "393", "395"),
+    "Hamburg": ("19", "20", "21", "22", "23", "24", "25", "27", "29"),
+    "Frankfurt": ("35", "36", "55", "56", "60", "61", "63", "64", "65", "67", "68", "69", "97"),
+    "Munich": ("80", "81", "82", "83", "84", "85", "86", "87", "93"),
+}
+
+
+def site_elsewhere(cities: list[str], title: str | None, text: str | None, url: str | None) -> bool:
+    """Is the posting on a board that files jobs under a search's town, and does it place the
+    employer in another German town and never name `cities` (HIR-1227)? It must both name the town as its site ("Am
+    Unternehmensstandort Windhagen") and give an address there ("53578 Windhagen"): an address
+    alone can be a recruiter's or a head office's. An address in or around one of `cities`
+    keeps them."""
+    if not (_BEBEE_DE.match(url or "") or search_town_link(url) or _LEARN4GOOD.match(url or "")):
+        return False
+    if not cities or not all(c in _POSTCODES_NEAR for c in cities):
+        return False
+    if any(_PATTERNS[c].search(link_title(url)) for c in cities):
+        return False  # the listing's own title, in its link, names the city (HIR-686)
+    if any(posting_names_city(c, title, text) for c in cities):
+        return False
+    addresses = _GERMAN_ADDRESS.findall(text or "")
+    if any(code.startswith(_POSTCODES_NEAR[c]) for code, _ in addresses for c in cities):
+        return False
+    return any(
+        not _cities_in(town)
+        and re.search(rf"(?i:standort)(?:\s+in)?\s+{re.escape(town)}(?!\w)", text or "")
+        for _, town in addresses
+    )
+
+
 def based_elsewhere(
     cities: list[str], title: str | None, text: str | None, url: str | None = None
 ) -> bool:
@@ -2022,6 +2065,8 @@ def places_of(
     `own_location`): the posting's own location is read instead. On JobLeads' European
     sites and Jooble the town may be the search's, so a city the posting never names is
     dropped there when the posting places itself in the whole country or elsewhere (HIR-686).
+    On those boards and beBee it is also dropped when the employer's site and address are in
+    another German town; the rest of the location is read (`site_elsewhere`, HIR-1227).
 
     A posting under a city whose text says it is fully remote and open to people living in
     Europe (`remote_open_to_europe`, HIR-779) counts as Remote (EU) too, after its cities.
@@ -2055,6 +2100,13 @@ def places_of(
     own = own_location(cities, title, text, url)
     if own is not None:
         return places_of(own or None, title, text, url)
+    if site_elsewhere(cities, title, text, url):
+        # HIR-1227: only the search's town goes. Where the employer sits does not contradict a
+        # remote job, so "Remote (Germany)" beside the town still places it.
+        rest = _without_cities(location_raw, cities)
+        if _REMOTE.search(location_raw) and not _REMOTE.search(rest or ""):
+            rest = "; ".join(filter(None, [rest, "Remote"]))  # "Berlin (Remote)"
+        return [] if _cities_in(rest) else places_of(rest, title, text, url)
     if cities:
         # HIR-498: a remote job filed under a German city that is open only to people living
         # in Germany is listed under every German city, and nowhere else.
