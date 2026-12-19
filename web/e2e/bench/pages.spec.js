@@ -45,7 +45,7 @@
 //   Account (/account), signed out                     "the footer pages …" (signed in: accounts suite)
 //   Impressum, privacy notice (/impressum, /datenschutz)  "the legal pages …"
 //   Night mode switch                                  "the night mode switch …"
-//   Admin pages (/admin, /admin/mcp)                   "the admin pages work behind the password"
+//   Admin pages (addresses from the bench only)        "the admin pages work behind the password"
 //                                                      (refused without it: safety.spec.js)
 //   An address the site does not have                  "an unknown address …"
 //   A job number that is not there, a hidden job       "a job that is not there …"
@@ -479,7 +479,8 @@ test("the admin pages work behind the password: each track's open jobs", async (
   const { username, password } = bench.admin;
   const owner = await browser.newContext({ httpCredentials: { username, password } });
   const page = await owner.newPage();
-  await page.goto(`${bench.site}/admin`);
+  // The addresses come from the bench (testbench/serve.py), so no file of the site names them.
+  await page.goto(`${bench.site}${bench.admin.pages[0]}`);
   const tracks = await page.locator("table").filter({ has: page.locator("th", { hasText: "Career track" }) }).locator("tbody tr").evaluateAll((rs) =>
     rs.map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent.trim())));
   const head = await page.locator("table").filter({ has: page.locator("th", { hasText: "Career track" }) }).locator("th").allInnerTexts();
