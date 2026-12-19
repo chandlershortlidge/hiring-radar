@@ -1,0 +1,39 @@
+{
+  "base_commit": "c49112ac02a8178e0ce658426dca9d8f465f7082",
+  "bug_memory": {
+    "loaded": [
+      "HIR-238",
+      "HIR-236",
+      "HIR-233"
+    ],
+    "used": [
+      "HIR-233"
+    ]
+  },
+  "diff_loc": 198,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:37:29Z",
+  "files": [
+    "app/sentry_hook.py",
+    "tests/test_sentry_hook.py"
+  ],
+  "findings": [],
+  "id": "pr930-r2-reviewer-pass-083729",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 930,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
