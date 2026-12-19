@@ -409,11 +409,17 @@ For the PR you are given:
      shares no file with what main changed since it branched off, and otherwise brings it
      up to date in its turn. Merging it yourself would skip that comparison.
    - **`dirty` (a real conflict with main) → SENT BACK** (below).
-   - **Anything else → no merge command and no branch update.** The `review-passed` label
-     you just added is what merges it: adding it starts GitHub's merger, which runs again
+   - **Anything else → no merge command and no branch update; start GitHub's merger for
+     it**, with the same command as the bullet above: `gh api -X POST
+     repos/:owner/:repo/actions/workflows/merge-reviewed.yml/dispatches -f ref=main -f
+     'inputs[pr]=<n>'`. The `review-passed` label is what merges it: GitHub's merger runs
      whenever a required check finishes and merges the PR the moment it is clean. A PR
      behind main waits its turn in the merger's line, which brings one reviewed PR up to
-     date at a time (HIR-1032, HIR-1100). (Until HIR-151
+     date at a time (HIR-1032, HIR-1100). Adding the label starts the merger only when the
+     PR did not already have it: on a re-review of a stuck PR that still carries
+     `review-passed`, GitHub fires no event, and your start of the merger is the only thing
+     that puts it back in the line (HIR-1100, review of #927). Starting it once more on a
+     fresh label does no harm: the merger's runs for one PR take turns. (Until HIR-151
      this step armed GitHub's auto-merge; the command for that cannot run in a cloud run,
      and since HIR-262 the label does the same job.)
    - **Any other error from the merge command → `needs-chandler` (no @mention), and do not

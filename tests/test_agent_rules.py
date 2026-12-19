@@ -445,3 +445,15 @@ def test_a_change_to_the_extractor_still_runs_the_eval_before_the_pr():
 def test_each_moved_part_is_named_in_the_worker_file(path):
     assert f"`{path.name}`" in WORK_ISSUE.read_text()
     assert path.read_text().startswith("## ")
+
+
+def test_a_re_review_of_a_behind_pr_starts_the_merger_and_never_updates_the_branch():
+    # HIR-1100: a re-review adds a `review-passed` label the PR already has, which fires no
+    # event, so the reviewer must start the merger itself; and it must never update the
+    # branch, which would jump the merger's line.
+    text = REVIEWER.read_text()
+    start = text.index("**Anything else → no merge command")
+    bullet = text[start : text.index("   - **", start + 1)]
+    assert "merge-reviewed.yml/dispatches" in bullet
+    assert "inputs[pr]=<n>" in bullet
+    assert "update-branch" not in text
