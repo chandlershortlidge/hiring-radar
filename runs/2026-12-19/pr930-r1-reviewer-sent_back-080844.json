@@ -1,0 +1,81 @@
+{
+  "base_commit": "e8e556cb874791039a08634641aba490b2b81cac",
+  "bug_memory": {
+    "loaded": [
+      "HIR-238",
+      "HIR-236",
+      "HIR-233"
+    ],
+    "used": [
+      "HIR-238",
+      "HIR-233"
+    ]
+  },
+  "diff_loc": 152,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:08:44Z",
+  "files": [
+    "app/sentry_hook.py",
+    "tests/test_sentry_hook.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `ALERT_ROUTINE_FIRE_URL` has a typo that urllib rejects before it connects. Two examples: a port that is not a number (`https://api.anthropic.com:443x/...`), or a space inside the path (an env-file paste that wrapped mid-URL; `.strip()` only removes spaces at the ends).",
+      "file": "//api.anthropic.com",
+      "line": 443,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `post_fire` raises `http.client.InvalidURL`. That class is a subclass of `http.client.HTTPException`, and urllib does not wrap it in `URLError`: the bad port is caught when `HTTPConnection` is built, outside urllib's `try`, and the bad path is caught in `putrequest`, which is not an `OSError`. So `may_have_started` returns True (`app/sentry_hook.py`, the last line of `may_have_started`). `_flush` then logs \"no answer from the verdict run's start, which may have worked; not starting these N issue(s) again\" and keeps the issues as handled. Nothing was sent. On every alert after that, the log says the service is slow, when the setting is actually broken. Before this change it said \"could not start the verdict run: InvalidURL\", which points straight at the setting.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the PR body promises that \"failing to connect or send \u2026 is a refusal and is retried\". An error raised before the request leaves the process is a refusal. It should take the \"start failed\" path, and the log should name the real error.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** in a scratch script against this branch:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** make `may_have_started` return False for `http.client.InvalidURL`, before the `HTTPException` check. Better still, list only the errors that can follow a sent request (`TimeoutError`, `ConnectionError`, `http.client.RemoteDisconnected` / `BadStatusLine` / `IncompleteRead` / `LineTooLong`) instead of the whole `HTTPException` family. Then fix the docstring line \"urllib wraps every failure up to and including sending the request in a URLError\", which is wrong for these. **Test:** the real `post_fire` called with a non-numeric port, and with a space in the path, must be sorted as refused. Through `Dispatcher` it must log \"start failed\" and put the issues back.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr930-r1-reviewer-sent_back-080844",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 930,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
