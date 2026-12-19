@@ -6,7 +6,7 @@ request's ticket carries the Linear label `Bug`, this script traces it, writes a
 `bug-memory/drafts/` and the workflow opens a small pull request with it. A fix that is a
 revert or only touches tests is not traced; its draft says why in one line. By hand:
 
-    python3 scripts/bug_trace.py --ticket HIR-485 --fix-pr 303 --print   # show, write nothing
+    python3 scripts/bug_trace.py --ticket HIR-485 --fix-pr 303           # show, write nothing
     python3 scripts/bug_trace.py --fix-pr 303 --write                    # ticket from Linear
 
 How the introducing change is found, with plain git only (no model is called):
@@ -417,23 +417,44 @@ def review_runs(git, pr, fix_files):
 FOUND_BY = (
     ("sentry", re.compile(r"\bsentry\b", re.I)),
     ("robot visitor", re.compile(r"robot visitor|site[- ]watch|synthetic panel", re.I)),
-    ("audit", re.compile(r"\b(data[- ]quality )?audit\b", re.I)),
+    # The audit found it only when the text says so (HIR-1199): "Not in scope: the weekly
+    # audit." names the audit without crediting it. A label with "audit" in it also counts.
+    (
+        "audit",
+        re.compile(
+            # "Found by the 17 December audit": up to three words before "audit" (HIR-1199).
+            r"\b(found|caught|spotted|flagged|seen) (in|by|during) (the |a )?([\w-]+ ){0,3}audit\b"
+            # "The audit of 18 Dec found", "The audit of 2026-12-05 (HIR-646) found": a date of
+            # up to three words, then the audit's ticket in brackets, both optional (HIR-1199).
+            r"|\baudit\b( (of|on) [\w-]+( [\w-]+){0,2})?( \([^)]{1,20}\))?,? "
+            r"(found|caught|spotted|flagged)\b",
+            re.I,
+        ),
+    ),
     (
         "later review",
         re.compile(r"\b(found|caught|spotted) (in|by|during) (a |the )?(later )?review\b", re.I),
     ),
+    # The two origins HIR-1039's plan named that had no match (HIR-1199): Chandler himself,
+    # and a bug found while fixing another one.
+    (
+        "Chandler",
+        re.compile(
+            r"\bchandler (saw|spotted|noticed|found|reported|hit|ran into|flagged|caught)\b"
+            r"|\b(reported|found|spotted|seen|noticed) by chandler\b",
+            re.I,
+        ),
+    ),
+    ("another fix", re.compile(r"\bfound (while|when) (fixing|working on)\b", re.I)),
 )
 
 
 def found_by(ticket):
     """Who or what found the bug, from the ticket's labels and text; `not recorded` when unclear."""
-    text = " ".join(
-        [
-            ticket.get("title") or "",
-            ticket.get("description") or "",
-            " ".join(ticket.get("labels") or []),
-        ]
-    )
+    labels = [label.lower() for label in ticket.get("labels") or []]
+    if any("audit" in label for label in labels):
+        return "audit"
+    text = " ".join([ticket.get("title") or "", ticket.get("description") or "", " ".join(labels)])
     for name, pattern in FOUND_BY:
         if pattern.search(text):
             return name
@@ -651,7 +672,7 @@ def ticket_from_pr(title, branch):
     return None
 
 
-def main(argv=None):
+def parser():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--fix-pr", type=int, help="the merged pull request that fixed the bug")
     ap.add_argument(
@@ -664,7 +685,11 @@ def main(argv=None):
     ap.add_argument("--write", action="store_true", help="write the draft under bug-memory/drafts/")
     ap.add_argument("--github-output", help="file to append `draft=<path>` and `ticket=` to")
     ap.add_argument("--body-out", help="file to write the draft pull request's description to")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
     tid = a.ticket or ticket_from_pr(a.title, a.branch)
     if not tid:
         print("no ticket named in the pull request's branch or title: nothing to trace")
