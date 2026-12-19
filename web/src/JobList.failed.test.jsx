@@ -150,3 +150,55 @@ describe("a failed Saved view whose list changes after the server recovers", () 
     expect(host.querySelector(".jobs-foot").textContent).toContain("Showing all 3 saved");
   });
 });
+
+// HIR-1162 review: a failure for an id that has already left the list must not come back as
+// "Couldn't load" when a later id is saved and is merely loading.
+describe("a failed request for a saved id that has since been unsaved", () => {
+  it("shows no alert while the next saved job loads", async () => {
+    const key = "hiring-radar.saved.v1";
+    const setSaved = (ids) => act(async () => {
+      localStorage.setItem(key, JSON.stringify(ids));
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    });
+    const foot = () => host.querySelector(".jobs-foot").textContent;
+    const { api } = await import("./api.js");
+    const held = [];
+    const real = api.jobsByIds;
+    api.jobsByIds = (ids) => new Promise((resolve, reject) => { held.push({ ids, resolve, reject }); });
+    try {
+      localStorage.setItem(key, JSON.stringify([7]));
+      down = false;
+      await act(async () => root.render(<Page />));
+      await flush();
+      await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("Saved ·")).click());
+      await flush();
+      held.shift().resolve({ jobs: [job(7)] });
+      await flush();
+      expect(foot()).toContain("Showing all 1 saved");
+      await setSaved([7, 9]);
+      await setSaved([7]);
+      await flush();
+      // every try for 9 fails (the stand-in retries at once, three tries in all)
+      for (let i = 0; i < 3; i++) {
+        const nine = held.shift();
+        expect(nine.ids).toEqual([9]);
+        await act(async () => nine.reject(Object.assign(new Error("server error"), { status: 500 })));
+        await flush();
+      }
+      expect(held).toHaveLength(0);
+      expect(alert()).toBeNull();
+      expect(foot()).toContain("Showing all 1 saved");
+      await setSaved([7, 10]);
+      await flush();
+      expect(alert()).toBeNull();
+      const ten = held.shift();
+      expect(ten.ids).toEqual([10]);
+      await act(async () => ten.resolve({ jobs: [job(10)] }));
+      await flush();
+      expect(alert()).toBeNull();
+      expect(foot()).toContain("Showing all 2 saved");
+    } finally {
+      api.jobsByIds = real;
+    }
+  });
+});

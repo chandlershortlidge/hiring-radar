@@ -196,9 +196,38 @@ describe("a Load more that fails (HIR-1162)", () => {
     failMore = false;
     const retry = [...host.querySelectorAll("button")].find((b) => b.textContent === "Try again");
     await act(async () => retry.click());
-    expect(alert()).toBeNull();
+    // the line stays, its Try again marked busy, until the page arrives (HIR-1162 review)
+    expect(retry.isConnected).toBe(true);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
     await answerAll();
     expect(rowIds()).toHaveLength(40);
     expect(alert()).toBeNull();
+  });
+
+  // HIR-1162 review: hiding the line at the click unmounted the focused Try again; focus fell
+  // to the page and the next Enter opened the job at the j/k cursor (the HIR-1070 fault).
+  it("keeps focus on Try again while the retry is on its way, and Enter opens nothing", async () => {
+    const enter = (el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    const pressEnter = async (el) => { await act(async () => { if (enter(el)) el.click(); }); };
+    const tryAgain = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Try again");
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" })); });
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" })); });
+    failMore = true;
+    loadButton().focus();
+    await pressEnter(loadButton());
+    await flush();
+    expect(alert()).toMatch(/Couldn.t load more jobs/);
+    failMore = false;
+    tryAgain().focus();
+    await pressEnter(tryAgain());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(tryAgain());
+    await pressEnter(document.activeElement);   // pressed again while busy: nothing new is asked
+    expect(opened).toEqual([]);
+    expect(calls.filter((o) => o === 20)).toHaveLength(4);   // three failed tries, one retry
+    await answerAll();
+    expect(rowIds()).toHaveLength(40);
+    expect(document.activeElement).toBe(loadButton());
+    expect(opened).toEqual([]);
   });
 });

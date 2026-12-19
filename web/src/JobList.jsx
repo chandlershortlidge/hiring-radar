@@ -146,10 +146,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // does not have (deleted by hand). Emptied each time a view opens, so it is fresh.
   const [pinJobs, setPinJobs] = useState(() => new Map());
   const pinAsked = useRef({ ids: new Set(), round: 0 });
-  // The view's request failed after its retries (HIR-1162): it says so, with "Try again"
-  // (bumps pinRetry). Before, the failed jobs were dropped and the view read "Nothing
-  // archived", though the kept ids were safe in this browser.
-  const [pinFailed, setPinFailed] = useState(false);
+  // The ids whose request failed after its retries (HIR-1162): the view says so, with "Try
+  // again" (bumps pinRetry). Before, the failed jobs were dropped and the view read "Nothing
+  // archived", though the kept ids were safe in this browser. Kept per id, not as one flag,
+  // so a failure for an id that has since left the list is never shown later.
+  const [pinFailed, setPinFailed] = useState(() => new Set());
   const [pinRetry, setPinRetry] = useState(0);
   // The archived jobs inside this list's filters, from the server: the count leaves them out.
   const [archivedIn, setArchivedIn] = useState([]);
@@ -265,7 +266,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   useEffect(() => {
     pinAsked.current = { ids: new Set(), round: pinAsked.current.round + 1 };
     setPinJobs(new Map());
-    setPinFailed(false);
+    setPinFailed(new Set());
   }, [pinView, refreshKey]);
   useEffect(() => {
     if (!pinned) return;
@@ -273,6 +274,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     const missing = pinIds.filter((id) => !asked.ids.has(id));
     if (!missing.length) return;
     missing.forEach((id) => asked.ids.add(id));
+    // Asked again: these ids read "Loading" until this answer, not their old failure.
+    setPinFailed((f) => (missing.some((id) => f.has(id)) ? new Set([...f].filter((id) => !missing.includes(id))) : f));
     const answer = (jobs) => {
       if (pinAsked.current !== asked) return;   // the view was opened afresh meanwhile
       const found = new Map(jobs.map((j) => [j.id, j]));
@@ -280,17 +283,16 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     };
     withRetry(() => api.jobsByIds(missing)).then((r) => answer(r.jobs || []), () => {
       missing.forEach((id) => asked.ids.delete(id));
-      if (pinAsked.current === asked) setPinFailed(true);
+      if (pinAsked.current === asked) setPinFailed((f) => new Set([...f, ...missing]));
     });
   }, [pinned, pinIds, pinView, refreshKey, pinRetry]);
-  const retryPin = () => { setPinFailed(false); setPinRetry((n) => n + 1); };
+  const retryPin = () => setPinRetry((n) => n + 1);
   // Every kept id has its answer (a job, or null for one the server does not have).
   const pinReady = pinIds.every((id) => pinJobs.has(id));
-  // The failure lasts only while some kept id is still without its answer: a later request
-  // that fills them (the list changed after the server came back) clears it, and the next
-  // new id then shows "Loading", not the old failure.
-  const pinDown = pinFailed && !pinReady;
-  useEffect(() => { if (pinReady) setPinFailed(false); }, [pinReady]);
+  // The view is down while some id still kept has failed and has no answer: a later request
+  // that fills it (the list changed after the server came back) clears it, and an id that
+  // failed and then left the list counts for nothing.
+  const pinDown = pinIds.some((id) => pinFailed.has(id) && !pinJobs.has(id));
 
   // Which archived jobs these filters cover, so the count can leave them out even before
   // their page is loaded. Asked again when the filters or the archived list change (an
@@ -418,13 +420,18 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       noteFocus();
       fetchingMore.current = true;
       setMoreBusy(true);
-      setMoreFailed(false);
+      // The failure line stays until the answer (HIR-1162 review): hiding it at the click
+      // unmounted the focused "Try again", focus fell to the page, and the next Enter opened
+      // the job at the j/k cursor.
       const asked = generation.current;
       // An answer from an older search is dropped whole (HIR-852): not added, and not
       // allowed to free a button the newer search already owns.
       const settle = () => { if (generation.current !== asked) return; fetchingMore.current = false; setMoreBusy(false); };
       fetchMore(asked)
-        .then((r) => { if (r && generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); },
+        .then((r) => {
+          if (generation.current === asked) { setMoreFailed(false); if (r) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); }
+          settle();
+        },
           () => { if (generation.current === asked) setMoreFailed(true); settle(); });
     };
 
@@ -733,7 +740,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && moreFailed && left > 0 && (
               <span role="alert">
                 Couldn&apos;t load more jobs.{" "}
-                <button type="button" className="link" onClick={more}>Try again</button>
+                <button type="button" className="link" onClick={more} aria-disabled={moreBusy}>Try again</button>
               </span>
             )}
             {/* Busy is aria-disabled, not disabled (HIR-1070): a button that disables itself
