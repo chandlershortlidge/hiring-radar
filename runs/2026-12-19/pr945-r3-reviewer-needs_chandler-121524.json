@@ -1,0 +1,41 @@
+{
+  "base_commit": "7c7f4609dd9db184f27233ae0a126aa829afd596",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 503,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T12:15:24Z",
+  "files": [
+    "app/employer.py",
+    "app/titles.py",
+    "tests/test_employer.py",
+    "tests/test_fix_employer_names.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr945-r3-reviewer-needs_chandler-121524",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 945,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
