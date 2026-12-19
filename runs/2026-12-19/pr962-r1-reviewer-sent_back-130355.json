@@ -1,0 +1,48 @@
+{
+  "base_commit": "312379c44e774322ecfd574c81d50cb3d7596b7e",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 45,
+  "duration_s": 72,
+  "effort": null,
+  "ended_at": "2026-12-19T13:03:55Z",
+  "files": [
+    "scripts/bug_memory.py",
+    "tests/test_bug_memory_match.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Done-when unmet: with a rule written for every real bug note, 35 curator tests fail (they assume the real playbook is empty); make their setup empty the copied playbook and report a full run with 0 failures",
+      "file": "tests/test_bug_curator.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr962-r1-reviewer-sent_back-130355",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "reproduced_done_when"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 962,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T13:02:43Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
