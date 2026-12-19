@@ -1278,14 +1278,21 @@ def _trim(name: str) -> str:
     return _GLUED_TWICE.sub(r"\1", " ".join(words))
 
 
-def _possessive(name: str) -> bool:
-    """Whether a cue match starts with "Our", "Your", "Its", "Their" or "This" once the
-    sentence's openers are dropped ("Why Our AI Platform", "Today Our AI Platform",
-    HIR-1172). Pure."""
-    words = name.lower().split()
-    while len(words) > 1 and words[0] in _OPENERS - _POSSESSIVE_LEADS:
-        words.pop(0)
-    return bool(words) and words[0] in _POSSESSIVE_LEADS
+# The words in front of a cue match that still belong to its heading: the word just before
+# it, whatever its case, then any capitalised words before that, up to a full stop, comma or
+# other mark ("See How Our", "our", HIR-1172).
+_LEAD_IN = re.compile(r"(?:(?:[A-Z][\w&'’-]*[ \t]+)*[A-Za-z][\w&'’-]*[ \t]+)?$")
+
+
+def _possessive(text: str, m: re.Match[str]) -> bool:
+    """Whether a "powers the" match is about the poster's own thing: "Our", "Your", "Its",
+    "Their" or "This" is one of its words ("See How Our Platform Powers the"), or one of the
+    words in front of it ("our AI Platform", and "Our Award Winning Clinical AI Platform",
+    where the five-word name starts after "Our"). A mark stops the words in front: "At Our
+    Core, Plaid powers the" names Plaid (HIR-1172). Pure."""
+    lead = _LEAD_IN.search(text, 0, m.start("name"))
+    words = (lead.group(0) if lead else "").split() + m.group("name").split()
+    return any(w.lower() in _POSSESSIVE_LEADS for w in words)
 
 
 def employer_in_text(
@@ -1307,8 +1314,8 @@ def employer_in_text(
     for cue in _CUES:
         powers = cue.pattern == _POWERS
         for m in cue.finditer(text):
-            if powers and _possessive(m.group("name")):
-                continue  # "Our AI Platform powers the", "Why Our AI Platform …" (HIR-1172)
+            if powers and _possessive(text, m):
+                continue  # "Our AI Platform powers the", "See How Our Platform …" (HIR-1172)
             name = _trim(m.group("name"))
             key = dedup.company_key(name)
             if name.lower() in _NOT_NAMES or key in skip | {""} or key in _not_employers():
