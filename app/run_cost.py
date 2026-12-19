@@ -140,16 +140,44 @@ def _usage_tokens(raw) -> Tokens | None:
     return Tokens(*(float(usage.get(k) or 0) for k in USAGE_KEYS))
 
 
-def eval_runs(results: Path) -> list[Run]:
+# Per-directory cache of parsed eval runs keyed by (summary path, summary mtime, predictions mtime)
+# so /admin does not re-parse 14+ MB of predictions.jsonl on every page view.
+_EVAL_RUN_CACHE: dict[tuple[Path, int, int], Run | None] = {}
+
+
+def _dir_day(name: str) -> str | None:
+    """Extract YYYY-MM-DD from a run directory name like 20261125T091600Z_..., or None."""
+    if len(name) >= 8 and name[:8].isdigit():
+        return f"{name[0:4]}-{name[4:6]}-{name[6:8]}"
+    return None
+
+
+def eval_runs(results: Path, since: str | None = None) -> list[Run]:
     """Every eval run under `results` (evals/results/), costed from its own readings at the
     standard rate: an eval calls the model one posting at a time, never as a batch. A run
-    whose files cannot be read is skipped, so a broken folder never stops the page."""
+    whose files cannot be read is skipped, so a broken folder never stops the page. When
+    `since` (YYYY-MM-DD) is given, older run directories are skipped before reading files."""
     out = []
     for summary in sorted(results.glob("*/summary.json")):
+        if since is not None:
+            dir_day = _dir_day(summary.parent.name)
+            if dir_day is not None and dir_day < since:
+                continue
+        pred_path = summary.parent / "predictions.jsonl"
+        try:
+            key = (summary, summary.stat().st_mtime_ns, pred_path.stat().st_mtime_ns)
+        except OSError:
+            continue
+        if key in _EVAL_RUN_CACHE:
+            cached = _EVAL_RUN_CACHE[key]
+            if cached is not None and (since is None or cached.day >= since):
+                out.append(cached)
+            continue
         try:
             meta = json.loads(summary.read_text())["meta"]
-            lines = (summary.parent / "predictions.jsonl").read_text().splitlines()
+            lines = pred_path.read_text().splitlines()
         except (OSError, ValueError, KeyError, TypeError):
+            _EVAL_RUN_CACHE[key] = None
             continue
         model, cost, n = meta.get("model", ""), 0.0, 0
         for line in lines:
@@ -166,8 +194,12 @@ def eval_runs(results: Path) -> list[Run]:
             started = f"{stamp[0:4]}-{stamp[4:6]}-{stamp[6:8]}T{stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}Z"
             date.fromisoformat(started[:10])
         except ValueError:
+            _EVAL_RUN_CACHE[key] = None
             continue
-        out.append(Run(None, EVAL, model, started, n, cost, label=run_id))
+        run = Run(None, EVAL, model, started, n, cost, label=run_id)
+        _EVAL_RUN_CACHE[key] = run
+        if since is None or run.day >= since:
+            out.append(run)
     return out
 
 
@@ -270,7 +302,7 @@ def week_text(rows: list[Run], start: str, end: str) -> str:
 
 def week_rows(conn: sqlite3.Connection, start: str, end: str, results: Path | None) -> list[Run]:
     """The week's recorded runs plus the eval runs whose result files are dated in it."""
-    evals = [r for r in eval_runs(results) if start <= r.day <= end] if results else []
+    evals = [r for r in eval_runs(results, since=start) if start <= r.day <= end] if results else []
     return sorted(runs(conn, start, end) + evals, key=lambda r: r.started_at)
 
 

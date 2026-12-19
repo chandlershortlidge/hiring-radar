@@ -61,7 +61,16 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from app import caretaker as ct
-from app import boards_to_add, fixes_only, geo, mcp_usage, misses, poll, redteam, run_cost
+from app import (
+    boards_to_add,
+    fixes_only,
+    geo,
+    mcp_usage,
+    misses,
+    poll,
+    redteam_summary as redteam,
+    run_cost,
+)
 from app.caretaker import Budget, FeedRun, Finding
 from app.sources import jsearch, registry
 
@@ -150,12 +159,12 @@ def city_counts(conn: sqlite3.Connection, at: str) -> dict[str, int]:
 
 
 def pending_count(conn: sqlite3.Connection) -> int:
-    """Jobs the model still has to read at today's extractor: a count, no model call."""
+    """Jobs the model still has to read at today's extractor: a SQL count, no model call."""
     from app.extract import DEFAULT_MODEL, extractor_version
-    from app.pipeline import jobs_needing_extraction
+    from app.pipeline import pending_count as pipeline_pending_count
     from app.taxonomy import Taxonomy
 
-    return len(jobs_needing_extraction(conn, extractor_version(Taxonomy.load(), DEFAULT_MODEL)))
+    return pipeline_pending_count(conn, extractor_version(Taxonomy.load(), DEFAULT_MODEL))
 
 
 def log_rows(conn: sqlite3.Connection, since: str, until: str) -> list[dict]:
@@ -498,8 +507,12 @@ def report(
             day,
             dry_run,
         )
+    # Compute misses.records(conn) once for Monday's summary, trend, hit-rate issue/history,
+    # and miss tickets instead of scanning url_check up to 5 times.
+    all_misses = misses.records(conn)
     if week := weekly_due(conn, day):
         start, end = week
+        week_misses = [m for m in all_misses if start <= m.checked_at[:10] <= end]
         robot_first, robot_week = site_watch(start, end) if site_watch else ("", "")
         frozen = fixes_only.sentence(fixes_only.load() if mode is False else mode, day)
         body = (
@@ -523,11 +536,9 @@ def report(
                 else ""
             )
             + "\n"
-            + misses.week_section(misses.records(conn, start, end), start, end)
+            + misses.week_section(week_misses, start, end)
             + "\n"
-            + misses.trend_section(
-                misses.records(conn), end, poll.load_feeds() if feeds is None else feeds
-            )
+            + misses.trend_section(all_misses, end, poll.load_feeds() if feeds is None else feeds)
         )
         posted = post(f"Monday summary: {start} to {end}", body) if post else None
         log(body + (f"\nposted as {posted}" if posted else "\n" + _not_posted(dry_run)))
@@ -545,10 +556,10 @@ def report(
             day,
             dry_run,
         )
-    hit_rate_issue(conn, day, post, log, feeds)
-    hit_rate_history(conn, day, history, log)
+    hit_rate_issue(conn, day, post, log, feeds, all_records=all_misses)
+    hit_rate_history(conn, day, history, log, all_records=all_misses)
     fix_ticket(conn, day, post, log, dry_run)
-    miss_tickets(conn, day, post, log, dry_run)
+    miss_tickets(conn, day, post, log, dry_run, all_records=all_misses)
     boards_to_add.file_ticket(
         conn,
         boards_to_add.load_config()[0],
@@ -648,14 +659,24 @@ def rerun_once(conn: sqlite3.Connection, day: str, rerun=None, log=print) -> boo
 
 
 def miss_tickets(
-    conn: sqlite3.Connection, day: str, post=None, log=print, dry_run: bool = False
+    conn: sqlite3.Connection,
+    day: str,
+    post=None,
+    log=print,
+    dry_run: bool = False,
+    *,
+    all_records: list | None = None,
 ) -> list[str]:
     """File one Linear ticket for each miss reason that reached the weekly threshold in the
     7 days up to `day`, unless that reason was ticketed in the last TICKET_QUIET_DAYS days.
     Returns the reasons ticketed. Each is logged, so a second run the same day, or the
     next morning with the same misses, does not file it again."""
     start = _day(day, 6)
-    week = misses.records(conn, start, day)
+    week = (
+        [m for m in all_records if start <= m.checked_at[:10] <= day]
+        if all_records is not None
+        else misses.records(conn, start, day)
+    )
     recent = {
         r["data"].get("reason")
         for r in log_rows(conn, _day(day, misses.TICKET_QUIET_DAYS - 1), day)
@@ -687,7 +708,13 @@ def miss_tickets(
 
 
 def hit_rate_issue(
-    conn: sqlite3.Connection, day: str, post=None, log=print, feeds: list[dict] | None = None
+    conn: sqlite3.Connection,
+    day: str,
+    post=None,
+    log=print,
+    feeds: list[dict] | None = None,
+    *,
+    all_records: list | None = None,
 ) -> str | None:
     """On a Monday, post last week's hit rate of checked job links as its own Linear issue
     (HIR-505), so the numbers can be read without the server. Once per week: only an
@@ -704,7 +731,10 @@ def hit_rate_issue(
     ):
         return None
     title, body = misses.hit_rate_issue(
-        misses.records(conn), start, end, poll.load_feeds() if feeds is None else feeds
+        all_records if all_records is not None else misses.records(conn),
+        start,
+        end,
+        poll.load_feeds() if feeds is None else feeds,
     )
     posted = post(title, body) if post else None
     log(f"{title}\n" + (f"posted as {posted}" if posted else "(not posted: no Linear key)"))
@@ -720,7 +750,14 @@ def hit_rate_issue(
     return title if posted else None
 
 
-def hit_rate_history(conn: sqlite3.Connection, day: str, append=None, log=print) -> bool:
+def hit_rate_history(
+    conn: sqlite3.Connection,
+    day: str,
+    append=None,
+    log=print,
+    *,
+    all_records: list | None = None,
+) -> bool:
     """On a Monday, add last week's row to the Linear document that keeps the hit rate's
     history (HIR-505). `append(row, marker)` adds the row unless a line already starts
     with `marker`, and says whether it added it; None (no Linear key) only logs the row.
@@ -736,7 +773,12 @@ def hit_rate_history(conn: sqlite3.Connection, day: str, append=None, log=print)
         for r in log_rows(conn, day, day)
     ):
         return False
-    row = misses.history_row(misses.records(conn, start, end), start)
+    week_recs = (
+        [m for m in all_records if start <= m.checked_at[:10] <= end]
+        if all_records is not None
+        else misses.records(conn, start, end)
+    )
+    row = misses.history_row(week_recs, start)
     try:
         added = bool(append(row, f"| {start} |")) if append else False
         said = "added" if added else "(already there)" if append else "(not posted: no Linear key)"

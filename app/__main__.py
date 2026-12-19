@@ -234,7 +234,8 @@ def run_extraction(
             " Nothing was dropped; the stored answers carry the current version and WILL NOT"
             " be retried until the extractor changes (HIR-193)."
         )
-    read_facts(conn, job_ids=job_ids, batch=batch)
+    if trace_idle or report.attempted or report.carried_over:
+        read_facts(conn, job_ids=job_ids, batch=batch)
     return report
 
 

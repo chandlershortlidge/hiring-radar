@@ -49,11 +49,8 @@ _OUTCOME = _outcome()
 
 
 def _own_or_connection(column: str) -> str:
-    """The call's own `column`, else the one its connection wrote down."""
-    return (
-        f"COALESCE(mcp_call.{column},"
-        f" (SELECT s.{column} FROM mcp_session s WHERE s.id = mcp_call.session_id))"
-    )
+    """The call's own `column`, else the one its connection wrote down (via LEFT JOIN _s)."""
+    return f"COALESCE(mcp_call.{column}, _s.{column})"
 
 
 # Who made a call: its own client name, else the one its connection gave when it opened. A
@@ -69,10 +66,11 @@ def _calls(where: str) -> str:
     """The rows of one period as a subquery, with `oc` the outcome of every row and `who`,
     `who_version`, `who_protocol` its client as `_NAME` reads it (HIR-976)."""
     return (
-        f"(SELECT *, {_OUTCOME} AS oc, {_NAME} AS who,"
+        f"(SELECT mcp_call.*, {_OUTCOME} AS oc, {_NAME} AS who,"
         f" {_own_or_connection('client_version')} AS who_version,"
-        f" {_own_or_connection('protocol_version')} AS who_protocol FROM mcp_call"
-        f" WHERE called_at >= :since AND called_at < :until AND {where})"
+        f" {_own_or_connection('protocol_version')} AS who_protocol"
+        f" FROM mcp_call LEFT JOIN mcp_session _s ON _s.id = mcp_call.session_id"
+        f" WHERE mcp_call.called_at >= :since AND mcp_call.called_at < :until AND {where})"
     )
 
 
@@ -358,9 +356,12 @@ def _raw_groups(conn: sqlite3.Connection, where: str, params: dict) -> list[Grou
     """The kept calls matching `where`, grouped by day, tool, client and release."""
     groups: dict[tuple, Group] = {}
     for r in conn.execute(
-        f"SELECT substr(called_at, 1, 10), tool, COALESCE({_NAME}, client),"
-        f" COALESCE(release, 'unknown'), {_OUTCOME}, duration_ms, result_count"
-        f" FROM mcp_call WHERE {where}",
+        f"SELECT substr(mcp_call.called_at, 1, 10), mcp_call.tool,"
+        f" COALESCE({_NAME}, mcp_call.client),"
+        f" COALESCE(mcp_call.release, 'unknown'), {_OUTCOME},"
+        f" mcp_call.duration_ms, mcp_call.result_count"
+        f" FROM mcp_call LEFT JOIN mcp_session _s ON _s.id = mcp_call.session_id"
+        f" WHERE {where}",
         params,
     ):
         key = (r[0], r[1], r[2], r[3])
@@ -395,7 +396,7 @@ def groups(conn: sqlite3.Connection, since_day: str, robot: bool = False) -> lis
     raw_who = _ROBOT if robot else _HUMAN
     p = {"since": day_start(since_day), "day": since_day, "robot": mcp_usage.ROBOT}
     return _daily_groups(conn, f"day >= :day AND {who}", p) + _raw_groups(
-        conn, f"called_at >= :since AND {raw_who}", p
+        conn, f"mcp_call.called_at >= :since AND {raw_who}", p
     )
 
 
@@ -424,35 +425,51 @@ def _monday(day: str) -> str:
     return (d - timedelta(days=d.weekday())).isoformat()
 
 
-def weekly_trend(conn: sqlite3.Connection, today: str, weeks: int = TREND_WEEKS) -> list[Week]:
+def _trend_start(today: str, weeks: int = TREND_WEEKS) -> str:
+    return (date.fromisoformat(_monday(today)) - timedelta(weeks=weeks - 1)).isoformat()
+
+
+def weekly_trend(
+    conn: sqlite3.Connection,
+    today: str,
+    weeks: int = TREND_WEEKS,
+    *,
+    gs: list[Group] | None = None,
+) -> list[Week]:
     """One point per week, oldest first, ending with this week; a week with no calls is 0."""
-    first = (date.fromisoformat(_monday(today)) - timedelta(weeks=weeks - 1)).isoformat()
+    first = _trend_start(today, weeks)
     by_week: dict[str, list[Group]] = defaultdict(list)
-    for g in groups(conn, first):
+    for g in gs if gs is not None else groups(conn, first):
         by_week[_monday(g.day)].append(g)
     out = []
     for i in range(weeks):
         start = (date.fromisoformat(first) + timedelta(weeks=i)).isoformat()
-        gs = by_week.get(start, [])
-        calls = sum(g.calls for g in gs)
+        wgs = by_week.get(start, [])
+        calls = sum(g.calls for g in wgs)
         out.append(
             Week(
                 start,
                 calls,
-                _pct(sum(g.empty_result for g in gs), calls),
-                _pct(sum(g.validation_error for g in gs), calls),
-                _pct(sum(g.runtime_error for g in gs), calls),
-                _weighted_p95(gs),
+                _pct(sum(g.empty_result for g in wgs), calls),
+                _pct(sum(g.validation_error for g in wgs), calls),
+                _pct(sum(g.runtime_error for g in wgs), calls),
+                _weighted_p95(wgs),
             )
         )
     return out
 
 
-def deploys(conn: sqlite3.Connection, since_day: str) -> list[tuple[str, str]]:
+def deploys(
+    conn: sqlite3.Connection,
+    since_day: str,
+    *,
+    human_groups: list[Group] | None = None,
+) -> list[tuple[str, str]]:
     """(release, first day it answered a call), oldest first, from `since_day` on; the robot
     counts here, since it calls right after every deploy."""
     first: dict[str, str] = {}
-    for g in groups(conn, since_day) + groups(conn, since_day, robot=True):
+    human = human_groups if human_groups is not None else groups(conn, since_day)
+    for g in human + groups(conn, since_day, robot=True):
         if g.release not in first or g.day < first[g.release]:
             first[g.release] = g.day
     return sorted(first.items(), key=lambda kv: (kv[1], kv[0]))
@@ -530,8 +547,11 @@ def robot_benchmark(conn: sqlite3.Connection, n: int = BENCHMARK_RELEASES) -> Be
 def _edge(conn, tool: str, before: str, after: str):
     """(last robot call on `before`, first on `after`) for `tool`: (called_at, result_count)."""
     q = (
-        f"SELECT called_at, result_count FROM mcp_call WHERE {_NAME} = ? AND tool = ?"
-        " AND release = ? AND result_count IS NOT NULL ORDER BY called_at {} LIMIT 1"
+        f"SELECT mcp_call.called_at, mcp_call.result_count"
+        f" FROM mcp_call LEFT JOIN mcp_session _s ON _s.id = mcp_call.session_id"
+        f" WHERE {_NAME} = ? AND mcp_call.tool = ?"
+        " AND mcp_call.release = ? AND mcp_call.result_count IS NOT NULL"
+        " ORDER BY mcp_call.called_at {} LIMIT 1"
     )
     a = conn.execute(q.format("DESC"), (mcp_usage.ROBOT, tool, before)).fetchone()
     b = conn.execute(q.format("ASC"), (mcp_usage.ROBOT, tool, after)).fetchone()
@@ -608,10 +628,15 @@ def _moves(before: Side, after: Side) -> tuple[list[str], list[str]]:
     return worse, better
 
 
-def before_after(conn: sqlite3.Connection, since_day: str) -> BeforeAfter:
+def before_after(
+    conn: sqlite3.Connection,
+    since_day: str,
+    *,
+    gs: list[Group] | None = None,
+) -> BeforeAfter:
     """The release answering now against the one before it, per tool, over the people's
     calls (not the robot's) since `since_day`."""
-    gs = groups(conn, since_day)
+    gs = gs if gs is not None else groups(conn, since_day)
     order = _release_order(gs)
     if len(order) < 2:
         return BeforeAfter(None, order[-1] if order else None, [])
@@ -645,37 +670,47 @@ def prune(conn: sqlite3.Connection, today: str, days: int = RETENTION_DAYS) -> P
     delete those calls, and the connections not seen since; one transaction, so a failure
     leaves the calls where they were. Run daily by `python -m app prune-telemetry`."""
     bound = day_start((date.fromisoformat(today[:10]) - timedelta(days=days)).isoformat())
-    with conn:
-        gs = _raw_groups(conn, "called_at < :bound", {"bound": bound})
-        conn.executemany(
-            "INSERT INTO mcp_call_daily (day, tool, client, release, calls, success,"
-            " empty_result, validation_error, runtime_error, p50_ms, p95_ms, result_count)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            " ON CONFLICT(day, tool, client, release) DO UPDATE SET"
-            " calls = calls + excluded.calls, success = success + excluded.success,"
-            " empty_result = empty_result + excluded.empty_result,"
-            " validation_error = validation_error + excluded.validation_error,"
-            " runtime_error = runtime_error + excluded.runtime_error,"
-            " p50_ms = max(p50_ms, excluded.p50_ms), p95_ms = max(p95_ms, excluded.p95_ms),"
-            " result_count = COALESCE(excluded.result_count, result_count)",
-            [
-                (
-                    g.day,
-                    g.tool,
-                    g.client,
-                    g.release,
-                    g.calls,
-                    g.success,
-                    g.empty_result,
-                    g.validation_error,
-                    g.runtime_error,
-                    g.p50_ms,
-                    g.p95_ms,
-                    g.result_count,
-                )
-                for g in gs
-            ],
+    # Aggregate rows older than `bound` (30 days ago) outside the write lock; no new call
+    # can land in that window, and BEGIN IMMEDIATE avoids lock-upgrade SQLITE_BUSY errors.
+    gs = _raw_groups(conn, "mcp_call.called_at < :bound", {"bound": bound})
+    rows = [
+        (
+            g.day,
+            g.tool,
+            g.client,
+            g.release,
+            g.calls,
+            g.success,
+            g.empty_result,
+            g.validation_error,
+            g.runtime_error,
+            g.p50_ms,
+            g.p95_ms,
+            g.result_count,
         )
+        for g in gs
+    ]
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    try:
+        if rows:
+            conn.executemany(
+                "INSERT INTO mcp_call_daily (day, tool, client, release, calls, success,"
+                " empty_result, validation_error, runtime_error, p50_ms, p95_ms, result_count)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(day, tool, client, release) DO UPDATE SET"
+                " calls = calls + excluded.calls, success = success + excluded.success,"
+                " empty_result = empty_result + excluded.empty_result,"
+                " validation_error = validation_error + excluded.validation_error,"
+                " runtime_error = runtime_error + excluded.runtime_error,"
+                " p50_ms = max(p50_ms, excluded.p50_ms), p95_ms = max(p95_ms, excluded.p95_ms),"
+                " result_count = COALESCE(excluded.result_count, result_count)",
+                rows,
+            )
         calls = conn.execute("DELETE FROM mcp_call WHERE called_at < ?", (bound,)).rowcount
         sessions = conn.execute("DELETE FROM mcp_session WHERE last_seen < ?", (bound,)).rowcount
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
     return Pruned(len(gs), calls, sessions)

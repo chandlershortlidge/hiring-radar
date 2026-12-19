@@ -201,34 +201,117 @@ def overview(conn: sqlite3.Connection, now: str, version: str, evals: Path = EVA
     """One row per collected place, then one per career track, in app/scope.py's order.
     `version` is the current extractor's: a job read at an older one and still open is
     waiting to be read again, exactly as the collector counts it."""
+    from app.pipeline import _pending_clause
+
     runs, goldens = labelling_picks(evals), reviewed_goldens(evals)
+    open_sql, open_params = open_clause(now)
+    pend_sql, pend_params = _pending_clause(version, now, include_held=True)
+
+    # Grouped queries replace ~88 per-place/per-track SQL scans with 8 grouped queries.
+    place_totals = {
+        r[0]: (r[1], r[2], r[3])
+        for r in conn.execute(
+            "SELECT jp.place, count(*), min(j.first_seen), max(j.last_seen)"
+            " FROM job_place jp JOIN job j ON j.id = jp.job_id GROUP BY jp.place"
+        )
+    }
+    place_open = dict(
+        conn.execute(
+            f"SELECT jp.place, count(*) FROM job_place jp JOIN job j ON j.id = jp.job_id"
+            f" WHERE {open_sql} GROUP BY jp.place",
+            open_params,
+        )
+    )
+    place_waiting = dict(
+        conn.execute(
+            f"SELECT jp.place, count(*) FROM job_place jp JOIN job j ON j.id = jp.job_id"
+            f" WHERE {pend_sql} GROUP BY jp.place",
+            pend_params,
+        )
+    )
+    place_sources = dict(
+        conn.execute(
+            "SELECT jp.place, count(DISTINCT s.source)"
+            " FROM job_place jp JOIN job_source s ON s.job_id = jp.job_id GROUP BY jp.place"
+        )
+    )
+
+    track_totals = {
+        r[0]: (r[1], r[2], r[3])
+        for r in conn.execute(
+            "SELECT j.family, count(*), min(j.first_seen), max(j.last_seen)"
+            " FROM job j WHERE j.family IS NOT NULL GROUP BY j.family"
+        )
+    }
+    track_open = dict(
+        conn.execute(
+            f"SELECT j.family, count(*) FROM job j"
+            f" WHERE j.family IS NOT NULL AND {open_sql} GROUP BY j.family",
+            open_params,
+        )
+    )
+    track_waiting = dict(
+        conn.execute(
+            f"SELECT j.family, count(*) FROM job j"
+            f" WHERE j.family IS NOT NULL AND {pend_sql} GROUP BY j.family",
+            pend_params,
+        )
+    )
+    track_sources = dict(
+        conn.execute(
+            "SELECT j.family, count(DISTINCT s.source)"
+            " FROM job j JOIN job_source s ON s.job_id = j.id"
+            " WHERE j.family IS NOT NULL GROUP BY j.family"
+        )
+    )
 
     def ready(kind, name, state):
         return readiness(kind, name, runs, goldens) if state == scope.INCUBATING else None
 
+    def make_row(kind, name, state, read, totals, opens, waits, srcs):
+        stored, first, last = totals.get(name, (0, None, None))
+        first_day, last_day = (first[:10], last[:10]) if stored else (None, None)
+        days = (
+            (date.fromisoformat(last_day) - date.fromisoformat(first_day)).days + 1 if stored else 0
+        )
+        return Row(
+            kind,
+            name,
+            state,
+            read,
+            stored,
+            opens.get(name, 0),
+            waits.get(name, 0),
+            first_day,
+            last_day,
+            days,
+            srcs.get(name, 0),
+            ready(kind, name, state),
+        )
+
     rows = [
-        _row(
-            conn,
+        make_row(
             PLACE,
             place,
             state,
             scope.PLACE_READ.get(place, scope.READ_NOW),
-            now,
-            version,
-            ready(PLACE, place, state),
+            place_totals,
+            place_open,
+            place_waiting,
+            place_sources,
         )
         for place, state in scope.PLACE_STATE.items()
     ]
     rows += [
-        _row(
-            conn,
+        make_row(
             TRACK,
             name,
             track.state,
             track.read,
-            now,
-            version,
-            ready(TRACK, name, track.state),
+            track_totals,
+            track_open,
+            track_waiting,
+            track_sources,
         )
         for name, track in scope.TRACKS.items()
     ]
@@ -608,7 +691,9 @@ def mcp_telemetry(
     until = tel.day_start(run_cost.days_before(today, -1))
     before = tel.day_start(run_cost.days_before(today, 2 * days - 1))
     try:
-        weeks = tel.weekly_trend(conn, today)
+        first_week = tel._trend_start(today)
+        human_groups = tel.groups(conn, first_week)
+        weeks = tel.weekly_trend(conn, today, gs=human_groups)
         return McpTelemetry(
             days,
             since,
@@ -620,9 +705,9 @@ def mcp_telemetry(
             tel.clients(conn, since, until),
             tel.empty_answers(conn, since, until),
             weeks,
-            tel.deploys(conn, weeks[0].start),
+            tel.deploys(conn, weeks[0].start, human_groups=human_groups),
             tel.robot_benchmark(conn),
-            tel.before_after(conn, weeks[0].start),
+            tel.before_after(conn, weeks[0].start, gs=human_groups),
             tel.last_poll(conn),
             dropped,
             failed,
