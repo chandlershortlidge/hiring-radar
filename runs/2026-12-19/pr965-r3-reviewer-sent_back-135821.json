@@ -1,0 +1,97 @@
+{
+  "base_commit": "5e6ecee562777c2797e346a290c35a02a9efa11f",
+  "bug_memory": {
+    "loaded": [
+      "HIR-238",
+      "HIR-293",
+      "HIR-236"
+    ],
+    "used": []
+  },
+  "diff_loc": 389,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:58:21Z",
+  "files": [
+    "app/repair.py",
+    "decisions/2026-12-04-hir-591-duplicates-retired-not-deleted.md",
+    "deploy/README.md",
+    "scripts/fold_summary_copies_hir832.py",
+    "scripts/merge_cloover_hir581.py",
+    "scripts/merge_duplicates.py",
+    "scripts/merge_groups_hir1001.py",
+    "scripts/merge_pair_hir939.py",
+    "scripts/merge_pairs_hir1132.py",
+    "scripts/merge_pairs_hir1215.py",
+    "scripts/merge_pairs_hir77.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a copy with a link from a non-feed source. The daily check found the link dead on 2026-12-12, after the copy was last seen on 2026-12-10. The copy is folded, and the poll lists that link again on 2026-12-15. At that point the link belongs to the kept job, so the sighting updates `job_source.last_seen` and the kept job's `job.last_seen`. Then the guide's block is run.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: the block moves the link back to the copy, with `last_seen` 2026-12-15. It restores the copy's dead-link check (`dead_at` 2026-12-12). It leaves the copy's `job.last_seen` at 2026-12-10, because the fold never touched that row and the block only recomputes `last_seen` for the kept job. The dead-link rule in `app/queries.py` (`_LINK_NOT_DEAD`: `c.dead_at >= j.last_seen`) now treats the copy as closed, although a source listed it three days after the link was found dead. The daily link check only looks at open jobs, so nothing re-checks it. The copy stays closed until a source lists the link again, and if the posting is not listed again it never reopens. Without a dead check the date is still wrong: a non-feed copy drops out of \"open\" 30 days after its stale date, not 30 days after its last real sighting. Either way the copy breaks the app's own monitor rule \"seen-covers-sightings\" (`app/invariants.py` `window_misses_sightings`: a job's `last_seen` must be at least each of its links' `last_seen`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Should: the copy's `last_seen` becomes the later of its backup value and its own links' `last_seen` now. This is the same treatment the block already gives the kept job.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `deploy/README.md`, the `undo-one-fold` block. The final `UPDATE job ...` covers `:keep` only.",
+      "file": "deploy/README.md",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: a scratch test built from the PR's `_fold_with_backup_before(kept_has_facts=False)` and `_undo_one_fold`. After the fold it ran ingest's still-listed update on `https://x/2` (`job_source.last_seen` and the kept job's `job.last_seen` set to 2026-12-15), then ran the block. Results: the copy's links were `[('https://x/2', '2026-12-15\u2026'), ('https://x/3', '2026-12-10\u2026')]`, the copy's row had `last_seen` `2026-12-10T00:00:00Z`, and its check had `dead_at` `2026-12-12`. `open_clause('2026-12-19')` returned `[]`. The copy should be open.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: add to the block `UPDATE job SET last_seen = max(last_seen, coalesce((SELECT max(last_seen) FROM job_source WHERE job_id = :copy), '')) WHERE id = :copy;`. Test: in the main undo test, after the fold, bump `last_seen` on one of the copy's links, as a poll would. Then assert that the copy's `job.last_seen` equals that date and that the copy is open by `open_clause`. In the fixture the copy has a dead check dated before that sighting.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr965-r3-reviewer-sent_back-135821",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 965,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
