@@ -61,6 +61,7 @@ _HIDDEN_STYLE = re.compile(
     re.IGNORECASE,
 )
 _ZERO_OPACITY = re.compile(rf"{_DECL}opacity\s*:\s*{_ZERO}%?{_END}", re.IGNORECASE)
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 # Opacity 0 next to a movement or animation style is a section waiting to fade in, which a
 # reader sees a moment later (HIR-1181: a live careers page lost "Open roles" this way).
 _ANIMATED = re.compile(
@@ -170,6 +171,8 @@ def _hides(attrs) -> bool:
         if name == "hidden":
             return True
         if name == "style" and value:
+            # CSS ignores comments, so `/* x */display:none` still hides (HIR-1181 review).
+            value = _CSS_COMMENT.sub(" ", value)
             if _HIDDEN_STYLE.search(value):
                 return True
             if _ZERO_OPACITY.search(value) and not _ANIMATED.search(value):
@@ -344,12 +347,17 @@ def _extract(markup: str, drop_hidden: bool) -> tuple[str, Dropped]:
     return "".join(p.parts), p.dropped
 
 
-def html_to_text(markup: str) -> str:
-    return html_to_text_counted(markup)[0]
+def html_to_text(markup: str, keep_if_all_hidden: bool = True) -> str:
+    return html_to_text_counted(markup, keep_if_all_hidden)[0]
 
 
-def html_to_text_counted(markup: str) -> tuple[str, Dropped]:
-    """`html_to_text`, and the hidden text it dropped (HIR-553)."""
+def html_to_text_counted(markup: str, keep_if_all_hidden: bool = True) -> tuple[str, Dropped]:
+    """`html_to_text`, and the hidden text it dropped (HIR-553).
+
+    `keep_if_all_hidden`: when every readable word would be dropped as hidden, keep the text
+    instead (HIR-1181). Right for a whole posting or page; a caller that passes one section
+    of a posting (a Lever list, one candidate block of a page) turns it off, or a wholly
+    hidden section would be kept although the posting has visible text (HIR-1181 review)."""
     dropped = Dropped()
     parse = has_tag(markup)
     if not parse:
@@ -357,7 +365,7 @@ def html_to_text_counted(markup: str) -> tuple[str, Dropped]:
         parse = looks_like_markup(markup)
     if parse:
         text, dropped = _extract(markup, drop_hidden=True)
-        if dropped.chars and not text.strip():
+        if keep_if_all_hidden and dropped.chars and not text.strip():
             # Everything readable was "hidden": more likely a style we misread than a page
             # with nothing to show, so the page keeps its text (HIR-1181).
             text, dropped = _extract(markup, drop_hidden=False)

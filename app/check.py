@@ -539,7 +539,12 @@ def _next_payload_html(markup: str) -> str | None:
             candidates.append(json.loads(lit))
         except ValueError:
             continue
-    texts = [html_to_text(c) for c in candidates if isinstance(c, str) and looks_like_markup(c)]
+    # One candidate is one block of the page, not the page: no whole-page floor (HIR-1181).
+    texts = [
+        html_to_text(c, keep_if_all_hidden=False)
+        for c in candidates
+        if isinstance(c, str) and looks_like_markup(c)
+    ]
     return max(texts, key=len, default=None) or None
 
 

@@ -160,6 +160,9 @@ def test_a_nested_list_item_does_not_end_the_outer_item():
         f'<p style="font-size:.0px">{SECRET}</p>',
         f'<p style="font-size:0%">{SECRET}</p>',
         f'<p style="color:red;display:none">{SECRET}</p>',
+        f'<div style="/* x */display:none">{SECRET}</div>',
+        f'<div style="color:red;/**/display:none">{SECRET}</div>',
+        f'<div style="opacity:/* x */0">{SECRET}</div>',
     ],
 )
 def test_the_hiding_tricks_the_first_version_missed_are_dropped(hidden):
@@ -173,3 +176,34 @@ def test_a_page_whose_whole_text_would_be_dropped_keeps_it():
         '<div style="visibility:hidden"><h2>Requirements</h2><p>Python</p></div>'
     )
     assert text == "Requirements\n\nPython" and dropped == Dropped()
+
+
+def test_a_comment_cannot_make_a_fade_in_out_of_hidden_text():
+    # A transform inside a CSS comment is no style at all, so the text stays hidden.
+    text, _ = html_to_text_counted(
+        f'<p>A</p><div style="opacity:0;/* transform:none */">{SECRET}</div><p>B</p>'
+    )
+    assert text == "A\n\nB"
+
+
+def test_a_section_passed_alone_can_turn_the_whole_page_floor_off():
+    hidden = f'<div style="display:none"><p>{SECRET}</p></div>'
+    assert html_to_text(hidden) == SECRET
+    assert html_to_text_counted(hidden, keep_if_all_hidden=False) == (
+        "",
+        Dropped(elements=1, chars=len(SECRET.replace(" ", ""))),
+    )
+
+
+def test_a_lever_posting_drops_a_wholly_hidden_list():
+    from app.sources import lever
+
+    text = lever._text(
+        {
+            "descriptionPlain": "We build data tools. Python required.",
+            "lists": [
+                {"text": "Notes", "content": f'<div style="display:none"><p>{SECRET}</p></div>'}
+            ],
+        }
+    )
+    assert SECRET not in text and "Python required." in text
