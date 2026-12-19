@@ -1,0 +1,42 @@
+{
+  "base_commit": "8d2c03fcd2506301b9572aa469277c1abefdfee8",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-628"
+    ],
+    "used": [
+      "HIR-628"
+    ]
+  },
+  "diff_loc": 81,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T06:38:33Z",
+  "files": [
+    "app/accounts.py",
+    "tests/test_accounts.py",
+    "web/src/Account.jsx",
+    "web/src/Account.page.test.jsx",
+    "web/src/account.js"
+  ],
+  "findings": [],
+  "id": "pr912-r1-reviewer-pass-063833",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 912,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
