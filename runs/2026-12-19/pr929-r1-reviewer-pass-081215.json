@@ -1,0 +1,44 @@
+{
+  "base_commit": "e8e556cb874791039a08634641aba490b2b81cac",
+  "bug_memory": {
+    "loaded": [
+      "HIR-485",
+      "HIR-484"
+    ],
+    "used": [
+      "HIR-485"
+    ]
+  },
+  "diff_loc": 106,
+  "duration_s": 387,
+  "effort": null,
+  "ended_at": "2026-12-19T08:12:15Z",
+  "files": [
+    "app/admin.py",
+    "app/mcp_telemetry.py",
+    "tests/test_mcp_telemetry.py"
+  ],
+  "findings": [],
+  "id": "pr929-r1-reviewer-pass-081215",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 929,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T08:05:48Z",
+  "tokens": null,
+  "verdict": "pass"
+}
