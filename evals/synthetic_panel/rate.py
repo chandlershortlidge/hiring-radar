@@ -467,6 +467,10 @@ def theme_items(raw: str) -> tuple[list, bool]:
     while True:
         while i < len(raw) and raw[i] in " \t\r\n,":
             i += 1
+        if i < len(raw) and raw[i] == "]":
+            # The list closed: nothing was cut, whatever follows it (a remark with its own
+            # bracket, or a trailing comma, is why the whole reply would not parse).
+            return items, False
         if i >= len(raw) or raw[i] != "{":
             break
         try:

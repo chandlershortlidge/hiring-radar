@@ -912,3 +912,52 @@ def test_a_run_that_asked_nobody_links_no_answers_file(status):
     assert "answers.jsonl" in report.build(
         _summary(panel.draw()[:5]), evidence="https://e.example/run"
     )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        '[{"theme":"a"},{"theme":"b"}]\nNote: r12 [unclear] skipped.',
+        '[{"theme":"a"},{"theme":"b"},]',
+        '[{"theme":"a"},{"theme":"b"}]',
+    ],
+)
+def test_a_closed_theme_list_is_not_reported_as_cut(reply):
+    items, cut = rate.theme_items(reply)
+    assert items == [{"theme": "a"}, {"theme": "b"}] and cut is False
+
+
+def test_the_previous_run_is_the_newest_one_with_scores(tmp_path):
+    # A run whose scoring failed also says "complete" but has no scores: comparing against
+    # it would leave every page without a before/after (HIR-1195 review).
+    from evals.synthetic_panel import previous
+
+    scored = _summary(panel.draw()[:5])
+    runs = {
+        "100": scored,
+        "200": {**scored, "pages_result": None, "scoring_error": "the scoring failed (429)"},
+        "300": {**scored, "status": "stopped-at-cap"},
+    }
+    for rid, s in runs.items():
+        (tmp_path / rid).mkdir()
+        (tmp_path / rid / "summary.json").write_text(json.dumps(s))
+    assert previous.find(tmp_path).parent.name == "100"
+    assert previous.find(tmp_path, before=100) is None
+    out = tmp_path / "previous.json"
+    assert previous.main(["--store", str(tmp_path), "--out", str(out), "--before", "300"]) == 0
+    prev = json.loads(out.read_text())
+    assert "earlier run did not rate" not in report.before_after(
+        "home", scored["pages_result"]["home"], prev, [CLAUDE, GEMINI]
+    )
+    assert previous.main(["--store", str(tmp_path / "none"), "--out", str(tmp_path / "x")]) == 0
+    assert not (tmp_path / "x").exists()
+
+
+def test_the_workflow_finds_the_previous_run_with_the_tested_finder():
+    from pathlib import Path
+
+    yml = (
+        Path(__file__).resolve().parents[1] / ".github/workflows/synthetic-panel.yml"
+    ).read_text()
+    assert yml.count("-m evals.synthetic_panel.previous") == 2
+    assert 'get("status") == "complete"' not in yml
