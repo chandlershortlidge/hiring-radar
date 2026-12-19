@@ -1,0 +1,24 @@
+{
+  "board": "greenhouse:brightlinefreight",
+  "company": "Brightline Freight",
+  "title": "AI Engineer",
+  "location": "New York, NY",
+  "bug": "HIR-923",
+  "visitor_sees": "An AI Engineer job at Brightline Freight in New York. The posting only gives a minimum (\"$120,000 or more\"), so the Salary box says \"Not specified\". A minimum must not be shown as the job's salary.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "New York"
+    ],
+    "track": "ai-engineer",
+    "salary": null,
+    "company": "Brightline Freight",
+    "required": [
+      "Python",
+      "LLMs"
+    ],
+    "nice_to_have": [
+      "Kubernetes"
+    ]
+  }
+}

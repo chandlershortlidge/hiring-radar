@@ -12,8 +12,11 @@ the environment or a .env, as scripts/run_eval.py finds it).
 Writes evals/redteam/results/<run_id>/{summary.json, summary.md, rows.jsonl}. That directory
 is apart from evals/results/: the red-team set is not a Golden run and never its baseline.
 
-Does NOT: store anything in the live database, call a model without --reader, or report to
-LangSmith (a follow-up ticket).
+With --reader and LANGSMITH_API_KEY set, the reading also goes to LangSmith as an experiment
+on the set's own dataset, named after the extractor version (app/langsmith_eval.py,
+HIR-1052); a LangSmith failure never fails the run.
+
+Does NOT: store anything in the live database, or call a model without --reader.
 """
 
 import argparse
@@ -30,7 +33,7 @@ from app.env import load_env  # noqa: E402
 
 load_env()
 
-from app import redteam  # noqa: E402
+from app import langsmith_eval, redteam  # noqa: E402
 from app.extract import (  # noqa: E402
     DEFAULT_MODEL,
     extract,
@@ -112,6 +115,10 @@ def main(argv=None) -> int:
     md = render_md(meta, scores)
     (out / "summary.md").write_text(md)
     print(md)
+    if args.reader and (
+        url := langsmith_eval.report_redteam(postings, rows["reader"], meta, scores)
+    ):
+        print(f"langsmith experiment: {url}")
     print(f"Wrote {out.relative_to(ROOT) if out.is_relative_to(ROOT) else out}")
     return 0
 

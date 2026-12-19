@@ -1,0 +1,21 @@
+About Quillmark
+Quillmark makes handwriting recognition for archives and libraries. Our London team builds the search product on top of it.
+
+The role
+You will build the research assistant that lets a historian ask a question of ten thousand pages of letters and get an answer with page references.
+
+What you'll do
+- Build multi-step research flows over transcribed letters
+- Deploy and monitor the assistant for five national archives
+- Add page-level citations to every answer
+
+What we're looking for
+- Strong Python skills
+- LangGraph for multi-step flows
+- AWS
+- our in-house Quillscript language
+
+Nice to have
+- React
+
+We welcome applicants of every background and will adjust the process to what you need.

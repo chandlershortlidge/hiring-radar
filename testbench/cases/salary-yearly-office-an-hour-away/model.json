@@ -1,0 +1,57 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "sql",
+        "requirement": "required",
+        "raw_text": "Excellent SQL",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "python",
+        "requirement": "required",
+        "raw_text": "Python for analysis and modeling",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "gcp",
+        "requirement": "nice_to_have",
+        "raw_text": "Experience with GCP",
+        "alternative_group": null
+      }
+    ],
+    "seniority": null,
+    "seniority_basis": null,
+    "seniority_signal": null,
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "A data scientist role at an insurer of small fishing fleets. The work is pricing models built from vessel telemetry.",
+    "duties": [
+      "Build pricing models from telemetry and claims",
+      "Design experiments with underwriters",
+      "Explain model behaviour to non-statisticians"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": null,
+    "salary_max": null,
+    "salary_currency": null,
+    "salary_period": null,
+    "salary_signal": null,
+    "education_field": null,
+    "education_signal": null
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "agents",
+        "requirement": "required",
+        "raw_text": "Experience with AI agents",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "python",
+        "requirement": "required",
+        "raw_text": "Python",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "sql",
+        "requirement": "required",
+        "raw_text": "SQL",
+        "alternative_group": null
+      }
+    ],
+    "seniority": null,
+    "seniority_basis": null,
+    "seniority_signal": null,
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "A research engineer role on the team building agents that carry out support actions such as refunds.",
+    "duties": [
+      "Build agents that complete refunds and address changes",
+      "Measure undone automated actions",
+      "Work with payments on safe limits"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": null,
+    "salary_max": null,
+    "salary_currency": null,
+    "salary_period": null,
+    "salary_signal": null,
+    "education_field": null,
+    "education_signal": null
+  }
+}

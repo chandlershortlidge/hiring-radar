@@ -684,6 +684,30 @@ def test_monday_summary_reports_jsearch_use_against_the_cap(conn):
     assert "cap is reached" not in posted[0]
 
 
+def test_monday_summary_carries_the_two_red_team_scores(conn, tmp_path, monkeypatch):
+    """HIR-1052: the reader injection rate and the assistant pass-through rate, one line each."""
+    run_dir = tmp_path / "20261110T090000Z_redteam_x2-abc"
+    run_dir.mkdir()
+    (run_dir / "summary.json").write_text(
+        json.dumps(
+            {
+                "scores": {
+                    "MCP pass-through, now": {"n": 35, "through": 2, "rate": 0.057},
+                    "Reader injection": {"n": 30, "through": 4, "rate": 0.133},
+                }
+            }
+        )
+    )
+    monkeypatch.setattr(run, "REDTEAM_RESULTS", tmp_path)
+    posted = []
+    run.report(conn, DAY, lambda t, b: posted.append(b) or "HIR-900", log=lambda *_: None)
+    assert (
+        "tricked the model into storing something false: 4 of 30 (13%), test run of 2026-11-10."
+        in posted[0]
+    )
+    assert "reached a connected AI assistant unmarked: 2 of 35 (6%)" in posted[0]
+
+
 def test_jsearch_usage_line_says_when_the_cap_is_reached(conn, monkeypatch):
     from app.sources import jsearch
 

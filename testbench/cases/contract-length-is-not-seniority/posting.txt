@@ -1,0 +1,18 @@
+About Parallax Audio
+Parallax Audio makes noise-removal software for podcast studios. Our Amsterdam office runs the listening research.
+
+The role
+You will analyse how editors use the product and which recordings still sound bad after cleaning, and turn that into priorities for the model team.
+
+What you'll do
+- Analyse usage data from eight thousand studios
+- Design listening studies with professional editors
+- Report which noise types the models still miss
+
+What we're looking for
+- SQL
+- Python
+
+This is a fixed-term position for 2–3 years, funded by a research grant.
+
+We review applications in the order they arrive and reply to everyone within two weeks.
