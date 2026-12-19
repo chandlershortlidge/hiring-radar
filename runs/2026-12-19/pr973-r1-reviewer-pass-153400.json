@@ -1,0 +1,40 @@
+{
+  "base_commit": "845c278bc54be92ee5574995a7b9f5ee875d0c6b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 88,
+  "duration_s": 524,
+  "effort": null,
+  "ended_at": "2026-12-19T15:34:00Z",
+  "files": [
+    "scripts/eval_noise.py",
+    "tests/test_eval_noise.py"
+  ],
+  "findings": [],
+  "id": "pr973-r1-reviewer-pass-153400",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "local_tests"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 973,
+  "previous_findings": [],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T15:25:16Z",
+  "tokens": null,
+  "verdict": "pass"
+}
