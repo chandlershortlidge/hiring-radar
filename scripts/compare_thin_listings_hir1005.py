@@ -114,9 +114,10 @@ def held(page: str, text: str) -> float:
 def _closest(
     conn, company: str, page: str, open_ids: set[int], skip: int, original: int
 ) -> list[str]:
-    """The open jobs of the same employer whose texts hold most of `page`, and always the
-    possible original, open or not and whatever its employer is called (HIR-1184: BaFin's
-    two spellings gave two company keys, and 3989 had closed, so it was left out)."""
+    """The CLOSEST open jobs of the same employer whose texts hold most of `page`, and the
+    possible original always: ranked with them, open or not and whatever its employer is
+    called, and added at the end when it ranks below them (HIR-1184: BaFin's two spellings
+    gave two company keys, and 3989 had closed, so it was left out)."""
     key = dedup.company_key(company)
     scored = []
     for r in conn.execute("SELECT id, company, title, description_text FROM job"):
@@ -129,7 +130,10 @@ def _closest(
         text = clean_posting_text(r["description_text"] or "")
         scored.append((held(page, text), r["id"], r["title"]))
     scored.sort(reverse=True)
-    return [f"#{i} {s:.1%} {t}" for s, i, t in scored[:CLOSEST]]
+    shown = scored[:CLOSEST]
+    # The possible original is listed even when three others hold more of the page.
+    shown += [x for x in scored[CLOSEST:] if x[1] == original]
+    return [f"#{i} {s:.1%} {t}" for s, i, t in shown]
 
 
 def compare(

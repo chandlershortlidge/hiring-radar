@@ -193,3 +193,25 @@ def test_the_possible_original_is_listed_though_closed_and_named_differently(tmp
     assert "#3989: " in out and " — closed;" in out
     closest = out.split("closest jobs of ")[1].splitlines()[0]
     assert "#3989 100.0% AI Engineer" in closest
+
+
+def test_the_possible_original_stays_listed_when_three_others_hold_more(tmp_path, monkeypatch):
+    """HIR-1184 review: the list is cut to three after sorting; the original is added back
+    at the end when three other jobs of the employer hold more of the page."""
+    p = _build(tmp_path, monkeypatch)
+    c = db.connect(str(p))
+    page_words = _words("fusion", 200)
+    for job_id in (1401, 1402, 1403):
+        _add(c, job_id, "Axon", f"Other {job_id}", page_words, f"https://axon/{job_id}")
+    c.execute("UPDATE job SET description_text = ? WHERE id = 1386", (_words("fusion", 60),))
+    c.commit()
+    c.close()
+    monkeypatch.setattr(SCRIPT.time, "sleep", lambda s: None)
+    conn = db.connect_readonly(p)
+    out = "\n".join(
+        SCRIPT.compare(
+            conn, 1542, 1386, SCRIPT.now_iso(), lambda u: Page(200, f"<p>{page_words}</p>")
+        )
+    )
+    listed = out.split("closest jobs of Axon: ")[1].splitlines()[0].split(", ")
+    assert [x.split()[0] for x in listed] == ["#1403", "#1402", "#1401", "#1386"]
