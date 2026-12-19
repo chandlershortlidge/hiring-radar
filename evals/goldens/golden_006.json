@@ -62,8 +62,13 @@
     },
     {
       "skill_id": "evaluation",
-      "requirement": "required",
-      "raw_text": "Several years of practical experience in the design and operation of productive AI systems, including RAG architectures, fine-tuning and evaluation of LLM pipelines"
+      "requirement": "nice_to_have",
+      "raw_text": "Senior Level: Several years of practical experience in the design and operation of productive AI systems, including RAG architectures, fine-tuning and evaluation of LLM pipelines"
+    },
+    {
+      "skill_id": "fine-tuning",
+      "requirement": "nice_to_have",
+      "raw_text": "Senior Level: Several years of practical experience in the design and operation of productive AI systems, including RAG architectures, fine-tuning and evaluation of LLM pipelines"
     },
     {
       "skill_id": "frontend-development",
@@ -122,8 +127,8 @@
     },
     {
       "skill_id": "rag",
-      "requirement": "required",
-      "raw_text": "Several years of practical experience in the design and operation of productive AI systems, including RAG architectures, fine-tuning and evaluation of LLM pipelines"
+      "requirement": "nice_to_have",
+      "raw_text": "Senior Level: Several years of practical experience in the design and operation of productive AI systems, including RAG architectures, fine-tuning and evaluation of LLM pipelines"
     },
     {
       "skill_id": "react",
