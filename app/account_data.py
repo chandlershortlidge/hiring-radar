@@ -215,6 +215,25 @@ def kept_job(conn, job_id: int) -> int | None:
     return None
 
 
+def _kept_jobs_bulk(conn, job_ids: list[int]) -> dict[int, int]:
+    """Resolve many job ids to their kept (non-duplicate) job id in one query."""
+    unique = list(dict.fromkeys(job_ids))
+    if not unique:
+        return {}
+    rows = conn.execute(
+        "WITH RECURSIVE hop(orig, cur, dup, depth) AS ("
+        " SELECT j.id, j.id, j.duplicate_of, 1 FROM job j"
+        " WHERE j.id IN (SELECT value FROM json_each(?))"
+        " UNION ALL"
+        " SELECT h.orig, j.id, j.duplicate_of, h.depth + 1 FROM hop h"
+        " JOIN job j ON j.id = h.dup"
+        " WHERE h.dup IS NOT NULL AND h.depth < ?"
+        ") SELECT orig, cur FROM hop WHERE dup IS NULL",
+        (json.dumps(unique), COPY_HOPS),
+    ).fetchall()
+    return {r[0]: r[1] for r in rows}
+
+
 def archived_ids(conn, user_id: int) -> list[int]:
     """Oldest archive first."""
     return [
@@ -475,18 +494,54 @@ def add_routes(
         if kept is None and browser is not None:
             store_profile(conn, user_id, browser, stamp)
             kept, updated, source = browser, stamp, "browser"
+        resolved = _kept_jobs_bulk(conn, [*saved, *archived])
+        existing_saved = set(saved_ids(conn, user_id))
+        existing_archived = set(archived_ids(conn, user_id))
+        to_save: list[int] = []
         skipped, full = [], False
         for job_id in saved:
-            target = kept_job(conn, job_id)
-            if target is None or is_archived(conn, user_id, target):
+            target = resolved.get(job_id)
+            if target is None or target in existing_archived:
                 skipped.append(job_id)
-            elif not save_job(conn, user_id, target, stamp):
+            elif target in existing_saved:
+                continue
+            elif len(existing_saved) >= SAVED_MAX:
                 full = True
                 skipped.append(job_id)
+            else:
+                existing_saved.add(target)
+                to_save.append(target)
+        to_archive: list[int] = []
+        to_unsave: set[int] = set()
         for job_id in archived:
-            target = kept_job(conn, job_id)
-            if target is not None and not archive_job(conn, user_id, target, stamp):
+            target = resolved.get(job_id)
+            if target is None:
+                continue
+            if target in existing_archived:
+                to_unsave.add(target)
+            elif len(existing_archived) >= ARCHIVED_MAX:
                 full = True
+            else:
+                existing_archived.add(target)
+                to_archive.append(target)
+                to_unsave.add(target)
+        if to_save:
+            conn.executemany(
+                "INSERT OR IGNORE INTO user_saved_job (user_id, job_id, saved_at) VALUES (?, ?, ?)",
+                [(user_id, jid, stamp) for jid in to_save],
+            )
+        if to_archive:
+            conn.executemany(
+                "INSERT OR IGNORE INTO user_archived_job (user_id, job_id, archived_at)"
+                " VALUES (?, ?, ?)",
+                [(user_id, jid, stamp) for jid in to_archive],
+            )
+        if to_unsave:
+            conn.execute(
+                "DELETE FROM user_saved_job WHERE user_id = ?"
+                " AND job_id IN (SELECT value FROM json_each(?))",
+                (user_id, json.dumps(sorted(to_unsave))),
+            )
         conn.commit()
         return answer(
             {
