@@ -306,11 +306,14 @@ def report(
         ts = [t for t in tickets if cls[t] == k]
         lines.append(f"| {k} | {len(ts)} | " + " | ".join(share(n, ts) for n, _, _ in data) + " |")
 
-    # By the round the live review passed in.
-    first = [t for t in tickets if live.get(pr_of[t], {}).get("round", 1) == 1]
-    later = [t for t in tickets if t not in first]
+    # By the round the live review passed in, and the explanations that set a replay against
+    # live: only bugs on changes a live review looked at, on both sides (HIR-1202). A change
+    # with no live review has no live round, so it must not count as "ended in round 1".
+    seen_live = [t for t in tickets if live.get(pr_of[t], {}).get("reviewed") is not False]
+    first = [t for t in seen_live if live.get(pr_of[t], {}).get("round", 1) == 1]
+    later = [t for t in seen_live if t not in first]
     lines += [
-        "\nBy the round the live review ended in:\n",
+        "\nBy the round the live review ended in (only changes a live review looked at):\n",
         "| Live round | Bugs | " + " | ".join(n for n, _, _ in data) + " |",
         "| -- | -- |" + " -- |" * len(data),
         f"| first | {len(first)} | " + " | ".join(share(n, first) for n, _, _ in data) + " |",
@@ -337,7 +340,7 @@ def report(
         )
 
     lines += ["\nThe six explanations for the gap (bug-memory plan):\n"] + explanations(
-        data, rates, counts, tickets, cls, first, live, modes
+        data, rates, counts, seen_live, cls, first, live, modes, len(tickets)
     )
     return "\n".join(lines)
 
@@ -347,9 +350,15 @@ NO_HUNT = (
 )
 
 
-def explanations(data, rates, counts, tickets, cls, first, live, modes) -> list[str]:
+def explanations(
+    data, rates, counts, tickets, cls, first, live, modes, all_bugs: int | None = None
+) -> list[str]:
     """What this table can say about each explanation. Plain rules, so the same data
-    always gives the same words."""
+    always gives the same words. `tickets` are the bugs on changes a live review looked at:
+    lines 4 and 5 set the replay against live, so both sides count only those (HIR-1202).
+    `all_bugs` is the whole set's size, to say how many were left out."""
+    left_out = (all_bugs or len(tickets)) - len(tickets)
+    among = " on changes a live review looked at" if left_out else ""
     live_mode = [n for n, m in modes.items() if m == "live"]
     hunt = [n for n, m in modes.items() if m != "live"]
 
@@ -423,13 +432,17 @@ def explanations(data, rates, counts, tickets, cls, first, live, modes) -> list[
         lc, ln = caught("live", first)
         head = settle(first)
         out.append(
-            f"4. Round effects after a send-back: {head}: {len(first)} of {len(tickets)} bugs ended live in "
+            f"4. Round effects after a send-back: {head}: {len(first)} of {len(tickets)} bugs{among} ended live in "
             f"the first round, before any send-back; live caught {lc:g} of {ln}, the replay {c:g} of {n}."
         )
     elif not hunt:
         out.append(f"4. Round effects after a send-back: not tested yet: {NO_HUNT}.")
     else:
-        out.append("4. Round effects after a send-back: not tested: no live rounds on record.")
+        out.append(
+            "4. Round effects after a send-back: not tested: no bug"
+            + (among or " in this set")
+            + " ended live in the first round, so there is nothing before a send-back to compare."
+        )
     yes = [t for t in tickets if cls[t] == "yes"]
     if hunt and yes and not caught(hunt[0], yes)[1]:
         out.append(
@@ -442,7 +455,7 @@ def explanations(data, rates, counts, tickets, cls, first, live, modes) -> list[
         cn, nn = caught(hunt[0], [t for t in tickets if cls[t] == "no"])
         head = settle(yes)
         out.append(
-            f"5. Bugs that need the running app: {head}: of the {len(yes)} bugs visible in the diff, live "
+            f"5. Bugs that need the running app: {head}: of the {len(yes)} bugs visible in the diff{among}, live "
             f"caught {lc:g} of {ln} and the replay {c:g} of {n}; on the {nn} not visible in the diff the replay caught {cn:g}."
         )
     elif not hunt:

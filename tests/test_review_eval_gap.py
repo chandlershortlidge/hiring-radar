@@ -138,6 +138,37 @@ def test_the_gap_report_compares_live_only_where_a_live_review_happened(tmp_path
     assert "| hunt | live | 1 | 0 | 1 | noise |" in out  # 131's three bugs are not live misses
 
 
+def test_lines_4_and_5_set_the_replay_against_live_only_on_live_reviewed_changes(
+    tmp_path, monkeypatch
+):
+    # Sent back on #937: #385 (round 1, no live review) has a bug visible in the diff that
+    # the replay caught; it must count neither as "ended live in the first round" nor in the
+    # replay's figure set against live.
+    monkeypatch.setattr(ev, "RESULTS", tmp_path)
+    cases = ev.load_cases([385, 460])
+    caught = {"grade": "caught", "stops_merge": True}
+    missed = {"grade": "missed", "stops_merge": False, "verdict": "PASS"}
+    _run(tmp_path / "hu", {385: {"HIR-625": caught, "HIR-628": caught}, 460: {"HIR-786": missed}})
+    live = {
+        385: {"reviewed": False, "verdict": "CHANDLER", "round": 1, "caught": False},
+        460: {"reviewed": True, "verdict": "PASS", "round": 3, "caught": False},
+    }
+    out = gap.report([("hunt", ["hu"])], cases, live, {"merged": 43, "buggy": 1})
+    assert "| first | 0 |" in out and "| after a send-back | 1 | 0 of 1 | 0 of 1 |" in out
+    line4 = next(x for x in out.splitlines() if x.startswith("4. "))
+    line5 = next(x for x in out.splitlines() if x.startswith("5. "))
+    assert "no live rounds on record" not in line4  # 460 is a live round
+    assert line4 == (
+        "4. Round effects after a send-back: not tested: no bug on changes a live review "
+        "looked at ended live in the first round, so there is nothing before a send-back to "
+        "compare."
+    )
+    assert "HIR-625" not in out
+    # Neither line credits the replay with #385's catches.
+    for line in (line4, line5):
+        assert "the replay 1" not in line and "the replay 2" not in line, line
+
+
 def test_the_paired_test_is_the_sign_test_at_one_run_a_side():
     for n in range(8):
         a = {str(i): (1, 1) for i in range(n)} | {"tie": (1, 1), "none": (0, 1)}
