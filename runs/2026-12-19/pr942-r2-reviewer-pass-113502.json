@@ -1,0 +1,38 @@
+{
+  "base_commit": "7c7f4609dd9db184f27233ae0a126aa829afd596",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 188,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:35:02Z",
+  "files": [
+    "app/titles.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr942-r2-reviewer-pass-113502",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 942,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
