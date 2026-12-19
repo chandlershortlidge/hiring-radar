@@ -22,7 +22,7 @@
 //   City page: family picker                           "the family picker on a city page …"
 //   City page: sort (Newest, Oldest, Most reposted,    "each sort orders the list …"
 //     Company A–Z)
-//   City page: Load more                               "every city page …" (each list is read whole)
+//   City page: Load more                               "Load more fetches the rest of the list …"
 //   Seniority menu                                     "the filter menus: …seniority"
 //   Language (German) menu                             "the filter menus: …German"
 //   More: Degree                                       "the filter menus: …degree"
@@ -216,6 +216,32 @@ test("each sort orders the list as the known jobs say", async ({ page, problems 
   }
 });
 
+// No bench list is longer than one page (20 jobs), so the first answer is cut to 3 jobs on
+// its way to the browser: the list then shows "Load 4 more", and the press asks the real
+// server for the rest from where the first page ended.
+test("Load more fetches the rest of the list, in order, under the same count", async ({ page, problems }) => {
+  const want = [...listOf(jobs, { cities: ["San Francisco"] })].sort(SORT_ORDER.newest);
+  expect(want.length, "San Francisco's known jobs").toBeGreaterThan(3);
+  const asked = [];
+  await page.route((u) => u.pathname === "/api/jobs", (route) => {
+    const u = new URL(route.request().url());
+    asked.push(`${u.searchParams.get("offset")}+${u.searchParams.get("limit")}`);
+    if (u.searchParams.get("offset") === "0") u.searchParams.set("limit", "3");
+    return route.continue({ url: u.toString() });
+  });
+  await page.goto("/san-francisco");
+  await expect(page.locator(".jobs .row")).toHaveCount(3);
+  expect(await listCount(page), "the count with one short page loaded").toBe(want.length);
+  const more = page.getByRole("button", { name: `Load ${want.length - 3} more` });
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect(page.locator(".jobs .row")).toHaveCount(want.length);
+  await expect(more).toHaveCount(0);
+  await expectRows(page, ids(want), "San Francisco after Load more", { ordered: true });
+  expect(await listCount(page), "the count after Load more").toBe(want.length);
+  expect(asked, "the second page starts where the first ended").toContain(`3+${want.length - 3}`);
+});
+
 // --- filters ---------------------------------------------------------------------------
 
 test.describe("the filter menus keep exactly the jobs they name", () => {
@@ -257,10 +283,21 @@ test.describe("the filter menus keep exactly the jobs they name", () => {
   test("production experience", async ({ page, problems }) => {
     await page.goto("/san-francisco");
     await readList(page);
-    const want = listOf(jobs, { cities: ["San Francisco"], keep: (j) => j.production === "required" });
-    expect(await pick(page, "More filters", "Required"), "the number beside Required").toBe(want.length);
-    await expectRows(page, ids(want), "San Francisco, production experience required");
-    if (!want.length) await expect(page.locator(".jobs .empty")).toBeVisible();
+    // No bench job requires production experience, so "Required" empties the list; the
+    // other two options must then keep exactly the jobs the bench's files say they keep.
+    const options = [
+      ["Required", (j) => j.production === "required"],
+      ["Not required", (j) => j.production !== "required"],
+      ["Not mentioned at all", (j) => j.production == null],
+    ];
+    for (const [option, keep] of options) {
+      const want = listOf(jobs, { cities: ["San Francisco"], keep });
+      expect(await pick(page, "More filters", option), `the number beside ${option}`).toBe(want.length);
+      await expectRows(page, ids(want), `San Francisco, production experience: ${option}`);
+      if (!want.length) await expect(page.locator(".jobs .empty")).toBeVisible();
+      else expect(await listCount(page), `San Francisco, production experience: ${option}: the count`).toBe(want.length);
+    }
+    expect(listOf(jobs, { cities: ["San Francisco"], keep: (j) => j.production == null }).length, "jobs that keep a list to check").toBeGreaterThan(0);
   });
 
   test("time window", async ({ page, problems }) => {
@@ -268,8 +305,11 @@ test.describe("the filter menus keep exactly the jobs they name", () => {
     await page.goto("/san-francisco");
     await readList(page);
     const want = listOf(jobs, { cities: ["San Francisco"] });
-    expect(await pick(page, "More filters", "All"), "the number beside All").toBe(want.length);
-    await expectList(page, want, "San Francisco, all time");
+    for (const option of ["Last 30 days", "Last 90 days", "All", "Currently open"]) {
+      expect(await pick(page, "More filters", option), `the number beside ${option}`).toBe(want.length);
+      await expectRows(page, ids(want), `San Francisco, ${option}`);
+      expect(await listCount(page), `San Francisco, ${option}: the count`).toBe(want.length);
+    }
   });
 
   test("words in the posting", async ({ page, problems }) => {
