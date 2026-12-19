@@ -35,7 +35,7 @@ import math
 import sqlite3
 from collections import Counter
 
-from app.queries import Filters, job_set_clause
+from app.queries import Filters, _job_bits, job_set_clause
 
 # A skill needs this many jobs mentioning it before it can be a node. Below that its
 # conditional probabilities are one odd stack of skills, not a market signal — the reason
@@ -117,13 +117,19 @@ def fetch_jobs(conn: sqlite3.Connection, f: Filters, now: str) -> tuple[int, lis
     mentions at all, because it is the denominator both percentages are taken over.
     """
     job_clause, job_params = job_set_clause(f, now)
-    total = conn.execute(f"SELECT count(*) FROM job j WHERE {job_clause}", job_params).fetchone()[0]
+    total = 0
     per: dict[int, tuple[set, set]] = {}
     for r in conn.execute(
-        f"SELECT m.job_id, m.skill_id, m.requirement FROM skill_mention m"
-        f" JOIN job j ON j.id = m.job_id WHERE {job_clause}",
+        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
+        f" SELECT NULL AS job_id, NULL AS skill_id, count(*) AS requirement FROM js"
+        f" UNION ALL"
+        f" SELECT m.job_id, m.skill_id, m.requirement FROM js"
+        f" CROSS JOIN skill_mention m ON m.job_id = js.id",
         job_params,
     ):
+        if r["job_id"] is None:
+            total = r["requirement"]
+            continue
         mentioned, required = per.setdefault(r["job_id"], (set(), set()))
         mentioned.add(r["skill_id"])
         if r["requirement"] == "required":
@@ -381,6 +387,29 @@ def build_tree(
     """
     display = display or {}
     mentioned, required, co = _counts(jobs)
+    return _build_from_counts(
+        total,
+        mentioned,
+        required,
+        co,
+        display,
+        max_nodes=max_nodes,
+        min_conditional=min_conditional,
+        min_jobs=min_jobs,
+    )
+
+
+def _build_from_counts(
+    total: int,
+    mentioned: Counter,
+    required: Counter,
+    co: Counter,
+    display: dict[str, str],
+    *,
+    max_nodes: int = MAX_NODES,
+    min_conditional: float = MIN_CONDITIONAL,
+    min_jobs: int = MIN_JOBS,
+) -> dict:
     order = sorted(
         (s for s in mentioned if mentioned[s] >= min_jobs), key=lambda s: (-mentioned[s], s)
     )[:max_nodes]
@@ -533,6 +562,38 @@ def build_tree(
 def skill_tree(
     conn: sqlite3.Connection, f: Filters, now: str, display: dict[str, str] | None = None
 ) -> dict:
-    """The I/O wrapper: read the filtered job set, then lay it out."""
-    total, jobs = fetch_jobs(conn, f, now)
-    return build_tree(total, jobs, display)
+    """The I/O wrapper: read the filtered job set once via covering index + bitmasks,
+    compute pairwise co-occurrence only across the top MAX_NODES skills, then lay it out."""
+    job_clause, job_params = job_set_clause(f, now)
+    sql = (
+        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
+        f" SELECT NULL AS skill_id, count(*) AS req, NULL AS jobs FROM js"
+        f" UNION ALL"
+        f" SELECT m.skill_id, count(*) FILTER (WHERE m.requirement = 'required') AS req,"
+        f" group_concat(m.job_id) AS jobs FROM js"
+        f" CROSS JOIN skill_mention m ON m.job_id = js.id"
+        f" GROUP BY m.skill_id"
+    )
+    total = 0
+    bits: dict[str, int] = {}
+    mentioned: Counter = Counter()
+    required: Counter = Counter()
+    for skill_id, req, jobs_csv in conn.execute(sql, job_params):
+        if skill_id is None:
+            total = req
+            continue
+        b = _job_bits(jobs_csv)
+        bits[skill_id] = b
+        mentioned[skill_id] = b.bit_count()
+        required[skill_id] = req
+    order = sorted(
+        (s for s in mentioned if mentioned[s] >= MIN_JOBS), key=lambda s: (-mentioned[s], s)
+    )[:MAX_NODES]
+    co: Counter = Counter()
+    for i, a in enumerate(order):
+        ba = bits[a]
+        for b in order[i + 1 :]:
+            shared = (ba & bits[b]).bit_count()
+            if shared:
+                co[(a, b) if a < b else (b, a)] = shared
+    return _build_from_counts(total, mentioned, required, co, display or {})

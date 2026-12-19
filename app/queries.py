@@ -505,71 +505,60 @@ def _register_words(conn: sqlite3.Connection) -> None:
 def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
     """The header's counts. Every one is over the jobs the public may see (HIR-395): an
     incubating place or track adds to none of them, and is no key of the two breakdowns."""
-    # The public rule rides inside the open clause and stands alone for the all-time counts.
-    # Every per-city count below is `job CROSS JOIN job_place`, jobs first, as in
-    # city_totals (HIR-712): joined the other way SQLite fetches each job's row by id, and
-    # a row holds the posting text.
+    # One covering-index scan of `job` (`job_filter`) materialized into `pub`, then one
+    # summary pass plus one open-jobs join to `job_place` (jobs first via CROSS JOIN so
+    # SQLite never fetches posting text rows, HIR-712).
     public_rule, public_params = public_clause()
-    open_rule, open_params = open_clause(now)
-    open_rule, open_params = f"{public_rule} AND {open_rule}", public_params + open_params
+    open_only, open_only_params = open_clause(now)
     place_clause, place_params = _public_place("jpl.place")
-    total = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {public_rule}", public_params
-    ).fetchone()[0]
-    open_total = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {open_rule}", open_params
-    ).fetchone()[0]
-    by_city = {
-        row["place"]: row["n"]
-        for row in conn.execute(
-            f"SELECT jpl.place, count(*) n FROM job j CROSS JOIN job_place jpl ON jpl.job_id = j.id"
-            f" WHERE {open_rule} AND {place_clause} GROUP BY jpl.place",
-            open_params + place_params,
-        )
-    }
-    by_family = {
-        row["family"]: row["n"]
-        for row in conn.execute(
-            f"SELECT j.family, count(*) n FROM job j WHERE {open_rule} AND j.family IS NOT NULL GROUP BY j.family",
-            open_params,
-        )
-    }
-    # Open jobs per city within each family (HIR-663): the city picker's counts follow the
-    # family on screen, so the number beside a city is the number of jobs its list opens on.
+    sql = (
+        f"WITH pub AS MATERIALIZED ("
+        f" SELECT j.id, j.company, j.last_seen, j.extracted_version, j.family,"
+        f" ({open_only}) AS is_open,"
+        f" ({_NOT_LEGACY} AND NOT {_LONG_ENOUGH}) AS is_short,"
+        f" ({GERMAN_FILTERS['required']}) AS is_german,"
+        f" ({DEGREE_FILTERS['required']}) AS is_degree,"
+        f" ({PRODUCTION_FILTERS['required']}) AS is_prod"
+        f" FROM job j WHERE {public_rule}"
+        f")"
+        f" SELECT 'sum' kind, NULL a, NULL b,"
+        f" count(*) c1, count(*) FILTER (WHERE is_open) c2,"
+        f" count(DISTINCT lower(company)) FILTER (WHERE company IS NOT NULL) c3,"
+        f" max(last_seen) c4,"
+        f" count(*) FILTER (WHERE extracted_version = ?) c5,"
+        f" count(*) FILTER (WHERE is_short) c6,"
+        f" count(*) FILTER (WHERE is_open AND is_german) c7,"
+        f" count(*) FILTER (WHERE is_open AND is_degree) c8,"
+        f" count(*) FILTER (WHERE is_open AND is_prod) c9"
+        f" FROM pub"
+        f" UNION ALL"
+        f" SELECT 'family', family, NULL, count(*), 0, 0, NULL, 0, 0, 0, 0, 0"
+        f" FROM pub WHERE is_open AND family IS NOT NULL GROUP BY family"
+        f" UNION ALL"
+        f" SELECT 'fc', pub.family, jpl.place, count(*), 0, 0, NULL, 0, 0, 0, 0, 0"
+        f" FROM pub CROSS JOIN job_place jpl ON jpl.job_id = pub.id"
+        f" WHERE pub.is_open AND {place_clause} GROUP BY pub.family, jpl.place"
+    )
+    params = open_only_params + public_params + [LEGACY_VERSION] + place_params
+    total = open_total = companies = legacy = too_short = 0
+    open_german = open_degree = open_production = 0
+    last = None
+    by_city: dict[str, int] = {}
+    by_family: dict[str, int] = {}
     by_family_city: dict[str, dict[str, int]] = {}
-    for row in conn.execute(
-        f"SELECT j.family, jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
-        f" WHERE {open_rule} AND {place_clause} AND j.family IS NOT NULL GROUP BY j.family, jpl.place",
-        open_params + place_params,
-    ):
-        by_family_city.setdefault(row["family"], {})[row["place"]] = row["n"]
-    companies = conn.execute(
-        f"SELECT count(DISTINCT lower(j.company)) FROM job j WHERE j.company IS NOT NULL AND {public_rule}",
-        public_params,
-    ).fetchone()[0]
-    last = conn.execute(
-        f"SELECT max(j.last_seen) FROM job j WHERE {public_rule}", public_params
-    ).fetchone()[0]
-    legacy = conn.execute(
-        f"SELECT count(*) FROM job j WHERE j.extracted_version = ? AND {public_rule}",
-        [LEGACY_VERSION] + public_params,
-    ).fetchone()[0]
-    too_short = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {_NOT_LEGACY} AND NOT {_LONG_ENOUGH} AND {public_rule}",
-        public_params,
-    ).fetchone()[0]
-    open_german = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {open_rule} AND {GERMAN_FILTERS['required']}",
-        open_params,
-    ).fetchone()[0]
-    open_degree = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {open_rule} AND {DEGREE_FILTERS['required']}",
-        open_params,
-    ).fetchone()[0]
-    open_production = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {open_rule} AND {PRODUCTION_FILTERS['required']}",
-        open_params,
-    ).fetchone()[0]
+    for row in conn.execute(sql, params):
+        kind = row["kind"]
+        if kind == "sum":
+            total, open_total, companies, last = row["c1"], row["c2"], row["c3"], row["c4"]
+            legacy, too_short = row["c5"], row["c6"]
+            open_german, open_degree, open_production = row["c7"], row["c8"], row["c9"]
+        elif kind == "family":
+            by_family[row["a"]] = row["c1"]
+        else:
+            family, place, n = row["a"], row["b"], row["c1"]
+            by_city[place] = by_city.get(place, 0) + n
+            if family is not None:
+                by_family_city.setdefault(family, {})[place] = n
     return {
         "jobs": total,
         "open": open_total,
@@ -656,17 +645,28 @@ def _counts(jobs_by_skill: dict[str, int]) -> dict[str, int]:
     return {skill_id: jobs.bit_count() for skill_id, jobs in jobs_by_skill.items()}
 
 
-def skill_frequency(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+class _SkillFrequency(dict):
+    """Plain dict holding `{'total', 'skills'}` plus `.city_totals` computed in the same pass."""
+
+    city_totals: dict[str, int]
+
+
+def skill_frequency(
+    conn: sqlite3.Connection, filters: Filters, now: str, *, with_places: bool = True
+) -> dict:
     """{'total': n_jobs, 'skills': [{skill_id, count, pct, by_city: {city: count}}...]} sorted by count desc."""
-    total, jobs, places = _jobs_by_skill(conn, filters, now, with_places=True)
+    total, jobs, places = _jobs_by_skill(conn, filters, now, with_places=with_places)
     skills = _skill_rows(_counts(jobs), total)
     # A job in two places counts once in `count` and once in each place's `by_city` (HIR-289).
-    for skill in skills:
-        listing = jobs[skill["skill_id"]]
-        skill["by_city"] = {
-            place: n for place, there in places.items() if (n := (listing & there).bit_count())
-        }
-    return {"total": total, "skills": skills}
+    if with_places:
+        for skill in skills:
+            listing = jobs[skill["skill_id"]]
+            skill["by_city"] = {
+                place: n for place, there in places.items() if (n := (listing & there).bit_count())
+            }
+    out = _SkillFrequency({"total": total, "skills": skills})
+    out.city_totals = {place: bits.bit_count() for place, bits in places.items()}
+    return out
 
 
 def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
@@ -839,16 +839,23 @@ def _open_during(
         base_params + [end] + open_params,
     )
     mention_clause, mention_params = _mention_clause(filters)
-    total = conn.execute(f"SELECT count(*) FROM job j WHERE {where}", params).fetchone()[0]
-    # Jobs first, then only their mentions, as skill_frequency does (HIR-372, HIR-378).
+    # Jobs first, materialized once for both total and skill counts (UNIQUE(job_id, skill_id)).
     rows = conn.execute(
         f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {where})"
-        f" SELECT m.skill_id, count(DISTINCT m.job_id) n FROM js"
+        f" SELECT NULL skill_id, count(*) n FROM js"
+        f" UNION ALL"
+        f" SELECT m.skill_id, count(*) n FROM js"
         f" CROSS JOIN skill_mention m ON m.job_id = js.id"
         f" WHERE {mention_clause} GROUP BY m.skill_id",
         params + mention_params,
     )
-    return total, {row["skill_id"]: row["n"] for row in rows}
+    total, counts = 0, {}
+    for row in rows:
+        if row["skill_id"] is None:
+            total = row["n"]
+        else:
+            counts[row["skill_id"]] = row["n"]
+    return total, counts
 
 
 def rising_skills(
@@ -1008,7 +1015,7 @@ SORTS = {
     "reposts": "j.repost_count DESC, j.first_seen DESC",
     "company": "lower(j.company) ASC, j.first_seen DESC",
     # Highest stated maximum first; jobs that state no pay last, newest first among them.
-    "salary": f"{_SALARY_MAX} IS NULL, {_SALARY_MAX} DESC, j.first_seen DESC, j.id DESC",
+    "salary": "f.salary_max IS NULL, f.salary_max DESC, j.first_seen DESC, j.id DESC",
 }
 # The per-skill typical salary (HIR-557) counts only yearly US-dollar pay, so amounts in
 # different currencies or per hour are never put together, and needs this many jobs
@@ -1150,28 +1157,36 @@ def text_counts(
     """
     _register_words(conn)
     where_sql, params = _job_list_clause(filters, now, min_salary=min_salary)
-    total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     place_clause, place_params = _public_place("jpl.place")
     if filters.cities:
         place_clause += f" AND jpl.place IN ({_marks(filters.cities)})"
         place_params = place_params + list(filters.cities)
-    places = conn.execute(
-        f"SELECT jpl.place, count(DISTINCT j.id) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
-        f" WHERE {where_sql} AND {place_clause} GROUP BY jpl.place",
+    rows = conn.execute(
+        f"WITH matched AS MATERIALIZED (SELECT j.id, j.family FROM job j WHERE {where_sql})"
+        f" SELECT 'total' kind, NULL name, count(*) n FROM matched"
+        f" UNION ALL"
+        f" SELECT 'place', jpl.place, count(DISTINCT matched.id) FROM matched"
+        f" CROSS JOIN job_place jpl ON jpl.job_id = matched.id"
+        f" WHERE {place_clause} GROUP BY jpl.place"
+        f" UNION ALL"
+        f" SELECT 'family', matched.family, count(*) FROM matched"
+        f" WHERE matched.family IS NOT NULL GROUP BY matched.family",
         params + place_params,
     ).fetchall()
-    families = conn.execute(
-        f"SELECT j.family, count(*) n FROM job j WHERE {where_sql} AND j.family IS NOT NULL GROUP BY j.family",
-        params,
-    ).fetchall()
-    by_city = sorted(
-        places, key=lambda r: (-r["n"], _PLACE_ORDER.get(r["place"], len(_PLACE_ORDER)), r["place"])
-    )
-    by_family = sorted(families, key=lambda r: (-r["n"], r["family"]))
+    total, places, families = 0, [], []
+    for r in rows:
+        if r["kind"] == "total":
+            total = r["n"]
+        elif r["kind"] == "place":
+            places.append((r["name"], r["n"]))
+        else:
+            families.append((r["name"], r["n"]))
+    by_city = sorted(places, key=lambda r: (-r[1], _PLACE_ORDER.get(r[0], len(_PLACE_ORDER)), r[0]))
+    by_family = sorted(families, key=lambda r: (-r[1], r[0]))
     return {
         "total": total,
-        "by_city": {r["place"]: r["n"] for r in by_city},
-        "by_family": {r["family"]: r["n"] for r in by_family},
+        "by_city": {name: n for name, n in by_city},
+        "by_family": {name: n for name, n in by_family},
     }
 
 
@@ -1267,17 +1282,32 @@ def place_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     _register_words(conn)
     where_sql, params = _job_list_clause(replace(filters, cities=()), now)
     place_clause, place_params = _public_place("jpl.place")
-    # Jobs first, as in city_totals (HIR-712): a job's row holds the posting text.
-    by_place = {
-        row["place"]: row["n"]
-        for row in conn.execute(
-            f"SELECT jpl.place, count(*) n FROM job j CROSS JOIN job_place jpl ON jpl.job_id = j.id"
-            f" WHERE {where_sql} AND {place_clause} GROUP BY jpl.place",
-            params + place_params,
+    # Single materialized covering-index scan for both per-place counts and combined total.
+    if filters.cities:
+        total_sql = (
+            f"SELECT 'total' kind, NULL place, count(DISTINCT jpl.job_id) n FROM matched"
+            f" CROSS JOIN job_place jpl ON jpl.job_id = matched.id"
+            f" WHERE jpl.place IN ({_marks(filters.cities)})"
         )
-    }
-    where_sql, params = _job_list_clause(filters, now)
-    total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
+        total_params = list(filters.cities)
+    else:
+        total_sql = "SELECT 'total' kind, NULL place, count(matched.id) n FROM matched"
+        total_params = []
+    by_place: dict[str, int] = {}
+    total = 0
+    for kind, place, n in conn.execute(
+        f"WITH matched AS MATERIALIZED (SELECT j.id FROM job j WHERE {where_sql})"
+        f" {total_sql}"
+        f" UNION ALL"
+        f" SELECT 'place', jpl.place, count(*) FROM matched"
+        f" CROSS JOIN job_place jpl ON jpl.job_id = matched.id"
+        f" WHERE {place_clause} GROUP BY jpl.place",
+        params + total_params + place_params,
+    ):
+        if kind == "total":
+            total = n
+        else:
+            by_place[place] = n
     return {"by_place": by_place, "total": total}
 
 
@@ -1333,12 +1363,62 @@ def list_jobs(
     """
     _register_words(conn)
     where_sql, params = _job_list_clause(filters, now, include_incubating, min_salary)
-    total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
-    order = SORTS.get(sort, SORTS["newest"])
-    rows = conn.execute(
-        f"{_LIST_SELECT} WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
-        params + [limit, offset],
-    ).fetchall()
+    sort_key = sort if sort in SORTS else "newest"
+    # Match and sort IDs first (using covering index `job_filter` for newest/oldest/company/
+    # salary) so SQLite never reads `description_text` blobs for non-page rows, and evaluates
+    # `where_sql` once for both `total` and the page.
+    if sort_key in ("newest", "oldest", "company"):
+        m_order = {
+            "newest": "first_seen DESC, id DESC",
+            "oldest": "first_seen ASC, id ASC",
+            "company": "lower(company) ASC, first_seen DESC",
+        }[sort_key]
+        id_sql = (
+            f"WITH matched AS MATERIALIZED ("
+            f" SELECT j.id, j.first_seen, j.company FROM job j WHERE {where_sql}"
+            f")"
+            f" SELECT id, count(*) OVER () AS total FROM matched"
+            f" ORDER BY {m_order} LIMIT ? OFFSET ?"
+        )
+    elif sort_key == "salary":
+        id_sql = (
+            f"WITH matched AS MATERIALIZED ("
+            f" SELECT j.id, j.first_seen FROM job j WHERE {where_sql}"
+            f")"
+            f" SELECT m.id, count(*) OVER () AS total FROM matched m"
+            f" LEFT JOIN job_facts f ON f.job_id = m.id"
+            f" ORDER BY f.salary_max IS NULL, f.salary_max DESC, m.first_seen DESC, m.id DESC"
+            f" LIMIT ? OFFSET ?"
+        )
+    else:  # reposts
+        id_sql = (
+            f"WITH matched AS MATERIALIZED ("
+            f" SELECT j.id, j.repost_count, j.first_seen FROM job j WHERE {where_sql}"
+            f")"
+            f" SELECT id, count(*) OVER () AS total FROM matched"
+            f" ORDER BY repost_count DESC, first_seen DESC LIMIT ? OFFSET ?"
+        )
+    page_rows = conn.execute(id_sql, params + [limit, offset]).fetchall()
+    if page_rows:
+        total = page_rows[0]["total"]
+        page_ids = [r["id"] for r in page_rows]
+    else:
+        total = (
+            conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
+            if offset > 0
+            else 0
+        )
+        page_ids = []
+    if page_ids:
+        by_id = {
+            r["id"]: r
+            for r in conn.execute(
+                f"{_LIST_SELECT} WHERE j.id IN ({_marks(page_ids)})", page_ids
+            ).fetchall()
+        }
+        rows = [by_id[jid] for jid in page_ids if jid in by_id]
+    else:
+        rows = []
     return {
         "total": total,
         "jobs": _list_rows(conn, rows, now, include_incubating),
@@ -1475,7 +1555,7 @@ def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     where_sql, params = _job_list_clause(filters, now)
     place_clause, place_params = _public_place("jpl.place")
     rows = conn.execute(
-        f"SELECT DISTINCT j.id, jpl.place FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
+        f"SELECT DISTINCT j.id, jpl.place FROM job j CROSS JOIN job_place jpl ON jpl.job_id = j.id"
         f" WHERE {where_sql} AND {place_clause} AND jpl.place IN ({_marks(filters.cities)})",
         params + place_params + list(filters.cities),
     ).fetchall()
@@ -1487,21 +1567,36 @@ def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     return {"by_city": by_city, "in_several": sum(1 for n in per_job.values() if n > 1)}
 
 
+def _facts_for(conn: sqlite3.Connection, job_id: int) -> dict | None:
+    """Inline copy of `job_facts.facts_for` so `job_detail` does not pull in `job_facts.py`
+    (and `pay_text.py` / `pay_text_v1.py` regexes) on web worker read paths."""
+    row = conn.execute("SELECT * FROM job_facts WHERE job_id = ?", (job_id,)).fetchone()
+    if not row:
+        return None
+    out = {
+        k: row[k]
+        for k in row.keys()
+        if k not in ("job_id", "usage", "model", "facts_version", "read_at")
+    }
+    out["duties"] = json.loads(row["duties"] or "[]")
+    return out
+
+
 def job_detail(
     conn: sqlite3.Connection, job_id: int, now: str, include_incubating: bool = False
 ) -> dict | None:
     """One job in full, or None when there is no such job. A job the public may not see
     yet (`public_clause`) is "no such job" too, unless include_incubating (HIR-395)."""
-    if not include_incubating and not is_public(conn, job_id):
-        return None
+    public_rule, public_params = ("1=1", []) if include_incubating else public_clause()
     row = conn.execute(
-        "SELECT id, company, title, city, location_raw, family, seniority, seniority_basis, seniority_signal,"
-        " german, german_basis, german_signal, degree, degree_requirement, degree_or_equivalent, degree_signal,"
-        " production, production_basis, production_signal,"
-        " first_seen, last_seen, repost_count, extracted_version, description_text, length(description_text) AS text_len,"
-        " (SELECT c.dead_at FROM posting_check c WHERE c.job_id = job.id) AS dead_at"
-        " FROM job WHERE id = ?",
-        (job_id,),
+        f"SELECT j.id, j.company, j.title, j.city, j.location_raw, j.family, j.seniority, j.seniority_basis, j.seniority_signal,"
+        f" j.german, j.german_basis, j.german_signal, j.degree, j.degree_requirement, j.degree_or_equivalent, j.degree_signal,"
+        f" j.production, j.production_basis, j.production_signal,"
+        f" j.first_seen, j.last_seen, j.repost_count, j.extracted_version, j.description_text, length(j.description_text) AS text_len,"
+        f" (SELECT c.dead_at FROM posting_check c WHERE c.job_id = j.id) AS dead_at,"
+        f" EXISTS(SELECT 1 FROM screenshot s WHERE s.job_id = j.id) AS has_screenshot"
+        f" FROM job j WHERE j.id = ? AND {public_rule}",
+        [job_id] + public_params,
     ).fetchone()
     if not row:
         return None
@@ -1540,13 +1635,11 @@ def job_detail(
             (job_id,),
         )
     ]
-    job["has_screenshot"] = (
-        conn.execute("SELECT 1 FROM screenshot WHERE job_id = ?", (job_id,)).fetchone() is not None
-    )
-    from app import geo, job_facts  # here, not on top: job_facts imports this module
+    job["has_screenshot"] = bool(job["has_screenshot"])
+    from app import geo
 
     # The opened job's summary and plain facts (HIR-545); None until the facts reading ran.
-    job["facts"] = job_facts.facts_for(conn, job_id)
+    job["facts"] = _facts_for(conn, job_id)
     job["salary"] = _salary(job["facts"]) if job["facts"] else None
     # Which set of fact boxes the page shows: salary for US places, language elsewhere.
     job["region"] = geo.REGION_OF.get(job["city"]) if job["city"] else None

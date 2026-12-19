@@ -175,7 +175,9 @@ def create_app(
     def skills_response(conn, f: q.Filters) -> dict:
         r = q.skill_frequency(conn, f, now_iso())
         r["skills"] = with_display(r["skills"])
-        r["city_totals"] = q.city_totals(conn, f, now_iso())
+        r["city_totals"] = (
+            r.city_totals if hasattr(r, "city_totals") else q.city_totals(conn, f, now_iso())
+        )
         return r
 
     def related_response(conn, f: q.Filters) -> dict:
@@ -213,6 +215,11 @@ def create_app(
     def places_response(conn, f: q.Filters) -> dict:
         return q.place_counts(conn, f, now_iso())
 
+    skill_displays = {k: v.display for k, v in tax.skills.items()}
+
+    def tree_response(conn, f: q.Filters) -> dict:
+        return skill_tree(conn, f, now_iso(), skill_displays)
+
     readers = {
         "skills": skills_response,
         "related": related_response,
@@ -222,6 +229,7 @@ def create_app(
         "jobs": jobs_response,
         "counts": counts_response,
         "places": places_response,
+        "tree": tree_response,
     }
 
     def answer(key) -> bytes:
@@ -372,14 +380,24 @@ def create_app(
         return _json(await answers.aget(("rising", only, ())))
 
     @app.get("/api/skills/tree")
-    def get_skill_tree(f: q.Filters = Depends(filters)):
+    async def get_skill_tree(f: q.Filters = Depends(filters)):
         """The radial skill tree over the filtered job set. Same filters as /api/skills,
         except that `requirement` and `skill` are ignored: every node carries both the
         required and the mentioned share, and the tree always maps the whole market."""
         # The display names go in, not on: a label's width decides the layout, so the
         # tree cannot place anything without knowing what will be written.
-        with db.readonly(db_path) as conn:
-            return skill_tree(conn, f, now_iso(), {k: v.display for k, v in tax.skills.items()})
+        only = _canonical_filters(
+            q.Filters(
+                cities=f.cities,
+                seniorities=f.seniorities,
+                families=f.families,
+                window=f.window,
+                german=f.german,
+                degree=f.degree,
+                production=f.production,
+            )
+        )
+        return _json(await answers.aget(("tree", only, ())))
 
     @app.get("/api/jobs")
     async def get_jobs(
