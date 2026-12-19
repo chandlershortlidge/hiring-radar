@@ -1,0 +1,34 @@
+{
+  "base_commit": "b0c8b85f17728995e48ab95208e6701e96c4c8ea",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 130,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:57:27Z",
+  "files": [
+    "scripts/eval_noise.py",
+    "tests/test_eval_noise.py"
+  ],
+  "findings": [],
+  "id": "pr967-r1-reviewer-pass-135727",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 967,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
