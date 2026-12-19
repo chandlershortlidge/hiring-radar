@@ -1,0 +1,89 @@
+{
+  "base_commit": "ca0dac8c5505bcd5f0f0f63c0ff5522d6049dfd1",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-628",
+      "HIR-625"
+    ],
+    "used": []
+  },
+  "diff_loc": 296,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T15:00:31Z",
+  "files": [
+    "web/src/JobList.failed.test.jsx",
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMore.test.jsx",
+    "web/src/JobList.loadMoreRace.test.jsx"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a keyboard user has walked the list with j/k. \"Load more\" fails, and the foot shows \"Couldn't load more jobs. Try again\". They focus \"Try again\" and press Enter. The server is still slow, or a deploy is restarting it, so the retries take a few seconds (live waits are 1 s and then 3 s). They press Enter again.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `more()` calls `setMoreFailed(false)` straight away, so the \"Try again\" span, and the button that has focus, unmounts on the next render. Focus falls to `<body>`. The layout effect does nothing while `moreBusy` is true. The list's keydown handler sees Enter with focus on the body and calls `open(cursor)`, so it opens the job at the j/k cursor. On a phone that job replaces the list. This is the HIR-1070 fault that the foot's `aria-disabled` comment guards against, now reached through the new button. Focus only comes back to \"Load more\" after the answer arrives.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: focus stays on a control in the foot while the retry is on its way, as it does for \"Load more\" itself. An Enter pressed meanwhile opens nothing.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `web/src/JobList.jsx`, in `more()` (`setMoreFailed(false)` before the request) and in the foot's `{!pinned && moreFailed && left > 0 && \u2026}` span. The focus layout effect returns early while `moreBusy` is set.",
+      "file": "web/src/JobList.jsx",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: a scratch vitest built on the `JobList.loadMore.test.jsx` stand-in. Press j twice, set `failMore = true`, focus \"Load 20 more\" and press Enter, then flush. Set `failMore = false`, focus \"Try again\" and press Enter. Result: `document.activeElement` is BODY while the page is pending. A second Enter on it gives `opened = [3]`. After the answer, focus is on \"Load 20 more\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: do not unmount the focused \"Try again\" while its request is on its way. For example, clear `moreFailed` when the answer arrives rather than at the click, and mark the link `aria-disabled` while busy. Another option: move focus to the \"Load more\" button, which stays mounted, before hiding the message. Add a test that mirrors HIR-1070's \"keeps focus on the button while loading\": j/j, a failed Load more, then Enter on \"Try again\". The test must check that focus is not on the body while the page is pending, and that a second Enter opens nothing (`opened` stays `[]`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr968-r2-reviewer-sent_back-150031",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 968,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
