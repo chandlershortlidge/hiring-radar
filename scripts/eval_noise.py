@@ -34,11 +34,13 @@ Usage:
 
 Every repeat of every run given is one reading. The runs must have measured the same
 extractor (same instructions, skill list and model); mixing two would charge a real change
-to noise, so the script refuses. Each run's stored yes/no scores must also come back when
-its readings are rescored against today's answer keys, or a relabelled posting would be
-counted as the reader disagreeing with itself; a run that fails that is refused too.
+to noise, so the script refuses.
 
 Does NOT: call the model, write anything, change a stop line, or read held-out runs.
+
+Each run's stored yes/no scores must also come back when its readings are rescored against
+today's answer keys, or a relabelled posting would be counted as the reader disagreeing
+with itself; a run that fails that is refused too.
 """
 
 import argparse
