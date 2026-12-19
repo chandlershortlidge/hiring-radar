@@ -641,9 +641,11 @@ deleted since come back.
 ## Undo one fold from the backup
 
 Puts one folded copy back as it was in the backup and changes nothing else (HIR-1194). The
-copy gets back its links, its places, its skill reading, and its page facts and full text
-if the kept job did not take them. The kept job loses the places only the copy had, and its
-first-seen date goes back to its own. What stays on the kept job: people's saved and archived
+copy gets back its links, its places and the places a repair took off it, its skill
+reading, and its page facts and full text if the kept job did not take them. The kept job
+loses the places and removed places only the copy had; its first-seen date goes back to its
+own, and its last-seen date to the later of its own in the backup and its own links' since.
+What stays on the kept job: people's saved and archived
 jobs, flags, and the logs of past readings and checks; jobs, accounts and everything else
 stored since the backup are untouched. `<copy id>` is the job the script retired, `<kept id>`
 the job it was folded into; both are in the script's output on the ticket.
@@ -653,15 +655,22 @@ on the ticket), downloaded and checked by the first four commands of "Restore a 
 below. The app can keep running: it is one transaction. It works only on a copy that was
 retired, not deleted: every fold since HIR-591 retires.
 
+Write the file `/tmp/undo-fold.sql`: these three lines with the backup's path and the two
+ids filled in,
+
 ```
-sudo -u hiring-radar sqlite3 /var/lib/hiring-radar/hiring-radar.db
-.bail on
 .parameter set :backup "'/tmp/hiring-radar-2026-11-01T023000Z.db'"
 .parameter set :copy <copy id>
 .parameter set :keep <kept id>
 ```
 
-then paste this whole block, unchanged:
+then the whole block below, unchanged. Run it from the file, never by pasting it into an
+open `sqlite3` prompt: at a prompt the tool carries on after an error, so the check below
+would not stop it.
+
+```
+sudo -u hiring-radar sqlite3 -bail /var/lib/hiring-radar/hiring-radar.db < /tmp/undo-fold.sql
+```
 
 ```sql
 -- undo-one-fold: start
@@ -678,6 +687,11 @@ INSERT OR IGNORE INTO job_place (job_id, place)
 DELETE FROM job_place WHERE job_id = :keep
   AND place IN (SELECT place FROM bk.job_place WHERE job_id = :copy)
   AND place NOT IN (SELECT place FROM bk.job_place WHERE job_id = :keep);
+INSERT OR IGNORE INTO job_place_removed
+  SELECT * FROM bk.job_place_removed WHERE job_id = :copy;
+DELETE FROM job_place_removed WHERE job_id = :keep
+  AND place IN (SELECT place FROM bk.job_place_removed WHERE job_id = :copy)
+  AND place NOT IN (SELECT place FROM bk.job_place_removed WHERE job_id = :keep);
 INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, taxonomy_version,
                            extractor_version, alternative_group)
   SELECT job_id, skill_id, requirement, raw_text, taxonomy_version,
@@ -688,7 +702,9 @@ INSERT INTO extraction_reject (job_id, reason, skill_id, raw_text, item, extract
   FROM bk.extraction_reject WHERE job_id = :copy;
 INSERT OR IGNORE INTO job_facts SELECT * FROM bk.job_facts WHERE job_id = :copy;
 INSERT OR IGNORE INTO full_text SELECT * FROM bk.full_text WHERE job_id = :copy;
-UPDATE job SET first_seen = (SELECT first_seen FROM bk.job WHERE id = :keep)
+UPDATE job SET first_seen = (SELECT first_seen FROM bk.job WHERE id = :keep),
+  last_seen = max((SELECT last_seen FROM bk.job WHERE id = :keep),
+                  coalesce((SELECT max(last_seen) FROM job_source WHERE job_id = :keep), ''))
   WHERE id = :keep AND EXISTS (SELECT 1 FROM bk.job WHERE id = :keep);
 COMMIT;
 DETACH bk;

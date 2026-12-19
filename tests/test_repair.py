@@ -615,6 +615,22 @@ def _fold_with_backup_before(conn, tmp_path):
         (copy,),
     )
     conn.execute("INSERT INTO job_place (job_id, place) VALUES (?, 'Munich')", (copy,))
+    # A place a repair took off each, on purpose; the copy's must come back to the copy.
+    conn.execute(
+        "INSERT INTO job_place_removed (job_id, place, removed_at, reason)"
+        " VALUES (?, 'Remote (EU)', '2026-11-02T00:00:00Z', 'non-EU remote')",
+        (copy,),
+    )
+    conn.execute(
+        "INSERT INTO job_place_removed (job_id, place, removed_at, reason)"
+        " VALUES (?, 'Hamburg', '2026-11-02T00:00:00Z', 'wrong city')",
+        (keep,),
+    )
+    # The copy was seen later than the kept job: the fold stretches the kept job's date.
+    conn.execute("UPDATE job SET last_seen = '2026-12-10T00:00:00Z' WHERE id = ?", (copy,))
+    conn.execute(
+        "UPDATE job_source SET last_seen = '2026-12-10T00:00:00Z' WHERE job_id = ?", (copy,)
+    )
     add_mention(conn, keep, "python")
     add_mention(conn, copy, "python")
     add_mention(conn, copy, "rag")
@@ -651,12 +667,17 @@ def _holding(conn, job_id):
             r[0]
             for r in conn.execute("SELECT skill_id FROM skill_mention WHERE job_id=?", (job_id,))
         ),
+        "removed places": sorted(
+            r[0]
+            for r in conn.execute("SELECT place FROM job_place_removed WHERE job_id=?", (job_id,))
+        ),
         "facts": [
             r[0] for r in conn.execute("SELECT summary FROM job_facts WHERE job_id=?", (job_id,))
         ],
         "row": tuple(
             conn.execute(
-                "SELECT duplicate_of, first_seen, extracted_version FROM job WHERE id=?", (job_id,)
+                "SELECT duplicate_of, first_seen, last_seen, extracted_version FROM job WHERE id=?",
+                (job_id,),
             ).fetchone()
         ),
     }
@@ -669,6 +690,7 @@ def test_the_guide_puts_one_folded_copy_back_as_it_was_and_keeps_later_accounts(
         before = {j: _holding(b, j) for j in (keep, copy)}
     b.close()
     assert _holding(conn, copy)["links"] == []  # the fold emptied it
+    assert _holding(conn, keep)["row"][2] == "2026-12-10T00:00:00Z"  # and stretched the kept job
 
     # After the backup: a sign-up who saves the kept job, and a new job from the poll.
     user = conn.execute(
