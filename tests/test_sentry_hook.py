@@ -433,3 +433,109 @@ def test_a_later_issue_after_a_burst_on_both_processes_gets_the_full_wait(two_pr
     now[0] += 295  # a new issue, 5 s before the cooldown ends
     b.add(sentry_hook.describe(issue_post(issue_id="3")))
     assert b.wait_seconds() == 20  # the normal wait, so its ticket exists first
+
+
+# HIR-1192: a start that may have worked is never started again; a refused one still is.
+
+
+def _first_start_raises(a, error):
+    def broken(*_):
+        raise error
+
+    a.fire = broken
+
+
+def test_a_start_with_no_reply_in_time_is_not_started_again(two_processes):
+    a, b, fires, now, _ = two_processes
+    issue = sentry_hook.describe(issue_post())
+    _first_start_raises(a, TimeoutError("timed out"))
+    a.add(issue)
+    now[0] += 20
+    assert a.flush() is None and "start unclear, not retried" in a.log[-1]
+    assert a.pending == []  # still counted as handed to a run
+    a.fire = b.fire = fires
+    now[0] += 300
+    assert a.add(issue) is False and b.add(issue) is False  # the same issue alerts again
+    assert a.flush() is None and b.flush() is None and fires.calls == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionResetError("reset after the request went out"),
+        sentry_hook.http.client.RemoteDisconnected("closed without a reply"),
+        sentry_hook.urllib.error.HTTPError(
+            "https://example.test/fire", 504, "Gateway Timeout", {}, None
+        ),
+    ],
+)
+def test_other_unclear_starts_are_not_started_again(two_processes, error):
+    a, _, fires, now, _ = two_processes
+    _first_start_raises(a, error)
+    a.add(sentry_hook.describe(issue_post()))
+    now[0] += 20
+    assert a.flush() is None and a.pending == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        sentry_hook.urllib.error.URLError(ConnectionRefusedError("refused")),
+        sentry_hook.urllib.error.URLError(TimeoutError("connect timed out")),
+        sentry_hook.urllib.error.HTTPError(
+            "https://example.test/fire", 503, "Unavailable", {}, None
+        ),
+        sentry_hook.urllib.error.HTTPError(
+            "https://example.test/fire", 401, "Unauthorized", {}, None
+        ),
+    ],
+)
+def test_a_refused_start_is_still_tried_again(two_processes, error):
+    a, _, fires, now, _ = two_processes
+    issue = sentry_hook.describe(issue_post())
+    _first_start_raises(a, error)
+    a.add(issue)
+    now[0] += 20
+    assert a.flush() is None and "start failed" in a.log[-1]
+    assert [i["id"] for i in a.pending] == ["101"]
+    a.fire = fires
+    now[0] += 300
+    assert a.add(issue) is True and a.flush() == 200 and len(fires.calls) == 1
+
+
+def _silent_server():
+    """A local server that takes the request and never answers it."""
+    import socket
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen()
+    held = []
+
+    def serve():
+        try:
+            conn, _ = srv.accept()
+            held.append(conn)
+            conn.recv(65536)
+        except OSError:
+            pass
+
+    threading.Thread(target=serve, daemon=True).start()
+    return srv, held
+
+
+def test_the_real_start_call_sorts_its_failures():
+    srv, held = _silent_server()
+    port = srv.getsockname()[1]
+    try:
+        with pytest.raises(Exception) as late:
+            sentry_hook.post_fire(f"http://127.0.0.1:{port}/fire", "tok", "x", timeout=0.5)
+        assert sentry_hook.may_have_started(late.value)  # sent, then no reply in time
+    finally:
+        for c in held:
+            c.close()
+        srv.close()
+    # The port is closed now: the request never reaches anything.
+    with pytest.raises(Exception) as refused:
+        sentry_hook.post_fire(f"http://127.0.0.1:{port}/fire", "tok", "x", timeout=0.5)
+    assert not sentry_hook.may_have_started(refused.value)
