@@ -328,6 +328,7 @@ def test_monday_posts_one_message_with_the_three_parts_and_the_source_report(tmp
         "# Sent back and fixed",
         "# Caretaker",
         "# MCP use (2026-11-09 to 2026-11-15)",  # the week's MCP tool calls (HIR-448)
+        "# Fake-posting test set",  # the red-team set's two scores (HIR-1052)
         "# Collected in the background",
     ]  # software engineer, incubating (HIR-397)
     assert "Every source worked all week." in body
