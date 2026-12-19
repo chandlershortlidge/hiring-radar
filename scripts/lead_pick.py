@@ -1218,6 +1218,7 @@ def pick(
     refused=None,
     failing=None,
     run_started=None,
+    open_pr_files=None,
 ):
     """The run's answer: what may start, what may not and why. `fixes_only` is the
     setting from config/lead_agent.json (HIR-341); None means there is no such mode. `now`
@@ -1312,7 +1313,9 @@ def pick(
         if holds_area(ticket, freed):
             busy.setdefault(ticket["area"], ticket["id"])
     # Each likely file holds one ticket at a time, in every area: the one being worked, or
-    # the first picked here (HIR-1020, HIR-1027).
+    # the first picked here (HIR-1020, HIR-1027). Also claim actual changed files from any
+    # open pull request handed over in `open_pr_files` (HIR-1250), unifying collision checks
+    # with the orchestrator so picked tickets do not immediately end `not-started`.
     claimed = {}
     for ticket in tickets:
         if (
@@ -1322,6 +1325,20 @@ def pick(
         ):
             for path in likely_files(ticket):
                 claimed.setdefault(path, ticket["id"])
+    for pr_entry in open_pr_files or []:
+        if not isinstance(pr_entry, dict):
+            continue
+        pr_ticket = pr_entry.get("ticket")
+        if pr_ticket and pr_ticket in freed:
+            continue
+        pr_num = pr_entry.get("pr")
+        holder = (
+            f"PR #{pr_num} ({pr_ticket})"
+            if pr_num and pr_ticket
+            else (f"PR #{pr_num}" if pr_num else (pr_ticket or "an open PR"))
+        )
+        for path in likely_files({"files": pr_entry.get("files") or []}):
+            claimed.setdefault(path, holder)
     likely = 0  # picked in this run and likely to add a decision for Chandler
 
     def skip(ticket, why):
@@ -1489,6 +1506,7 @@ def main(argv=None):
         now=state.get("now") or _run_moment(state["today"]),
         reread_cost=state.get("reread_cost"),
         run_started=state.get("run_started"),
+        open_pr_files=state.get("open_pr_files"),
     )
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 0

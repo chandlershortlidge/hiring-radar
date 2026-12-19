@@ -709,8 +709,8 @@ told the next run what it started and what it may have spent.
 ## 5. Run them
 
 Invoke the `work-issue-orchestrator` skill with exactly the picked ids and `max N`,
-where N is the `workers` number in step 0's `start` answer (3 until Chandler's plan
-resets on 24 Dec, 6 after; HIR-1149) (`/work-issue-orchestrator HIR-a HIR-b HIR-c … max N`). It starts one worker per ticket,
+where N is the `workers` number in step 0's `start` answer (read from `config/lead_agent.json`:
+`slow_workers` until `slow_until`, then `workers`; HIR-1149, HIR-1236) (`/work-issue-orchestrator HIR-a HIR-b HIR-c … max N`). It starts one worker per ticket,
 N at a time until all have run (HIR-934, HIR-1149; its own default is three), and reviews and
 merges through the `reviewer`. The number is not yours to raise: it is what one cloud
 session is trusted to run at once. HIR-945 measured it on 17 Dec: in 20 rounds no batch
@@ -1069,7 +1069,7 @@ step 2a has dealt with its `decide`, and add one comment in this shape:
 
 <the script's `text`, unchanged> Full list: https://linear.app/hiring-radar/team/HIR/label/attended
 
-Talk a question through with Claude by voice, or answer in a comment on the ticket; for "To approve", yes or no is enough. The next run applies it, and the question is not asked again. A question to think about that is still unanswered next Monday is decided as recommended, and reported under "Decided for you".
+Talk a question through by voice, or answer in a comment on the ticket; for "To approve", yes or no is enough. The next run applies it, and the question is not asked again. A question to think about that is still unanswered after 24 hours is decided as recommended, and reported under "Decided for you".
 
 **Yours this week**
 
