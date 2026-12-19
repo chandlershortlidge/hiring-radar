@@ -30,7 +30,8 @@ What it counts, from records only (no model is called, nothing is changed):
 - Weeks: 11 by default, the fewest for which a Monday run still has one week judged at 60
   days (HIR-1204).
 - Findings accepted: from the review records (`review-runs` branch, HIR-1037), by each
-  finding's `outcome`. While no finding has one, the comment says so instead of a number.
+  finding's `outcome`, or the mark the next round's record gives it (`previous_findings`,
+  HIR-1158). While no finding has either, the comment says so instead of a number.
 - The live gap: live catch rate against each replay of the same bugs (HIR-1040), from
   `scripts/review_eval/live.json` and its results folders.
 
@@ -311,12 +312,47 @@ def area_table(changes, bugs, today, version_of):
     return "\n".join(lines)
 
 
+def _claim_key(text):
+    """A claim compared loosely: case, markup and spacing ignored."""
+    return " ".join(re.sub(r"[`*_]", "", str(text or "")).lower().split())
+
+
+def _version(r):
+    return (r.get("prompt_version") or "not recorded", r.get("playbook_version") or "not recorded")
+
+
 def findings_section(records):
     recs = prefer_reviewer(records)
+    # A finding's outcome is written by the next round's record, as `previous_findings`
+    # (HIR-1158): records are never edited. Join each mark to the finding it judges by
+    # pull request, round, role and claim; a mark whose finding cannot be found still counts,
+    # under the version of the round it judges (or "not recorded" when that round has no
+    # record), so no judgement is lost.
+    marks = defaultdict(list)
+    for r in recs:
+        for m in r.get("previous_findings") or []:
+            rnd = m.get("round") or r["round"] - 1
+            marks[(r["pr"], rnd, r.get("role") or "reviewer")].append(m)
     groups = defaultdict(list)
     for r in recs:
-        v = (r.get("prompt_version") or "not recorded", r.get("playbook_version") or "not recorded")
-        groups[v].extend(r.get("findings") or [])
+        key = (r["pr"], r["round"], r.get("role") or "reviewer")
+        left = marks.pop(key, [])
+        for f in r.get("findings") or []:
+            hit = next(
+                (
+                    m
+                    for m in left
+                    if not f.get("outcome") and _claim_key(m["claim"]) == _claim_key(f["claim"])
+                ),
+                None,
+            )
+            if hit:
+                left.remove(hit)
+                f = dict(f, outcome=hit["outcome"])
+            groups[_version(r)].append(f)
+        groups[_version(r)].extend({"claim": m["claim"], "outcome": m["outcome"]} for m in left)
+    for left in marks.values():
+        groups[_version({})].extend({"claim": m["claim"], "outcome": m["outcome"]} for m in left)
     total = sum(len(f) for f in groups.values())
     judged = sum(1 for fs in groups.values() for f in fs if f.get("outcome"))
     if not recs:

@@ -29,9 +29,9 @@ Sketch of the pattern, not the merged lines. The real change is pull request #53
 +.match-box .ring circle { stroke-width: 8; }
 +.match-box .n { font-size: 24px; font-weight: 700; }  /* desktop: 96px ring, room to spare */
 +@media (max-width: 720px) {
-+  .match-box .ring { width: 56px; height: 56px; }    /* 40px left inside the stroke */
++  .match-box .ring { width: 56px; height: 56px; }    /* ~44px left inside the stroke */
 +  .match-box .n { font-size: 17px; }                 /* still mono, still the 8px margin: */
-+}                                                    /* '100%' ~ 4 x 9.9px + 8px = 47px > 40px */
++}                                                    /* '100%' ~ 4 x 9.9px + 8px = 47px > 44px */
 ```
 
 ## Generalizes to

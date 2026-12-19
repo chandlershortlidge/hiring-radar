@@ -85,9 +85,12 @@ write a colour for dark mode only.
   error red are lightened the same way.
 - **What does not change.** The home photo and the white words on it, the butter New tag
   with its near-black words, and the brand gradient line keep their light-mode look.
-- **Contrast.** The 4.5:1 rule above holds in both looks; a test measures every text
-  colour on every fill it is drawn on, light and dark. In dark mode: body text 15:1 on a
-  card, quiet text 7.6:1, links 8.3:1, dark words on plum 8.3:1.
+- **Contrast.** The 4.5:1 rule above holds in both looks; a test measures each text colour
+  on each fill in its written list of pairs, light and dark (web/src/contrast.test.js).
+  The list is kept by hand: a new text colour or fill is only measured once it is added.
+  The faint dash in an empty match ring (`--data-2`) is not in it yet: it fails the rule,
+  and HIR-1113 covers it. In dark mode: body text 15:1 on a card, quiet text 7.6:1, links
+  8.3:1, dark words on plum 8.3:1.
 - **Checked by the robot visitor.** It walks the live site with the device set to light
   and again set to dark, and checks that the switch flips the page and a reload keeps it.
 
