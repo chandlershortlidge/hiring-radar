@@ -1,0 +1,60 @@
+{
+  "base_commit": "f68e3bb4f8ea897d7798b3a03474105a0d649aab",
+  "bug_memory": {
+    "loaded": [
+      "HIR-717",
+      "HIR-625",
+      "HIR-393"
+    ],
+    "used": []
+  },
+  "diff_loc": 270,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:04:45Z",
+  "files": [
+    "tests/test_account_data.py",
+    "web/src/Account.jsx",
+    "web/src/Account.page.test.jsx",
+    "web/src/App.jsx",
+    "web/src/ProfileDrawer.jsx",
+    "web/src/ProfileDrawer.test.jsx",
+    "web/src/account.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "After a refused later save on a **marked** browser (the account has an older profile), the Account page says \"Your profile could not be added to your account, so it is only in this browser\" and \"signing out \u2026 deletes it\". Below the note that says the next load shows the account's profile, that reads as a contradiction: the account's earlier profile survives sign-out. I ran this (scratch test HUNT2: `server.profile` still holds the earlier profile while the page shows that text). The \"Decisions taken\" section deliberately puts the page into the \"only in this browser\" state, so I leave the wording to the reviewer.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`withinLimits` and `maxLength` count UTF-16 units. A field of study filled from a CV with an emoji straddling character 200 is cut into a lone surrogate. I did not check how the server stores that.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr954-r1-reviewer-sent_back-110445",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 954,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
