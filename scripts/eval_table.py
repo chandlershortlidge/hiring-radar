@@ -37,13 +37,16 @@ Usage:
     uv run python scripts/eval_table.py --version-check      # may this PR skip the eval?
 
 The baseline is the newest dev run committed on **main** (`origin/main`) under
-`evals/results/` (run ids are timestamp-prefixed, so newest is last in sort order), read
-from main's tree. A run on a pull request is therefore never compared with an earlier run of
+`evals/results/` that was made *before* the run being reported (run ids are
+timestamp-prefixed, so newest is last in sort order), read from main's tree. A run main
+gained after this one is never the baseline (HIR-1108): it may hold another change that
+merged meanwhile, and measuring against it could stop a good change. A run on a pull request is therefore never compared with an earlier run of
 the same pull request, which lives only on its branch (HIR-987: a second run measured against
 the first read "nothing fell" although it was still worse than main). Uncommitted result
 directories are ignored on purpose: the baseline has to be something the next branch will
 also see. When main cannot be read at all, the newest committed dev run on the branch is
-used and the table says so in words.
+used and the table says so in words. Main's copy of the baseline is written to a temporary
+folder that is removed before the script exits.
 
 `--version-check` serves the gate's one exemption. It prints the branch's
 `extractor_version` and the one the baseline run measured. When they are equal, the
@@ -51,7 +54,7 @@ committed baseline already scored this exact extractor — prompt, tool schema, 
 taxonomy all identical — so a fresh run cannot produce new information and the PR may skip
 it by quoting the output. When they differ, the eval runs.
 
-Does NOT: call the model, run the eval, write anything, or read held-out runs (held-out is
+Does NOT: call the model, run the eval, write anything that outlives the run, or read held-out runs (held-out is
 release-only, AGENTS.md). Pure comparison plus a thin git/file reader.
 """
 
@@ -362,8 +365,8 @@ def confirm(
 ) -> list[dict]:
     """Which of the first run's stops the second run confirms (HIR-1034).
 
-    Both runs are compared with the same baseline (main's newest run), never with each
-    other. One entry per row the first run stopped, in its order:
+    Both runs are compared with the same baseline (main's newest run made before the first
+    of the two, HIR-1108), never with each other. One entry per row the first run stopped, in its order:
     {"metric", "confirmed", "why"}.
 
     - An attribute row judged on flips in both runs is confirmed only when more than
@@ -430,7 +433,8 @@ def render_confirmation(
         f"line, so the eval ran once more on the same code (`{second_run_id}`). A change is "
         "stopped only where both runs agree: for an attribute score, the same Goldens worse "
         "in both runs; for a skill score, past its line in both runs. Both runs are "
-        "compared with main's newest run. (HIR-1034.)",
+        "compared with main's newest run made before the first of the two; a later run on "
+        "main is not used. (HIR-1034, HIR-1108.)",
         "",
     ]
     for o in outcome:
@@ -504,13 +508,16 @@ def render(
     baseline_source: str | None = None,
     heading: bool = True,
     verdict: bool = True,
+    cutoff: str = "this one",
 ) -> str:
     """The markdown block that goes in the PR body, verbatim.
 
     `baseline_source` is "main" when the baseline was read from main, "branch" when main
     could not be read and the newest run on this checkout stood in; the table says which
     in words (HIR-987). `heading` and `verdict` are off when the table is one of two runs
-    and `render_confirmation` gives the heading and the verdict (HIR-1034)."""
+    and `render_confirmation` gives the heading and the verdict (HIR-1034). `cutoff` names
+    the run the baseline was made before, in words: "this one" for a single run, "the first
+    of the two runs" for both tables of a confirmation (HIR-1108)."""
     cm = current.get("meta") or {}
     out = ["## Eval (dev)", ""] if heading else []
 
@@ -530,7 +537,7 @@ def render(
             f"skill list v{bm.get('taxonomy_version', '?')}, model `{bm.get('model', '?')}`",
             f"- {cm.get('n_goldens', '?')} goldens × {cm.get('repeats', '?')} repeats "
             f"(baseline: {bm.get('n_goldens', '?')} × {bm.get('repeats', '?')})",
-            *_compared_with(bm.get("run_id", "?"), baseline_source),
+            *_compared_with(bm.get("run_id", "?"), baseline_source, cutoff),
             "",
         ]
         head = (
@@ -600,16 +607,19 @@ def render(
     return "\n".join(out)
 
 
-def _compared_with(run_id: str, source: str | None) -> list[str]:
-    """One line saying which run this was compared with and whether it is main's."""
+def _compared_with(run_id: str, source: str | None, cutoff: str = "this one") -> list[str]:
+    """One line saying which run this was compared with and whether it is main's.
+
+    `cutoff` is the run the baseline was made before, in words (HIR-1108)."""
     if source == "main":
         return [
-            f"- compared with: `{run_id}`, the newest score run on main — not an earlier "
-            "run of this pull request"
+            f"- compared with: `{run_id}`, main's newest score run made before {cutoff} (a "
+            "later run on main is not used) — not an earlier run of this pull request"
         ]
     if source == "branch":
         return [
-            f"- compared with: `{run_id}`, the newest score run this checkout could see. "
+            f"- compared with: `{run_id}`, the newest score run this checkout could see made "
+            f"before {cutoff}. "
             "**Main could not be read, so this may be an earlier run of this same pull "
             "request rather than main's; it does not clear the change against main.**"
         ]
@@ -680,14 +690,28 @@ def load_goldens(root: Path = ROOT) -> dict[str, dict]:
     return out
 
 
+def _stamp(run_id: str) -> str:
+    """The timestamp a run id starts with (`20261216T073456Z`)."""
+    return run_id.split("_", 1)[0]
+
+
+def made_before(run_id: str, before: str | None) -> bool:
+    """Was `run_id` made before the run `before`? True for any run when `before` is None."""
+    return before is None or _stamp(run_id) < _stamp(before)
+
+
 def load_baseline_path(
-    root: Path = ROOT, exclude_run_id: str | None = None, exclude_run_ids: set[str] = frozenset()
+    root: Path = ROOT,
+    exclude_run_id: str | None = None,
+    exclude_run_ids: set[str] = frozenset(),
+    before: str | None = None,
 ) -> Path | None:
-    """The newest committed dev run's `summary.json` path, skipping the run being reported
-    (and, on a confirming run, the pull request's other run)."""
+    """The newest committed dev run's `summary.json` path made before the run `before`,
+    skipping the run being reported (and, on a confirming run, the pull request's other
+    run)."""
     skip = {*exclude_run_ids, *([exclude_run_id] if exclude_run_id else [])}
     for path in reversed(committed_dev_summaries(root)):
-        if path.parent.name in skip:
+        if path.parent.name in skip or not made_before(path.parent.name, before):
             continue
         return path
     return None
@@ -715,12 +739,12 @@ def main_dev_run_ids(root: Path = ROOT, ref: str = MAIN_REF) -> list[str] | None
     return sorted(ids)
 
 
-def materialize_run(root: Path, ref: str, run_id: str) -> Path:
-    """Copy one run's summary and predictions out of `ref` into a temporary directory, so
-    the baseline is main's copy even when the branch is behind main or lacks the run.
-    Returns the copied `summary.json` path."""
-    out_dir = Path(tempfile.mkdtemp(prefix="eval-baseline-")) / run_id
-    out_dir.mkdir()
+def materialize_run(root: Path, ref: str, run_id: str, workdir: Path) -> Path:
+    """Copy one run's summary and predictions out of `ref` into `workdir`, so the baseline
+    is main's copy even when the branch is behind main or lacks the run. The caller owns
+    `workdir` and removes it (HIR-1108). Returns the copied `summary.json` path."""
+    out_dir = Path(workdir) / run_id
+    out_dir.mkdir(parents=True, exist_ok=True)
     for name in ("summary.json", "predictions.jsonl"):
         shown = _git(root, "show", f"{ref}:evals/results/{run_id}/{name}")
         if shown.returncode == 0:
@@ -733,20 +757,25 @@ def choose_baseline(
     exclude_run_id: str | None = None,
     ref: str | None = None,
     exclude_run_ids: set[str] = frozenset(),
+    *,
+    before: str | None = None,
+    workdir: Path,
 ) -> tuple[Path | None, str]:
     """The baseline's `summary.json` path and where it came from: "main" or "branch".
 
-    Main's newest dev run when main can be read (None if main has none); otherwise the
-    newest committed dev run on this checkout, which the table flags as not main's."""
+    Main's newest dev run made before the run `before` when main can be read (None if main
+    has none); otherwise the newest such committed dev run on this checkout, which the table
+    flags as not main's. A run made after `before` is never the baseline (HIR-1108). Main's
+    copy is written under `workdir`, which the caller removes."""
     ref = ref or MAIN_REF
     skip = {*exclude_run_ids, *([exclude_run_id] if exclude_run_id else [])}
     ids = main_dev_run_ids(root, ref)
     if ids is None:
-        return load_baseline_path(root, exclude_run_ids=skip), "branch"
-    ids = [i for i in ids if i not in skip]
+        return load_baseline_path(root, exclude_run_ids=skip, before=before), "branch"
+    ids = [i for i in ids if i not in skip and made_before(i, before)]
     if not ids:
         return None, "main"
-    return materialize_run(root, ref, ids[-1]), "main"
+    return materialize_run(root, ref, ids[-1], workdir), "main"
 
 
 def load_baseline(root: Path = ROOT, exclude_run_id: str | None = None) -> dict | None:
@@ -842,30 +871,67 @@ def main(argv: list[str] | None = None) -> int:
     if not args.run:
         ap.error("give a run id (or --version-check)")
 
+    # Main's copy of the baseline lives here only while the table is built (HIR-1108).
+    with tempfile.TemporaryDirectory(prefix="eval-baseline-") as workdir:
+        return report(args, Path(workdir))
+
+
+def report(args, workdir: Path) -> int:
+    """Print the table (or the confirmation) for `args.run`; the gate's exit code."""
     if not args.confirms:
-        run_id, current, baseline, rows, source = assess(args.run)
+        run_id, current, baseline, rows, source = assess(args.run, workdir=workdir)
         print(render(rows, current, baseline, args.threshold, args.flip_limit, source))
         return 1 if regressions(rows, args.threshold, args.flip_limit) else 0
 
     # HIR-1034: the first run stopped the change; this second run confirms or clears it.
-    # Both are measured against main's newest run, excluding each other.
+    # Both are measured against the same run: main's newest made before the earlier of the
+    # two (HIR-1108), excluding each other.
     exclude = {Path(args.run).name, Path(args.confirms).name}
-    first_id, first, base1, first_rows, src1 = assess(args.confirms, exclude)
-    second_id, second, base2, second_rows, src2 = assess(args.run, exclude)
+    before = min(run_id_of(args.run), run_id_of(args.confirms), key=_stamp)
+    first_id, first, base1, first_rows, src1 = assess(
+        args.confirms, exclude, before=before, workdir=workdir / "first"
+    )
+    second_id, second, base2, second_rows, src2 = assess(
+        args.run, exclude, before=before, workdir=workdir / "second"
+    )
     outcome = confirm(first_rows, second_rows, args.threshold, args.flip_limit)
     tables = [
-        render(r, c, b, args.threshold, args.flip_limit, src, heading=False, verdict=False)
+        render(
+            r,
+            c,
+            b,
+            args.threshold,
+            args.flip_limit,
+            src,
+            heading=False,
+            verdict=False,
+            cutoff=CONFIRMATION_CUTOFF,
+        )
         for r, c, b, src in ((first_rows, first, base1, src1), (second_rows, second, base2, src2))
     ]
     print(render_confirmation(first_id, second_id, outcome, *tables))
     return 1 if any(o["confirmed"] for o in outcome) else 0
 
 
-def assess(arg: str, exclude: set[str] | None = None):
-    """One dev run against main's newest run: (run_id, summary, baseline, rows, source).
+# Both tables of a confirmation are measured against main's newest run made before the
+# earlier of the two runs, and each says so (HIR-1108).
+CONFIRMATION_CUTOFF = "the first of the two runs"
+
+
+def run_id_of(arg: str) -> str:
+    """The run id of a run given as an id or a path: its recorded id, else its folder."""
+    summary = resolve_run(arg, ROOT)
+    return (json.loads(summary.read_text()).get("meta") or {}).get("run_id") or summary.parent.name
+
+
+def assess(arg: str, exclude: set[str] | None = None, *, before: str | None = None, workdir: Path):
+    """One dev run against main's newest run made before it (or before `before`):
+    (run_id, summary, baseline, rows, source).
 
     `exclude` holds run ids that must never be the baseline: the run itself, and on a
-    confirming run the other run of the same pull request (HIR-987, HIR-1034)."""
+    confirming run the other run of the same pull request (HIR-987, HIR-1034). A run made
+    after the one reported is never the baseline either (HIR-1108). Main's copy of the
+    baseline is written under `workdir`."""
     summary = resolve_run(arg, ROOT)
     current = json.loads(summary.read_text())
     run_id = (current.get("meta") or {}).get("run_id") or summary.parent.name
@@ -876,7 +942,10 @@ def assess(arg: str, exclude: set[str] | None = None):
         )
 
     baseline_path, source = choose_baseline(
-        ROOT, exclude_run_ids={summary.parent.name, *(exclude or ())}
+        ROOT,
+        exclude_run_ids={summary.parent.name, *(exclude or ())},
+        before=before or run_id,
+        workdir=workdir,
     )
     baseline = json.loads(baseline_path.read_text()) if baseline_path else None
     rows = compare(current, baseline)

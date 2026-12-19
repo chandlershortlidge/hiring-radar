@@ -42,6 +42,7 @@ import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -329,24 +330,35 @@ def main(argv=None):
 
     client = langsmith_eval.wrap_client(make_client()) if experiment else make_client()
 
-    def extract_fn(text):
-        """app.extract.extract, with this run's output cap if one was asked for.
-
-        Built here rather than by adding an argument to the extractor, so the module the
-        live poll uses is untouched: the cap is a property of this measurement only.
-        """
-        request = build_request(tax, text, args.model)
+    def shape(request):
+        """This run's output cap and trial prompt, put on one request. The trial text
+        replaces the first system block, which is the live prompt in both questions."""
         if args.max_tokens:
             request["max_tokens"] = args.max_tokens
         if prompt:
-            request["system"] = [{**request["system"][0], "text": prompt}]
-        response = client.messages.create(**request)
+            request["system"] = [{**request["system"][0], "text": prompt}, *request["system"][1:]]
+        return request
+
+    # The second question (a short summary without skills, HIR-920) is asked inside
+    # finish_reading; this client puts the same cap and trial prompt on it (HIR-1108).
+    shaped = SimpleNamespace(
+        messages=SimpleNamespace(create=lambda **request: client.messages.create(**shape(request)))
+    )
+
+    def extract_fn(text):
+        """app.extract.extract, with this run's output cap and trial prompt if asked for.
+
+        Built here rather than by adding an argument to the extractor, so the module the
+        live poll uses is untouched: the cap and the trial are properties of this
+        measurement only, and apply to both questions a reading may ask.
+        """
+        response = shaped.messages.create(**build_request(tax, text, args.model))
         try:
             reading = extraction_from_message(response, tax, text, args.model)
         except EmptyExtractionError as e:
             reading = e
         # The live reading's second step, for a short summary without skills (HIR-920).
-        return finish_reading(reading, text, tax, client, args.model)
+        return finish_reading(reading, text, tax, shaped, args.model)
 
     runs = []
     for i in range(args.repeats):

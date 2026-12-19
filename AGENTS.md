@@ -515,8 +515,9 @@ bench, never in the robot visitor.
   entirely blank (no skills, rejects, proposals or attributes; 1000+ characters of text;
   not `legacy`) so the next poll reads them again (HIR-172). Deletes nothing and calls no
   model. `--dry-run` first.
-- `scripts/eval_table.py` — the eval gate's table: finds the newest *committed* dev run,
-  compares every aggregate metric with it, and exits non-zero on either stop line — a
+- `scripts/eval_table.py` — the eval gate's table: finds main's newest dev run made
+  *before* the run being reported (never a later one, HIR-1108; the branch's newest only
+  when main cannot be read, and the table says so), compares every aggregate metric with it, and exits non-zero on either stop line — a
   per-Golden attribute score that lost more than 2 Goldens, or a skill score down more than
   0.02 (HIR-164), or a skill from the answer keys' top ten that the model's top ten holds
   in at least 2 fewer readings than the baseline (HIR-135); the two ranking scores'
@@ -525,7 +526,8 @@ bench, never in the robot visitor.
   `app.evaluation.attribute_hits`, the function the runs scored with; when rescoring no
   longer reproduces what a run recorded, the Goldens were relabelled since and it says so
   instead of reporting a count. `--version-check` answers whether the baseline already
-  measured this extractor (the gate's one exemption). Calls no model and writes nothing.
+  measured this extractor (the gate's one exemption). Calls no model; its copy of main's
+  run sits in a temporary folder that is removed before it exits.
 - `scripts/eval_gate.py` — the eval gate's CI check (HIR-134): given a PR's changed files,
   passes unless the extractor or the skill list changed with no new dev result added and
   no MATCH from `eval_table.py`'s version check. Pure `decide`; calls no model.
@@ -678,8 +680,9 @@ Then, before the PR is reviewable:
    a month inside the free LangSmith plan — enough for releases, not for every PR.
    The held-out release gate always runs 3.
 2. `uv run python scripts/eval_table.py <run_id>` and paste its output into the PR body
-   under a `## Eval (dev)` heading. It compares every metric with the last committed dev
-   run and shows the deltas.
+   under a `## Eval (dev)` heading. It compares every metric with main's newest dev run made
+   before yours (a run main gains later, from another change, is never used) and shows the
+   deltas.
 3. **Commit the whole `evals/results/<run_id>/` directory in the same PR.** That run
    becomes the baseline the next such change is measured against, so there is no separate
    re-baseline step — and a PR that runs the eval without committing it leaves the next
@@ -733,7 +736,7 @@ so this is not a judgment call:
 HIR-1034). Identical requests are read differently from run to run, about as much as the
 attribute stop line. So when the "Eval run" workflow's first run goes past a stop line, it
 runs the dev eval once more on the same code (`eval_table.py <second> --confirms <first>`),
-both measured against main's newest run, and stops the change only where both runs agree:
+both measured against the same run, main's newest made before the first of the two, and stops the change only where both runs agree:
 more than 2 of the *same* Goldens worse in both, or a skill score (or the top-ten check)
 past its line in both. A score past its line in one run only is not a stop. Both runs are
 committed and the comment names both. No stop line moved; the accepted risk is that a
