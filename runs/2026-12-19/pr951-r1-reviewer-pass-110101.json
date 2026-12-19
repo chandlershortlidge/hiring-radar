@@ -1,0 +1,30 @@
+{
+  "base_commit": "f68e3bb4f8ea897d7798b3a03474105a0d649aab",
+  "bug_memory": null,
+  "diff_loc": 12,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:01:01Z",
+  "files": [
+    "config/lead_agent.json",
+    "tests/test_lead_round.py"
+  ],
+  "findings": [],
+  "id": "pr951-r1-reviewer-pass-110101",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 951,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
