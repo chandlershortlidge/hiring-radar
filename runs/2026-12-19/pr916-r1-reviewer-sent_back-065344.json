@@ -1,0 +1,59 @@
+{
+  "base_commit": "2cb0a11a7bd47375142b01284591e7c83fe3d685",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 116,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T06:53:44Z",
+  "files": [
+    "decisions/2026-12-18-hir-185-bare-deployment-applies-to-extracted-skills.md",
+    "scripts/compare_thin_listings_hir1005.py",
+    "tests/test_compare_thin_listings_hir1005_script.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Thin listings. On the ticket, write for each pair (Axon 1542 and 1386; BaFin 2634 and 3989) the evidence that it is a repeat, in plain words: what in the two stored texts, titles, dates and links matches. The check's numbers alone point the other way, so this cannot rest on them. Then do one of these two things. (a) Change the PR body so it no longer closes this ticket. Say the \"joined or kept\" item is still to come, and leave the ticket open until the joining follow-up (HIR-1215) has run. (b) Keep both pairs as they are, and write the reason they stay separate on the ticket.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Run the search for \"nbsp\" over open jobs on the live site, the search the ticket's first item names. Post the count on the ticket and add it to the PR body's first bullet. If it is not 0, say which jobs still match.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "The thin-listing check's description says its closest-jobs list \"always\" names the possible original. That is false when three or more same-employer open jobs hold more of the page: the list is cut to three after sorting, so the original drops out. Either add the original after the cut whenever it fell out, with a test where three other jobs outscore it and the original is still listed, or reword the description and the PR body to say it is only ranked with the others.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr916-r1-reviewer-sent_back-065344",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 916,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
