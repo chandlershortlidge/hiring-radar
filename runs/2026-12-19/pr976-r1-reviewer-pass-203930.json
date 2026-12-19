@@ -1,0 +1,41 @@
+{
+  "base_commit": "f9bbc166997dde8218894e05e90e11e2bad22984",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 200,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T20:39:30Z",
+  "files": [
+    "app/dedup.py",
+    "app/ingest.py",
+    "app/repair.py",
+    "scripts/merge_duplicates.py",
+    "tests/test_dedup.py",
+    "tests/test_dedup_properties.py",
+    "tests/test_ingest.py"
+  ],
+  "findings": [],
+  "id": "pr976-r1-reviewer-pass-203930",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 976,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
