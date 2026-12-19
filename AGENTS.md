@@ -130,8 +130,10 @@ carry.
    ```
 
    A Claude session that commits without setting it gets `Agent: unnamed-claude-session`,
-   and the reviewer sends such a PR back. Chandler's own commits from his terminal carry no
-   trailer. Nothing here changes who GitHub sees: every agent session still acts under
+   and the reviewer sends such a PR back; write the name, then `git commit --amend --no-edit`,
+   and the hook replaces that mark (HIR-1208). Chandler's own commits from his terminal carry
+   no trailer, even in a worktree an agent left behind: the hook reads `AGENT` only inside a
+   Claude session. Nothing here changes who GitHub sees: every agent session still acts under
    Chandler's account with his admin rights (the cloud session's GitHub connection signs
    every request as him, whatever token is set — a separate agent identity needs the repo
    in an organization, HIR-596, after launch), so the trailer is attribution, not
