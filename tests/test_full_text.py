@@ -253,6 +253,41 @@ def test_a_remote_eu_job_never_takes_a_remote_us_ad(country):
     assert ft._place_fits(job, _abroad("self", "Remote (US)")) is False
 
 
+@pytest.mark.parametrize(
+    ("fields", "fits"),
+    [
+        ({"job_city": "Bengaluru"}, False),
+        ({"job_location": "Dallas, TX"}, False),
+        ({"job_location": "Dallas, TX", "job_country": "US"}, False),
+        ({}, True),
+        ({"job_location": "Anywhere"}, True),
+        ({"job_location": "Beliebiger Ort   •  über XING"}, True),
+        ({"job_location": "Remote, Europe"}, True),
+        ({"job_location": "Europa"}, True),
+        ({"job_location": "Remote, Europa"}, True),
+        ({"job_location": "Europaweit"}, True),
+        ({"job_location": "Europäische Union"}, True),
+        ({"job_location": "Weltweit"}, True),
+    ],
+)
+def test_a_remote_eu_job_refuses_a_remote_ad_from_a_town_abroad(fields, fits):
+    """HIR-1183: a remote ad naming a town but no country read as Remote (EU), so
+    "Bengaluru; Remote" or "Dallas, TX; Remote" fitted a Remote (EU) job. One naming no
+    town and no country still fits, as HIR-1087 left it."""
+    job = _remote_job(4197, geo.REMOTE_EU, "us")
+    (v,) = ft.verdicts_on(job, [_remote_ad("self", **fields)], RARITY)
+    assert (v.reason != "another place") is fits
+
+
+def test_a_town_abroad_still_fits_when_the_summary_names_it():
+    """HIR-1183: the town check only drops the Remote (EU) shortcut; a summary that names
+    the ad's town ("based in Bengaluru") still lets it fit."""
+    job = _remote_job(4197, geo.REMOTE_EU, "us")
+    job = replace(job, text=job.text + " The team is based in Bengaluru.")
+    (v,) = ft.verdicts_on(job, [_remote_ad("self", job_city="Bengaluru")], RARITY)
+    assert v.reason != "another place"
+
+
 def test_another_summary_or_a_cut_off_text_is_no_full_text():
     full = posting("self")
     short = replace(full, description_text=thin(4197).text)
