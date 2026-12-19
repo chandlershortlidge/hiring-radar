@@ -274,7 +274,7 @@ export function useAccount() {
   // stops saying it is in the account until a save is taken.
   // Which note depends on whether the account has a profile the next load reads over this one.
   useEffect(() => {
-    const taken = () => setRefused(false);
+    const taken = () => { setRefused(false); setNote((n) => (n === EDIT_REFUSED || n === EDIT_REFUSED_HERE ? null : n)); };
     const notTaken = () => { setNote(profileRefused(email) ? EDIT_REFUSED_HERE : EDIT_REFUSED); setRefused(true); };
     window.addEventListener(PROFILE_TAKEN, taken);
     window.addEventListener(PROFILE_REFUSED, notTaken);

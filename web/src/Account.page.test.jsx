@@ -577,6 +577,26 @@ describe("a profile the account refused", () => {
     expect(stored(PROFILE_KEY)).toEqual(edited);
   });
 
+  it("an accepted save after a refused one takes the refused-save note away", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    let puts = 0;
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT" && ++puts === 1) { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "unknown skills" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, seniority: ["senior"] }));
+    await settle();
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(EDIT_REFUSED_HERE);
+    act(() => save({ ...PROFILE, seniority: ["mid"] }));
+    await settle();
+    expect(puts).toBe(2);
+    expect(host.querySelector(".acct-note")).toBeNull();
+  });
+
   it("the Account page with an accepted profile still says it stays in the account", async () => {
     server.importAnswer = (body) => ({ profile: body.profile, profile_from: "browser", job_ids: body.saved, skipped: [], archived: [] });
     await mount("/account");
@@ -610,6 +630,28 @@ describe("a profile save the account refuses", () => {
     expect(host.querySelector(".acct-note").textContent.trim()).toBe(EDIT_REFUSED);
     await click(host.querySelector('[aria-label="Your profile"]'));
     expect(host.querySelector(".drawer-head p").textContent).toBe("Saved in this browser.");
+  });
+
+  it("an accepted save after a refused one takes the note away", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    let puts = 0;
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT" && ++puts === 1) { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "degree_field must be text of at most 200 characters" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, skills: ["python", "sql"] }));
+    await settle();
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(EDIT_REFUSED);
+    act(() => save({ ...PROFILE, skills: ["python", "go"] }));
+    await settle();
+    expect(puts).toBe(2);
+    expect(host.querySelector(".acct-note")).toBeNull();
+    await click(host.querySelector('[aria-label="Your profile"]'));
+    expect(host.querySelector(".drawer-head p").textContent).toBe("Saved in this browser and in your account.");
   });
 });
 
