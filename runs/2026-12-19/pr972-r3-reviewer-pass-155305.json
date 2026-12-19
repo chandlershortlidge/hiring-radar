@@ -1,0 +1,34 @@
+{
+  "base_commit": "845c278bc54be92ee5574995a7b9f5ee875d0c6b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 631,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T15:53:05Z",
+  "files": [
+    "scripts/trace_split_hir1245.py",
+    "tests/test_trace_split_hir1245_script.py"
+  ],
+  "findings": [],
+  "id": "pr972-r3-reviewer-pass-155305",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 972,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
