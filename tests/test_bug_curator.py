@@ -583,3 +583,108 @@ def test_a_batch_of_new_cases_opens_a_few_a_run(tmp_path):
     rows = bc.plan(paths, [], m, limit=3)
     assert [r["open"] for r in rows] == [True] * 3 + [False] * 6
     assert rows[3]["why"] == "next run (at most 3 a run)"
+
+
+def _curate_on_branch(git, root: Path, case_path: Path, branch: str, facts: dict) -> None:
+    """What the workflow's `build` does for one case: a branch from main, the replay set and
+    the changed-files fixture written by the curator, one commit."""
+    git("switch", "-q", "main")
+    git("switch", "-q", "-C", branch)
+    replay, fixture = root / "cases.json", root / "changed.json"
+    out = bc.replay_change(case_path, lambda pr: facts, replay)
+    replay.write_text(out["text"])
+    pr = bc.introduced_pr(bc.read_case(case_path))
+    entry = next(c for c in json.loads(out["text"])["cases"] if c["pr"] == pr)
+    text = bc.changed_files_change(entry, root, fixture)
+    if text:
+        fixture.write_text(text)
+    git("add", ".")
+    git("commit", "-qm", branch)
+
+
+def test_after_one_curator_pull_request_merges_the_next_collides_and_a_rebuild_clears_it(
+    tmp_path,
+):
+    """Sent back on #955: two kinds of mistake, two new changes, both inserted at the same
+    line of the replay set and the fixture. Opened together from one main, the second
+    collides once the first merges; rebuilt from main as it is then, it merges cleanly."""
+    git = git_repo(tmp_path)
+    replay_file(tmp_path, [BUG_CASE, CONTROL])
+    (tmp_path / "changed.json").write_text(json.dumps({"55": ["x.py"]}, indent=1) + "\n")
+    m = tmp_path / "m"
+    a = full_case(m, "2026-12-20-hir-9-a.md", "HIR-9", "cat-a", intro='"#700"')
+    b = full_case(m, "2026-12-20-hir-10-b.md", "HIR-10", "cat-b", intro='"#701"')
+    git("add", ".")
+    git("commit", "-qm", "base")
+    sha = git("rev-parse", "HEAD")
+    facts = {**FACTS, "base_sha": sha, "head_sha": sha}
+
+    _curate_on_branch(git, tmp_path, a, "bug-memory/curate-hir-9", facts)
+    _curate_on_branch(git, tmp_path, b, "bug-memory/curate-hir-10", facts)
+    git("switch", "-q", "main")
+    git("merge", "-q", "--no-ff", "-m", "#1", "bug-memory/curate-hir-9")
+    clash = subprocess.run(
+        ["git", "merge", "--no-ff", "-m", "#2", "bug-memory/curate-hir-10"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert clash.returncode != 0 and "cases.json" in clash.stdout + clash.stderr
+    git("merge", "--abort")
+
+    prs = [
+        {"number": 2, "branch": "bug-memory/curate-hir-10", "state": "open", "mergeable": False},
+        {"number": 3, "branch": "bug-memory/curate-hir-11", "state": "open", "mergeable": None},
+    ]
+    assert bc.to_rebuild(prs, m / "cases") == [
+        {"case": b, "branch": "bug-memory/curate-hir-10", "number": 2}
+    ]
+
+    _curate_on_branch(git, tmp_path, b, "bug-memory/curate-hir-10", facts)
+    git("switch", "-q", "main")
+    git("merge", "-q", "--no-ff", "-m", "#2", "bug-memory/curate-hir-10")
+    cases = json.loads((tmp_path / "cases.json").read_text())["cases"]
+    assert [c["pr"] for c in cases] == [55, 700, 701, 672]
+    assert set(json.loads((tmp_path / "changed.json").read_text())) == {"55", "700", "701"}
+
+
+def test_only_open_pull_requests_github_says_collide_are_rebuilt(tmp_path, capsys):
+    m = tmp_path / "m"
+    full_case(m, "2026-12-20-hir-9-a.md", "HIR-9", "cat-a")
+    prs = [
+        {"number": 1, "branch": "bug-memory/curate-hir-9", "state": "open", "mergeable": True},
+        {"number": 2, "branch": "bug-memory/curate-hir-9", "state": "closed", "mergeable": None},
+        {"number": 4, "branch": "bug-memory/curate-hir-12", "state": "open", "mergeable": False},
+    ]
+    assert bc.to_rebuild(prs, m / "cases") == []
+    assert "#4 collides with main but its case file is gone" in capsys.readouterr().out
+
+
+def test_the_workflow_rebuilds_colliding_pull_requests_and_one_failure_stops_no_other():
+    wf = (ROOT / ".github" / "workflows" / "bug-curator.yml").read_text()
+    assert "--rebuild-out" in wf and 'gh api -X PATCH "repos/$REPO/pulls/$number"' in wf
+    assert "git push -q -f origin" in wf  # a branch left without its pull request is rewritten
+    assert wf.count("failed=1") >= 2 and "exit $failed" in wf
+
+
+def test_a_case_written_on_a_branch_before_the_start_day_counts_from_its_merge(
+    tmp_path, monkeypatch
+):
+    """Not confirmed in the #955 review, fixed anyway: `--since=<date>` meant that day at the
+    current hour, and a branch commit's own date counted, not the day it reached main."""
+    git = git_repo(tmp_path)
+    monkeypatch.setattr(bc, "CASES", tmp_path / "bug-memory" / "cases")
+    monkeypatch.setattr(bc, "ROOT", tmp_path)
+    (tmp_path / "README.md").write_text("x\n")
+    git("add", ".")
+    git("commit", "-qm", "start", env={"GIT_COMMITTER_DATE": "2026-12-10T10:00:00Z"})
+    git("switch", "-q", "-c", "notes")
+    early = full_case(tmp_path / "bug-memory", "2026-12-18-hir-9-a.md", "HIR-9", "y")
+    git("add", ".")
+    git("commit", "-qm", "note", env={"GIT_COMMITTER_DATE": "2026-12-18T10:00:00Z"})
+    git("switch", "-q", "main")
+    git(
+        "merge", "-q", "--no-ff", "-m", "merge", "notes",
+        env={"GIT_COMMITTER_DATE": "2026-12-19T00:30:00Z"},
+    )  # fmt: skip
+    assert bc.added_cases(tmp_path, "2026-12-19") == [early]

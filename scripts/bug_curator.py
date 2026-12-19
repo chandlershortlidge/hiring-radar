@@ -48,9 +48,11 @@ case file needs no step from anyone: `pending` names the case files added to mai
 `AUTO_SINCE` that still need a pull request, and `curate` writes one case's rule change and,
 when its bug is not yet in the replay set, the change that introduced it (from GitHub), so
 the gate has something to replay. The workflow opens the pull request as a draft: it waits
-for the judgment above.
+for the judgment above. Every curator pull request adds to the same lines of the replay set,
+so once one merges the others collide; `pending` also names those (`to_rebuild`), and the
+workflow rebuilds each from main.
 
-    python3 scripts/bug_curator.py pending --repo <owner/repo> --out cases.txt
+    python3 scripts/bug_curator.py pending --repo <owner/repo> --out open.tsv --rebuild-out rebuild.tsv
     python3 scripts/bug_curator.py curate <case> --repo <owner/repo> --body-out b.md --title-out t.txt
 
 Calls no model. `propose --write` writes only under `bug-memory/playbook/`; `curate` also
@@ -371,14 +373,19 @@ TITLE_RULE = re.compile(r"bug-memory rule (\S+)")
 
 
 def added_cases(root: Path = ROOT, since: str = AUTO_SINCE, ref: str = "HEAD") -> list[Path]:
-    """Case files added on `ref` since `since` and still there, oldest first."""
+    """Case files that reached `ref` since midnight UTC of `since` and are still there,
+    oldest first."""
     out = subprocess.run(
         [
             "git",
             "log",
             "--reverse",
+            # main's own line, so a case is dated by the day it reached main, not by the day
+            # a branch commit wrote it; a bare date would mean that day at the current hour
+            "--first-parent",
+            "--diff-merges=first-parent",
             "--diff-filter=A",
-            f"--since={since}",
+            f"--since={since}T00:00:00Z",
             "--format=",
             "--name-only",
             ref,
@@ -457,7 +464,46 @@ def curator_prs(repo: str) -> list[dict]:
         text=True,
         check=True,
     ).stdout
-    return [json.loads(line) for line in out.splitlines() if line.strip()]
+    prs = [json.loads(line) for line in out.splitlines() if line.strip()]
+    for p in prs:
+        p["mergeable"] = None
+        if p["state"] == "open":
+            p["mergeable"] = json.loads(
+                subprocess.run(
+                    ["gh", "api", f"repos/{repo}/pulls/{p['number']}", "--jq", "{mergeable}"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout
+            )["mergeable"]
+    return prs
+
+
+def to_rebuild(prs: list[dict], cases: Path = CASES) -> list[dict]:
+    """The open curator pull requests GitHub says collide with main, each with its case file:
+    {"case", "branch", "number"}.
+
+    Every curator pull request adds its bug at the same place in the replay set and the
+    changed-files fixture, so once one merges, each other open one collides (HIR-1216
+    review). The curator's change is worked out from main alone, so the workflow rebuilds
+    such a branch from main as it is now, and it merges cleanly again. A pull request whose
+    case file has left main is not rebuilt; it is named in the run's log."""
+    by_id = {}
+    for path in sorted(cases.glob("*.md")):
+        try:
+            by_id[read_case(path)["id"].lower()] = path
+        except (ValueError, KeyError):
+            continue
+    out = []
+    for p in prs:
+        if p["state"] != "open" or p.get("mergeable") is not False:
+            continue
+        case = by_id.get(p["branch"].removeprefix(BRANCH))
+        if case is None:
+            print(f"#{p['number']} collides with main but its case file is gone; not rebuilt")
+            continue
+        out.append({"case": case, "branch": p["branch"], "number": p["number"]})
+    return out
 
 
 def controls_in(replay: Path = REPLAY) -> list[dict]:
@@ -684,6 +730,12 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="one line per pull request to open: case path, tab, branch",
     )
+    n.add_argument(
+        "--rebuild-out",
+        type=Path,
+        required=True,
+        help="one line per open pull request to rebuild: case path, tab, branch, tab, number",
+    )
     c = sub.add_parser("curate", help="write one case's rule change and replay-set entry")
     c.add_argument("case", type=Path)
     c.add_argument("--repo", required=True)
@@ -692,12 +744,19 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "pending":
         cases = [a.case.resolve()] if a.case else added_cases()
-        rows = plan(cases, curator_prs(a.repo))
+        prs = curator_prs(a.repo)
+        rows = plan(cases, prs)
         for r in rows:
             print(f"{r['case'].name}: {r['why']}")
         if not rows:
             print(f"no case file added to main since {AUTO_SINCE}")
         a.out.write_text("".join(f"{r['case']}\t{r['branch']}\n" for r in rows if r["open"]))
+        rebuild = to_rebuild(prs)
+        for r in rebuild:
+            print(f"#{r['number']} collides with main: to rebuild from main")
+        a.rebuild_out.write_text(
+            "".join(f"{r['case']}\t{r['branch']}\t{r['number']}\n" for r in rebuild)
+        )
         return 0
     if a.cmd == "curate":
         case = read_case(a.case)

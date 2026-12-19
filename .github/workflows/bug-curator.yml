@@ -26,6 +26,10 @@ name: Bug curator
 # case already in its rule, or another open curator pull request on the same rule means
 # nothing is opened, so a second run changes nothing.
 #
+# Every curator pull request adds its bug at the same place in the replay set, so once one
+# merges, the other open ones collide with main. Each run rebuilds those from main as it is
+# now (the curator's change depends only on main) and pushes them over their branch.
+#
 # By hand: gh workflow run bug-curator.yml (all pending) or -f case=bug-memory/cases/<file>.md
 
 on:
@@ -60,23 +64,23 @@ jobs:
           # No stored workflow token: git would send it on every push and never fall back to
           # UNDO_PR_TOKEN in the remote URL below.
           persist-credentials: false
-      - name: Find the cases to open
+      - name: Find the cases to open, and the open pull requests to rebuild
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           CASE: ${{ inputs.case }}
         run: |
-          args=(--repo "$REPO" --out "$RUNNER_TEMP/open.tsv")
+          args=(--repo "$REPO" --out "$RUNNER_TEMP/open.tsv" --rebuild-out "$RUNNER_TEMP/rebuild.tsv")
           [ -n "$CASE" ] && args+=(--case "$CASE")
           python3 scripts/bug_curator.py pending "${args[@]}"
-      - name: Open a pull request per case
+      - name: Rebuild colliding pull requests, then open one per new case
         env:
           TOKEN: ${{ secrets.UNDO_PR_TOKEN }}
           READ_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          if [ ! -s "$RUNNER_TEMP/open.tsv" ]; then
-            echo "nothing to open"
+          if [ ! -s "$RUNNER_TEMP/open.tsv" ] && [ ! -s "$RUNNER_TEMP/rebuild.tsv" ]; then
+            echo "nothing to open or rebuild"
             exit 0
           fi
           if [ -z "$TOKEN" ]; then
@@ -85,22 +89,41 @@ jobs:
           fi
           git remote set-url origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
           failed=0
-          while IFS=$'\t' read -r case branch; do
-            # Back to a clean main: a case that failed half-way leaves nothing behind.
+          # One case: its branch rebuilt from main as it is now, written by the curator,
+          # pushed over whatever the branch held (only the curator writes these branches).
+          # Leaves the title in title.txt and the body in body.md. Fails without stopping
+          # the other cases.
+          build() {
             git reset -q --hard && git clean -fdq bug-memory/playbook && git switch -q main
-            git switch -q -c "$branch"
-            if ! GH_TOKEN="$READ_TOKEN" python3 scripts/bug_curator.py curate "$case" --repo "$REPO" \
-                --body-out "$RUNNER_TEMP/body.md" --title-out "$RUNNER_TEMP/title.txt"; then
-              echo "::warning::the curator wrote nothing for $case"
-              failed=1
-              continue
-            fi
+            git switch -q -C "$2"
+            GH_TOKEN="$READ_TOKEN" python3 scripts/bug_curator.py curate "$1" --repo "$REPO" \
+              --body-out "$RUNNER_TEMP/body.md" --title-out "$RUNNER_TEMP/title.txt" || return 1
             git add bug-memory/playbook scripts/review_eval/cases.json tests/fixtures/review_eval_changed_files.json
-            title="$(cat "$RUNNER_TEMP/title.txt")"
             git -c user.name="github-actions[bot]" -c user.email="41898283+github-actions[bot]@users.noreply.github.com" \
-              commit -qm "$title" -m "Written by scripts/bug_curator.py curate from $case (HIR-1216)."
-            git push -q origin "$branch"
-            GH_TOKEN="$TOKEN" gh api -X POST "repos/$REPO/pulls" -f base=main -f head="$branch" \
-              -f title="$title" -F body=@"$RUNNER_TEMP/body.md" -F draft=true --jq .html_url
+              commit -qm "$(cat "$RUNNER_TEMP/title.txt")" -m "Written by scripts/bug_curator.py curate from $1 (HIR-1216)." || return 1
+            git push -q -f origin "$2" || return 1
+          }
+          # Every curator pull request adds to the same lines of the replay set, so once one
+          # merges the others collide; rebuilt from main, each merges cleanly again.
+          while IFS=$'\t' read -r case branch number; do
+            [ -z "$case" ] && continue
+            if build "$case" "$branch" && GH_TOKEN="$TOKEN" gh api -X PATCH "repos/$REPO/pulls/$number" \
+                -f title="$(cat "$RUNNER_TEMP/title.txt")" -F body=@"$RUNNER_TEMP/body.md" --jq .html_url; then
+              echo "rebuilt #$number from main"
+            else
+              echo "::warning::could not rebuild #$number ($case)"; failed=1
+            fi
+          done < "$RUNNER_TEMP/rebuild.tsv"
+          while IFS=$'\t' read -r case branch; do
+            [ -z "$case" ] && continue
+            # A branch left by a run that pushed but could not open its pull request is
+            # simply written again and opened now.
+            if build "$case" "$branch" && GH_TOKEN="$TOKEN" gh api -X POST "repos/$REPO/pulls" -f base=main \
+                -f head="$branch" -f title="$(cat "$RUNNER_TEMP/title.txt")" -F body=@"$RUNNER_TEMP/body.md" \
+                -F draft=true --jq .html_url; then
+              :
+            else
+              echo "::warning::could not open the pull request for $case"; failed=1
+            fi
           done < "$RUNNER_TEMP/open.tsv"
           exit $failed
