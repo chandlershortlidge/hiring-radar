@@ -71,6 +71,7 @@ jobs:
       mode: ${{ steps.p.outputs.mode }}
       sha: ${{ steps.p.outputs.sha }}
       good: ${{ steps.p.outputs.good }}
+      why: ${{ steps.p.outputs.why }}
     steps:
       # From this workflow's own commit, like the robot's wait script below.
       - uses: actions/checkout@v4
@@ -103,9 +104,17 @@ jobs:
           # only while that tag does not exist yet, the commit before this one. A GitHub
           # error is tried again, never read as "no tag" (HIR-969). Empty if it cannot be
           # read; a rollback to "" then fails loudly and files the "rollback did not run" ticket.
-          good=$(python3 .plan/scripts/rollback_target.py --repo "$REPO" --sha "$sha") || good=""
+          # The tag is read through git first (HIR-1033): on 17 Dec the API refused every try
+          # with "rate limit exceeded" and a failed release stayed live. The reason there is
+          # no target goes to the ticket.
+          good=$(python3 .plan/scripts/rollback_target.py --repo "$REPO" --sha "$sha" \
+            --git .plan --why-out "$RUNNER_TEMP/rollback-why") || good=""
           [[ "$good" =~ ^[0-9a-f]{40}$ ]] || good=""
           echo "good=$good" >> "$GITHUB_OUTPUT"; echo "rollback target if needed: ${good:-unknown}"
+          if [ -z "$good" ]; then
+            why=$(head -c 300 "$RUNNER_TEMP/rollback-why" 2>/dev/null | tr '\n' ' ')
+            echo "why=${why:-the rollback-target script gave no commit and no reason}" >> "$GITHUB_OUTPUT"
+          fi
 
   deploy:
     name: Deploy
@@ -357,6 +366,7 @@ jobs:
           MODE: ${{ needs.plan.outputs.mode }}
           SHA: ${{ needs.plan.outputs.sha }}
           GOOD: ${{ needs.plan.outputs.good }}
+          WHY: ${{ needs.plan.outputs.why }}
           DEPLOY: ${{ needs.deploy.result }}
           REACHED: ${{ needs.deploy.outputs.reached_server }}
           ROLLBACK_REACHED: ${{ needs.rollback.outputs.reached_server }}
@@ -378,6 +388,9 @@ jobs:
           else kind=rollback-not-done
           fi
           problem=other; [ "$ROLLBACK_LOGIN" = refused ] && problem=login
+          # No target was found before the deploy (HIR-1033): the rollback stopped at its first
+          # check and never reached the server, and the ticket says why.
+          [ -z "$GOOD" ] && problem=no-target
           # The deploy itself failed (HIR-760), or was cut off for time (HIR-969): the robot
           # never ran on the new version.
           failed=""; { [ "$DEPLOY" = failure ] || [ "$DEPLOY" = cancelled ]; } && failed=--deploy-failed
@@ -392,6 +405,6 @@ jobs:
             --report web/watch-out/report.json --recheck-report web/watch-recheck/report.json --results-root web/watch-out/results \
             --evidence-base "https://raw.githubusercontent.com/$REPO/pr-evidence/site-watch/$RUN" \
             --run-url "$RUN_URL" --change "$change" --rolled-back-to "${GOOD:0:7}" \
-            --rollback-problem "$problem" $failed $cutoff $reached $rb_reached
+            --rollback-problem "$problem" --rollback-why "$WHY" $failed $cutoff $reached $rb_reached
           # A broken site is a red run, whatever happened to the ticket.
           exit 1

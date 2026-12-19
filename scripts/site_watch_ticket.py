@@ -379,6 +379,10 @@ ROLLBACK_PROBLEM = {
     "every try, so nothing was run on it and the old version was not put back.",
     "other": "**The rollback job failed before it finished.** Whether the old version is back is "
     'not known; the "Roll back to the last good version" job in the run below says where it stopped.',
+    # HIR-1033: the version to go back to could not be found before the deploy, so the
+    # rollback stopped at its first check, before it touched the server.
+    "no-target": "**The rollback did not start: it could not find which version to go back to.** "
+    "It stopped before it reached the server, so nothing there was changed by it.",
 }
 
 
@@ -423,9 +427,12 @@ def rollback_not_done_ticket(args, fails: list[dict]) -> dict:
             f"\n\n{paths}"
         )
         live = "**The site is still on the new version:**"
+    why = ""
+    if args.rollback_problem == "no-target":
+        why = f" Why: {getattr(args, 'rollback_why', None) or 'not recorded; the run log says'}."
     body = (
         f"{opening}\n\n"
-        f"{ROLLBACK_PROBLEM[args.rollback_problem]}\n\n"
+        f"{ROLLBACK_PROBLEM[args.rollback_problem]}{why}\n\n"
         f"{live} {args.change or 'unknown'}\n"
         f"**The rollback would have put back:** {args.rolled_back_to or 'unknown'}\n\n"
         f"{found}\n\nRun: {args.run_url or 'unknown'}\n\n"
@@ -621,6 +628,10 @@ def main(argv=None, linear=None) -> int:
         choices=sorted(ROLLBACK_PROBLEM),
         default="other",
         help="rollback-not-done: why the rollback did not run",
+    )
+    ap.add_argument(
+        "--rollback-why",
+        help="with --rollback-problem no-target: why no version to go back to was found",
     )
     ap.add_argument(
         "--deploy-failed",
