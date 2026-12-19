@@ -33,7 +33,7 @@
 // browser's copy as it was and sends nothing on.
 import { useCallback, useEffect, useState } from "react";
 import { withRetry } from "./api.js";
-import { MARK, OWNER, PROFILE_TAKEN, SESSION_ENDED, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
+import { MARK, OWNER, PROFILE_REFUSED, PROFILE_TAKEN, SESSION_ENDED, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
 import { LAST_SEARCH, SEARCH_CLEARED, readSearch, writeSearch } from "./lastSearch.js";
@@ -172,11 +172,38 @@ export async function syncLastSearch(api = accountApi, local = browser) {
 // in next. It says only what is true: the copy has left this page and signing in brings it
 // back; and, when a change of the visitor's was refused or still waiting to be sent (`lost`),
 // that it was not saved and has to be made again: it is not kept, so signing in cannot send it.
-// A search alone is not such a change. Pure.
-export function sessionEndedNote(lost) {
+// A search alone is not such a change. A profile the account refused (`profileDeleted`) is
+// cleared with the rest but is in no account, so signing in cannot bring it back: the note
+// says it was deleted (HIR-1166). Pure.
+export function sessionEndedNote(lost, profileDeleted = false) {
+  if (profileDeleted) {
+    return lost
+      ? "You are no longer signed in, so your latest changes were not saved to your account, and your saved jobs have been cleared from this page. Your profile was only in this browser, not in your account, so it has been deleted. Sign in again to get your saved jobs back, then fill in your profile again."
+      : "You are no longer signed in, so your saved jobs have been cleared from this page. Your profile was only in this browser, not in your account, so it has been deleted. Sign in again to get your saved jobs back, then fill in your profile again.";
+  }
   return lost
     ? "You are no longer signed in, so your latest changes were not saved to your account, and your profile and saved jobs have been cleared from this page. Sign in again, then make those changes again."
     : "You are no longer signed in, so your profile and saved jobs have been cleared from this page. Sign in again to get them back.";
+}
+
+// The note when the sign-in ends before this browser's copy ever went to the account (its
+// first transfer refused): the page clears nothing, since none of it is an account's (HIR-1166).
+export const SESSION_ENDED_BEFORE_IMPORT = "You are no longer signed in, so your profile and saved jobs were not added to your account. They are still in this browser. Sign in again to add them.";
+
+// The note when the account refuses a profile save for the profile itself (HIR-1166): the
+// change is not in the account, and the next load reads the account's profile over it.
+export const EDIT_REFUSED = "Your latest profile change could not be saved to your account, so it is only on this page for now: the next time the page opens, it shows the profile in your account. Check your profile and save it again.";
+// The same, when the account refused this browser's profile at sign-in and so has none of its
+// own: the change stays in this browser, and the next load offers it to the account again.
+export const EDIT_REFUSED_HERE = "Your latest profile change could not be saved to your account, so it stays only in this browser. Check your profile and save it again.";
+
+// Whether this browser holds a profile that is in no account: one an account refused at
+// sign-in (it owns the copy but never marked it, HIR-959). Clearing it deletes the only copy.
+function profileOnlyHere() {
+  try {
+    const owner = localStorage.getItem(OWNER);
+    return Boolean(owner) && localStorage.getItem(MARK) !== owner && Boolean(loadProfile());
+  } catch { return false; }
 }
 
 // Clears the account's copy from this browser: profile, saved and archived jobs, last search,
@@ -201,6 +228,13 @@ export function useAccount() {
   // from storage as soon as the sync starts, so a later load says so while it syncs and if the
   // sync fails (HIR-1058); false again once the account takes a profile save.
   const [refused, setRefused] = useState(false);
+  // An ended sign-in's note. One that says a change was lost is not replaced by one that does
+  // not: the note never drops what was lost (HIR-1056).
+  const tellEnded = useCallback((lost, deleted) => {
+    const text = sessionEndedNote(Boolean(lost), Boolean(deleted));
+    const lostNotes = [sessionEndedNote(true), sessionEndedNote(true, true)];
+    setNote((n) => (!lost && lostNotes.includes(n) ? n : text));
+  }, []);
   const load = useCallback(() => withRetry(() => accountApi.state()).then(setState, () => setState({ enabled: false })), []);
   useEffect(() => { load(); }, [load]);
 
@@ -213,8 +247,10 @@ export function useAccount() {
       // change still waiting to be sent goes with it, so say so (HIR-1056).
       if (browser.owner()) {
         const waiting = readPending();
+        const deleted = profileOnlyHere();
         forgetBrowser();
-        if (waiting.profile || waiting.ops.length) setNote(sessionEndedNote(true));
+        // A profile in no account goes too, and its owner is told (HIR-1166).
+        if (waiting.profile || waiting.ops.length || deleted) tellEnded(waiting.profile || waiting.ops.length, deleted);
       }
       setRefused(false);
       setSynced(null);
@@ -234,21 +270,40 @@ export function useAccount() {
 
   // A profile save the account took: the profile is in the account now, even one it refused at
   // sign-in (HIR-1058). A reload would find the same by sending the browser's copy again.
+  // A later save the account refused (HIR-1166) is in this browser only: say so, and the drawer
+  // stops saying it is in the account until a save is taken.
+  // Which note depends on whether the account has a profile the next load reads over this one.
   useEffect(() => {
-    const taken = () => setRefused(false);
+    const taken = () => { setRefused(false); setNote((n) => (n === EDIT_REFUSED || n === EDIT_REFUSED_HERE ? null : n)); };
+    const notTaken = () => { setNote(profileRefused(email) ? EDIT_REFUSED_HERE : EDIT_REFUSED); setRefused(true); };
     window.addEventListener(PROFILE_TAKEN, taken);
-    return () => window.removeEventListener(PROFILE_TAKEN, taken);
-  }, []);
+    window.addEventListener(PROFILE_REFUSED, notTaken);
+    return () => { window.removeEventListener(PROFILE_TAKEN, taken); window.removeEventListener(PROFILE_REFUSED, notTaken); };
+  }, [email]);
+
+  // Another open tab marked the browser as the account's, its corrected profile taken (HIR-1166):
+  // this tab reads the mark again, so its warning goes too.
+  useEffect(() => {
+    if (!email) return undefined;
+    const changed = (e) => { if (e.key === null || e.key === MARK || e.key === OWNER) setRefused(profileRefused(email)); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [email]);
 
   // A change refused because the sign-in ran out: say so now, and ask again who is signed in.
   useEffect(() => {
     if (!email) return undefined;
-    // A refused change outranks a refused search: the note never drops what was lost.
-    const lostNote = sessionEndedNote(true);
-    const ended = (e) => { setNote((n) => (n === lostNote ? n : sessionEndedNote(Boolean(e.detail?.lost)))); load(); };
+    // A refused change outranks a refused search: the note never drops what was lost. Before
+    // the first transfer has finished, nothing here is the account's yet, so the page clears
+    // nothing, and the note does not say it did (HIR-1166).
+    const ended = (e) => {
+      if (!browser.owner()) setNote(SESSION_ENDED_BEFORE_IMPORT);
+      else tellEnded(e.detail?.lost, profileOnlyHere());
+      load();
+    };
     window.addEventListener(SESSION_ENDED, ended);
     return () => window.removeEventListener(SESSION_ENDED, ended);
-  }, [email, load]);
+  }, [email, load, tellEnded]);
 
   // Signed out (or deleted): the account's copy leaves this browser with the session.
   const forget = useCallback(() => {
