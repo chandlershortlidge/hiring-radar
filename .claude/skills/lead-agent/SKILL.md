@@ -908,6 +908,7 @@ Edits (UTC): <HH:MM of the post that created it> <HH:MM of each edit since, in o
 
 <the script's `launch_blockers.line`, unchanged: "Launch blockers: N open (N in progress, N waiting for you)">
 <the merge pace `line`, unchanged: "Merges into main, last 24 hours: N, about N an hour (…). N of them merged without their checks being run again, …">
+<the token `line`, unchanged: "Tokens this round: lead agent: fresh in N, cache writes N, cache reads N, out N; worker (N): …. Helpers started: N.">
 
 - HIR-n | picked: <the script's reason> | result: <result> | spend: €<0.00>
 - HIR-m | picked: <…> | result: <result> | spend: €<0.00>
@@ -933,6 +934,14 @@ scripts/merge_pace.py`, run when you write the log: how many merges landed per h
 how many merged without their checks being run again because they shared no file with
 main. It is read from main's history, so it is right even when GitHub's merger did the
 merging. If the script fails, write "Merge pace: could not be read" and go on.
+
+The token line (HIR-1133) comes from `python3 scripts/token_report.py --since <createdAt
+of this round's log comment>`, run when you write the log: the tokens this round really
+used, from the usage records Claude Code keeps on this machine, per role (lead agent,
+worker, bug hunter, reviewer, decider, senior, other) and the number of helpers started.
+Each reply counts once, and only replies since the round's log comment was posted. It
+reads numbers only, never message text, and it never fails: when the records are missing
+it prints "Tokens this round: not measured (…)", which goes in the log as it is.
 
 `result` is one word from this list and nothing else:
 
