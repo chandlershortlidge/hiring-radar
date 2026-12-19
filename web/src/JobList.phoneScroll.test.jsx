@@ -33,12 +33,19 @@ const FILTERS = { cities: ["Berlin"], compare: false, seniorities: [], families:
 // hidden: the toolbar and filters above it are 620 px tall (Mia's phone, HIR-798).
 const PANE_TOP_ON_PAGE = 620;
 
-let host, root, page, scrolls, wide;
+// shrinkTo: where the browser puts the scroll once the list is hidden and the page is only
+// as tall as the job (HIR-1159: a row tapped after "Load more" sat below that height).
+let host, root, page, scrolls, wide, shrinkTo;
 function Page({ start }) {
   const [openId, setOpenId] = useState(start);
-  page = { openId };
-  return <JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}}
-    openId={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} />;
+  const [filters, setFilters] = useState(FILTERS);
+  // Picking another city: the address changes city and drops the job in one step, and the
+  // page goes to the top (App.jsx goMarket).
+  const goCity = (city) => { window.scrollTo(0, 0); setFilters((f) => ({ ...f, cities: [city] })); setOpenId(null); };
+  page = { openId, setFilters, goCity };
+  const open = (id) => { if (shrinkTo !== null) window.scrollY = Math.min(window.scrollY, shrinkTo); setOpenId(id); };
+  return <JobList filters={filters} setFilters={setFilters} profile={null} taxonomy={{}}
+    openId={openId} onOpen={open} onClose={() => setOpenId(null)} />;
 }
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const land = async (start = null) => { await act(async () => root.render(<Page start={start} />)); await flush(); };
@@ -55,6 +62,8 @@ const back = async () => {
 
 beforeEach(() => {
   wide = false;
+  shrinkTo = null;
+  localStorage.clear();
   scrolls = [];
   window.matchMedia = (q) => ({ matches: q === PHONE && !wide, media: q, addEventListener() {}, removeEventListener() {} });
   Object.defineProperty(window, "scrollY", { value: 0, writable: true, configurable: true });
@@ -109,5 +118,56 @@ describe("on a wide screen the list and the job sit side by side", () => {
     await back();
     expect(page.openId).toBe(null);
     expect(scrolls).toEqual([]);
+  });
+});
+
+// HIR-1159: the three ways back that went wrong after HIR-798, and an older one from archive.
+describe("on a phone, leaving a job lands where the visitor expects", () => {
+  it("returns to the tapped row's place even when the job is shorter than the list was", async () => {
+    await land();
+    scrollTo(4200);                          // job 40, after one "Load more"
+    shrinkTo = 1900;                         // the opened job's page is only this tall
+    await tap("Job 1");
+    await back();
+    expect(window.scrollY).toBe(4200);
+  });
+
+  it("ends at the top of the new city's page when another city is picked", async () => {
+    await land();
+    scrollTo(1100);
+    await tap("Job 1");
+    await act(async () => page.goCity("San Francisco"));
+    await flush();
+    expect(page.openId).toBe(null);
+    expect(window.scrollY).toBe(0);
+  });
+
+  it("does not move the page when a search closes the job", async () => {
+    await land();
+    scrollTo(1100);
+    await tap("Job 1");
+    scrollTo(0);                             // back up to the search box
+    await act(async () => page.setFilters((f) => ({ ...f, query: "engineer" })));
+    await flush();
+    expect(page.openId).toBe(null);
+    expect(window.scrollY).toBe(0);
+  });
+
+  it("archiving the first row while only the list shows opens no job", async () => {
+    await land();
+    const button = host.querySelector(".row .row-archive");
+    await act(async () => button.click());
+    await flush();
+    expect(page.openId).toBe(null);
+    expect(scrolls).toEqual([]);
+  });
+
+  it("archiving the opened job still moves to the next one", async () => {
+    await land();
+    await tap("Job 3");
+    const button = host.querySelector(".row.open .row-archive");
+    await act(async () => button.click());
+    await flush();
+    expect(page.openId).toBe(2);
   });
 });
