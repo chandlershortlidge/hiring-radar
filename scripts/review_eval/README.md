@@ -20,6 +20,13 @@ uv run python scripts/review_eval/run.py cost   <run_id>
   paying for all twenty.
 - `--reviewer git:origin/main` replays the instructions on main instead of this checkout,
   so the same command measures before and after a change.
+- `--memory` (HIR-1041) hands the replay the bug-memory files `scripts/bug_memory.py`
+  names for the change, which its old checkout does not hold. The change's own bugs are
+  hidden from it, index rows included, or the replay would be handed the answer. A change
+  that matches nothing gets one line saying so. Compare `--agent bug-hunter --memory`
+  with the same run on the hunter's instructions from before it read the memory
+  (`--reviewer git:4b77c539`, main just before HIR-1041); the instructions in this checkout
+  without `--memory` would send the replay looking for a script its checkout lacks.
 - Needs the full git history (`git fetch --unshallow origin main`), `gh` and the `claude`
   command. A finished review or grade is never redone; delete its file to redo it.
 - `prepare` can be run again at any time: it resets each checkout to its commit and

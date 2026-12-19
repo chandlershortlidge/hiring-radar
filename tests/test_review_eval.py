@@ -445,3 +445,56 @@ def test_a_failed_case_is_named_and_the_others_still_prepared(fake_repo, capsys)
         ev.prepare(work, [broken, case])
     assert _git(work / "pr-7", "rev-parse", "HEAD") == case["head_sha"]
     assert "#8: FAILED git fetch" in capsys.readouterr().err
+
+
+# --- the bug memory in a replay (HIR-1041) -----------------------------------------------
+
+
+def _memory_files(case):
+    """Stand-in for the case's changed files: its own bugs' files from their case files, so
+    each case surely matches its own bugs before they are hidden."""
+    files = []
+    for b in case["bugs"]:
+        meta, _ = ev.case_file(b["ticket"])
+        files += [f.strip() for f in meta.get("files", "").strip("[]").split(",") if f.strip()]
+    return files or ["web/src/JobList.jsx"]
+
+
+@pytest.mark.parametrize("case", ev.load_cases(), ids=lambda c: str(c["pr"]))
+def test_a_replay_with_the_bug_memory_never_sees_its_own_bug(case, monkeypatch, tmp_path):
+    monkeypatch.setattr(ev, "case_files", lambda work, c: _memory_files(c))
+    memory = ev.memory_for(tmp_path, case)
+    # The memory only: a title can name its own ticket (#600 does), as it did live.
+    for b in case["bugs"]:
+        assert b["ticket"] not in memory and b["ticket"].lower() not in memory
+        assert b["answer_key"][:40] not in memory
+
+
+def test_a_replay_with_matching_memory_is_handed_it(monkeypatch, tmp_path):
+    case = ev.load_cases([672])[0]  # a clean change to the response cache
+    monkeypatch.setattr(ev, "case_files", lambda work, c: ["app/response_cache.py"])
+    prompt = ev.review_prompt(
+        case, "body", "HUNT", "bug-hunter", memory=ev.memory_for(tmp_path, case)
+    )
+    assert "<bug_memory>" in prompt and "HIR-814" in prompt and "Do not run the script" in prompt
+
+
+def test_a_replay_that_matches_nothing_is_told_so_and_is_otherwise_unchanged(monkeypatch, tmp_path):
+    case = ev.load_cases([613])[0]
+    monkeypatch.setattr(ev, "case_files", lambda work, c: ["README.md"])
+    before = ev.review_prompt(case, "body", "HUNT", "bug-hunter")
+    after = ev.review_prompt(
+        case, "body", "HUNT", "bug-hunter", memory=ev.memory_for(tmp_path, case)
+    )
+    assert after == before + ev.MEMORY_NONE
+    assert "<bug_memory>" not in after
+
+
+def test_a_run_from_before_the_bug_memory_is_one_without_it(tmp_path):
+    (tmp_path / "run.json").write_text(
+        json.dumps({"agent": "bug-hunter", "reviewer": "working tree", "model": "x", "grader": "g"})
+    )
+    same = {"agent": "bug-hunter", "reviewer": "working tree", "model": "x", "grader": "g"}
+    ev.check_same_run(tmp_path, dict(same, memory=False))
+    with pytest.raises(SystemExit, match="memory"):
+        ev.check_same_run(tmp_path, dict(same, memory=True))

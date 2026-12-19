@@ -2,7 +2,10 @@
 // HIR-868: "Load more" stayed clickable while the next page was on its way. Each click
 // asked for the page after the jobs already shown, so two quick clicks asked for the same
 // page twice and both answers were added: 60 rows on screen, only 40 different jobs.
-// The button now sends one request at a time and is disabled until the answer is in.
+// The button now sends one request at a time and is marked busy until the answer is in.
+// HIR-1070: marked with aria-disabled, never disabled. A focused button that disables
+// itself drops keyboard focus to the page, and the next Enter opened the job at the j/k
+// cursor instead of loading the next page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -17,6 +20,7 @@ const held = Array.from({ length: 100 }, (_, i) => make(i + 1));
 // The first page answers at once; every later page waits until the test lets it go.
 let waiting = [];
 let calls = [];
+let opened = [];
 vi.mock("./api.js", async (orig) => {
   const real = await orig();
   return {
@@ -38,6 +42,7 @@ vi.mock("./api.js", async (orig) => {
 const { default: JobList } = await import("./JobList.jsx");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+Element.prototype.scrollIntoView ??= () => {};   // j / k scroll the cursor row; jsdom has none
 const FILTERS = { cities: ["Berlin"], compare: false, seniorities: [], families: [], requirement: "required", window: "open",
   german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
 
@@ -49,9 +54,9 @@ const answerAll = async () => { const w = waiting; waiting = []; await act(async
 
 beforeEach(async () => {
   localStorage.clear();
-  waiting = []; calls = [];
+  waiting = []; calls = []; opened = [];
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
-  await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" />));
+  await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" onOpen={(id) => opened.push(id)} />));
   await flush();
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
@@ -70,14 +75,39 @@ describe("a double click on Load more (HIR-868)", () => {
     expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 40 of 100");
   });
 
-  it("is disabled while the page is on its way, and the next click asks for the page after", async () => {
+  it("is marked busy while the page is on its way, and the next click asks for the page after", async () => {
     await act(async () => loadButton().click());
-    expect(loadButton().disabled).toBe(true);
+    expect(loadButton().getAttribute("aria-disabled")).toBe("true");
     await answerAll();
-    expect(loadButton().disabled).toBe(false);
+    expect(loadButton().getAttribute("aria-disabled")).toBe("false");
     await act(async () => loadButton().click());
     await answerAll();
     expect(calls).toEqual([0, 20, 40]);
     expect(new Set(rowIds()).size).toBe(60);
+  });
+});
+
+describe("Load more from the keyboard (HIR-1070)", () => {
+  const enter = (el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  // Enter on a focused button clicks it in a browser; jsdom does not, so the test does both.
+  const pressEnter = async (el) => { await act(async () => { if (enter(el)) el.click(); }); };
+
+  it("keeps focus on the button while loading, and the next Enter loads the next page", async () => {
+    // j twice puts the list's cursor on a job: Enter on the page body would open it
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" })); });
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" })); });
+    loadButton().focus();
+    await pressEnter(loadButton());
+    expect(loadButton().disabled).toBe(false);
+    expect(document.activeElement).toBe(loadButton());
+    await pressEnter(document.activeElement);   // pressed again while busy: nothing new is asked
+    expect(calls).toEqual([0, 20]);
+    await answerAll();
+    expect(document.activeElement).toBe(loadButton());
+    await pressEnter(document.activeElement);
+    await answerAll();
+    expect(calls).toEqual([0, 20, 40]);
+    expect(new Set(rowIds()).size).toBe(60);
+    expect(opened).toEqual([]);
   });
 });

@@ -413,7 +413,8 @@ def _confirm_page(email: str, token: str, next: str) -> HTMLResponse:
     """A link opened in a browser that did not ask for it (HIR-932): sign in only on a press of
     the button, which posts back from this page. It may not be shown inside another site's
     frame, so the press cannot be tricked out of anyone. Above the button it says what the
-    press does: this browser's profile and jobs then go into that account (HIR-959)."""
+    press does: this browser's profile, jobs and last search then go into that account (HIR-959,
+    HIR-1058)."""
     e = html.escape
     return HTMLResponse(
         "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
@@ -422,9 +423,10 @@ def _confirm_page(email: str, token: str, next: str) -> HTMLResponse:
         " browser or on another device.</p>"
         "<p>If you asked for it, sign in here. If you did not, close this page: nothing happens"
         " and nothing from this browser is sent anywhere.</p>"
-        # What the press does with this browser's data (HIR-959): the site then copies it in.
-        "<p>Signing in adds the profile, saved jobs and archived jobs in this browser to that"
-        " account.</p>"
+        # What the press does with this browser's data (HIR-959): the site then copies it in,
+        # the last search too (HIR-1058).
+        "<p>Signing in adds the profile, saved jobs, archived jobs and last search in this browser"
+        " to that account.</p>"
         "<form method=post action='/api/auth/email/callback'>"
         f"<input type=hidden name=token value='{e(token, quote=True)}'>"
         f"<input type=hidden name=next value='{e(safe_next(next), quote=True)}'>"
