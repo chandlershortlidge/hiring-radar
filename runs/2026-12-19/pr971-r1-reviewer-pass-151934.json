@@ -1,0 +1,47 @@
+{
+  "base_commit": "a79fd1bc86f7f73bfea7ebdb0ef7e4b2c1aa8b6c",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-628"
+    ],
+    "used": []
+  },
+  "diff_loc": 347,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T15:19:34Z",
+  "files": [
+    "testbench/README.md",
+    "testbench/build.py",
+    "testbench/cases.py",
+    "testbench/cases/job-that-closes/case.json",
+    "testbench/cases/job-that-closes/model.json",
+    "testbench/cases/job-that-closes/posting.txt",
+    "testbench/fake_board.py",
+    "tests/test_testbench.py",
+    "web/e2e/bench/pages.spec.js",
+    "web/e2e/bench/truth.js",
+    "web/src/benchTruth.test.js"
+  ],
+  "findings": [],
+  "id": "pr971-r1-reviewer-pass-151934",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 971,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
