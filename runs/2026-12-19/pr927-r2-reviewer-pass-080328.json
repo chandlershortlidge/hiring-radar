@@ -1,0 +1,51 @@
+{
+  "base_commit": "e8e556cb874791039a08634641aba490b2b81cac",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 206,
+  "duration_s": 461,
+  "effort": null,
+  "ended_at": "2026-12-19T08:03:28Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    ".claude/skills/lead-agent/SKILL.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/review-and-merge.md",
+    "AGENTS.md",
+    "scripts/drop_stale_pass.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_agent_rules.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [],
+  "id": "pr927-r2-reviewer-pass-080328",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "pr_comments",
+    "fixes_only_mode"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 927,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-19T07:55:47Z",
+  "tokens": null,
+  "verdict": "pass"
+}
