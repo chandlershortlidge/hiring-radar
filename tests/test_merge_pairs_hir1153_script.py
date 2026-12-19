@@ -66,7 +66,9 @@ def _build(tmp_path, monkeypatch, copy_places=((), ())):
     c = db.connect(str(path))
     db.migrate(c)
     _add(c, 3705, "Epic Games", TITLES[3705], _text(EPIC, 3705), _stamp(12), OLDER, ("London",))
-    _add(c, 3232, "Epic Games", TITLES[3232], _text(EPIC, 3232, 40), _stamp(1), NOW, ("London",))
+    # As live: London was taken off the summary 3232 on 2026-12-08 (HIR-700), and 3705 keeps it.
+    _add(c, 3232, "Epic Games", TITLES[3232], _text(EPIC, 3232, 40), _stamp(1), NOW, ())
+    c.execute("INSERT INTO job_place_removed VALUES (3232, 'London', '2026-12-08T13:04:34Z', 'x')")
     _add(c, 3192, "SambaNova", TITLES[3192], _text(SAMBA, 3192, 40), _stamp(12), OLDER, ())
     _add(c, 2578, "SambaNova Systems", TITLES[2578], _text(SAMBA, 2578, 40), _stamp(1), NOW, ())
     for job_id, place in zip((3232, 2578), copy_places, strict=True):
@@ -158,6 +160,21 @@ def test_epic_keeps_its_full_text_its_skills_and_london(path):
     assert _sql(path, "SELECT description_text, title FROM job WHERE id = 3705") == text
     assert _sql(path, "SELECT skill_id FROM skill_mention WHERE job_id = 3705") == [("skill3705",)]
     assert _places(path, 3705) == ["London"]
+    # The note that London was taken off stays with the retired summary (HIR-1185).
+    assert _sql(path, "SELECT job_id, place FROM job_place_removed") == [(3232, "London")]
+
+
+def test_another_place_taken_off_the_summary_still_stops_the_epic_fold(path, capsys):
+    _sql(path, "INSERT INTO job_place VALUES (3705, 'Paris')")
+    _sql(path, "INSERT INTO job_place_removed VALUES (3232, 'Paris', ?, 'x')", NOW)
+    before = _rows_of(path, (3232, 3705))
+    script.main(["--apply"])
+    out = capsys.readouterr().out
+    assert (
+        "#3232 -> #3705: skipped, ['London', 'Paris'] was taken off #3232 but is still on #3705"
+        in out
+    )
+    assert _rows_of(path, (3232, 3705)) == before
 
 
 def test_sambanova_shows_san_jose_and_austin(path, capsys):
