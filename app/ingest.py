@@ -647,14 +647,18 @@ _NOT_AI_ROLE = re.compile(
     r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*azure\s+engineer\b"
     r"|\bengineer\s*,\s*ai[\s-]powered\s+release\b(?!\s+\w)"
     r"|\bai\s+systems\s+engineer\s*[:,|–—-]\s*(?:trusted|secure)\s+execution\b"
-    # HIR-1130 (audit of 2026-12-18): an application security engineer, unless AI is named
-    # before it ("AI Staff Application Security Engineer" secures AI agents, read on its
-    # posting) or an AI-security focus after it (HIR-701); memory systems for accelerators
+    # HIR-1130 (audit of 2026-12-18) / HIR-1174: an application security engineer, unless
+    # AI/ML is named before it ("AI Staff Application Security Engineer", "ML Application
+    # Security Engineer") or an AI-security focus after it (HIR-701), except "AI Security
+    # Testing" (job 3762, testing software with AI tools); memory systems for accelerators
     # (DRAM; agent-memory titles stay); an architect of infrastructure deployment or of the
     # AI network fabric (data-centre power, cooling and cabling); e-commerce where "AI-Native"
     # in brackets only says how the team works; hardware production and factory testing.
-    r"|^(?!.*\b(?:ai|genai|llms?)\b.*\bapplication\s+security).*\bapplication\s+security\s+engineer"
-    r"(?!.*\b(?:agent\w*|llms?|genai|ai\s+platform|ai\s+safety|red\s+team\w*)\b)"
+    r"|^(?!.*\b(?:ai|ml|machine[\s-]learning|genai|llms?)\b.*\bapplication\s+security)"
+    r".*\bapplication\s+security\s+engineer"
+    r"(?!.*\b(?:applied\s+ai|agent\w*|llms?|genai|ai\s+platform|ai\s+safety"
+    r"|red\s+team\w*|model\s+security|ai\s+security(?!\s+testing\b)"
+    r"|ai\s*(?:&|and|/)\s*(?:\w+\s+)?security)\b)"
     r"|\bmemory\s+systems?\s+engineer\b.*\baccelerators?\b"
     r"|\barchitect\b.*\binfrastructure\s+deployment\b|\bai\s+fabric\s+architect"
     r"|\bengineer\s*,\s*e-?commerce\s*\(\s*ai[\s-]native\s*\)"
