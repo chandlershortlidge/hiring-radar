@@ -151,6 +151,10 @@ _PLAIN_ENDING = re.compile(
 )
 
 
+# A board name shorter than this (squashed) never proves on its own whose board it is.
+MIN_TOKEN_PROOF = 4
+
+
 def _names(want: str, name: str | None) -> bool:
     """`name` names the company `want` (both squashed): equal, or one is the other plus a
     plain ending. Never 'appears somewhere inside', which matched other companies."""
@@ -173,6 +177,10 @@ def same_company(company: str, token: str, employers: list[str | None]) -> bool:
     named = [e for e in employers if _squash(e)]
     if named:
         return any(_names(want, e) for e in named)
+    # HIR-1188: a board name this short ("web", "x") is too common a word to prove it is
+    # ours — "web" plus the ending "ai" read as webAI's. It needs its jobs to name us.
+    if len(_squash(token)) < MIN_TOKEN_PROOF:
+        return False
     return _names(want, token)
 
 
@@ -183,6 +191,15 @@ def _employers(postings: list[Posting]) -> list[str]:
 
 class SearchStopped(RuntimeError):
     """The daily budget ran out before every search for a moved board ran (HIR-1088)."""
+
+
+class NoSearchKey(RuntimeError):
+    """There is no search key, so no search for a moved board can run (HIR-1188). Raised
+    in place of a search result, so the board is reported as not searched, never paused."""
+
+
+def no_search():
+    raise NoSearchKey("there is no search key on the server")
 
 
 @dataclass
@@ -255,6 +272,21 @@ def judge_board(
     board gave us before, and when we last saw any of it); `find_move()` runs the search."""
     out = []
     label, day = run.label, run.day
+    if run.error and run.error.startswith(poll.STORING_FAILED):
+        # HIR-1188: the board answered and our code failed to store what it gave. That is
+        # our fault, never the board's: report it, and never search for a new board or
+        # pause this one, however many days it lasts.
+        err = run.error[len(poll.STORING_FAILED) :]
+        return [
+            Finding(
+                label,
+                "store_failed",
+                "report",
+                f"{label} answered with {run.seen} postings, but storing them crashed on "
+                f"our side ({err}); the board is fine, the storing code needs fixing.",
+                {"error": run.error, "seen": run.seen},
+            )
+        ]
     silent = (not run.ok) or run.seen == 0
     dead = (
         silent
@@ -716,6 +748,7 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
     only let a fix filed the week before hide this week's failed search, and are never
     listed themselves."""
     latest: dict[str, dict] = {}
+    held: dict[str, dict] = {}  # failed searches a filed fix keeps out of "needs you"
     for r in rows:
         before = latest.get(r["subject"])
         if (
@@ -723,10 +756,15 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
             and before is not None
             and before["action"] in ("switch", "pause")
         ):
+            held[r["subject"]] = r
             continue
         if r["action"] != "none" or before is None:
             latest[r["subject"]] = r
+            held.pop(r["subject"], None)
     latest = {k: r for k, r in latest.items() if r["day"] >= start}
+    # HIR-1188: a failed search held back by a fix filed before this week is still listed,
+    # outside "needs you", so a week with failed searches never reads as all clear.
+    held_over = [r for k, r in held.items() if r["day"] >= start and k not in latest]
     # Acting (HIR-261): a failed collection is re-run on the spot; an edit of the list of
     # job sources is filed as a ticket and made by the pull request that follows.
     fixed_title, paused_title = (
@@ -742,7 +780,7 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
         + ("" if acting else " (report-only: nothing was changed)"),
         "",
     ]
-    if not (broke or fixed or paused):
+    if not (broke or fixed or paused or held_over):
         return "\n".join(lines + ["Every source worked all week."])
     for title, group in (
         (fixed_title, fixed),
@@ -751,6 +789,12 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
     ):
         if group:
             lines += [f"## {title}", ""] + [f"- {r['day']}: {r['detail']}" for r in group] + [""]
+    if held_over:
+        lines += ["## Searches that failed (nothing to do: a fix was filed earlier)", ""] + [
+            f"- {r['day']}: the search for {r['subject']}'s new board failed; the fix or "
+            "pause filed for it before this week still stands."
+            for r in held_over
+        ]
     return "\n".join(lines).rstrip() + "\n"
 
 
