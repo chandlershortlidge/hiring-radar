@@ -24,7 +24,7 @@
 //         and the like right after it is in progress and does not count.
 //   - Language names match with their capital (or in capitals): "polish the UI" is not
 //     Polish, and "programming languages" is not a languages heading.
-//   - The text may come as one long line (pdf.js joins a page's text with spaces), so no
+//   - The text may come as one long line (an older PDF export, a paste), so no
 //     rule depends on line breaks; a line break only ever ends a field or a section sooner.
 //   - Pure and deterministic. Languages come back in the order the CV first names them.
 
@@ -383,13 +383,18 @@ const ROLE_PATTERNS = [
   ["LLM / applied scientist", /\b(?:applied|research|llm|ai|nlp)\s+scientist\b/i],
 ];
 const HEADER_END = /\b(?:summary|profile|about me|skills|experience|professional experience|work experience|education|projects|selected projects|berufserfahrung|kenntnisse|ausbildung)\b\s*:?\s*(?:\n|$)/i;
-// What may stand between two roles for them to be one title: a slash, "&", "and", "+".
-const ROLE_JOIN = /^[ \t]*(?:\/|&|\+|and|und)[ \t]*$/i;
+// The same headings in capitals end the header wherever they stand, line break or not:
+// "Jane Doe Berlin EXPERIENCE Data Scientist, Acme" is a past job, not a target (HIR-1165).
+const HEADER_END_CAPS = /\b(?:SUMMARY|PROFILE|ABOUT ME|SKILLS|EXPERIENCE|PROFESSIONAL EXPERIENCE|WORK EXPERIENCE|EDUCATION|PROJECTS|SELECTED PROJECTS|BERUFSERFAHRUNG|KENNTNISSE|AUSBILDUNG)\b/;
+// What may stand between two roles for them to be one title: a slash, "&", "and", "+",
+// with a level word for the second role ("Senior Data Scientist / Senior ML Engineer").
+const ROLE_JOIN = /^[ \t]*(?:\/|&|\+|and|und)[ \t]*(?:(?:senior|junior|lead|principal|staff|sr\.?|jr\.?)[ \t]+)?$/i;
 
 /** The role the CV's header names, as a drawer role label; "" when none, or several apart. */
 export function findRole(cvText) {
   const text = cvText || "";
-  const end = text.search(HEADER_END);
+  const ends = [text.search(HEADER_END), text.search(HEADER_END_CAPS)].filter((i) => i > 0);
+  const end = ends.length ? Math.min(...ends) : -1;
   const header = text.slice(0, end > 0 ? Math.min(end, 600) : 300);
   const hits = ROLE_PATTERNS.map(([role, re]) => ({ role, m: re.exec(header) }))
     .filter((h) => h.m).sort((a, b) => a.m.index - b.m.index);

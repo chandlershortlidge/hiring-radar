@@ -12,6 +12,9 @@
 //   - A scanned PDF (images, no text layer) yields almost nothing and is rejected with a
 //     message that says to paste the text instead, rather than silently matching zero skills.
 //   - Errors are CvReadError with a sentence meant for the person, not a stack trace.
+//   - A PDF keeps its line breaks: pdf.js marks the last piece of each line, and that piece
+//     is followed by a line break, not a space (HIR-1165). The CV readers find headings by
+//     the line they end, so a PDF must read like the same CV pasted as text.
 
 export const MAX_BYTES = 10 * 1024 * 1024;
 export const MIN_CHARS = 200;
@@ -21,6 +24,11 @@ export class CvReadError extends Error {}
 function extOf(name) {
   const m = /\.([a-z0-9]+)$/i.exec(name || "");
   return m ? m[1].toLowerCase() : "";
+}
+
+/** One PDF page's text pieces → its text, a line break after each piece that ends a line. */
+export function pageText(items) {
+  return (items || []).map((i) => (i.str || "") + (i.hasEOL ? "\n" : " ")).join("").replace(/[ \t]+$/gm, "");
 }
 
 async function pdfText(file) {
@@ -35,7 +43,7 @@ async function pdfText(file) {
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const content = await page.getTextContent();
-    pages.push(content.items.map((i) => i.str || "").join(" "));
+    pages.push(pageText(content.items));
   }
   return pages.join("\n");
 }

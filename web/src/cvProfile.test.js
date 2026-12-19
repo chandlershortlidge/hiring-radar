@@ -296,6 +296,23 @@ describe("findRole: the one role a CV's header names", () => {
     expect(findRole("Jane Doe\nBerlin\n\nEXPERIENCE\nData Scientist · Acme\n")).toBe("");
   });
   it("finds nothing in a CV with no role", () => expect(findRole("Jane Doe\nUX Writer\nSkills\n")).toBe(""));
+
+  // HIR-1165: a PDF joined into one line read a past job as the target role.
+  it("gives a one-line PDF the same role as the CV with line breaks", () => {
+    const cvs = [
+      "Jane Doe\nBerlin\nEXPERIENCE\nData Scientist, Acme 2021-2024\n",
+      "Jane Doe\nJunior Data Scientist / ML Engineer\nBerlin\nEXPERIENCE\nAI Engineer Intern, Acme\n",
+      "Jane Doe\nBackend Engineer\nWORK EXPERIENCE\nData Scientist / ML Engineer, Acme\n",
+    ];
+    for (const cv of cvs) expect(findRole(cv.replace(/\n/g, " "))).toBe(findRole(cv));
+    expect(findRole(cvs[0].replace(/\n/g, " "))).toBe("");
+    expect(findRole(cvs[1].replace(/\n/g, " "))).toBe("Data scientist");
+  });
+  it("takes the first of two joined roles when the second has its own level", () => {
+    expect(findRole("Jane Doe\nSenior Data Scientist / Senior ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nData Scientist / Senior ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nData Scientist & Junior ML Engineer\nExperience\n")).toBe("Data scientist");
+  });
 });
 
 describe("fillFromCv and the role", () => {
