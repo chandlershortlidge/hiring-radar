@@ -929,8 +929,21 @@ def test_a_title_written_in_two_languages_is_still_one_job_after_hir_1177():
         ("Werkstudent KI (m/w/d)", "Werkstudent KI / Working Student AI (m/w/d)"),
         ("AI Engineer (m/w/d)", "KI Engineer / AI Engineer (m/w/d)"),
         ("Software Engineer (m/w/d)", "Software Entwickler / Software Engineer (m/w/d)"),
+        # Second review: job nouns beyond the short role list, and "-in" endings.
+        ("KI Engineer (m/w/d)", "KI-Ingenieur / KI Engineer (m/w/d)"),
+        ("Software Engineer (m/w/d)", "Software Entwicklerin / Software Engineer (m/w/d)"),
+        ("Data Engineer (m/w/d)", "Data Engineer / Data Ingenieur (m/w/d)"),
+        ("AI Specialist (m/w/d)", "KI Specialist / AI Specialist (m/w/d)"),
+        (
+            "Machine Learning Engineer (m/w/d)",
+            "Machine Learning Ingenieur / Machine Learning Engineer (m/w/d)",
+        ),
     ):
         assert not dedup.titles_conflict(kept, copy), (kept, copy)
         assert dedup.is_same_posting(kept, short, copy, _LONG), (kept, copy)
         m = dedup.find_match("Acme", kept, short, [dedup.Candidate(1, "Acme", copy, _LONG)])
         assert m is not None and m.job_id == 1, (kept, copy)
+    # The ticket's specialism pair still splits.
+    assert dedup.titles_conflict(
+        "Machine Learning Engineer", "Machine Learning Engineer, ML Platform"
+    )

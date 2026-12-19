@@ -34,6 +34,8 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
+from app.titles import _JOB_NOUN
+
 THRESHOLD = 0.7  # shingle Jaccard at or above this = same posting
 SHINGLE = 3  # words per shingle
 
@@ -158,6 +160,12 @@ _LEVELS = {
     "director": "director",
     "distinguished": "distinguished",
 }
+# A word that names a job on its own, with its "s" and "-in" endings, in the same sense as
+# the job-noun list in app/titles.py (imported, so the two cannot drift): "ingenieur",
+# "specialist", "lead", "entwicklerin". Wider than _ROLE_NOUNS, which also decides when two
+# titles name different kinds of role and so stays as it is (HIR-1177 second review).
+_JOB_WORD = re.compile(_JOB_NOUN, re.I)
+_LEVEL_WORDS = frozenset(_LEVELS.values())
 _ROLE_NOUNS = frozenset(
     "engineer scientist analyst researcher architect developer designer manager consultant "
     "entwickler berater".split()
@@ -450,6 +458,13 @@ def _one_word_swapped(a: frozenset[str], b: frozenset[str]) -> bool:
     return len(a) == len(b) >= 2 and len(a - b) == 1
 
 
+def _names_a_job(piece: tuple[str, ...]) -> bool:
+    """Does this title piece hold a job noun or a level word, so it is a title of its own
+    rather than a specialism? "KI Ingenieur", "Software Entwicklerin", "Werkstudent KI": yes;
+    "ML Platform", "GenAI": no."""
+    return any(_JOB_WORD.fullmatch(w) or w in _LEVEL_WORDS for w in piece)
+
+
 def titles_conflict(title_a: str, title_b: str) -> bool:
     """Do two non-identical titles at one company name different roles (HIR-776)? True when
     - their level words differ ("Senior" vs "Staff", or "Senior" vs none);
@@ -498,14 +513,15 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
             # HIR-1177: every piece of the shorter title is in the longer one, and the
             # longer adds a piece that names a specialism, repeating the field around a new
             # word: "Machine Learning Engineer" / "…, ML Platform". An added piece with a
-            # role noun or a level word is a whole title of its own, the same job named in
-            # another language ("Werkstudent KI / Working Student AI", HIR-117), not this.
+            # job noun ("Ingenieur", "Specialist", "Entwicklerin") or a level word is a
+            # whole title of its own, the same job named in another language ("Werkstudent
+            # KI / Working Student AI", "KI-Ingenieur / KI Engineer", HIR-117), not this.
             short_pieces = _title_pieces(short_title)
             added = [p for p in long_pieces if p not in short_pieces]
             if (
                 added
                 and all(p in long_pieces for p in short_pieces)
-                and not any(p & _ROLE_NOUNS or p & set(_LEVELS.values()) for p in added)
+                and not any(_names_a_job(p) for p in added)
             ):
                 return True
     pa, pb = _title_pieces(title_a), _title_pieces(title_b)
