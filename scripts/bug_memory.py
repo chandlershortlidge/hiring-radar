@@ -17,8 +17,8 @@ How a case is chosen, strongest first:
 
 At most `MAX_CASES` cases, ranked by shared files, then area, then the newest. A playbook
 section (`bug-memory/playbook/by-area/<area>.md`, `by-category/<category>.md`) is named
-when it exists for the change's areas or a chosen case's category, at most
-`MAX_SECTIONS`. When nothing matches, nothing is named and the hunter reviews exactly as
+when it exists for the change's areas or a chosen case's category, or when a rule's own
+`areas` or `files` match the change (HIR-1043), at most `MAX_SECTIONS`. When nothing matches, nothing is named and the hunter reviews exactly as
 it did before this existed.
 
 `--exclude` hides cases by id: the replay of a past change (`scripts/review_eval/run.py
@@ -133,6 +133,13 @@ def match(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEMO
     ]
     wanted = [memory / "playbook" / "by-area" / f"{a}.md" for a in sorted(areas)]
     wanted += [memory / "playbook" / "by-category" / f"{c['category']}.md" for c in chosen]
+    # A rule also comes in by its own areas and files (HIR-1043), so it still reaches a
+    # change whose cases are hidden: the curator's gate replays a rule on the change its
+    # case came from, with that case hidden.
+    for rule in sorted((memory / "playbook" / "by-category").glob("*.md")):
+        meta = _front(rule.read_text())
+        if areas & set(_list(meta.get("areas", ""))) or touched & set(_list(meta.get("files", ""))):
+            wanted.append(rule)
     sections = []
     for p in wanted:
         if p.exists() and p not in sections:
