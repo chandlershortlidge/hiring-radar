@@ -967,6 +967,7 @@ def cmd_caretaker(args):
         rejected,
         search,
         backup_stamp=caretaker_run.BACKUP_STAMP,
+        look=args.no_post,  # no later real run reads what a look logs (HIR-1189)
     )
     for f in found:
         print(f"{f.action:>16}  {f.subject}: {f.detail}")
