@@ -1,0 +1,52 @@
+{
+  "base_commit": "f68e3bb4f8ea897d7798b3a03474105a0d649aab",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 249,
+  "duration_s": 668,
+  "effort": null,
+  "ended_at": "2026-12-19T11:16:18Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    "scripts/review_runs.py",
+    "scripts/review_scoreboard.py",
+    "tests/test_review_runs.py",
+    "tests/test_review_scoreboard.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Conflict with main: merge origin/main again and resolve the conflict in tests/test_review_scoreboard.py by keeping both sets of appended tests; check the scoreboard docstring; re-run the two test files and report counts.",
+      "file": "tests/test_review_scoreboard.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr953-r1-reviewer-sent_back-111618",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "mergeable_state",
+    "local_tests"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 953,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T11:05:10Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
