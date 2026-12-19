@@ -1,0 +1,106 @@
+{
+  "base_commit": "2cb0a11a7bd47375142b01284591e7c83fe3d685",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 203,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:09:05Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Inputs and results on the PR head (`employer_of(\"JoinStartup\", text)`):",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`See How Our Platform Powers the Clinics. Apply today.` gives **\"See How Our Platform\"**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`Learn How Our AI Platform Powers the Future of Care. Apply now.` gives **\"Learn How Our AI Platform\"** (also with \"Discover How\", \"Find Out How\")",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`Watch How Your Data Powers the Future.` gives **\"Watch How Your Data\"**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`Our Award Winning Clinical AI Platform powers the next generation of care.` gives **\"Award Winning Clinical AI Platform\"**. The name pattern takes at most five words, so the match starts after \"Our\" and the check never sees it.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: \"via JoinStartup\" (or the unnamed mark for Confidential), as `Why Our AI Platform Powers the Future of Care.` now gives.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `_possessive` and the `powers` skip in `employer_in_text`, `app/employer.py`. `_possessive` only looks at the first word left after the openers are dropped. It never looks at the word just before the match.",
+      "file": "app/employer.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: a scratch script on the PR head, run against main as well. Main gives the same wrong names for these inputs, so this PR does not make them worse. But they are the exact wording the PR says it now ignores (\"See How Our Platform Powers the \u2026\" is a common heading), and they are the same case the last review sent back, only with a different first word.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: skip a \"powers the\" match when any word of the match is Our / Your / Its / Their / This, or when the word just before the match is one of them (that covers the five-word cut-off). Do not rely on a list of openers. \"Our Lady of Lourdes powers the\" is already skipped on the head, so that changes nothing. Add tests: the four inputs above must give \"via\" the board, and with `Contoso Health is hiring.` in front of each they must give Contoso Health. Keep the Plaid and \"At Our Core, Plaid powers the tools.\" (gives Plaid) cases as guards.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr917-r2-reviewer-sent_back-070905",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 917,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
