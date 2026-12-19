@@ -1,0 +1,39 @@
+{
+  "base_commit": "24f00b0f62f67bf649816c11d95348fb9cfa8eca",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-628"
+    ],
+    "used": []
+  },
+  "diff_loc": 246,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T09:14:52Z",
+  "files": [
+    "scripts/pr_shots.sh",
+    "scripts/pr_shots_post.sh",
+    "tests/test_pr_shots.py",
+    "web/e2e/before-after.spec.js"
+  ],
+  "findings": [],
+  "id": "pr939-r1-reviewer-pass-091452",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 939,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
