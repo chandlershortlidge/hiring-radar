@@ -1,0 +1,45 @@
+{
+  "base_commit": "6891e5751b0767181860b7401e05b7594cf1d7f4",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 427,
+  "duration_s": 576,
+  "effort": null,
+  "ended_at": "2026-12-19T08:34:23Z",
+  "files": [
+    ".github/workflows/synthetic-panel.yml",
+    "evals/synthetic_panel/previous.py",
+    "evals/synthetic_panel/rate.py",
+    "evals/synthetic_panel/report.py",
+    "tests/test_synthetic_panel.py"
+  ],
+  "findings": [],
+  "id": "pr931-r2-reviewer-pass-083423",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "agents_md",
+    "fixes_only_config"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 931,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-19T08:24:47Z",
+  "tokens": null,
+  "verdict": "pass"
+}
