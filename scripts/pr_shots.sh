@@ -82,29 +82,7 @@ echo "Pictures in $OUT. Changed — desktop: $(changed desktop) | phone: $(chang
 
 [ -n "$PR" ] || exit "$code"
 
-REPO=$(gh api repos/:owner/:repo --jq .full_name)
-SHA=$(git -C "$ROOT" rev-parse --short=7 HEAD)
-DIR="pr-$PR/$SHA-local"
-STORE="$WORK/store"
-git clone -q --depth 1 --branch pr-evidence "https://github.com/$REPO.git" "$STORE"
-# Only this commit's folder is replaced: an earlier comment on the PR links the pictures of
-# its own commit, which must stay on the branch (HIR-1104).
-rm -rf "$STORE/$DIR" && mkdir -p "$STORE/$DIR" && cp -r "$OUT/." "$STORE/$DIR/"
-git -C "$STORE" add -A
-git -C "$STORE" -c core.hooksPath=/dev/null commit -qm "PR #$PR screenshots at $SHA (taken locally)" || true
-pushed=no
-for i in 1 2 3 4 5; do
-  if git -C "$STORE" push -q origin pr-evidence; then pushed=yes; break; fi
-  git -C "$STORE" pull -q --rebase --depth 1 origin pr-evidence || true
-  sleep $((i * 2))
-done
-# A comment whose pictures are not on the branch shows broken images: post none (HIR-1104).
-if [ "$pushed" != yes ]; then
-  echo "The pictures could not be pushed to the pr-evidence branch after 5 tries; no comment posted. They are in $OUT." >&2
-  exit 1
-fi
-
-CODE="$code" DATA="$DATA" SHA="$SHA" BASE="https://raw.githubusercontent.com/$REPO/pr-evidence/$DIR" \
-  "$ROOT/scripts/pr_shots_comment.sh" "$OUT" > "$WORK/body.md"
-gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$WORK/body.md" --jq .html_url
+# Pictures to the pr-evidence branch, then the comment; fails and posts nothing when the
+# pictures could not be saved there (HIR-1104, HIR-1211).
+CODE="$code" DATA="$DATA" ROOT="$ROOT" "$ROOT/scripts/pr_shots_post.sh" "$OUT" "$PR"
 exit "$code"
