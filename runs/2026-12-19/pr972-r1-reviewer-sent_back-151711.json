@@ -1,0 +1,83 @@
+{
+  "base_commit": "845c278bc54be92ee5574995a7b9f5ee875d0c6b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 583,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T15:17:11Z",
+  "files": [
+    "scripts/trace_split_hir1245.py",
+    "tests/test_trace_split_hir1245_script.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** on some day in 1\u20139 Dec, LangSmith returns nothing from the live project but does return traces from another project. This happens when an eval ran that day and the live traces from that day have expired. On 19 Dec, 1\u20135 Dec are past a 14-day retention, and eval traces with feedback are usually kept longer. It also happens when the live project could not be read (that project goes into `problems`) while the eval projects were read fine.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `split()` checks `if ls:` on the whole day's Counter. A day whose only entry is `other projects (evals)` counts as non-empty, so it is labelled `LangSmith`. `_divide(0, \u2026)` gives no MCP traces, and the model-run stand-in is never used. Every MCP call and collection on that day disappears from the totals, the percentages and the January projection.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the day should come from the server's own log, as the description says: \"Where the tracing service no longer returns a day, the day comes from the server's own records instead\". Evals can still be added on top.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `scripts/trace_split_hir1245.py`, `split()`, the `ls = ls_days.get(day); if ls:` branch.",
+      "file": "scripts/trace_split_hir1245.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** I ran the script's own functions against a fake client and a migrated in-memory database. The log has 50 visitor calls and one poll on each of 1\u20139 Dec. The live project returns 6\u20139 Dec only, and an eval project returns 40 runs on 3 Dec. Output for 3 Dec: `0 0 0 0 0 0 40   40  LangSmith`. 1, 2, 4 and 5 Dec show `0 0 50 1 0 0 0  51  server's own log`. The 1\u20139 Dec total is 400 visitor calls instead of 450, and 8 collections instead of 9.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** decide each day's source only from what the live project (`langsmith_live.project_name()`) returned: the MCP, poll, re-read and other-live kinds. If the live project has nothing for that day, or could not be read, use the stand-in, then add the day's `OTHER_PROJECTS` count from LangSmith on top. **Test:** call `split` with `ls_days={\"2026-12-03\": Counter({OTHER_PROJECTS: 40})}` plus log calls and a model run on 3 Dec. The row must hold the logged calls and the collection, plus 40 evals, and its source must not be \"LangSmith\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr972-r1-reviewer-sent_back-151711",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 972,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
