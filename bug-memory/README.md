@@ -19,7 +19,7 @@ Front matter, then these sections in this order. Keep it to one screen (50 lines
 | `id` | The bug's Linear ticket. |
 | `introduced_in` | The pull request that shipped it. |
 | `found_in` | Where it was found: the bug's ticket. |
-| `found_by` | Who or what found it: audit, sentry, robot visitor, later review, or `not recorded`. The draft reads it from the ticket. |
+| `found_by` | Who or what found it: audit, sentry, robot visitor, later review, Chandler, another fix (found while fixing a different bug), or `not recorded`. The draft reads it from the ticket. |
 | `missed_by_runs` | Recorded review runs of the introducing change that did not flag the bug. Records start 17 Dec 2026, so older cases have none. |
 | `area` | Part of the product: ranking, web-ui, mcp-tools, extraction, search, performance, automation, observability, data-rules. |
 | `category` | The kind of mistake, in kebab-case. Reuse an existing one before adding a new one. |

@@ -309,10 +309,31 @@ def test_a_ticket_that_is_not_a_bug_is_left_alone(repo):
         ("The robot visitor saw the page fail", "robot visitor"),
         ("Found in the daily data-quality audit", "audit"),
         ("A user wrote in", "not recorded"),
+        # HIR-1199: the two origins that had no match, and a passing mention of the audit.
+        ("Chandler saw it on his phone.", "Chandler"),
+        ("Found while fixing #812.", "another fix"),
+        ("Chandler reported this in chat. Not in scope: the weekly audit.", "Chandler"),
+        ("Not in scope: the weekly audit.", "not recorded"),
+        ("The daily audit of 2026-12-18 found two openings listed twice", "audit"),
     ],
 )
 def test_found_by_comes_from_the_ticket(text, want):
     assert bt.found_by({"title": "t", "description": text}) == want
+
+
+def test_an_audit_label_names_the_audit():
+    assert bt.found_by({"title": "t", "description": "", "labels": ["Bug", "Audit"]}) == "audit"
+
+
+def test_every_by_hand_command_in_the_docstring_parses():
+    # HIR-1199: the documented command carried a `--print` flag the script never had, so
+    # copying it failed. argparse exits on an unknown flag; every documented line must parse.
+    commands = [
+        ln.split("#")[0].split() for ln in bt.__doc__.splitlines() if "scripts/bug_trace.py" in ln
+    ]
+    assert len(commands) == 2
+    for words in commands:
+        bt.parser().parse_args(words[words.index("scripts/bug_trace.py") + 1 :])
 
 
 def test_ticket_from_the_branch_or_title():
