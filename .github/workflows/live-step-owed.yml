@@ -1,0 +1,62 @@
+name: Live step owed
+
+# Keep a ticket open when its code merged but a live step it asks for is still owed (HIR-1093).
+#
+# Does:
+# - when a pull request merges into main, read its ticket (from the branch or the title) on
+#   Linear, and its "Done when" list.
+# - when an unticked item needs the live site or a posted result (a repair or dry run, a
+#   check on the live site, a report posted on a ticket), wait for the Linear GitHub link to
+#   move the ticket to Done (seconds after the merge), then move it back to In Progress,
+#   add the label `live-step-owed` and comment the owed items. scripts/live_step_owed.py
+#   holds the wordings it looks for.
+#
+# Does NOT: run the repair or the report (the lead agent starts it, step 3a of its skill),
+# touch a ticket with nothing owed, or change a cancelled one. Nothing from the pull
+# request runs: the checkout is main, which already contains the merge.
+#
+# Needs LINEAR_API_KEY; without it the run goes red, so a missed check is visible.
+#
+# By hand: gh workflow run live-step-owed.yml -f ticket=HIR-964
+
+on:
+  pull_request_target:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      ticket:
+        description: "The ticket to check, HIR-n"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-step-owed-${{ github.event.pull_request.number || inputs.ticket }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Hold the ticket open if a live step is owed
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check the ticket
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          PR: ${{ github.event.pull_request.number }}
+          TICKET: ${{ inputs.ticket }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          args=(--title "$TITLE" --branch "$BRANCH")
+          [ -n "$PR" ] && args+=(--pr "$PR")
+          [ -n "$TICKET" ] && args+=(--ticket "$TICKET")
+          python3 scripts/live_step_owed.py "${args[@]}"
