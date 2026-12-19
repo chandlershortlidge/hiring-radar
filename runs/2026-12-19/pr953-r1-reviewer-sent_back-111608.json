@@ -1,0 +1,45 @@
+{
+  "base_commit": "f68e3bb4f8ea897d7798b3a03474105a0d649aab",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 249,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:16:08Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    "scripts/review_runs.py",
+    "scripts/review_scoreboard.py",
+    "tests/test_review_runs.py",
+    "tests/test_review_scoreboard.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Conflict with main.** GitHub reports the branch as conflicting. Main gained #936 (HIR-1204) after your last merge of main. Merge `origin/main` into the branch again and resolve the conflict in `tests/test_review_scoreboard.py`, following `/work-issue` \"Repairing a collided pull request\" (`.claude/skills/work-issue/repair.md`). Both sides only added new tests at the end of the file, so keep both sets. `scripts/review_scoreboard.py` merges by itself, but check its module docstring afterwards: both sides edited the \"Findings accepted\" and \"Versions\" bullets. Then re-run `uv run pytest -q tests/test_review_runs.py tests/test_review_scoreboard.py` and put the counts in Testing.",
+      "file": "tests/test_review_scoreboard.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr953-r1-reviewer-sent_back-111608",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 953,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
