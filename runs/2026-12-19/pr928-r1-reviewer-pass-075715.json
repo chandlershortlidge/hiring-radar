@@ -1,0 +1,35 @@
+{
+  "base_commit": "5bbad394382435c74d861922728ffa12e05acb32",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 144,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:57:15Z",
+  "files": [
+    "app/caretaker.py",
+    "app/caretaker_run.py",
+    "tests/test_caretaker_hir1188.py",
+    "tests/test_caretaker_run.py"
+  ],
+  "findings": [],
+  "id": "pr928-r1-reviewer-pass-075715",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 928,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
