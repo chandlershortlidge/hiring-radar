@@ -32,6 +32,15 @@ CI runs it on every pull request as the check "Test bench (known jobs)".
 4. **The browser.** `web/e2e/bench/known-jobs.spec.js` opens every job's page and the job
    lists it belongs in and compares what a visitor reads with the written-down answer.
    `safety.spec.js` runs the safety probes.
+5. **The AI assistant connection.** `web/e2e/bench/assistant.spec.js` (HIR-1009) asks every
+   tool of the "Connect MCP" connection about the known jobs and compares its answers with
+   the written-down ones (`assistantTruth.js` works out the counts from the cases), checks
+   that a handful of jobs read the same through the assistant and on their page, connects
+   with the official MCP client (`testbench/assistant.py connect`), sends bad requests, runs
+   the request limit past its count with one server process and with two, and checks that
+   calling every tool leaves the database as it was (`testbench/assistant.py fingerprint`).
+   A job whose case is marked as a known open bug is left out of the counts that bug could
+   change, the same rule as for its own page.
 
 ## A case
 
