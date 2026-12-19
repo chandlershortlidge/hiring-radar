@@ -1,0 +1,98 @@
+{
+  "base_commit": "c49112ac02a8178e0ce658426dca9d8f465f7082",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 175,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:40:24Z",
+  "files": [
+    "scripts/review_scoreboard.py",
+    "tests/test_review_scoreboard.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** a pull request merged on the oldest Monday of the window before the time of day the script runs. For example, merged Mon 12 Oct 2026 at 05:00 UTC, with the Monday run on 21 Dec at 06:17 UTC.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `main()` passes `--since=2026-10-12` to `git log`. Git reads a bare date as that date *at the current time of day*, so every first-parent commit on that Monday before 06:17 UTC is dropped. If someone runs it by hand later in the day, more is dropped. The row \"12 Oct 2026\" then shows a figure with no \"provisional\" mark, and that figure is missing those changes. This row is the final 60-day week the change promises. Before this change the row was always provisional, so the undercount was hidden. Now it is presented as final.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** every change merged in the week from Monday 00:00 UTC onwards is counted, whatever time the script runs.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `scripts/review_scoreboard.py`, `main()`: `f\"--since={since.isoformat()}\"`. The `monday(c[\"merged\"]) >= since` filter after it cannot add back what git already left out.",
+      "file": "scripts/review_scoreboard.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "In a throwaway git repo, I made two commits on Mon 12 Oct 2026: one at 05:00 UTC and one at 12:00 UTC. `git log --since=2026-10-12`, run at 08:39 UTC, listed only the 12:00 commit. With `--since=2026-10-12T00:00:00` it listed both.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "In a throwaway repo with a copy of this branch's `scripts/`, I committed \"Add early-Monday change (#501)\" at 05:00 UTC and \"(#502)\" at 12:00 UTC on 12 Oct, plus one change on 15 Dec. I ran `python3 scripts/review_scoreboard.py --print --today 2026-12-21 --ref HEAD`. Output: `| 12 Oct 2026 | 1 | 0 (0.0 per 100) | 0 (0.0 per 100) | ...` (final, no \"provisional\" mark). It should show 2 changes. The header also said \"2 merged changes since 2026-10-12\" instead of 3.",
+      "file": "scripts/review_scoreboard.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** give git a full UTC midnight, e.g. `f\"--since={since.isoformat()}T00:00:00Z\"`, or a day earlier and let the `monday(...) >= since` filter do the exact cut. Add a test that runs `main` (or the log step) on a repo with a merge at 05:00 UTC on the oldest Monday and checks that it is counted in that week's row whatever the time of day.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr936-r1-reviewer-sent_back-084024",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 936,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
