@@ -1,0 +1,34 @@
+{
+  "base_commit": "5261847cdff75ee68b23d82052ddf966f2213e92",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 129,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:22:10Z",
+  "files": [
+    "app/admin.py",
+    "app/run_cost.py",
+    "tests/test_admin.py"
+  ],
+  "findings": [],
+  "id": "pr958-r1-reviewer-pass-112210",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 958,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
