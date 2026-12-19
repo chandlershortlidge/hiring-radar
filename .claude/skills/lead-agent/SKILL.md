@@ -344,8 +344,8 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
   Todo" and set the ticket to Todo. If step 4's script picks it, its worker finds the
   sent-back pull request and fixes it on the same branch.
 - **`review-passed`, not merged, stuck** → start a fresh `reviewer` subagent with the
-  pull request number and nothing else. It brings the branch up to date and merges, or
-  says why not.
+  pull request number and nothing else. It merges, or starts GitHub's merger for it
+  (which brings it up to date in its turn), or says why not.
 - **No review label at all, checks green, stuck, its ticket labelled `autopilot`, and
   no `**Lead agent: label refused**` comment** → its run died before review. Start a
   fresh `reviewer` the same way. Every other unreviewed pull request keeps this 12-hour
