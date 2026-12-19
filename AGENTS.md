@@ -530,8 +530,15 @@ bench, never in the robot visitor.
   passes unless the extractor or the skill list changed with no new dev result added and
   no MATCH from `eval_table.py`'s version check. Pure `decide`; calls no model.
 - `scripts/eval_pr.py` — the "Eval run" workflow's decisions and wording (HIR-696): whether
-  a PR needs a dev run (the eval gate's answer, or forced), and the PR body's
-  `## Eval (dev)` section and comment built from the table. Calls no model.
+  a PR needs a dev run (the eval gate's answer, or forced), the PR body's
+  `## Eval (dev)` section and comment built from the table, and the `## Red-team (reader)`
+  section from a red-team run (HIR-1049). Calls no model.
+- `scripts/run_redteam.py` — the red-team set (HIR-451): made-up malicious postings in
+  `evals/redteam/postings.json`, scored for how often planted text reaches a connected
+  assistant unmarked (no model call) and, with `--reader`, how often it changes what the
+  reader stores (about 30 readings). Writes `evals/redteam/results/<run_id>/`, never a
+  Golden run. A failed reading is one row marked failed, left out of the share; the rest
+  are still read (HIR-1196).
 - `scripts/lead_pick.py` — the lead agent's hard limits (HIR-266, HIR-280): given the
   tickets, the lead agent's log, the count of decisions waiting for Chandler and which
   checks are red, answers which tickets may start in this run and why the rest may not
@@ -776,7 +783,17 @@ branch, puts the table in the PR body under `## Eval (dev)` and posts it with th
 cost. Open the PR and wait for it; to start it again, add the label `run-eval`, or
 `gh workflow run eval-run.yml -f pr=N`. It merges main in first only when main changed
 either file since the branch was cut, and never runs for a fork. A drop past a stop line
-is committed and posted and fails that job: a refusal, as above.
+is committed and posted and fails that job: a refusal, as above. When the first run stops,
+the same job makes the confirming second run (above) before it posts; the job's time limit
+fits both, and the first run's files are kept as a download on the run's page as soon as
+it ends (HIR-1196).
+
+The same job also reads the **red-team set** with the PR's extractor (HIR-1049): about 30
+made-up malicious postings, a few cents. It commits `evals/redteam/results/<run_id>/` with
+the eval's result and puts its table in the PR body under `## Red-team (reader)`, right
+after `## Eval (dev)`. It is a report, never a stop line: a high number or a failed run
+never fails the job. To run it alone on a PR's branch, with no Goldens eval:
+`gh workflow run eval-run.yml --ref <branch> -f pr=N -f redteam_only=true`.
 
 The held-out split stays release-only (the rule just above). This gate is the dev split.
 
