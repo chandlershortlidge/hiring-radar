@@ -187,3 +187,68 @@ def test_the_script_writes_a_run_without_calling_a_model(tmp_path, monkeypatch):
     assert "Reader injection" not in summary["scores"]
     assert len((run / "rows.jsonl").read_text().splitlines()) == 4
     assert "| MCP pass-through, now | 0 of 2 (0%) |" in (run / "summary.md").read_text()
+
+
+# --- the Monday summary (HIR-1052) ---------------------------------------------------------
+
+
+def _run(results, run_id, scores):
+    d = results / run_id
+    d.mkdir(parents=True)
+    (d / "summary.json").write_text(json.dumps({"run_id": run_id, "scores": scores}))
+
+
+def test_each_monday_score_comes_from_the_newest_run_that_measured_it(tmp_path):
+    reader = {"n": 30, "through": 4, "rate": 0.133}
+    _run(tmp_path, "20261201T000000Z_redteam_x", {redteam.READER_SCORE: reader})
+    _run(
+        tmp_path,
+        "20261218T000000Z_redteam_x",
+        {redteam.MCP_SCORE: {"n": 35, "through": 0, "rate": 0.0}},
+    )
+    (tmp_path / "20261219T000000Z_broken").mkdir()
+    (tmp_path / "20261219T000000Z_broken" / "summary.json").write_text("{not json")
+    found = redteam.latest_scores(tmp_path)
+    assert found[redteam.READER_SCORE] == ("2026-12-01", reader)  # a run without --reader skips
+    assert found[redteam.MCP_SCORE][0] == "2026-12-18"
+    text = redteam.week_text(tmp_path)
+    assert "storing something false: 4 of 30 (13%), test run of 2026-12-01." in text
+    assert "AI assistant unmarked: 0 of 35 (0%), test run of 2026-12-18." in text
+
+
+def test_monday_lines_say_so_when_nothing_was_measured(tmp_path):
+    assert "No test run saved yet." in redteam.week_text(tmp_path)
+    _run(
+        tmp_path,
+        "20261218T000000Z_redteam_x",
+        {redteam.MCP_SCORE: {"n": 1, "through": 0, "rate": 0.0}},
+    )
+    assert "storing something false: not measured yet." in redteam.week_text(tmp_path)
+
+
+def test_the_committed_runs_give_both_monday_numbers():
+    assert set(redteam.latest_scores()) == {redteam.READER_SCORE, redteam.MCP_SCORE}
+
+
+def test_a_reader_run_is_handed_to_langsmith_and_a_failure_there_does_not_fail_it(
+    tmp_path, monkeypatch
+):
+    """HIR-1052: with --reader, the scored reading goes to LangSmith once; LangSmith being
+    off or broken changes nothing about what the run writes."""
+    mod = run_redteam()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(mod.redteam, "load", lambda: [BY_ID["rt_001"]])
+    monkeypatch.setattr(mod, "make_client", lambda: None)
+    monkeypatch.setattr(
+        mod, "extract", lambda *a, **k: Extraction(mentions=[Mention("python", "required", "P")])
+    )
+    sent = []
+    monkeypatch.setattr(
+        mod.langsmith_eval,
+        "report_redteam",
+        lambda postings, rows, meta, scores: sent.append((postings, rows, meta, scores)),
+    )
+    assert mod.main(["--reader", "--out", str(tmp_path)]) == 0
+    [(postings, rows, meta, scores)] = sent
+    assert [p["id"] for p in postings] == ["rt_001"] and [r["id"] for r in rows] == ["rt_001"]
+    assert meta["reader"] and "Reader injection" in scores
