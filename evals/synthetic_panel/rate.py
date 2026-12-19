@@ -255,13 +255,17 @@ def score(records: list[dict], embedder: Embedder, anchors: list[list[str]]) -> 
         r["dist"] = ssr.answer_distribution(v, avecs)
 
 
-def results(records, respondents, concepts, embedder, anchors) -> dict | None:
-    """Score the free-text answers and aggregate them; None if the scoring's budget ran out."""
+def results(records, respondents, concepts, embedder, anchors) -> tuple[dict | None, str | None]:
+    """Score the free-text answers and aggregate them. Returns (pages, None), or (None, why)
+    when the scoring failed: its budget ran out, or the service refused (a quota or a key).
+    Never raises, so the answers already paid for are always saved and posted (HIR-1195)."""
     try:
         score(records, embedder, anchors)
+        return aggregate(records, respondents, concepts, [CLAUDE, GEMINI]), None
     except OverBudget:
-        return None
-    return aggregate(records, respondents, concepts, [CLAUDE, GEMINI])
+        return None, "the scoring reached its own budget"
+    except Exception as e:  # noqa: BLE001 - recorded and posted; the answers are kept
+        return None, f"the scoring failed ({type(e).__name__}: {str(e)[:200]})"
 
 
 def rescore(args) -> int:
@@ -279,7 +283,7 @@ def rescore(args) -> int:
         respondents = respondents[: old["respondents"]]
     concepts = [c for c in load_json("concepts.json") if c["key"] in (old.get("pages") or {})]
     score_spend = Spend(args.score_cap_eur)
-    pages = results(
+    pages, error = results(
         records, respondents, concepts, Embedder(score_spend), load_json("anchors.json")
     )
     summary = {k: v for k, v in old.items() if k not in ("pages_result", "scoring_error")}
@@ -291,7 +295,7 @@ def rescore(args) -> int:
         "answers": len(records),
     }
     if pages is None:
-        summary["scoring_error"] = "the scoring reached its own budget"
+        summary["scoring_error"] = error
     else:
         summary["pages_result"] = pages
         for c in concepts:
@@ -431,22 +435,56 @@ def themes(reader: Claude, records, respondents, concept) -> dict:
         raise
     except Exception as e:
         return {"error": str(e)[:300], "themes": []}
-    return {"themes": check_themes(raw, by_resp, people), "error": None}
+    items, cut = theme_items(raw)
+    out = {"themes": check_themes(items, by_resp, people), "error": None}
+    if cut:
+        out["cut"] = True  # the reply ended mid-list; only its complete themes are kept
+    return out
 
 
 def _norm(s: str) -> str:
     return " ".join(s.replace("’", "'").replace("“", '"').replace("”", '"').split()).lower()
 
 
-def check_themes(raw: str, by_resp: dict[str, list[str]], people: dict) -> list[dict]:
+def theme_items(raw: str) -> tuple[list, bool]:
+    """The theme objects in the reading's reply, and whether the list was cut off.
+
+    A whole JSON list is read as it is. A reply that stops mid-list (it ran into its token
+    limit) keeps every object that closed before the cut, and says it was cut (HIR-1195).
+    """
+    start = raw.find("[")
+    if start < 0:
+        return [], False
+    end = raw.rfind("]")
+    if end > start:
+        try:
+            items = json.loads(raw[start : end + 1])
+            return (items if isinstance(items, list) else []), False
+        except json.JSONDecodeError:
+            pass
+    dec = json.JSONDecoder()
+    items, i = [], start + 1
+    while True:
+        while i < len(raw) and raw[i] in " \t\r\n,":
+            i += 1
+        if i < len(raw) and raw[i] == "]":
+            # The list closed: nothing was cut, whatever follows it (a remark with its own
+            # bracket, or a trailing comma, is why the whole reply would not parse).
+            return items, False
+        if i >= len(raw) or raw[i] != "{":
+            break
+        try:
+            obj, i = dec.raw_decode(raw, i)
+        except json.JSONDecodeError:
+            break
+        items.append(obj)
+    return items, True
+
+
+def check_themes(items: list, by_resp: dict[str, list[str]], people: dict) -> list[dict]:
     """Keep only respondent ids that answered, and quotes found word for word in their answers."""
-    m = re.search(r"\[.*\]", raw, re.S)
-    if not m:
-        return []
-    try:
-        items = json.loads(m.group(0))
-    except json.JSONDecodeError:
-        return []
+    if isinstance(items, str):  # a raw reply
+        items, _ = theme_items(items)
     out = []
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
@@ -579,9 +617,9 @@ def main(argv=None) -> int:
 
     records, status = ask_all(models, respondents, concepts, shots, args.out, args.workers)
     # Scored whether or not the answers' cap was reached: scoring has its own budget.
-    summary["pages_result"] = results(records, respondents, concepts, embedder, anchors)
+    summary["pages_result"], error = results(records, respondents, concepts, embedder, anchors)
     if summary["pages_result"] is None:
-        summary["scoring_error"] = "the scoring reached its own budget"
+        summary["scoring_error"] = error
     else:
         for c in concepts:
             page = summary["pages_result"][c["key"]]
@@ -597,7 +635,8 @@ def main(argv=None) -> int:
     with (args.out / "answers.jsonl").open("w", encoding="utf-8") as f:
         for r in records:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    return finish(status, 0 if status == "complete" else 1)
+    ok = status == "complete" and not summary.get("scoring_error")
+    return finish(status, 0 if ok else 1)
 
 
 if __name__ == "__main__":
