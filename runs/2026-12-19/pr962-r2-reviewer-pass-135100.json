@@ -1,0 +1,41 @@
+{
+  "base_commit": "312379c44e774322ecfd574c81d50cb3d7596b7e",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 67,
+  "duration_s": 669,
+  "effort": null,
+  "ended_at": "2026-12-19T13:51:00Z",
+  "files": [
+    "scripts/bug_memory.py",
+    "tests/test_bug_curator.py",
+    "tests/test_bug_memory_match.py"
+  ],
+  "findings": [],
+  "id": "pr962-r2-reviewer-pass-135100",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "pr_comments",
+    "local_test_run"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 962,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-19T13:39:51Z",
+  "tokens": null,
+  "verdict": "pass"
+}
