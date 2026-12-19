@@ -11,9 +11,10 @@ the ticket. Whether a listing is folded is decided from that output, in a later 
 Does: for each pair, print both stored jobs (company, title, places, dates, whether it is
 open or already retired, every link) and their stored texts; then open each of the thin
 listing's links, as the daily link check does (`app.posting_check.fetch`), and print the
-page's status, its text, how much of it the possible original holds, and the three open jobs
-of the same employer whose texts hold most of it. That last list is what tells "a summary of
-1386" from "a summary of 1382", the other Axon job that mentions sensor fusion.
+page's status, its text, how much of it the possible original holds, and the three jobs whose
+texts hold most of it, from the open jobs of the same employer and the possible original
+(always, open or not). That last list is what tells "a summary of 1386" from "a summary of
+1382", the other Axon job that mentions sensor fusion.
 
 Does NOT: write to the database, fold or hide a job, call a model, or open any link but the
 thin listings'. The `--apply` switch is there only because the repair workflow sends no
@@ -102,17 +103,37 @@ def _describe(conn: sqlite3.Connection, job_id: int, open_ids: set[int]) -> list
     return lines
 
 
-def _closest(conn, company: str, page: str, open_ids: set[int], skip: int) -> list[str]:
-    """The open jobs of the same employer whose texts hold most of `page`."""
+def held(page: str, text: str) -> float:
+    """How much of the opened page `text` holds: shared word runs over the page's own
+    (HIR-1184). Not `dedup.containment`, which divides by the shorter text, so a job of a
+    few words found in the page scored 100% and outranked the full posting the page copies."""
+    sp = dedup.shingles(page)
+    return len(sp & dedup.shingles(text)) / len(sp) if sp else 0.0
+
+
+def _closest(
+    conn, company: str, page: str, open_ids: set[int], skip: int, original: int
+) -> list[str]:
+    """The CLOSEST open jobs of the same employer whose texts hold most of `page`, and the
+    possible original always: ranked with them, open or not and whatever its employer is
+    called, and added at the end when it ranks below them (HIR-1184: BaFin's two spellings
+    gave two company keys, and 3989 had closed, so it was left out)."""
     key = dedup.company_key(company)
     scored = []
     for r in conn.execute("SELECT id, company, title, description_text FROM job"):
-        if r["id"] == skip or r["id"] not in open_ids or dedup.company_key(r["company"]) != key:
+        if r["id"] == skip:
+            continue
+        if r["id"] != original and (
+            r["id"] not in open_ids or dedup.company_key(r["company"]) != key
+        ):
             continue
         text = clean_posting_text(r["description_text"] or "")
-        scored.append((dedup.containment(page, text), r["id"], r["title"]))
+        scored.append((held(page, text), r["id"], r["title"]))
     scored.sort(reverse=True)
-    return [f"#{i} {s:.1%} {t}" for s, i, t in scored[:CLOSEST]]
+    shown = scored[:CLOSEST]
+    # The possible original is listed even when three others hold more of the page.
+    shown += [x for x in scored[CLOSEST:] if x[1] == original]
+    return [f"#{i} {s:.1%} {t}" for s, i, t in shown]
 
 
 def compare(
@@ -151,9 +172,9 @@ def compare(
         if not text:
             continue
         lines.append(
-            f"    shared with #{original}: {dedup.containment(text, orig_text):.1%};"
-            f" closest open jobs of {thin_row['company']}:"
-            f" {', '.join(_closest(conn, thin_row['company'], text, open_ids, thin)) or 'none'}"
+            f"    page held by #{original}: {held(text, orig_text):.1%};"
+            f" closest jobs of {thin_row['company']}:"
+            f" {', '.join(_closest(conn, thin_row['company'], text, open_ids, thin, original))}"
         )
         lines.append(f"    page text: {_one_line(text)}")
         time.sleep(posting_check.PAUSE_S)
