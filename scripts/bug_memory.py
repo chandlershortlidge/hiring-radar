@@ -18,7 +18,9 @@ How a case is chosen, strongest first:
 At most `MAX_CASES` cases, ranked by shared files, then area, then the newest. A playbook
 section (`bug-memory/playbook/by-area/<area>.md`, `by-category/<category>.md`) is named
 when it exists for the change's areas or a chosen case's category, or when a rule's own
-`areas` or `files` match the change (HIR-1043), at most `MAX_SECTIONS`. When nothing matches, nothing is named and the hunter reviews exactly as
+`areas` or `files` match the change (HIR-1043), at most `MAX_SECTIONS`. A rule that names
+a case hidden with `--exclude` always comes first and is never cut: it is the rule a
+replay is testing. When nothing matches, nothing is named and the hunter reviews exactly as
 it did before this existed.
 
 `--exclude` hides cases by id: the replay of a past change (`scripts/review_eval/run.py
@@ -136,12 +138,20 @@ def match(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEMO
     # (the curator's gate replays a rule on the change its case came from, with that case
     # hidden), and a rule naming the changed file is not cut by rules that only come in
     # through another case's category.
-    own = []
+    # A rule that names a hidden case is the rule a replay is testing (the gate replays the
+    # change its case came from, with that change's cases hidden): when it matches the
+    # change by file or area it comes first and is never cut, whatever other rules match
+    # (sent back twice on #924). A change with more
+    # hidden cases than MAX_SECTIONS names all of their rules. A live review hides
+    # nothing, so this never applies there.
+    pinned, own = [], []
     for rule in sorted((memory / "playbook" / "by-category").glob("*.md")):
         meta = _front(rule.read_text())
         shared = len(touched & set(_list(meta.get("files", ""))))
         same_area = bool(areas & set(_list(meta.get("areas", ""))))
-        if shared or same_area:
+        if (shared or same_area) and exclude & set(_list(meta.get("cases", ""))):
+            pinned.append(rule)
+        elif shared or same_area:
             own.append(((shared, same_area), rule))
     own.sort(key=lambda r: r[0], reverse=True)  # stable: ties keep name order
     wanted = [rule for _, rule in own]
@@ -149,11 +159,11 @@ def match(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEMO
     wanted += [memory / "playbook" / "by-category" / f"{c['category']}.md" for c in chosen]
     sections = []
     for p in wanted:
-        if p.exists() and p not in sections:
+        if p.exists() and p not in sections and p not in pinned:
             sections.append(p)
     return {
         "cases": [{k: c[k] for k in ("id", "path", "why")} for c in chosen],
-        "sections": sections[:MAX_SECTIONS],
+        "sections": pinned + sections[: max(0, MAX_SECTIONS - len(pinned))],
     }
 
 

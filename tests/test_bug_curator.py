@@ -155,6 +155,69 @@ def test_with_a_rule_for_every_real_case_each_hidden_cases_rule_still_reaches_it
         assert bc.rule_path(c["category"], m) in found["sections"], c["id"]
 
 
+def _replays():
+    """Each bug change in the replay set, with the files its pull request changed (saved
+    from `git diff base...head`, so the test does not need the full history)."""
+    import json
+
+    cases = json.loads((ROOT / "scripts" / "review_eval" / "cases.json").read_text())
+    cases = cases["cases"] if isinstance(cases, dict) else cases
+    changed = json.loads(
+        (ROOT / "tests" / "fixtures" / "review_eval_changed_files.json").read_text()
+    )
+    return [(c, changed[str(c["pr"])]) for c in cases if c.get("bugs")]
+
+
+REPLAYS = _replays()
+
+
+def test_the_changed_files_fixture_covers_every_bug_change():
+    assert len(REPLAYS) == 14
+    assert sum(len(c["bugs"]) for c, _ in REPLAYS) == 18
+
+
+@pytest.mark.parametrize("replay", REPLAYS, ids=lambda r: f"pr{r[0]['pr']}")
+def test_every_rule_under_test_is_shown_in_its_real_replay(replay, tmp_path):
+    """Sent back twice on #924: in the gate replay of a real change, with that change's
+    bugs hidden exactly as `run.py memory_for` hides them, and a rule written for every
+    real case, the rule of each hidden bug must be among the sections shown. Uses the
+    replayed pull request's changed files, not the case file's own `files`; PR 131 has
+    three bugs of three kinds, more than the two-section limit."""
+    c, files = replay
+    shutil.copytree(ROOT / "bug-memory", tmp_path / "m")
+    m = tmp_path / "m"
+    for p in sorted((m / "cases").glob("*.md")):
+        write(bc.propose(p, m))
+    own = {b["ticket"] for b in c["bugs"]}
+    found = bm.match(files, exclude=own, memory=m)
+    by_id = {bc.read_case(p)["id"]: bc.read_case(p) for p in (m / "cases").glob("*.md")}
+    for ticket in own:
+        assert bc.rule_path(by_id[ticket]["category"], m) in found["sections"], ticket
+    assert not own & {x["id"] for x in found["cases"]}
+
+
+def test_a_hidden_rule_is_kept_even_when_other_rules_share_more_files(tmp_path):
+    """The reviewer's smallest reproduction: PR 55's files, only three rules written."""
+    shutil.copytree(ROOT / "bug-memory", tmp_path / "m")
+    m = tmp_path / "m"
+    for name in ("hir-154", "hir-393", "hir-625"):
+        write(bc.propose(next((m / "cases").glob(f"*-{name}-*.md")), m))
+    files = dict((str(c["pr"]), f) for c, f in REPLAYS)["55"]
+    found = bm.match(files, exclude={"HIR-154"}, memory=m)
+    c = bc.read_case(next((m / "cases").glob("*-hir-154-*.md")))
+    assert found["sections"][0] == bc.rule_path(c["category"], m)
+    assert len(found["sections"]) == bm.MAX_SECTIONS
+
+
+def test_a_live_review_hides_nothing_and_keeps_the_two_section_limit(tmp_path):
+    shutil.copytree(ROOT / "bug-memory", tmp_path / "m")
+    m = tmp_path / "m"
+    for p in sorted((m / "cases").glob("*.md")):
+        write(bc.propose(p, m))
+    files = dict((str(c["pr"]), f) for c, f in REPLAYS)["131"]
+    assert len(bm.match(files, memory=m)["sections"]) <= bm.MAX_SECTIONS
+
+
 def run(bugs: dict, controls: dict) -> dict:
     return {"bugs": bugs, "controls": controls}
 
