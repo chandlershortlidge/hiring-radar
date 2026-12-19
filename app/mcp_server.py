@@ -95,6 +95,10 @@ MAX_JOBS = 50  # per call; page with `offset` for more
 # salary is refused here rather than crashing the query (HIR-973; the website does the same,
 # HIR-907). No job id, offset or salary in use comes anywhere near it.
 MAX_SQL_INT = 2**63 - 1
+# The longest `text` a search takes. The full-text search slows with every word (80,000
+# words took 40 seconds, a 3 MB text never finished), so a longer one is refused before it
+# runs (HIR-1009). A real search is a few words; this is about 200 of them.
+MAX_TEXT = 1000
 
 # The degree a person holds, for match_profile: the dashboard profile's values, with "none"
 # in place of its empty string. tests/test_mcp_server.py checks they stay equal.
@@ -526,6 +530,7 @@ def build_server(
             raise Refused("offset_range", f"offset must be between 0 and {MAX_SQL_INT}")
         if min_salary is not None and not 0 <= min_salary <= MAX_SQL_INT:
             raise Refused("salary_range", f"min_salary must be between 0 and {MAX_SQL_INT}")
+        _check_text_length(text)
         if text.strip() and not q.fts_query(text):
             # Only symbols ("&"): searching for nothing would list every job (HIR-840).
             raise Refused("missing_text", 'text must name at least one word to find, e.g. "Claude"')
@@ -605,6 +610,7 @@ def build_server(
         Example: how many open jobs mention Claude, per city and career track:
         search_postings(text="Claude", limit=0)
         """
+        _check_text_length(text)
         if not q.fts_query(text):
             raise Refused("missing_text", 'text must name at least one word to find, e.g. "Claude"')
         if not 0 <= limit <= MAX_JOBS:
@@ -1074,6 +1080,14 @@ def build_server(
         )
 
     return server
+
+
+def _check_text_length(text: str) -> None:
+    if len(text) > MAX_TEXT:
+        raise Refused(
+            "text_too_long",
+            f"text must be at most {MAX_TEXT} characters (it has {len(text)}): search for a few words",
+        )
 
 
 def _match(j: dict, f: dict, profile: dict) -> dict:
