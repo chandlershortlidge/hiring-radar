@@ -1,0 +1,52 @@
+{
+  "base_commit": "4477c11015da75052b0c27655a1267b80895a331",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 549,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T10:29:33Z",
+  "files": [
+    "scripts/merge_pairs_hir1215.py",
+    "tests/test_merge_pairs_hir1215_script.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Paperwork check is red** (copied from its log): \"This change needs Chandler's yes on the ticket before it can merge: tests/test_merge_pairs_hir1215_script.py runs 'DELETE FROM job_place' on a jobs table (twice). Fix: ask on HIR-1215 [...] or take that part out of this change.\" Take it out. The two deletes are only test setup that moves a job out of its city. In the parametrised refusal test, replace `DELETE FROM job_place WHERE job_id = 1542` with `UPDATE job_place SET place = 'Berlin' WHERE job_id = 1542`. Do the same for 1386. Keep the expected reasons (\"#1542 is not posted for Seattle\", \"#1386 is not posted for Seattle\"). After that, no added line deletes from a jobs table. Paperwork goes green, and the real script never needs Chandler's yes, because it deletes no stored job. GitHub's merger added the `needs-chandler` label on the PR for those same two lines. Once they are gone, remove that label in your fix commit's round, and say in the PR body that you did and why.",
+      "file": "tests/test_merge_pairs_hir1215_script.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Axon's full posting must stay open.** The brief on the ticket says \"Axon's full posting stays open\". The script only refuses a fold that would reopen a closed job. It does not refuse one that closes an open job, which the earlier pair repair refused (the bug hunt's \"Not confirmed\" point: a dead-link verdict on 1542 dated after 1386's last sighting would move over and close 1386). Add a refusal: when the kept job was open before the fold and is closed after it, roll the pair back with the reason \"#<keep> is open and would be closed afterwards\". Add a test: give 1542 a dead-link verdict dated after 1386's last sighting, run with `--apply`, and assert that line, that Axon's pair is left whole, and that BaFin still folds.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr946-r1-reviewer-sent_back-102933",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 946,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
