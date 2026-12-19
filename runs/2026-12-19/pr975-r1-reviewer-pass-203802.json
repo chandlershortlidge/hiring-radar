@@ -1,0 +1,35 @@
+{
+  "base_commit": "f9bbc166997dde8218894e05e90e11e2bad22984",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 52,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T20:38:02Z",
+  "files": [
+    "app/ingest.py",
+    "tests/test_ingest.py",
+    "tests/test_ingest_properties.py"
+  ],
+  "findings": [],
+  "id": "pr975-r1-reviewer-pass-203802",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 975,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
