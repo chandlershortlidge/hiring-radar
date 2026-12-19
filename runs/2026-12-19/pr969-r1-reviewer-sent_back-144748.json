@@ -1,0 +1,91 @@
+{
+  "base_commit": "ca0dac8c5505bcd5f0f0f63c0ff5522d6049dfd1",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 404,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T14:47:48Z",
+  "files": [
+    "app/__main__.py",
+    "app/dedup.py",
+    "app/repair.py",
+    "scripts/compare_dedup_pairs_hir1177.py",
+    "scripts/merge_duplicates.py",
+    "tests/test_compare_dedup_pairs_hir1177_script.py",
+    "tests/test_dedup.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** one employer. One copy is titled `Werkstudent KI (m/w/d)`. The other is `Werkstudent KI / Working Student AI (m/w/d)`, and the first copy's text sits inside it. The same happens with `AI Engineer` / `KI Engineer / AI Engineer` and with `Software Engineer` / `Software Entwickler / Software Engineer`. German boards write titles this way: the stored titles include `KI Prompt Engineer/AI Consultant (m/w/d)` and `Qualit\u00e4tsingenieur KI-Fokus / Quality Engineer (AI-augmented)`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `titles_conflict` returns True, so `is_same_posting` says two jobs. On main it says one job, through the containment path.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** one job. The second piece is the same title in the other language, not a specialism. This is the case decided in `decisions/2026-12-02-hir-117-translated-twin-is-a-duplicate.md`. The PR's table of changed pairs does not list this shape, so it is not a chosen change.",
+      "file": "decisions/2026-12-02-hir-117-translated-twin-is-a-duplicate.md",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/dedup.py`, `titles_conflict`, in the new block under the `# HIR-1177: every piece of the shorter title is in the longer one` comment. The comment says the added piece \"only repeats the field around a new word\" (\"\u2026, ML Platform\"). The code does not check that: any extra piece that shares a single word with the shorter title fires the rule. The old first check only fired when the extra piece shared no word.",
+      "file": "app/dedup.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** I ran main's `app/dedup.py` and this branch's on the same input. The shorter text is the first half of the longer one.",
+      "file": "app/dedup.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** limit the new rule to an added piece that names a specialism. Do not fire it when the added piece is a whole title of its own, that is, a piece that holds a role noun (`engineer`, `entwickler`, \u2026) or a level word (`werkstudent`). \"ML Platform\" and \"GenAI\" have neither, so the ticket's pairs still split. Add a test in `tests/test_dedup.py`: `Werkstudent KI (m/w/d)` and `Werkstudent KI / Working Student AI (m/w/d)`, with contained text, at one employer, must stay one job. Add a second test with `AI Engineer` / `KI Engineer / AI Engineer`.",
+      "file": "tests/test_dedup.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr969-r1-reviewer-sent_back-144748",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 969,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
