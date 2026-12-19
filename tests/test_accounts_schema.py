@@ -284,6 +284,45 @@ def test_a_merge_never_leaves_a_job_both_saved_and_archived(
     assert (other, kept) in rows(table[copy_has])
 
 
+@pytest.mark.parametrize(
+    "twice, once, left",
+    [
+        # HIR-1171's case: archived 1 Dec, archived 3 Dec, saved 2 Dec. The archive is last.
+        ("archived", "saved", "archived"),
+        ("saved", "archived", "saved"),
+    ],
+)
+def test_a_merge_keeps_the_latest_time_so_a_third_copy_is_judged_fairly(conn, twice, once, left):
+    """HIR-1171: when the person had the same choice on both copies, the kept job held on to
+    the older time and the later one was dropped. A third copy, joined after, was then
+    compared with that stale time, and an archive made last could lose to an earlier save."""
+    from app.repair import merge_jobs
+
+    uid = account(conn, "ada@example.com")
+    conn.execute("DELETE FROM user_saved_job")
+    kept, second, third = job(conn, 5), job(conn, 6), job(conn, 7)
+    table = {"saved": "user_saved_job", "archived": "user_archived_job"}
+    conn.execute(
+        f"INSERT INTO {table[twice]} VALUES (?, ?, ?)", (uid, kept, "2026-12-01T09:00:00Z")
+    )
+    conn.execute(
+        f"INSERT INTO {table[twice]} VALUES (?, ?, ?)", (uid, second, "2026-12-03T09:00:00Z")
+    )
+    conn.execute(
+        f"INSERT INTO {table[once]} VALUES (?, ?, ?)", (uid, third, "2026-12-02T09:00:00Z")
+    )
+    merge_jobs(conn, kept, second)
+    stamp = "archived_at" if twice == "archived" else "saved_at"
+    assert (
+        conn.execute(f"SELECT {stamp} FROM {table[twice]} WHERE job_id = ?", (kept,)).fetchone()[0]
+        == "2026-12-03T09:00:00Z"
+    )
+    merge_jobs(conn, kept, third)
+    rows = lambda t: [tuple(r) for r in conn.execute(f"SELECT user_id, job_id FROM {t}")]
+    assert rows(table[left]) == [(uid, kept)]
+    assert rows(table[once if left == twice else twice]) == []
+
+
 def test_the_undo_in_044s_header_puts_the_schema_back(tmp_path):
     before = db.connect(tmp_path / "before.db")
     db.migrate(before, _dir_up_to(tmp_path / "to43", 43))
