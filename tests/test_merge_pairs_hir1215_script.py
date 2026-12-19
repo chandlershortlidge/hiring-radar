@@ -278,6 +278,25 @@ def test_a_copy_seen_after_the_dead_link_would_reopen_bafin_so_it_is_skipped(pat
     assert _rows_of(path, (2634, 3989)) == before
 
 
+def test_a_dead_link_on_the_copy_would_close_axon_so_it_is_skipped(path, capsys):
+    """The link check's verdict on the copy moves over with it; dated after Axon's last
+    sighting, it would close Axon's open posting. The pair is then left whole and BaFin still
+    folds."""
+    _sql(
+        path,
+        "INSERT INTO posting_check VALUES (1542, 'https://jobleads/x', ?, 'gone', 'status 404', ?)",
+        _stamp(0),
+        _stamp(0),
+    )
+    before = _rows_of(path, (1542, 1386))
+    script.main(["--apply"])
+    out = capsys.readouterr().out
+    assert "#1542 -> #1386: skipped, #1386 is open and would be closed afterwards" in out
+    assert "applied: 1 of 2 copies folded" in out
+    assert _rows_of(path, (1542, 1386)) == before
+    assert _sql(path, "SELECT duplicate_of FROM job WHERE id = 2634") == [(3989,)]
+
+
 REMOVED = "INSERT INTO job_place_removed VALUES (?, 'Seattle', '2026-12-16T00:00:00Z', 'x')"
 
 
@@ -286,8 +305,16 @@ REMOVED = "INSERT INTO job_place_removed VALUES (?, 'Seattle', '2026-12-16T00:00
     [
         ("UPDATE job SET company = 'Acme' WHERE id = 1542", (), "#1542 is now listed under Acme"),
         ("UPDATE job SET company = 'Acme' WHERE id = 1386", (), "#1386 is now listed under Acme"),
-        ("DELETE FROM job_place WHERE job_id = 1542", (), "#1542 is not posted for Seattle"),
-        ("DELETE FROM job_place WHERE job_id = 1386", (), "#1386 is not posted for Seattle"),
+        (
+            "UPDATE job_place SET place = 'Berlin' WHERE job_id = 1542",
+            (),
+            "#1542 is not posted for Seattle",
+        ),
+        (
+            "UPDATE job_place SET place = 'Berlin' WHERE job_id = 1386",
+            (),
+            "#1386 is not posted for Seattle",
+        ),
         (
             "UPDATE job SET title = 'Senior ML Engineer' WHERE id = 1542",
             (),

@@ -28,7 +28,9 @@ duplicate, so it shows in no window) with its own checks in place of those two:
 
 After the fold, inside a savepoint, the pair is rolled back whole, with the reason, when the
 kept job would be open having been closed before (a copy's later sighting must not reopen a
-posting the daily checks closed), the copy would still count anywhere, or the copy's link
+posting the daily checks closed), or closed having been open before (a dead-link verdict on
+the copy moves over with it and must not close a live posting), the copy would still count
+anywhere, or the copy's link
 would become the kept job's Apply link (`_own_link_stays`, the reviewed routine). Each line
 says whether the kept job is open before and after. Without --apply everything is rolled
 back: the dry run writes nothing.
@@ -164,6 +166,8 @@ def fold(conn: sqlite3.Connection, p: Pair, now: str) -> tuple[bool, str]:
     held = None
     if is_open and not was_open:
         held = f"#{p.keep} is closed and would be open again afterwards"
+    elif was_open and not is_open:
+        held = f"#{p.keep} is open and would be closed afterwards"
     elif _counted(conn, p.copy) or _is_open(conn, p.copy, now):
         held = f"#{p.copy} would still count as a job of its own"
     elif not _own_link_stays(conn, p.keep, moved, own):
