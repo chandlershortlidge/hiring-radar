@@ -1,6 +1,8 @@
 """The weekly review scoreboard (HIR-1042). Pure functions on made-up records; no model,
 no network, no Linear."""
 
+import os
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -108,9 +110,9 @@ def test_a_bug_with_no_found_date_says_so_rather_than_zero():
 
 def test_lines_per_area_count_the_bug_in_its_own_area():
     changes = [change(1, "2026-12-01T00:00:00+00:00", {"web page": 2000, "automation": 500})]
-    text = sb.area_table(changes, [bug("HIR-9", 1, ["web/src/App.tsx"])])
-    assert "| web page | 2000 | 1 | 0.5 |" in text
-    assert "| automation | 500 | 0 | 0.0 |" in text
+    text = sb.area_table(changes, [bug("HIR-9", 1, ["web/src/App.tsx"])], TODAY, lambda c: "v1")
+    assert "| v1 (provisional) | web page | 2000 | 1 | 0.5 |" in text
+    assert "| v1 (provisional) | automation | 500 | 0 | 0.0 |" in text
 
 
 def test_kind_comes_from_the_ticket_label():
@@ -188,6 +190,87 @@ def test_ticket_facts_are_read_from_linear_in_batches_of_a_hundred():
     out = sb.linear_info("key", [f"HIR-{n}" for n in range(1, 151)], post=post)
     assert [len(b) for b in sent] == [100, 50]
     assert out["HIR-150"] == {"created": "2026-12-01T00:00:00Z", "labels": ["Bug"]}
+
+
+# --- one age rule (HIR-1204) --------------------------------------------------------------
+
+
+def test_a_monday_run_over_the_default_weeks_has_a_final_sixty_day_week():
+    for today in (date(2026, 12, 21), date(2026, 12, 28), date(2027, 3, 1)):
+        assert today.weekday() == 0
+        oldest = today - sb.timedelta(weeks=sb.WEEKS - 1)
+        assert sb.judged(oldest, today, 60)
+        changes = [change(1, f"{oldest.isoformat()}T10:00:00+00:00")]
+        row = sb.cohort_table(changes, [], {}, today).splitlines()[2]
+        assert "provisional" not in row
+    assert not sb.judged(date(2026, 10, 26), date(2026, 12, 21), 60)  # 10 weeks: 57 days
+
+
+def test_every_table_counts_a_weeks_age_from_its_last_day():
+    # Week of Mon 26 Oct 2026 ends Sun 1 Nov; on 28 Dec that is 57 days, under 60,
+    # although the Monday is 63 days old.
+    today = date(2026, 12, 28)
+    changes = [change(1, "2026-10-26T10:00:00+00:00")]
+    cohort = sb.cohort_table(changes, [], {}, today).splitlines()[2]
+    assert "provisional" in cohort.split("|")[4]
+    split = sb.split_table(changes, [], lambda c: "v1", "Version", today)
+    assert "v1 (provisional)" in split
+
+
+# --- split by version (HIR-1204) ----------------------------------------------------------
+
+
+def test_area_and_kind_are_split_by_the_version_in_force():
+    today = date(2027, 3, 1)
+    changes = [
+        change(1, "2026-12-15T10:00:00+00:00", {"web page": 1000}, ticket="HIR-1", sha="new"),
+        change(2, "2026-11-02T10:00:00+00:00", {"web page": 500}, ticket="HIR-2", sha="old"),
+    ]
+    bugs = [bug("HIR-9", 2, ["web/src/App.tsx"])]
+    version = {"new": "v2", "old": "v1"}
+    of = lambda c: version[c["sha"]]  # noqa: E731
+
+    area = sb.area_table(changes, bugs, today, of).splitlines()
+    assert area[2:] == ["| v2 | web page | 1000 | 0 | 0.0 |", "| v1 | web page | 500 | 1 | 2.0 |"]
+
+    linear = {"HIR-1": {"labels": ["Bug"]}, "HIR-2": {"labels": ["Bug"]}}
+    kind = sb.split_table(changes, bugs, lambda c: sb.kind_of(c["ticket"], linear), "Kind",
+                          today, of).splitlines()  # fmt: skip
+    assert kind[0].startswith("| Reviewer instructions / bug memory | Kind | Changes")
+    assert kind[2:] == [
+        "| v2 | bug fix | 1 | 1000 | 0 | 0.0 | 0.0 |",
+        "| v1 | bug fix | 1 | 500 | 1 | 100.0 | 2.0 |",
+    ]
+
+
+def test_a_change_merged_early_on_the_oldest_monday_is_counted(tmp_path, monkeypatch, capsys):
+    # Git reads a bare --since date at the current time of day: a merge at 05:00 UTC on the
+    # oldest Monday must still count, whenever the script runs.
+    def commit(subject, when):
+        env = os.environ | {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}
+        subprocess.run(
+            ["git", "-C", str(tmp_path), "commit", "-q", "--allow-empty", "-m", subject],
+            env=env,
+            check=True,
+        )
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for k, v in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false")):
+        subprocess.run(["git", "-C", str(tmp_path), "config", k, v], check=True)
+    commit("Start", "2026-10-01T10:00:00+00:00")
+    commit("Early Monday change (#501)", "2026-10-12T05:00:00+00:00")
+    commit("Later Monday change (#502)", "2026-10-12T23:00:00+00:00")
+    commit("A Sunday before the window (#500)", "2026-10-11T23:30:00+00:00")
+    monkeypatch.setattr(sb, "ROOT", tmp_path)
+    monkeypatch.setattr(sb, "replay_runs", lambda: ([], {}, []))
+    monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    assert sb.main(["--print", "--today", "2026-12-21", "--ref", "HEAD"]) == 0
+    out = capsys.readouterr().out
+    assert "| 12 Oct 2026 | 2 |" in out
+    assert "2 merged changes since 2026-10-12" in out
+
+
+# --- marks from earlier rounds (HIR-1158) -------------------------------------------------
 
 
 def test_a_second_rounds_marks_give_the_first_rounds_findings_a_share():
