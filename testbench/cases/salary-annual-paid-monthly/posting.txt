@@ -1,0 +1,20 @@
+About Quillmark
+Quillmark makes handwriting recognition for archives and libraries. Our models read ledgers, letters and ship manifests that no off-the-shelf reader can.
+
+The role
+As a machine learning engineer you will train and serve the recognition models, from data labeling through to the API our customers call.
+
+What you'll do
+- Train transformer models on scanned historical documents
+- Own the serving path and its latency budget
+- Design labeling guidelines with our two archivists
+
+What we're looking for
+- Deep experience with PyTorch
+- Fluent Python
+- Comfort with Docker
+
+Pay
+Salary: $165,000 annual, paid monthly.
+
+Our interview process is three conversations and a paid half-day working session with the team.

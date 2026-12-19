@@ -1,0 +1,18 @@
+About the company
+A seed-stage startup in San Francisco is building AI that reads construction documents: drawings, specifications and submittals, so general contractors catch conflicts before they reach the job site.
+
+The role
+As the founding AI engineer you will build the document understanding pipeline end to end, from PDF parsing and layout detection to retrieval and model review of thousands of pages per project.
+
+What you'll do
+- Build the document pipeline from parsing to review
+- Work directly with superintendents and project managers
+- Set up evaluation on real project documents
+
+What we're looking for
+- 4+ years shipping production Python
+- experience with evaluation of language models
+
+Compensation: $120,000 – $180,000 per year plus equity. On-site in San Francisco five days a week. You must be authorized to work in the United States.
+
+Send us a short note on something you built and are proud of; a cover letter is not needed.

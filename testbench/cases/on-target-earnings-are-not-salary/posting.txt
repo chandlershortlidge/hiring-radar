@@ -1,0 +1,19 @@
+About Brightline Freight
+Brightline Freight books truck capacity for furniture makers. Our Chicago team installs the quoting engine at large customers.
+
+The role
+You will sit with a customer's logistics team for their first three months, connect our quoting models to their systems and make them work on their freight.
+
+What you'll do
+- Integrate the quoting models with customer systems
+- Adapt prompts and evaluations to each customer's freight
+- Bring field problems back to the core team
+
+What we're looking for
+- Strong Python skills
+- SQL
+- LLMs
+
+Compensation: $180,000 – $240,000 OTE.
+
+We review applications in the order they arrive and reply to everyone within two weeks.

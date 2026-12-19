@@ -112,3 +112,58 @@ describe("the suggestions heading follows Required only", () => {
     expect(headingFor("required")).toBe("Skills these jobs also require");
   });
 });
+
+// HIR-1069: the query row's filter menus got a Done button and, on a phone, a clear layer a
+// tap outside lands on (HIR-797). "Add skill" had neither: a tap outside it closed it and
+// also went on to the job row behind, opening that job or archiving it.
+describe("closing the popover", () => {
+  let host, root;
+  afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+  const draw = () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root.render(
+      <AddSkillChip selected={[]} suggestions={[{ skill_id: "py", display: "Python" }]} taxonomy={[]} aliases={{}} onAdd={() => {}} />));
+    act(() => host.querySelector(".chip-add").click());
+  };
+
+  it("has a Done button that closes it and hands focus back to the chip", () => {
+    draw();
+    const done = [...host.querySelectorAll(".skill-pop button")].find((b) => b.textContent === "Done");
+    expect(done).toBeTruthy();
+    act(() => done.click());
+    expect(host.querySelector(".skill-pop")).toBeNull();
+    const chip = host.querySelector(".chip-add");
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(chip);
+  });
+
+  it("closes on a tap on the layer outside it, and that tap reaches nothing behind", () => {
+    let behind = 0;
+    const row = document.createElement("button");
+    row.addEventListener("click", () => { behind += 1; });
+    document.body.append(row);
+    draw();
+    const back = host.querySelector(".skill-back");
+    expect(back).not.toBeNull();
+    act(() => {
+      back.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      back.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(host.querySelector(".skill-pop")).toBeNull();
+    expect(host.querySelector(".skill-back")).toBeNull();
+    expect(behind).toBe(0);
+    row.remove();
+  });
+
+  it("puts the layer over the page on a phone only, just under the popover", () => {
+    expect(look(css, [".skill-back"]).display).toBe("none");
+    const phone = css.slice(css.indexOf("@media (hover: none) { .qmenu-back"));
+    const rule = phone.slice(0, phone.indexOf("}"));
+    expect(rule).toContain(".skill-back");
+    expect(rule).toMatch(/position: fixed; inset: 0; z-index: 29/);
+    expect(look(css, [".skill-pop"])["z-index"]).toBe("30");
+  });
+});

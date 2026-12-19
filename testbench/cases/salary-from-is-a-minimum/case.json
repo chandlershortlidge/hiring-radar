@@ -1,0 +1,22 @@
+{
+  "board": "greenhouse:fernwehmobility",
+  "company": "Fernweh Mobility",
+  "title": "AI Engineer",
+  "location": "Austin, TX",
+  "bug": "HIR-689",
+  "visitor_sees": "An AI Engineer job at Fernweh Mobility in Austin. The posting says pay starts \"from $110,000\", which is a minimum, so the Salary box says \"Not specified\".",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "Austin"
+    ],
+    "track": "ai-engineer",
+    "salary": null,
+    "company": "Fernweh Mobility",
+    "required": [
+      "Python",
+      "Agents"
+    ],
+    "nice_to_have": []
+  }
+}
