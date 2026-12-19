@@ -1595,9 +1595,12 @@ _LIVING_IN_EUROPE = re.compile(
 # remote in any location of choice in Europe" (job 4442), both filed under Berlin only. The
 # sentence must be about the role or be a "Location:" line; one that turns to the team, the
 # company or its customers before the remote words is not.
+# HIR-1076: any negation before the remote words ("isn't", "cannot be", "no longer") refuses
+# it, as "not" did.
 _ROLE_REMOTE_IN_EUROPE = re.compile(
     r"(?:\b(?:role|position|job)\b|\blocation\s*:)"
-    r"(?:(?!\b(?:not|team|company|we|our|customers?)\b)[^.;\n]){0,60}?"
+    r"(?:(?!\b(?:not|never|cannot|no\s+longer|\w+n['’]t|team|company|we|our|customers?)\b)"
+    r"[^.;\n]){0,60}?"
     r"(?:\b(?:fully|100\s?%)\s+remote(?:ly)?\s+(?:within|in|across|throughout)"
     r"|\bremote(?:ly)?\s+(?:in|from)\s+any(?:where|\s+(?:location|place|country)\b[^.;,\n]{0,15}?)"
     r"\s+(?:with)?in)"
@@ -1606,12 +1609,46 @@ _ROLE_REMOTE_IN_EUROPE = re.compile(
 )
 
 
+# A share of the year the remote work is limited to, straight after the remote words ("from
+# anywhere in the EU for up to 30 days a year", "for 4 weeks per year"): a benefit of an office
+# job, not a remote role (HIR-1076). A yearly holiday or team meetup later in the sentence is
+# not one.
+_TIME_PER_YEAR = re.compile(
+    r"\s*,?\s*for\s+(?:up\s+to\s+|a\s+maximum\s+of\s+|at\s+most\s+)?"
+    r"(?:\d+|a\s+few|several)\s+(?:days?|weeks?|months?)\s+(?:a|per|each|every|of\s+the)\s+"
+    r"(?:year|annum)\b",
+    re.I,
+)
+
+
+def _sentence_around(text: str, m: re.Match) -> str:
+    start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
+    ends = [i for i in (text.find(".", m.end()), text.find("\n", m.end())) if i != -1]
+    return text[start : min(ends) if ends else len(text)]
+
+
+def _non_eu_residence_alone(text: str) -> bool:
+    """A residence sentence that limits the hire to a country outside the EU and names no
+    EU-wide region ("Candidates must be based in the UK.")."""
+    return any(not _EU_WIDE.search(_sentence_around(text, m)) for m in _NON_EU_ONLY.finditer(text))
+
+
 def remote_open_to_europe(text: str | None) -> bool:
     """Does one paragraph of the posting say the job is fully remote and open to people
     living in Europe (HIR-779), or one sentence that the role is remote across Europe, with no
-    set office time (HIR-1000)? A posting stored under a city then counts as Remote (EU) too."""
-    if _ROLE_REMOTE_IN_EUROPE.search(text or "") and not required_office_time(text):
-        return True
+    set office time (HIR-1000)? A posting stored under a city then counts as Remote (EU) too.
+    The sentence is not one when it limits the remote work to days a year, or the hire to
+    one country outside the EU, in that sentence ("but you must be based in the UK") or in a
+    residence sentence of its own that names no EU-wide region (HIR-1076, as HIR-589)."""
+    text = text or ""
+    for m in _ROLE_REMOTE_IN_EUROPE.finditer(text):
+        sentence = _sentence_around(text, m)
+        if _TIME_PER_YEAR.match(text, m.end()) or _NON_EU_ONLY.search(sentence):
+            continue
+        if _non_eu_residence_alone(text):
+            continue
+        if not required_office_time(text):
+            return True
     return any(
         _STRONG_REMOTE_TEXT.search(para) and _LIVING_IN_EUROPE.search(para)
         for para in (text or "").split("\n")
@@ -1697,9 +1734,23 @@ _REMOTE_LOCATION_WORDS = re.compile(
 # "This role is not eligible for 100% remote work" (Slalom, job 2703, HIR-820). Only a
 # sentence about the job itself (HIR-891): "We do not require remote employees to travel" or
 # "Whether or not you have worked remote before" leaves a remote job remote.
+# HIR-1076: "is currently not", "cannot be", "can't be", "is no longer" are the same refusal;
+# "This is not your average remote job" is not one (a word that compares the job to others).
 _NOT_REMOTE = re.compile(
-    r"(?:\b(?:role|position|job|opportunity)\s+(?:(?:is|will\s+be)\s+not|isn['’]t)"
-    r"|\bthis\s+is\s+not)\s+(?:\w+\s+){0,3}(?:(?:100\s?%|fully)\s+)?remote\b"
+    # A bare "not" needs its verb ("role is not", "role does not"): "This role not only offers
+    # fully remote work" is no refusal; nor is "not only", nor "never requires remote
+    # employees to travel" (HIR-1076 review round 2).
+    r"(?:\b(?:role|position|job|opportunity)\s+"
+    r"(?:(?:is|will\s+be|can|could|may|does|would|should)\s+(?:currently\s+)?"
+    r"(?:not|never|no\s+longer)"
+    r"|(?:currently\s+)?(?:never|cannot|no\s+longer)|\w+n['’]t)\s+"
+    r"(?!only\b)(?:(?!require\w*\b)\w+\s+){0,3}"
+    # Only after "This is not": a word comparing the job to others is no refusal, with or
+    # without "a", "the" or "your" before it ("not your average", "not a typical"). "This is
+    # not an entirely remote role" still refuses.
+    r"|\bthis\s+is\s+not\s+"
+    r"(?!(?:(?:your|our|the|a|an)\s+)?(?:only|just|another|typical|average|ordinary|usual"
+    r"|regular|standard|traditional|classic)\b)(?:\w+\s+){0,3})(?:(?:100\s?%|fully)\s+)?remote\b"
     r"|\bnot\s+an?\s+(?:(?:100\s?%|fully)\s+)?remote\s+(?:role|position|job|opportunity)\b",
     re.I,
 )
