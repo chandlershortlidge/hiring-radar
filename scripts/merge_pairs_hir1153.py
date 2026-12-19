@@ -12,7 +12,9 @@ Both texts of each pair were read by the audit:
 Does: each pair goes through the reviewed fold of `merge_pairs_hir1132.py` (`fold_pair`, with its
 checks: company, shared wording, a phrase both texts hold, places taken off, the kept job open
 afterwards, its own link still the Apply link). On top of those, both titles must hold the
-pair's title word, so a different opening of the same employer is never folded. After the fold,
+pair's title word, so a different opening of the same employer is never folded. London was
+taken off Epic's summary 3232 on 2026-12-08 (HIR-700) and is still on the full posting 3705:
+the expected exception, as for Fairphone, so the kept job keeps London (HIR-1185). After the fold,
 the kept SambaNova job is given San Jose and Austin when the copy's text names them ("onsite at
 our global hubs (San Jose, Austin, Bangalore, Stockholm)") and the fold did not already bring
 them; a place an earlier repair took off either job is never added back. Each folded line also
@@ -63,7 +65,9 @@ _EPIC = ("Epic Games",)
 _SAMBANOVA = ("SambaNova", "SambaNova Systems")
 PAIRS = (
     # A board's summary beside the full posting: little wording in common, so a low floor.
-    Pair(3705, 3232, _EPIC, _EPIC, 0.02, title_word="Memory"),
+    # London came off the summary on 2026-12-08 (HIR-700) and stays on the full posting,
+    # which names it, as with Fairphone in HIR-1132 (HIR-1185).
+    Pair(3705, 3232, _EPIC, _EPIC, 0.02, kept_place="London", title_word="Memory"),
     Pair(
         3192,
         2578,
