@@ -1,0 +1,35 @@
+{
+  "base_commit": "305ed3e2bcef6ca3324b429525be575af8fc192f",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 297,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:30:49Z",
+  "files": [
+    "scripts/merge_pairs_hir1228.py",
+    "tests/test_merge_pairs_hir1228_script.py"
+  ],
+  "findings": [],
+  "id": "pr941-r1-reviewer-pass-113049",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 941,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
