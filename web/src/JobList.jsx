@@ -309,16 +309,59 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // is kept while the list stays on screen.
   const sectioned = !pinned && sort === "newest";
   const sections = useMemo(() => (sectioned ? splitByAge(ordered) : []), [sectioned, ordered]);
+  // This visitor's archived jobs on pages not loaded yet (HIR-1071): the button leaves them
+  // out, as the count and the foot do, so "Load 5 more" never offers a job that will not
+  // appear. Until the server has said which archived jobs these filters cover, none are known.
+  const aheadIds = useMemo(() => {
+    const loaded = new Set(page.jobs.map((j) => j.id));
+    return new Set(archivedIn.filter((id) => hidden.has(id) && !loaded.has(id)));
+  }, [archivedIn, hidden, page.jobs]);
+  const archivedAhead = aheadIds.size;
   // A section's count shows only once all its jobs are loaded (HIR-885): before that it
-  // would count the first page, "This week · 20 jobs" over a week of 60.
-  const whole = useMemo(() => (sectioned ? completeSections(page.jobs, page.jobs.length >= page.total) : new Set()),
-    [sectioned, page.jobs, page.total]);
+  // would count the first page, "This week · 20 jobs" over a week of 60. Archived jobs not
+  // loaded yet never show, so with only those left the list is complete (HIR-1071).
+  const allIn = page.jobs.length + archivedAhead >= page.total;
+  const whole = useMemo(() => (sectioned ? completeSections(page.jobs, allIn) : new Set()),
+    [sectioned, page.jobs, allIn]);
   const sectionCount = (x) => (whole.has(x.key) ? <span className="age-count">· {jobCount(x.jobs.length)}</span> : null);
   const [olderPick, setOlderPick] = useState(null);
   const olderOpen = olderPick ?? OLDER_STARTS_OPEN;
   const olderHidden = sectioned && !olderOpen && sections.some((x) => x.key === "older");
   const listed = sectioned ? sections.flatMap((x) => (x.key === "older" && !olderOpen ? [] : x.jobs)) : ordered;
   const rows = pinned ? savedRows : byMatch ? listed.slice(0, shown) : listed;
+  // Newest pages from the server, so a folded Older stops the paging: what it would load
+  // lands under the fold. Show opens it and "Load more" comes back.
+  const left = byMatch ? listed.length - rows.length
+    : olderHidden ? 0 : Math.max(0, page.total - page.jobs.length - archivedAhead);
+  // A click adds exactly the number on the button (HIR-1071). The server pages by its own
+  // count, archived jobs included, so each request also covers the archived jobs known to be
+  // ahead (at least a page, at most what one request carries): a long run of them costs one
+  // request, not one per job. The answer is kept up to the last job the button promised, and
+  // the next offset starts after it. Archived since the server answered, a job can still leave
+  // the answer short: the list then asks again from where it ended, until the number is
+  // reached or the server has no more. Offsets stay the server's raw count.
+  const fetchMore = async (asked) => {
+    let need = Math.min(PAGE, left);
+    let offset = page.jobs.length;
+    const ahead = new Set(aheadIds);
+    const got = [];
+    let r;
+    do {
+      const at = offset;
+      const limit = ahead.size ? Math.min(FIT_MAX, Math.max(PAGE, need + ahead.size)) : need;
+      r = await withRetry(() => api.jobs(ask, { sort, limit, offset: at }));
+      if (generation.current !== asked) return null;
+      let take = 0;
+      for (const j of r.jobs) {
+        if (need === 0) break;
+        take += 1;
+        if (hidden.has(j.id)) ahead.delete(j.id); else need -= 1;
+      }
+      got.push(...r.jobs.slice(0, take));
+      offset += take;
+    } while (need > 0 && r.jobs.length > 0 && offset < r.total);
+    return { ...r, jobs: got };
+  };
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
     : () => {
@@ -329,12 +372,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       // An answer from an older search is dropped whole (HIR-852): not added, and not
       // allowed to free a button the newer search already owns.
       const settle = () => { if (generation.current !== asked) return; fetchingMore.current = false; setMoreBusy(false); };
-      withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
-        .then((r) => { if (generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); }, settle);
+      fetchMore(asked)
+        .then((r) => { if (r && generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); }, settle);
     };
-  // Newest pages from the server, so a folded Older stops the paging: what it would load
-  // lands under the fold. Show opens it and "Load more" comes back.
-  const left = byMatch ? listed.length - rows.length : olderHidden ? 0 : page.total - page.jobs.length;
 
   // A sort or filter change moves the pane to the first job of the new list (HIR-625): the
   // last click is forgotten and the address drops the job it named. City, family and
