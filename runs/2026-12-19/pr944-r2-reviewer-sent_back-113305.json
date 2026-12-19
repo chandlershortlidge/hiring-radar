@@ -1,0 +1,59 @@
+{
+  "base_commit": "7c7f4609dd9db184f27233ae0a126aa829afd596",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 389,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:33:05Z",
+  "files": [
+    "app/geo.py",
+    "scripts/fix_places_hir1227.py",
+    "tests/test_places_hir1227.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Location \"Berlin\" with \"Einsatzort: Windhagen oder M\u00fcnchen.\" gives `[\"Munich\"]`, and the posting is stored through ingest.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Location \"Berlin; Remote (Germany)\" with the same line includes Munich and not Berlin.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "4622 and 4624 still give `[]`, and the remote cases from the last round are unchanged.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr944-r2-reviewer-sent_back-113305",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 944,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
