@@ -1,0 +1,26 @@
+{
+  "board": "greenhouse:tidewaterai",
+  "company": "Tidewater AI",
+  "title": "AI Engineer",
+  "location": "New York, NY",
+  "bug": "HIR-922",
+  "visitor_sees": "An AI Engineer job at Tidewater AI in New York. Its salary is $150k–180k per year. The posting's pay line also mentions a monthly team event; that must not turn the yearly salary into $150,000 a month.",
+  "expect": {
+    "listed": true,
+    "title": "AI Engineer",
+    "cities": [
+      "New York"
+    ],
+    "track": "ai-engineer",
+    "salary": "$150k–180k per year",
+    "company": "Tidewater AI",
+    "required": [
+      "Python",
+      "RAG",
+      "LLMs"
+    ],
+    "nice_to_have": [
+      "AWS"
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+About Tessellate
+Tessellate makes floor-plan software for kitchen fitters. A fitter photographs a room and gets a plan with every cabinet placed.
+
+The role
+You will build the AI features of the planner: reading the photo, proposing a layout and explaining why a cabinet cannot go where the customer wants it.
+
+What you'll do
+- Build vision-language features for room photos
+- Evaluate proposed layouts against fitters' own plans
+- Ship to all customers every week
+
+What we're looking for
+- Strong Python skills
+- Experience with LLMs
+
+We review applications in the order they arrive and reply to everyone within two weeks.

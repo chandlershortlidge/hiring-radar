@@ -1,0 +1,18 @@
+About Aurelia Bio
+Aurelia Bio designs enzymes for breaking down textile dyes in waste water. Our lab runs two hundred experiments a week and every one feeds the models.
+
+The role
+You will train the protein models that propose which enzyme variants the lab should make next.
+
+What you'll do
+- Train sequence models on our lab's assay results
+- Build the loop from model proposal to lab order
+- Track which proposals worked and why
+
+What we're looking for
+- PyTorch
+- Python
+
+Salary in Madrid: €45,000 – €60,000.
+
+We welcome applicants of every background and will adjust the process to what you need.

@@ -1,0 +1,21 @@
+About Mosaic Ledger
+Mosaic Ledger reconciles invoices for hospital purchasing departments. We are hiring our first two graduates this year.
+
+The role
+You will join the extraction team, start with small well-defined model improvements and take on a model of your own within six months.
+
+What you'll do
+- Improve line-item extraction for one document type at a time
+- Write tests for every data-cleaning step
+- Present your results at the weekly model review
+
+What we're looking for
+- Python
+- Some experience with PyTorch
+
+Requirements
+Bachelor's degree in computer science or a related field.
+
+The salary range for this role is $95,000 – $115,000 per year.
+
+Send us a short note on something you built and are proud of; a cover letter is not needed.

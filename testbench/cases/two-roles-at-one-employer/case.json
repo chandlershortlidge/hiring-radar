@@ -1,0 +1,22 @@
+{
+  "board": "greenhouse:riverbendrobotics",
+  "company": "Riverbend Robotics",
+  "title": "Machine Learning Engineer, Vision",
+  "location": "Berlin, Germany",
+  "visitor_sees": "A Machine Learning Engineer, Vision job at Riverbend Robotics in Berlin. It is a different role from the company's Machine Learning Engineer, Grasping job, and stays a job of its own.",
+  "expect": {
+    "listed": true,
+    "title": "Machine Learning Engineer, Vision",
+    "cities": [
+      "Berlin"
+    ],
+    "track": "ml-engineer",
+    "separate_from": "one-role-posted-per-city-berlin",
+    "company": "Riverbend Robotics",
+    "required": [
+      "PyTorch",
+      "Computer Vision"
+    ],
+    "nice_to_have": []
+  }
+}

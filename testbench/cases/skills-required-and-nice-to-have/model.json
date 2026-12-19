@@ -1,0 +1,69 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "python",
+        "requirement": "required",
+        "raw_text": "Strong Python skills",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "langgraph",
+        "requirement": "required",
+        "raw_text": "LangGraph for multi-step flows",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "aws",
+        "requirement": "required",
+        "raw_text": "AWS",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "new:Quillscript",
+        "requirement": "required",
+        "raw_text": "our in-house Quillscript language",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "react",
+        "requirement": "nice_to_have",
+        "raw_text": "React",
+        "alternative_group": null
+      }
+    ],
+    "seniority": null,
+    "seniority_basis": null,
+    "seniority_signal": null,
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "An AI engineer role building a research assistant over transcribed historical letters.",
+    "duties": [
+      "Build multi-step research flows",
+      "Deploy and monitor the assistant for archives",
+      "Add page-level citations to answers"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": null,
+    "salary_max": null,
+    "salary_currency": null,
+    "salary_period": null,
+    "salary_signal": null,
+    "education_field": null,
+    "education_signal": null
+  }
+}

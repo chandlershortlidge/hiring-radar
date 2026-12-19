@@ -1,0 +1,21 @@
+About Nordlicht
+Nordlicht runs the model-serving platform that three hundred European news sites use to recommend articles. The company has no office; everyone works from home.
+
+The role
+You will build the summarisation service that writes the two-line teaser under each recommended article, in eleven languages.
+
+What you'll do
+- Build multilingual summarisation for article teasers
+- Evaluate teasers with editors at four newsrooms
+- Keep the cost per teaser under a tenth of a cent
+
+What we're looking for
+- Strong Python skills
+- LLMs
+
+Nice to have
+- FastAPI
+
+This role is fully remote within Europe.
+
+We review applications in the order they arrive and reply to everyone within two weeks.
