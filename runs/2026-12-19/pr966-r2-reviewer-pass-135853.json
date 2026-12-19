@@ -1,0 +1,38 @@
+{
+  "base_commit": "5e6ecee562777c2797e346a290c35a02a9efa11f",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 276,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:58:53Z",
+  "files": [
+    ".githooks/commit-msg",
+    "AGENTS.md",
+    "scripts/name_unnamed_commits.sh",
+    "scripts/paperwork_check.py",
+    "tests/test_agent_name_hook.py",
+    "tests/test_paperwork_check.py"
+  ],
+  "findings": [],
+  "id": "pr966-r2-reviewer-pass-135853",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 966,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
