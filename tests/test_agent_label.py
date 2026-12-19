@@ -2086,6 +2086,19 @@ def test_a_later_judge_pass_with_no_agreement_still_updates_the_count(tmp_path, 
     )
 
 
+def test_a_ruling_on_an_item_since_renumbered_is_not_counted_as_open(tmp_path):
+    """HIR-1212: a re-merge put a different item at number 3. The judge's saved ruling for
+    number 3 was about `degree`; the `python` item now there was never judged."""
+    (tmp_path / "judge").mkdir()
+    ruling = {"item": 3, "golden_id": "g1", "kind": "attribute", "key": "degree"}
+    (tmp_path / "judge" / "003.json").write_text(json.dumps(ruling))
+    item = {"golden_id": "g1", "kind": "skill", "key": "python"}
+    items = [{"golden_id": "g0", "kind": "skill", "key": "x"}] * 2 + [item]
+    assert al.open_judged_items(tmp_path, items, {3: "?"}) == []
+    items[2] = {"golden_id": "g1", "kind": "attribute", "key": "degree"}
+    assert al.open_judged_items(tmp_path, items, {3: "?"}) == [3]
+
+
 def test_propose_refuses_a_second_proposer_on_a_run(tmp_path, monkeypatch):
     run_dir, queue, n = recheck_run(tmp_path, monkeypatch)
     judge_client(monkeypatch, {"decision": "B", "why": "rule 3"})
