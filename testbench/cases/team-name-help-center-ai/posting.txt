@@ -1,0 +1,17 @@
+About Meridian Desk
+Meridian Desk makes customer-support software used by two thousand online shops. Our research group works on the models behind it.
+
+The role
+The Help Center AI team studies how to write help articles automatically from solved support tickets, and how to tell when an article has gone out of date.
+
+What you'll do
+- Research methods for generating help articles from tickets
+- Design evaluations of factual accuracy with support leads
+- Publish what works and move it into the product
+
+What we're looking for
+- Strong Python skills
+- Research experience with LLMs
+- Fine-tuning
+
+Send us a short note on something you built and are proud of; a cover letter is not needed.

@@ -121,6 +121,10 @@ export function AccountNote({ text, onDismiss }) {
   );
 }
 
+// Sign out on all devices pressed after this browser's sign-in ended (HIR-1168): nothing was
+// signed out, so a lost phone is still signed in, and the visitor must know that.
+const EVERYWHERE_ENDED = "Nothing was signed out, because you were already signed out on this device. Sign in, then press Sign out on all devices again.";
+
 // The Account page: the email, the ways in used, Download my data, Sign out, Sign out on all
 // devices (HIR-1031), and Delete my account (confirmed by typing DELETE).
 export function AccountPage({ account, onBack, onSignIn }) {
@@ -128,9 +132,11 @@ export function AccountPage({ account, onBack, onSignIn }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const back = (e) => { e.preventDefault(); onBack(); };
-  const run = (fn, failed) => async () => {
+  // `ended`: what to say when the server refused because this browser's sign-in had already
+  // ended (HIR-1168); without it, that refusal reads like any other failure.
+  const run = (fn, failed, ended) => async () => {
     setBusy(true); setError(null);
-    try { await fn(); onBack(); } catch { setError(failed); } finally { setBusy(false); }
+    try { await fn(); onBack(); } catch (err) { setError(ended && err?.status === 401 ? ended : failed); } finally { setBusy(false); }
   };
   const user = account.user;
   // The account refused this browser's profile (HIR-1058): it is not in the account, and
@@ -164,7 +170,7 @@ export function AccountPage({ account, onBack, onSignIn }) {
               : <p>Signs you out on this device. Your profile and saved jobs stay in your account and leave this browser.</p>}
             <p><button type="button" className="btn" disabled={busy} onClick={run(account.signOut, "Signing out did not work. Try again.")}>Sign out</button></p>
             <p>Lost a phone, or signed in on a computer that isn't yours? Sign out on every device at once, this one included.</p>
-            <p><button type="button" className="btn" disabled={busy} onClick={run(account.signOutEverywhere, "Signing out on all devices did not work. Try again.")}>Sign out on all devices</button></p>
+            <p><button type="button" className="btn" disabled={busy} onClick={run(account.signOutEverywhere, "Signing out on all devices did not work. Try again.", EVERYWHERE_ENDED)}>Sign out on all devices</button></p>
 
             <h2>Delete my account</h2>
             <p>Deletes your account, your profile and your saved jobs at once, and signs you out on every device. This cannot be undone.</p>

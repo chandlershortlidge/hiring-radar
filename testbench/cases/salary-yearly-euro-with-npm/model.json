@@ -1,0 +1,57 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "typescript",
+        "requirement": "required",
+        "raw_text": "Solid TypeScript",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "agents",
+        "requirement": "required",
+        "raw_text": "Experience building AI agents",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "llms",
+        "requirement": "required",
+        "raw_text": "Practical knowledge of LLMs",
+        "alternative_group": null
+      }
+    ],
+    "seniority": null,
+    "seniority_basis": null,
+    "seniority_signal": null,
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "An AI engineer role at a maker of planning software for river freight. You build the assistant dispatchers use to plan routes.",
+    "duties": [
+      "Build agent workflows for route planning",
+      "Add tool calls to the TypeScript backend",
+      "Keep an evaluation suite for answers"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": null,
+    "salary_max": null,
+    "salary_currency": null,
+    "salary_period": null,
+    "salary_signal": null,
+    "education_field": null,
+    "education_signal": null
+  }
+}

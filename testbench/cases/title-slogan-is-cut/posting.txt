@@ -1,0 +1,17 @@
+About Sundial Health
+Sundial Health schedules home visits for nurses who care for people after surgery. Our Los Angeles team builds the nurse's phone assistant.
+
+The role
+You will lead work on the assistant that drafts a nurse's visit notes from a spoken summary, so the paperwork is done before the next patient.
+
+What you'll do
+- Lead the visit-notes assistant from prototype to release
+- Set up clinical review of generated notes
+- Coach three engineers on evaluation practice
+
+What we're looking for
+- Strong Python skills
+- LLMs
+- Prompt engineering
+
+We welcome applicants of every background and will adjust the process to what you need.
