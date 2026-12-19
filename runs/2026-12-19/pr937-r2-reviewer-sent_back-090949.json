@@ -1,0 +1,77 @@
+{
+  "base_commit": "c49112ac02a8178e0ce658426dca9d8f465f7082",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 549,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T09:09:49Z",
+  "files": [
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/gap.py",
+    "scripts/review_eval/live.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval_gap.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Make the test independent of how much history the checkout has. Stub the git lookup in `instructions_spec` (for example, monkeypatch `subprocess.run` or factor out the `has` check) so the \"commit present, no bug-hunter file that day\" case is tested without needing the real commit.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Make `write_prompts` in the same test read the bug hunter's file from this checkout, not from git.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Add a second assertion that a missing commit gives back the merge-day copy (`git:<base_sha>`), since that is exactly what happened on GitHub.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Then push, and check that \"Python tests\" is green on the new commit.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Do not fix it by adding `fetch-depth: 0` to the test workflow. That changes a workflow file, which is a bigger change than this fix needs.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr937-r2-reviewer-sent_back-090949",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 937,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
