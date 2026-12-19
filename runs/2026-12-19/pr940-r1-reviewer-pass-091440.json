@@ -1,0 +1,53 @@
+{
+  "base_commit": "24f00b0f62f67bf649816c11d95348fb9cfa8eca",
+  "bug_memory": {
+    "loaded": [
+      "HIR-615",
+      "HIR-485",
+      "HIR-484"
+    ],
+    "used": [
+      "HIR-484",
+      "HIR-485"
+    ]
+  },
+  "diff_loc": 288,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T09:14:40Z",
+  "files": [
+    "app/__main__.py",
+    "app/invariants.py",
+    "app/mcp_server.py",
+    "bug-memory/cases/2026-12-10-hir-783-percent-spills-out-of-ring.md",
+    "deploy/README.md",
+    "deploy/mcp-registry/server.json",
+    "docs/invariants.md",
+    "docs/style.md",
+    "evals/labeling/20261119_remaining_queue.md",
+    "scripts/agent_label.py",
+    "scripts/collision.py",
+    "tests/test_agent_label.py",
+    "tests/test_collision.py",
+    "tests/test_invariants.py",
+    "tests/test_mcp_server.py"
+  ],
+  "findings": [],
+  "id": "pr940-r1-reviewer-pass-091440",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 940,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
