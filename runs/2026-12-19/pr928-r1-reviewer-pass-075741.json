@@ -1,0 +1,41 @@
+{
+  "base_commit": "22df84c49ddc9c4a76780da3f745062a49d31fb6",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 144,
+  "duration_s": 479,
+  "effort": null,
+  "ended_at": "2026-12-19T07:57:41Z",
+  "files": [
+    "app/caretaker.py",
+    "app/caretaker_run.py",
+    "tests/test_caretaker_hir1188.py",
+    "tests/test_caretaker_run.py"
+  ],
+  "findings": [],
+  "id": "pr928-r1-reviewer-pass-075741",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "source_context"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 928,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T07:49:42Z",
+  "tokens": null,
+  "verdict": "pass"
+}
