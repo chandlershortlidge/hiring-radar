@@ -59,3 +59,11 @@ def test_hashed_assets_are_served_directly_by_caddy_before_public_proxy():
     assert "root * /opt/hiring-radar/app/web/dist" in body
     assert 'header Cache-Control "public, max-age=31536000, immutable"' in body
     assert "file_server" in body
+
+
+def test_site_enables_zstd_and_low_cpu_gzip_compression():
+    site = sites()["hiringradar.app"]
+    block = re.search(r"encode \{(.*?)\}", site, re.S)
+    assert block
+    lines = [line.strip() for line in block.group(1).splitlines() if line.strip()]
+    assert lines == ["zstd", "gzip 1"]

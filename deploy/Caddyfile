@@ -1,4 +1,10 @@
 hiringradar.app {
+	# Compress text/JSON/JS/CSS responses: prefer zstd (fast, high ratio), fall back to
+	# gzip level 1 (2.5-3.3x less CPU than Caddy's default level 5 on e2-micro).
+	encode {
+		zstd
+		gzip 1
+	}
 	# Every answer, the password prompt included, says where an agent finds the MCP
 	# server (HIR-480): its Server Card and the plain-text llms.txt.
 	header Link "<https://hiringradar.app/mcp/server-card>; rel=\"alternate\"; type=\"application/mcp-server-card+json\", <https://hiringradar.app/llms.txt>; rel=\"alternate\"; type=\"text/plain\""
