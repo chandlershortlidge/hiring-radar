@@ -123,9 +123,10 @@ def verdict(url: str, page: Page) -> tuple[str, str]:
     if not 200 <= page.status < 300:
         return "unclear", f"status {page.status}"
     host = site(url)
-    text = page.text.lower()
-    for part, phrases in ENDED_WORDING.items():
-        if part in host:
+    phrases_for_host = [phrases for part, phrases in ENDED_WORDING.items() if part in host]
+    if phrases_for_host:
+        text = page.text.lower()
+        for phrases in phrases_for_host:
             for phrase in phrases:
                 if phrase in text:
                     return "ended", phrase
@@ -164,16 +165,23 @@ def due(conn: sqlite3.Connection, now: str) -> list[tuple[int, str]]:
             ],
         )
     ]
+    if not ids:
+        return []
+    import json
+
+    by_job: dict[int, list[dict]] = {jid: [] for jid in ids}
+    for jid, source, url, first_seen, last_seen in conn.execute(
+        "SELECT job_id, source, url, first_seen, last_seen FROM job_source"
+        " WHERE job_id IN (SELECT value FROM json_each(?))"
+        " ORDER BY job_id, first_seen, id",
+        (json.dumps(ids),),
+    ):
+        by_job[jid].append(
+            {"source": source, "url": url, "first_seen": first_seen, "last_seen": last_seen}
+        )
     jobs = []
     for job_id in ids:
-        sources = conn.execute(
-            "SELECT source, url, first_seen, last_seen FROM job_source WHERE job_id = ?"
-            " ORDER BY first_seen, id",
-            (job_id,),
-        ).fetchall()
-        url = apply_url(
-            [dict(zip(("source", "url", "first_seen", "last_seen"), s)) for s in sources]
-        )
+        url = apply_url(by_job[job_id])
         if url:
             jobs.append((job_id, url))
     return jobs
@@ -218,33 +226,49 @@ def run(
     pause: Callable[[float], None] = time.sleep,
     limit: int | None = None,
 ) -> Run:
-    """Check every due job's link once, committing after each, and return the tally."""
+    """Check every due job's link once, committing results in batches (and at the end),
+    and return the tally."""
     result = Run()
     refusals: Counter = Counter()
     jobs = due(conn, now)
     if limit is not None:
         jobs = jobs[:limit]
-    for n, (job_id, url) in enumerate(jobs):
-        host = site(url)
-        if host in result.stopped:
-            result.add(host, "skipped")
-            continue
-        if n:
-            pause(PAUSE_S)
-        try:
-            outcome, detail = verdict(url, fetcher(url))
-        except (
-            OSError,
-            ValueError,
-            http.client.HTTPException,
-        ) as e:  # no answer, a timeout, a bad link
-            outcome, detail = "unclear", f"{type(e).__name__}: {e}"[:300]
-        record(conn, job_id, url, now, outcome, detail)
-        conn.commit()
-        result.add(host, outcome)
-        refusals[host] = refusals[host] + 1 if outcome == "refused" else 0
-        if refusals[host] >= REFUSALS_TO_STOP:
-            result.stopped.append(host)
+    pending: list[tuple[int, str, str, str]] = []
+    batch_size = 25
+
+    def _flush() -> None:
+        if not pending:
+            return
+        with conn:
+            for jid, u, out, det in pending:
+                record(conn, jid, u, now, out, det)
+        pending.clear()
+
+    try:
+        for n, (job_id, url) in enumerate(jobs):
+            host = site(url)
+            if host in result.stopped:
+                result.add(host, "skipped")
+                continue
+            if n:
+                pause(PAUSE_S)
+            try:
+                outcome, detail = verdict(url, fetcher(url))
+            except (
+                OSError,
+                ValueError,
+                http.client.HTTPException,
+            ) as e:  # no answer, a timeout, a bad link
+                outcome, detail = "unclear", f"{type(e).__name__}: {e}"[:300]
+            pending.append((job_id, url, outcome, detail))
+            if len(pending) >= batch_size:
+                _flush()
+            result.add(host, outcome)
+            refusals[host] = refusals[host] + 1 if outcome == "refused" else 0
+            if refusals[host] >= REFUSALS_TO_STOP:
+                result.stopped.append(host)
+    finally:
+        _flush()
     return result
 
 

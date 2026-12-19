@@ -550,72 +550,104 @@ def store_extraction(
     ex: Extraction,
     model: str = "",
     input_text: str | None = None,
+    *,
+    commit: bool = True,
+    rejected_labels: set[str] | None = None,
 ) -> None:
     """Write the job's current answer, and append the log row when the caller passed what it needs.
 
     `model` and `input_text` default to unset so the seed and legacy-import scripts, which
     build an Extraction by hand rather than from a model call, store an answer without
     claiming a reading that never happened."""
-    with conn:
+    # Prepare CPU-bound payloads (JSON serialization, SHA-256, seniority regexes) before
+    # acquiring the SQLite write lock.
+    mention_rows = [
+        (
+            job_id,
+            m.skill_id,
+            m.requirement,
+            m.raw_text,
+            m.alternative_group,
+            ex.taxonomy_version,
+            ex.extractor_version,
+        )
+        for m in ex.mentions
+    ]
+    reject_rows = [
+        (
+            job_id,
+            r["reason"],
+            *_reject_fields(r["item"]),
+            json.dumps(r["item"], ensure_ascii=False, default=str),
+            ex.extractor_version,
+        )
+        for r in ex.rejected
+    ]
+    sen, ger, deg, prod = ex.seniority, ex.german, ex.degree, ex.production
+    # One seniority rule after the reader (HIR-537, app/seniority.py): the title's level,
+    # a years range at its midpoint, "internal" is not "intern".
+    job = conn.execute("SELECT title, description_text FROM job WHERE id=?", (job_id,)).fetchone()
+    sen_level, sen_basis, sen_signal = seniority.settle(
+        job["title"] if job else None,
+        sen.level,
+        sen.basis,
+        sen.signal,
+        job["description_text"] if job else None,
+    )
+    log_row = (
+        (
+            job_id,
+            ex.extractor_version,
+            ex.taxonomy_version,
+            model or ex.model,
+            json.dumps(ex.raw_output, ensure_ascii=False, sort_keys=True, default=str),
+            json.dumps(ex.usage, ensure_ascii=False, sort_keys=True, default=str),
+            hashlib.sha256(input_text.encode()).hexdigest(),
+        )
+        if input_text is not None
+        else None
+    )
+
+    def _write() -> None:
         conn.execute(
             "DELETE FROM skill_mention WHERE job_id=?", (job_id,)
         )  # one current extraction per job
-        conn.executemany(
-            "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, alternative_group,"
-            " taxonomy_version, extractor_version) VALUES (?,?,?,?,?,?,?)",
-            [
-                (
-                    job_id,
-                    m.skill_id,
-                    m.requirement,
-                    m.raw_text,
-                    m.alternative_group,
-                    ex.taxonomy_version,
-                    ex.extractor_version,
-                )
-                for m in ex.mentions
-            ],
-        )
-        conn.execute("DELETE FROM extraction_reject WHERE job_id=?", (job_id,))
-        conn.executemany(
-            "INSERT INTO extraction_reject (job_id, reason, skill_id, raw_text, item, extractor_version)"
-            " VALUES (?,?,?,?,?,?)",
-            [
-                (
-                    job_id,
-                    r["reason"],
-                    *_reject_fields(r["item"]),
-                    json.dumps(r["item"], ensure_ascii=False, default=str),
-                    ex.extractor_version,
-                )
-                for r in ex.rejected
-            ],
-        )
-        conn.execute("DELETE FROM proposed_skill WHERE job_id=? AND status='pending'", (job_id,))
-        # A label rejected once stays rejected: re-extraction must not re-queue it.
-        rejected = {
-            r[0]
-            for r in conn.execute(
-                "SELECT DISTINCT lower(label) FROM proposed_skill WHERE status='rejected'"
+        if mention_rows:
+            conn.executemany(
+                "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, alternative_group,"
+                " taxonomy_version, extractor_version) VALUES (?,?,?,?,?,?,?)",
+                mention_rows,
             )
-        }
-        conn.executemany(
-            "INSERT INTO proposed_skill (job_id, label, raw_text) VALUES (?,?,?)",
-            [(job_id, p.label, p.raw_text) for p in ex.proposed if p.label.lower() not in rejected],
-        )
-        sen, ger, deg, prod = ex.seniority, ex.german, ex.degree, ex.production
-        # One seniority rule after the reader (HIR-537, app/seniority.py): the title's level,
-        # a years range at its midpoint, "internal" is not "intern".
-        job = conn.execute(
-            "SELECT title, description_text FROM job WHERE id=?", (job_id,)
-        ).fetchone()
-        sen_level, sen_basis, sen_signal = seniority.settle(
-            job["title"] if job else None,
-            sen.level,
-            sen.basis,
-            sen.signal,
-            job["description_text"] if job else None,
-        )
+        conn.execute("DELETE FROM extraction_reject WHERE job_id=?", (job_id,))
+        if reject_rows:
+            conn.executemany(
+                "INSERT INTO extraction_reject (job_id, reason, skill_id, raw_text, item, extractor_version)"
+                " VALUES (?,?,?,?,?,?)",
+                reject_rows,
+            )
+        conn.execute("DELETE FROM proposed_skill WHERE job_id=? AND status='pending'", (job_id,))
+        if ex.proposed:
+            # A label rejected once stays rejected: re-extraction must not re-queue it.
+            rejected = (
+                rejected_labels
+                if rejected_labels is not None
+                else {
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT DISTINCT lower(label) FROM proposed_skill WHERE status='rejected'"
+                    )
+                }
+            )
+            proposed_rows = [
+                (job_id, p.label, p.raw_text)
+                for p in ex.proposed
+                if p.label.lower() not in rejected
+            ]
+            if proposed_rows:
+                conn.executemany(
+                    "INSERT INTO proposed_skill (job_id, label, raw_text) VALUES (?,?,?)",
+                    proposed_rows,
+                )
         conn.execute(
             # blank_extractions=0: the two blank reads that drop a posting must be two in a
             # row. A reading that worked proves the posting is readable, so the earlier blank
@@ -649,8 +681,19 @@ def store_extraction(
         )
         # Same transaction as the answer itself: an extraction that is stored but not logged,
         # or logged but not stored, is the one outcome this table exists to rule out.
-        if input_text is not None:
-            log_extraction(conn, job_id, ex, model, input_text)
+        if log_row is not None:
+            conn.execute(
+                "INSERT INTO extraction_log"
+                " (job_id, extractor_version, taxonomy_version, model, raw_output, usage, input_sha256)"
+                " VALUES (?,?,?,?,?,?,?)",
+                log_row,
+            )
+
+    if commit:
+        with conn:
+            _write()
+    else:
+        _write()
 
 
 def default_extract_fn(client=None):
@@ -863,6 +906,9 @@ def default_summary_read_fn(client=None):
     return call
 
 
+BATCH_STORE_COMMIT = 25
+
+
 def _apply_batch_results(
     conn,
     rows,
@@ -876,24 +922,57 @@ def _apply_batch_results(
     long_read_fn=None,
     summary_read_fn=None,
 ) -> None:
-    for row in rows:
-        report.attempted += 1
-        sent = extraction_input(row["title"], row["description_text"])
-        ex_or_exc = _result_to_extraction(results.get(str(row["id"])), tax, sent, model)
-        if isinstance(ex_or_exc, CutOffError) and long_read_fn is not None:
-            log(f"  job {row['id']}: answer cut off; reading again with more room")
-            try:
-                ex_or_exc = long_read_fn(sent, tax, model)
-            except Exception as e:  # the job stays pending, as before
-                ex_or_exc = e
-        elif summary_read_fn is not None and wants_summary_read(ex_or_exc, sent):
-            try:
-                ex_or_exc = summary_read_fn(ex_or_exc, sent, tax, model)
-            except Exception as e:  # not stamped: it did not have its whole reading
-                ex_or_exc = e
-        _apply_job_result(
-            conn, row, sent, ex_or_exc, model, trace, report, log, batch=True, version=version
+    rejected_labels = {
+        r[0]
+        for r in conn.execute(
+            "SELECT DISTINCT lower(label) FROM proposed_skill WHERE status='rejected'"
         )
+    }
+    pending = 0
+    try:
+        for row in rows:
+            report.attempted += 1
+            sent = extraction_input(row["title"], row["description_text"])
+            ex_or_exc = _result_to_extraction(results.get(str(row["id"])), tax, sent, model)
+            if isinstance(ex_or_exc, CutOffError) and long_read_fn is not None:
+                if conn.in_transaction:
+                    conn.commit()
+                    pending = 0
+                log(f"  job {row['id']}: answer cut off; reading again with more room")
+                try:
+                    ex_or_exc = long_read_fn(sent, tax, model)
+                except Exception as e:  # the job stays pending, as before
+                    ex_or_exc = e
+            elif summary_read_fn is not None and wants_summary_read(ex_or_exc, sent):
+                if conn.in_transaction:
+                    conn.commit()
+                    pending = 0
+                try:
+                    ex_or_exc = summary_read_fn(ex_or_exc, sent, tax, model)
+                except Exception as e:  # not stamped: it did not have its whole reading
+                    ex_or_exc = e
+            _apply_job_result(
+                conn,
+                row,
+                sent,
+                ex_or_exc,
+                model,
+                trace,
+                report,
+                log,
+                batch=True,
+                version=version,
+                commit=False,
+                rejected_labels=rejected_labels,
+            )
+            pending += 1
+            if pending >= BATCH_STORE_COMMIT:
+                if conn.in_transaction:
+                    conn.commit()
+                pending = 0
+    finally:
+        if conn.in_transaction:
+            conn.commit()
 
 
 def _batch_usage_metadata(usage: dict, model: str) -> dict:
@@ -922,7 +1001,19 @@ def _batch_usage_metadata(usage: dict, model: str) -> dict:
 
 
 def _apply_job_result(
-    conn, row, sent, ex_or_exc, model, trace, report, log, batch: bool = False, version: str = ""
+    conn,
+    row,
+    sent,
+    ex_or_exc,
+    model,
+    trace,
+    report,
+    log,
+    batch: bool = False,
+    version: str = "",
+    *,
+    commit: bool = True,
+    rejected_labels: set[str] | None = None,
 ) -> None:
     """Apply one job's reading to the report and the database — success or failure,
     however the reading was obtained. Shared by the per-job loop and the batch loop so a
@@ -968,7 +1059,15 @@ def _apply_job_result(
         report.quotes += quotes
         usage_metadata = _batch_usage_metadata(ex.usage, model) if batch and ex.usage else None
         span.result(ex, grounded, quotes, usage_metadata=usage_metadata)
-        store_extraction(conn, row["id"], ex, model, sent)
+        store_extraction(
+            conn,
+            row["id"],
+            ex,
+            model,
+            sent,
+            commit=commit,
+            rejected_labels=rejected_labels,
+        )
         report.logged += 1
         report.succeeded += 1
         report.mentions += len(ex.mentions)

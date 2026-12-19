@@ -21,7 +21,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app import error_reports, full_text, geo
-from app.ingest import Report, ingest
+from app.ingest import Report, StoredJobs, ingest
+
+_DEFAULT_INGEST = ingest
 from app.sources import jsearch, registry
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -197,6 +199,7 @@ def poll_feeds(
     the searches stop until the month turns while every other feed carries on (HIR-352)."""
     total = Report()
     month = datetime.now(timezone.utc).strftime("%Y-%m")
+    jobs = StoredJobs(conn)
     for feed in feeds:
         label = feed_label(feed)
         if feed["type"] == jsearch.SOURCE and jsearch_requests(conn, month) >= jsearch_cap:
@@ -209,7 +212,11 @@ def poll_feeds(
             record_run(conn, feed, None, f"{type(e).__name__}: {str(e)[:200]}")
             continue
         try:
-            r = ingest(conn, postings)
+            r = (
+                ingest(conn, postings, jobs=jobs)
+                if ingest is _DEFAULT_INGEST
+                else ingest(conn, postings)
+            )
         except Exception as e:
             # HIR-838: one posting the code cannot read costs this feed's run, not every
             # feed after it. Each posting is stored in its own transaction, so the postings

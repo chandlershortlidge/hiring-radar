@@ -228,7 +228,7 @@ def _words(text: str) -> list[str]:
     return _NONWORD.sub(" ", _fold(text)).split()
 
 
-@lru_cache(maxsize=16384)
+@lru_cache(maxsize=2048)
 def shingles(text: str, n: int = SHINGLE) -> frozenset[str]:
     """The text's word n-grams. Cached (HIR-591): the stored-job duplicate scan compares
     each open job with every job kept before it, so without the cache each posting's
@@ -466,6 +466,52 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
     )
 
 
+def _shingle_metrics(a: str, b: str) -> tuple[float, float, int]:
+    """(jaccard, containment, min_len) computed from one shingle intersection."""
+    sa, sb = shingles(a), shingles(b)
+    if not sa or not sb:
+        return 0.0, 0.0, 0
+    common = len(sa & sb)
+    min_len = min(len(sa), len(sb))
+    union = len(sa) + len(sb) - common
+    return common / union, common / min_len, min_len
+
+
+def _same_posting_score(
+    title_a: str,
+    text_a: str,
+    title_b: str,
+    text_b: str,
+    threshold: float = THRESHOLD,
+    title_alone: bool = True,
+    same_title_threshold: float | None = None,
+) -> float | None:
+    """Return measured Jaccard similarity (or -1.0 sentinel if matched by title alone and
+    similarity hasn't been computed yet), or None when not the same posting."""
+    if title_alone:
+        if title_key(title_a) and title_key(title_a) == title_key(title_b):
+            return -1.0
+        if is_translated_twin(title_a, text_a, title_b, text_b):
+            return -1.0
+    if titles_conflict(title_a, title_b):
+        return None
+    sim, cont, min_len = _shingle_metrics(text_a, text_b)
+    if sim >= threshold:
+        return sim
+    if (
+        same_title_threshold is not None
+        and sim >= same_title_threshold
+        and title_key(title_a)
+        and title_key(title_a) == title_key(title_b)
+    ):
+        return sim
+    if min_len < MIN_CONTAINED:
+        return None
+    if cont >= CONTAINED and _title_containment(title_a, title_b) >= TITLE_CONTAINED:
+        return sim
+    return None
+
+
 def is_same_posting(
     title_a: str,
     text_a: str,
@@ -503,30 +549,23 @@ def is_same_posting(
     lower bar is enough. `find_match` passes RECRUITER_SAME_TITLE for a recruiter's own board,
     where a job posted again comes back with its sentences reworded.
     """
-    if title_alone:
-        if title_key(title_a) and title_key(title_a) == title_key(title_b):
-            return True
-        if is_translated_twin(title_a, text_a, title_b, text_b):
-            return True
-    if titles_conflict(title_a, title_b):
-        return False
-    sim = similarity(text_a, text_b)
-    if sim >= threshold:
-        return True
-    if (
-        same_title_threshold is not None
-        and sim >= same_title_threshold
-        and title_key(title_a)
-        and title_key(title_a) == title_key(title_b)
-    ):
-        return True
-    sa, sb = shingles(text_a), shingles(text_b)
-    if min(len(sa), len(sb)) < MIN_CONTAINED:
-        return False
     return (
-        containment(text_a, text_b) >= CONTAINED
-        and _title_containment(title_a, title_b) >= TITLE_CONTAINED
+        _same_posting_score(
+            title_a, text_a, title_b, text_b, threshold, title_alone, same_title_threshold
+        )
+        is not None
     )
+
+
+def _repost_elsewhere_score(title_a: str, text_a: str, title_b: str, text_b: str) -> float | None:
+    if not titles_agree(title_a, title_b):
+        return None
+    sim, cont, min_len = _shingle_metrics(text_a, text_b)
+    if min_len < MIN_CONTAINED:
+        return None
+    if sim >= ELSEWHERE or cont >= CONTAINED:
+        return sim
+    return None
 
 
 def is_repost_elsewhere(title_a: str, text_a: str, title_b: str, text_b: str) -> bool:
@@ -540,13 +579,7 @@ def is_repost_elsewhere(title_a: str, text_a: str, title_b: str, text_b: str) ->
     (containment >= CONTAINED). There is no exact-title pass here: two employers may well
     use one title for different jobs.
     """
-    if not titles_agree(title_a, title_b):
-        return False
-    sa, sb = shingles(text_a), shingles(text_b)
-    if min(len(sa), len(sb)) < MIN_CONTAINED:
-        return False
-    common = len(sa & sb)
-    return common / len(sa | sb) >= ELSEWHERE or common / min(len(sa), len(sb)) >= CONTAINED
+    return _repost_elsewhere_score(title_a, text_a, title_b, text_b) is not None
 
 
 @dataclass(frozen=True)
@@ -599,7 +632,7 @@ def find_match(
             continue
         if other == ck:
             title_alone = not (many or posts_for_many(c.company))
-            if not is_same_posting(
+            s = _same_posting_score(
                 title,
                 description_text,
                 c.title,
@@ -607,11 +640,15 @@ def find_match(
                 threshold,
                 title_alone,
                 same_title_threshold=board,
-            ):
+            )
+            if s is None:
                 continue
-        elif not is_repost_elsewhere(title, description_text, c.title, c.description_text):
-            continue
-        s = similarity(description_text, c.description_text)
+            if s < 0.0:
+                s = similarity(description_text, c.description_text)
+        else:
+            s = _repost_elsewhere_score(title, description_text, c.title, c.description_text)
+            if s is None:
+                continue
         if best is None or s > best.similarity:
             best = Match(c.job_id, s)
     return best
