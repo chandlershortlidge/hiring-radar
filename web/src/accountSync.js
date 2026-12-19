@@ -72,6 +72,7 @@ export const accountApi = {
   emailLink: (email, next) => send("POST", "/api/auth/email", { email, next }),
   signOut: () => send("POST", "/api/auth/logout"),
   signOutEverywhere: () => send("POST", "/api/auth/logout-everywhere"),
+  bootstrap: () => send("GET", "/api/me/bootstrap"),
   profile: () => send("GET", "/api/me/profile"),
   putProfile: (p) => send("PUT", "/api/me/profile", toServerProfile(p)),
   clearProfile: () => send("DELETE", "/api/me/profile"),

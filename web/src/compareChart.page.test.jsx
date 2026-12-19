@@ -54,32 +54,32 @@ const addCity = async (name) => {
 };
 
 describe("the Compare cities chart", () => {
-  it("is drawn again, with one request, when a city is added", async () => {
+  it("stays drawn without a redundant request when a city is added", async () => {
     await open("/compare/berlin+munich");
     const before = chartAsks();
     await addCity("Hamburg");
     expect(tokens()).toEqual(["Berlin", "Munich", "Hamburg"]);
-    expect(chartAsks()).toBe(before + 1);
+    expect(chartAsks()).toBe(before);
     expect(loading()).toBe(false);
   });
 
-  it("is drawn again, with one request, when one of three cities is removed", async () => {
+  it("stays drawn without a redundant request when one of three cities is removed", async () => {
     await open("/compare/berlin+munich+hamburg");
     const before = chartAsks();
     await click(host.querySelector('[aria-label="Remove Hamburg from the comparison"]'));
     expect(tokens()).toEqual(["Berlin", "Munich"]);
-    expect(chartAsks()).toBe(before + 1);
+    expect(chartAsks()).toBe(before);
     expect(loading()).toBe(false);
   });
 
-  it("is drawn again, with one request, when Back returns to the previous comparison", async () => {
+  it("stays drawn without a redundant request when Back returns to the previous comparison", async () => {
     await open("/compare/berlin+munich");
     await addCity("Hamburg");
     const before = chartAsks();
     act(() => window.history.back());
     await settle();
     expect(tokens()).toEqual(["Berlin", "Munich"]);
-    expect(chartAsks()).toBe(before + 1);
+    expect(chartAsks()).toBe(before);
     expect(loading()).toBe(false);
   });
 

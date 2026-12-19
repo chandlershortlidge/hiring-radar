@@ -373,6 +373,22 @@ def add_routes(
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
 
+    @r.get("/api/me/bootstrap")
+    def get_bootstrap(user_id: int = Depends(me), conn=Depends(conn_dep)):
+        """Combined read of profile, saved/archived job ids, and last search in one request."""
+        profile, updated = stored_profile(conn, user_id)
+        search, search_updated = stored_last_search(conn, user_id)
+        return answer(
+            {
+                "profile": profile,
+                "updated_at": updated,
+                "job_ids": saved_ids(conn, user_id),
+                "archived": archived_ids(conn, user_id),
+                "search": search,
+                "search_updated_at": search_updated,
+            }
+        )
+
     @r.get("/api/me/profile")
     def get_profile(user_id: int = Depends(me), conn=Depends(conn_dep)):
         profile, updated = stored_profile(conn, user_id)

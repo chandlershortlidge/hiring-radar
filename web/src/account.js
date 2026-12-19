@@ -99,7 +99,21 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     local.writeSearch(null);
   }
   if (local.mark() === user.email) {
-    const [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
+    let p, s, a, search;
+    if (typeof api.bootstrap === "function") {
+      try {
+        const b = await api.bootstrap();
+        if (b && Array.isArray(b.job_ids) && Array.isArray(b.archived)) {
+          p = { profile: b.profile, updated_at: b.updated_at };
+          s = { job_ids: b.job_ids };
+          a = { job_ids: b.archived };
+          search = b.search;
+        }
+      } catch (e) {
+        if (e?.status !== 404) throw e;
+      }
+    }
+    if (!p) [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
     // A kept profile made on an older account profile than this one (changed on another
     // device since, or this browser's own save that landed) is dropped, not sent over it (HIR-957).
     // A profile edit made while this loaded, never sent, and dropped so: say so (HIR-1057).
@@ -108,6 +122,10 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     // over its copy rather than lost; account.js's caller sends them once this is done.
     const mine = applyPending({ profile: p.profile, saved: s.job_ids, archived: a.job_ids }, local.pending());
     local.write(mine.profile, mine.saved, mine.archived);
+    if (search !== undefined) syncLastSearchValue(search, api, local).catch(() => {});
+    else if (typeof api.lastSearch === "function" && typeof api.bootstrap === "function") {
+      syncLastSearch(api, local).catch(() => {});
+    }
     return lost ? EDIT_DROPPED : null;
   }
   // Anything kept so far is already in the browser's copy that is about to be sent whole
@@ -160,11 +178,15 @@ export function profileRefused(email, local = browser) {
 // The last search, kept in step with the account (HIR-793): the newer of the two wins, by the
 // time the browser made it. The account's is written into this browser (and the page told);
 // this browser's is sent to the account. Same time, or neither has one: nothing moves.
-export async function syncLastSearch(api = accountApi, local = browser) {
-  const { search: theirs } = await api.lastSearch();
+export async function syncLastSearchValue(theirs, api = accountApi, local = browser) {
   const mine = local.search();
   if (theirs && (!mine || theirs.at > mine.at)) local.writeSearch(theirs);
   else if (mine && (!theirs || mine.at > theirs.at)) await api.putLastSearch(mine);
+}
+
+export async function syncLastSearch(api = accountApi, local = browser) {
+  const { search: theirs } = await api.lastSearch();
+  return syncLastSearchValue(theirs, api, local);
 }
 
 // The note when the page finds the sign-in has ended (HIR-958, HIR-1056). The page then clears
@@ -225,8 +247,17 @@ export function useAccount() {
     setRefused(profileRefused(email));
     // Changes made from now until the account's copy is in are kept and sent after (HIR-850).
     setLoading(email);
+    const wasMarked = browser.mark() === email;
     syncAccount(state.user).then(
-      (n) => { if (!live) return; setRefused(profileRefused(email)); setSynced(email); setLoading(null); sendPending(); if (n) setNote(n); syncLastSearch().catch(() => {}); },
+      (n) => {
+        if (!live) return;
+        setRefused(profileRefused(email));
+        setSynced(email);
+        setLoading(null);
+        sendPending();
+        if (n) setNote(n);
+        if (!wasMarked) syncLastSearch().catch(() => {});
+      },
       () => {},
     );
     return () => { live = false; };

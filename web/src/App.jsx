@@ -1,6 +1,6 @@
 import ThemeButton from "./ThemeButton.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, fetchSkills, relatedUrl, skillsUrl, withRetry } from "./api.js";
+import { api, clearApiCache, fetchSkills, listQuery, relatedUrl, skillsUrl, withRetry } from "./api.js";
 import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, roleJobs, searchedWords, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { AboutPage } from "./AboutData.jsx";
@@ -181,18 +181,14 @@ export default function App() {
     families: market.family ? [market.family] : [],
   }), [ownFilters, marketKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Set while rendering, not in an effect (HIR-856): the chart's numbers are cleared before
-  // its first request for the new market goes out.
-  const [marketAt, setMarketAt] = useState(null);
-  // Bumped with every wipe of the chart below, so the chart is asked for again even when
-  // its request is unchanged (HIR-954): in compare mode the chart covers every city, so
-  // adding or removing a compared city wiped it without changing what it asks.
-  const [skillsWiped, setSkillsWiped] = useState(0);
-  if (marketAt !== marketKey) {
-    setMarketAt(marketKey);
-    if (market.view !== "job") {
-      setSkills(null); // the last market's numbers are not this one's
-      setSkillsWiped((n) => n + 1);
-    }
+  // its first request for the new market goes out, ONLY when the chart URL actually changes
+  // (in compare mode the chart already holds every city, so adding/removing a city reuses it).
+  const skillsWanted = skillsQuery(market.view, filters);
+  const skillsKey = skillsUrl(skillsWanted);
+  const [skillsAt, setSkillsAt] = useState(null);
+  if (skillsAt !== skillsKey) {
+    setSkillsAt(skillsKey);
+    if (market.view !== "job") setSkills(null);
   }
   // A profile saved or cleared during the visit (the drawer, another tab) moves the menus
   // the visitor has not set by hand to what it sets: adding German to the profile shows the
@@ -311,11 +307,16 @@ export default function App() {
   // (Sentry, 8 Dec: "Failed to fetch" on the skill list request, unhandled). If the skill
   // list or the counts cannot be had, the page keeps its empty defaults.
   const loadStats = useCallback(() => { withRetry(() => api.stats()).then(setStats, () => {}); }, []);
-  const reload = useCallback(() => { loadStats(); setRefresh((n) => n + 1); }, [loadStats]);
+  const reload = useCallback(() => { clearApiCache(); loadStats(); setRefresh((n) => n + 1); }, [loadStats]);
   // On opening, only the counts and the skill list: the chart, the job list and the counts
   // ask for themselves when they first draw. Bumping `refresh` here as well sent each of
   // them twice (HIR-856).
-  useEffect(() => { withRetry(() => api.taxonomy()).then(setTax, () => {}); loadStats(); }, [loadStats]);
+  useEffect(() => {
+    const ac = new AbortController();
+    withRetry(() => api.taxonomy(ac.signal)).then(setTax, () => {});
+    loadStats();
+    return () => ac.abort();
+  }, [loadStats]);
   // The answer is tagged with the family it was asked for, so the market cards never show a
   // new family's order over the previous family's numbers while a request is in flight.
   // A request that fails clears the old numbers and is remembered (HIR-318), so the chart
@@ -323,14 +324,19 @@ export default function App() {
   // Kept the same object until the request it makes changes (HIR-873): a keystroke in the
   // job search or a skill picked changes `filters` but not this request, and re-asking
   // risked a needless failure blanking a working chart.
-  const skillsWanted = skillsQuery(market.view, filters);
-  const skillsAsk = useMemo(() => skillsWanted, [skillsUrl(skillsWanted)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const skillsAsk = useMemo(() => skillsWanted, [skillsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onOverlay = overMarket(route);
+  const needSkills = market.view !== "home" && !onOverlay;
   useEffect(() => {
+    if (!needSkills) return undefined;
+    const ac = new AbortController();
     let live = true;
     setSkillsFailed(false);
-    fetchSkills(skillsAsk).then((r) => { if (live) { setSkills(r.data); setSkillsFailed(r.failed); } });
-    return () => { live = false; };
-  }, [skillsAsk, skillsWiped, refresh]);
+    fetchSkills(skillsAsk, api.skills, ac.signal).then((r) => {
+      if (live && !r.aborted) { setSkills(r.data); setSkillsFailed(r.failed); }
+    });
+    return () => { live = false; ac.abort(); };
+  }, [skillsAsk, needSkills, refresh]);
   // The related-skills rows, fetched here and not in the panel: the panel draws them and the
   // chip row's add-skill popover suggests them, both from this one request and in its order.
   // On the Market tab with nothing selected they are the top skill's, as an example (HIR-605).
@@ -343,30 +349,32 @@ export default function App() {
   // The answer carries the filters it was asked with, so a number is never shown beside
   // another selection's names. A request that fails says so on the Market tab.
   useEffect(() => {
-    if (!relatedFilters.skillIds.length) { setRelated(null); return; }
+    if (!relatedFilters.skillIds.length || onOverlay) { setRelated(null); return undefined; }
+    const ac = new AbortController();
     let live = true;
-    api.relatedSkills(relatedFilters).then(
+    api.relatedSkills(relatedFilters, ac.signal).then(
       (r) => { if (live) setRelated({ ...r, asked: relatedFilters }); },
-      () => { if (live) setRelated({ skills: [], failed: true, asked: relatedFilters }); },
+      (e) => { if (live && e?.name !== "AbortError") setRelated({ skills: [], failed: true, asked: relatedFilters }); },
     );
-    return () => { live = false; };
-  }, [relatedFilters, refresh]);
+    return () => { live = false; ac.abort(); };
+  }, [relatedFilters, onOverlay, refresh]);
   // "98 of 143 jobs" and the number beside each menu option (HIR-671): the job list's own
   // jobs, so the count in the query row and the list's count agree. Tagged with the filters
   // it was asked with, so a number is never shown beside another selection.
   const [jobCounts, setJobCounts] = useState(null);
-  const countsWanted = market.view === "city" || market.view === "compare";
+  const countsWanted = (market.view === "city" || market.view === "compare") && !onOverlay;
   useEffect(() => {
     if (!countsWanted) return undefined;
+    const ac = new AbortController();
     let live = true;
     // The list asks for every job at "Currently open" (HIR-788), so its numbers do too, and
     // the number beside "Currently open" in the menu is what picking it lists: every job.
-    withRetry(() => api.jobCounts(listAsk(listFilters))).then((r) => {
+    withRetry(() => api.jobCounts(listAsk(listFilters), ac.signal)).then((r) => {
       if (!live) return;
       const win = r.options?.window;
       setJobCounts({ ...r, options: win ? { ...r.options, window: { ...win, open: win.all } } : r.options, asked: listFilters });
     }, () => {});
-    return () => { live = false; };
+    return () => { live = false; ac.abort(); };
   }, [listFilters, countsWanted, refresh]);
   const countsNow = jobCounts?.asked === listFilters ? jobCounts : null;
   // Text the posting search ignores (only symbols such as "&", HIR-1060) filters nothing, so
@@ -374,18 +382,20 @@ export default function App() {
   const filtered = !sameMenus(searchedWords(filters.text).length ? filters : { ...filters, text: DEFAULT.text }, DEFAULT);
   // The city picker's numbers (HIR-833): what the job list holds in each place if picked
   // now, with every filter on the page, closed-or-not jobs and all, as the list asks.
-  // "Frankfurt 72" over a list of 82 jobs counted only jobs still open, before any filter. Asked
-  // with every German city, so "All of Germany" is the list's own count, each job once:
-  // adding the cities up counted a job posted for Berlin and Munich twice.
-  const placeAsk = useMemo(() => listAsk({ ...listFilters, cities: placeCities(ALL_GERMANY.slug) }), [listFilters]);
+  // Memoized by its URL string so switching cities (Berlin -> Munich) does not re-fetch the
+  // exact same all-places counts.
+  const placeWanted = listAsk({ ...listFilters, cities: placeCities(ALL_GERMANY.slug) });
+  const placeAsk = useMemo(() => placeWanted, [listQuery(placeWanted)]); // eslint-disable-line react-hooks/exhaustive-deps
   const [placeAnswer, setPlaceAnswer] = useState(null);
   useEffect(() => {
+    if (onOverlay) return undefined;
+    const ac = new AbortController();
     let live = true;
-    withRetry(() => api.placeCounts(placeAsk)).then((r) => {
+    withRetry(() => api.placeCounts(placeAsk, ac.signal)).then((r) => {
       if (live && r?.by_place) setPlaceAnswer({ counts: { ...r.by_place, [ALL_GERMANY.name]: r.total }, asked: placeAsk });
     }, () => {});
-    return () => { live = false; };
-  }, [placeAsk, refresh]);
+    return () => { live = false; ac.abort(); };
+  }, [placeAsk, onOverlay, refresh]);
   const pickerCounts = placeAnswer?.asked === placeAsk ? placeAnswer.counts : null;
   // Above the picker's numbers, what they count: the family's jobs, and "matching your
   // filters" while anything on the page narrows the list.

@@ -18,8 +18,8 @@ export const cityFilters = (filters, city) => ({ ...filters, cities: [city], ski
 
 // Each city's jobs, in the order the cities were given. Rejects if any request fails: a
 // line with one city missing would read as a comparison and not be one.
-export const fetchCityJobs = (filters, cities, get = allJobs) =>
-  Promise.all(cities.map((city) => get(cityFilters(filters, city)).then((r) => ({ city, jobs: r.jobs, total: r.total }))));
+export const fetchCityJobs = (filters, cities, get = allJobs, signal) =>
+  Promise.all(cities.map((city) => get(cityFilters(filters, city), undefined, signal).then((r) => ({ city, jobs: r.jobs, total: r.total }))));
 
 // What the line prints: per city, the jobs matched and the jobs there are.
 export const cityFitRows = (profile, fetched) =>
@@ -49,14 +49,15 @@ export default function CityFit({ profile, filters, cities, refreshKey }) {
   const asked = JSON.stringify([cityFilters(filters, null), cities]);
   useEffect(() => {
     if (!on) return undefined;
+    const ac = new AbortController();
     let live = true;
     setState({ fetched: null, failed: false });
     const [f, cs] = JSON.parse(asked);
-    fetchCityJobs(f, cs).then(
-      (fetched) => { if (live) setState({ fetched, failed: false }); },
-      () => { if (live) setState({ fetched: null, failed: true }); },
+    fetchCityJobs(f, cs, allJobs, ac.signal).then(
+      (fetched) => { if (live && !ac.signal.aborted) setState({ fetched, failed: false }); },
+      (e) => { if (live && e?.name !== "AbortError") setState({ fetched: null, failed: true }); },
     );
-    return () => { live = false; };
+    return () => { live = false; ac.abort(); };
   }, [on, asked, refreshKey]);
   // Editing the profile recounts the jobs already here; it does not fetch them again.
   const rows = useMemo(() => (on && state.fetched ? cityFitRows(profile, state.fetched) : null), [on, profile, state.fetched]);

@@ -34,7 +34,7 @@
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
 import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, withRetry } from "./api.js";
+import { api, clearApiCache, withRetry, withSignal } from "./api.js";
 import { listAsk } from "./format.js";
 import { startTiming } from "./errorReports.js";
 import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
@@ -205,7 +205,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     setQ(filters.query);
   }, [filters.query]);
 
-  const byMatch = sort === MATCH && Boolean(profile);
+  const effectiveSort = sort === MATCH && !profile ? "newest" : sort;
+  const byMatch = effectiveSort === MATCH;
 
   // The last answer's rows go as soon as a new one is asked for (HIR-663): they were
   // fetched under the old filters, and left in place they sat under the new chips, a
@@ -226,7 +227,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const fetchingMore = useRef(false);
   const [moreBusy, setMoreBusy] = useState(false);
   useEffect(() => {
+    const ac = new AbortController();
     let live = true;
+    if (attempt > 0) clearApiCache();
     generation.current += 1;
     fetchingMore.current = false;
     setMoreBusy(false);
@@ -235,15 +238,12 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     setShown(PAGE);
     setPage(EMPTY_PAGE);
     const done = startTiming("jobs.load");
-    // Best match is sorted here, never by the server: for the one render between the profile
-    // going (signing out, clearing it) and the sort falling back to Newest, `sort` is still
-    // MATCH with `byMatch` false, and the server answers sort=match with 422 (HIR-565).
-    const serverSort = sort === MATCH ? "newest" : sort;
-    withRetry(() => api.jobs(ask, { sort: serverSort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
+    const serverSort = effectiveSort === MATCH ? "newest" : effectiveSort;
+    withRetry(() => api.jobs(ask, { sort: serverSort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }, ac.signal))
       .then((r) => { if (live) { setPage(r); setLoading(false); done(); } })
-      .catch(() => { if (live) { setLoading(false); setFailed(true); done(false); } });
-    return () => { live = false; };
-  }, [ask, sort, byMatch, refreshKey, attempt]);
+      .catch((e) => { if (live && e?.name !== "AbortError") { setLoading(false); setFailed(true); done(false); } });
+    return () => { live = false; ac.abort(); };
+  }, [ask, effectiveSort, byMatch, refreshKey, attempt]);
 
   // The Saved and Archived views ask for their jobs in one request, in the list's short
   // form (HIR-869): one full request per job, sent again after every unsave, archive or
@@ -268,10 +268,12 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       const found = new Map(jobs.map((j) => [j.id, j]));
       setPinJobs((m) => { const n = new Map(m); missing.forEach((id) => n.set(id, found.get(id) || null)); return n; });
     };
-    withRetry(() => api.jobsByIds(missing)).then((r) => answer(r.jobs || []), () => {
+    const ac = new AbortController();
+    withRetry(() => api.jobsByIds(missing, ac.signal)).then((r) => answer(r.jobs || []), (e) => {
       missing.forEach((id) => asked.ids.delete(id));
-      answer([]);
+      if (e?.name !== "AbortError") answer([]);
     });
+    return () => ac.abort();
   }, [pinned, pinIds, pinView, refreshKey]);
   // Every kept id has its answer (a job, or null for one the server does not have).
   const pinReady = pinIds.every((id) => pinJobs.has(id));
@@ -282,11 +284,12 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   useEffect(() => { setArchivedIn([]); setArchivedByCity({}); }, [ask]);
   useEffect(() => {
     if (!archivedIds.length) return undefined;
+    const ac = new AbortController();
     let live = true;
-    api.jobsMatching(ask, archivedIds).then((r) => {
+    api.jobsMatching(ask, archivedIds, ac.signal).then((r) => {
       if (live) { setArchivedIn(r.job_ids || []); setArchivedByCity(r.by_city || {}); }
     }, () => {});
-    return () => { live = false; };
+    return () => { live = false; ac.abort(); };
   }, [ask, archivedIds, refreshKey]);
   useEffect(() => {
     if (!undo) return undefined;
@@ -862,12 +865,18 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
   const id = job?.id ?? null;
   useEffect(() => {
     setD(null); setFailed(false);
-    if (id === null) return;
+    // On a phone with no job opened (`!onBack`), `.pane` is display:none; skip fetching detail.
+    if (id === null || (!onBack && onPhone())) return undefined;
+    if (attempt > 0) clearApiCache();
+    const ac = new AbortController();
     let live = true;
     const done = startTiming("job.open");
-    api.job(id).then((r) => { if (live) { setD(r); done(); } }, () => { if (live) { setFailed(true); done(false); } });
-    return () => { live = false; };
-  }, [id, refreshKey, attempt]);
+    withSignal(ac.signal, () => api.job(id)).then(
+      (r) => { if (live) { setD(r); done(); } },
+      (e) => { if (live && e?.name !== "AbortError") { setFailed(true); done(false); } },
+    );
+    return () => { live = false; ac.abort(); };
+  }, [id, onBack, refreshKey, attempt]);
   const flag = useFlag(id, job?.flagged, getView);
   const cov = profile && job ? fit(profile, job, demand) : null;
   return (
