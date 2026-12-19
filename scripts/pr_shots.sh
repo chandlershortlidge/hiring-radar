@@ -15,7 +15,8 @@
 # site can be reached; otherwise a throwaway database of made-up jobs
 # (scripts/seed_demo.py) served on this machine. The comment says which.
 #
-# Does NOT: write to the live site (only GET /api requests are passed through), touch
+# Does NOT: write to the live site (only GET /api requests and two reads sent as a POST
+# are passed through: web/e2e/before-after.spec.js, READ_POSTS), touch
 # data/hiring-radar.db, or leave web/dist changed (both builds go to a temporary folder).
 #
 #   scripts/pr_shots.sh              # pictures in the folder it prints

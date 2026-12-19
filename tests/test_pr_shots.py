@@ -275,3 +275,21 @@ def test_each_attempt_is_kept_before_the_retake():
     src = SPEC.read_text()
     loop = src[src.index("for (let attempt = 0; attempt < 2; attempt++)") :]
     assert loop.index("keep(name, button, problem, png);") < loop.index("break;")
+
+
+def test_the_archived_view_s_jobs_reach_the_screenshots():
+    # The Saved and Archived views load their jobs with a read sent as a POST; the spec
+    # refused every POST, so the Archived view was photographed empty (HIR-1211). Its list
+    # of such reads is the app's own.
+    src = SPEC.read_text()
+    listed = re.search(r"const READ_POSTS = (\[[^\]]*\]);", src).group(1)
+    api = (ROOT / "web" / "src" / "api.js").read_text()
+    assert json.loads(listed) == json.loads(
+        re.search(r"const POST_READS = (\[[^\]]*\]);", api).group(1)
+    )
+    assert '"/api/jobs/by-ids"' in listed
+    serve = src[
+        src.index("async function serve") : src.index("\n}\n", src.index("async function serve"))
+    ]
+    assert "if (!isRead(req.method(), url.pathname)) return route.abort();" in serve
+    assert "postData: req.postData()" in serve
