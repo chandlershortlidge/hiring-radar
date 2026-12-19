@@ -1,0 +1,83 @@
+{
+  "base_commit": "845c278bc54be92ee5574995a7b9f5ee875d0c6b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 599,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T15:31:16Z",
+  "files": [
+    "scripts/trace_split_hir1245.py",
+    "tests/test_trace_split_hir1245_script.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** LangSmith returns the live project's runs a page at a time, newest first. The read fails partway through, for example a timeout or a 5xx after the SDK's retries. Reading about 5,000 runs takes many pages, so this can happen on a real run.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `langsmith_counts()` adds each run to `by_day` and `by_project` as it goes. When the exception comes, the `except` adds a problem line, but the counts already added stay in. `split()` then sees live traces on the newest days and treats them as LangSmith days. The day where the read broke off holds only part of its traces. The older days fall back to the log. The output says both \"could not be read\" and \"LangSmith\" for the same data. The total, the percentages and the January projection are too low by the missing part of that day.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** a project that could not be read adds nothing. Every day for it should come from the server's log, which is what the problem line and the description (\"reports an unreadable project instead of failing\") promise.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `scripts/trace_split_hir1245.py`, `langsmith_counts()`. The `by_day[...] += 1` / `by_project[...] += 1` lines run inside the `try` that is meant to discard the project.",
+      "file": "scripts/trace_split_hir1245.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** a script outside the repo calls the PR's `langsmith_counts` and `report` with a fake client. The live project has 100 MCP traces on each of 1\u20139 Dec, newest first, and raises `ConnectionError` after 150 runs. The log has 100 visitor calls a day. Output: `! project 'hiring-radar-live' could not be read: ConnectionError: read timed out`. Then `2026-12-08 \u2026 50 LangSmith` and `2026-12-09 \u2026 100 LangSmith`, with 1\u20137 Dec from the server's log. The total is 850, but it should be 900.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** count each project into local counters and merge them into `by_day` / `by_project` only after its `list_runs` loop finishes. On an exception, drop that project's counters. **Test:** a fake client whose live-project `list_runs` yields some runs on 8\u20139 Dec and then raises. Every day must have the source \"server's own log\", with the logged calls, and the project must appear in `problems` and not in `by_project`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr972-r2-reviewer-sent_back-153116",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 972,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
