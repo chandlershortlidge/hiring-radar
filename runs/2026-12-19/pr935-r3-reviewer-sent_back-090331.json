@@ -1,0 +1,106 @@
+{
+  "base_commit": "c49112ac02a8178e0ce658426dca9d8f465f7082",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 153,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T09:03:31Z",
+  "files": [
+    ".github/workflows/bug-trace.yml",
+    "bug-memory/README.md",
+    "scripts/bug_trace.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_bug_trace.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: `\"Found by Chandler before the audit ran.\"` or `\"Seen by Chandler before the audit.\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `audit`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: `Chandler`. The text says Chandler found it. The PR promises the audit gets credit only when the ticket says the audit found the bug.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Input: `\"Found in review before the audit.\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `audit`. It should be `later review`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `scripts/bug_trace.py`, `FOUND_BY`, the first branch of the `audit` entry. `(found|...|seen) (in|by|during) (the |a )?([\\w-]+ ){0,3}audit\\b` lets any three words sit between \"found by\" and \"audit\". \"Chandler before the\" is three words. The audit entry is checked before Chandler and later review, so it wins.",
+      "file": "scripts/bug_trace.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: I called `found_by({\"title\": \"t\", \"description\": <text>})` on the PR head and on 22f2895. Head: `audit`, `audit`, `audit`. 22f2895: `Chandler`, `Chandler`, `later review`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: keep the words before \"audit\" from holding a different finder or a time word. For example: `(the |a )?((?!(before|after|until|than|not|and|or|chandler|review)\\b)[\\w-]+ ){0,3}audit\\b`. I checked that this gives `False` for the three inputs above. It still matches \"found by the 17 December audit\", \"Found by the 18 Dec data-quality audit\", \"Found in the daily data-quality audit of 2026-12-18\" and \"found during the weekly audit\". Add `\"Found by Chandler before the audit ran.\"` -> `Chandler` and `\"Found in review before the audit.\"` -> `later review` to the parametrised `test_found_by_comes_from_the_ticket`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr935-r3-reviewer-sent_back-090331",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 935,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
