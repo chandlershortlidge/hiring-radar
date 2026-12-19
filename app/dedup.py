@@ -496,10 +496,16 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
             if any(not (piece & short) for piece in long_pieces):
                 return True
             # HIR-1177: every piece of the shorter title is in the longer one, and the
-            # longer adds a piece of its own that only repeats the field around a new word:
-            # "Machine Learning Engineer" / "…, ML Platform".
-            if len(long_pieces) > len(_title_pieces(short_title)) and all(
-                piece in long_pieces for piece in _title_pieces(short_title)
+            # longer adds a piece that names a specialism, repeating the field around a new
+            # word: "Machine Learning Engineer" / "…, ML Platform". An added piece with a
+            # role noun or a level word is a whole title of its own, the same job named in
+            # another language ("Werkstudent KI / Working Student AI", HIR-117), not this.
+            short_pieces = _title_pieces(short_title)
+            added = [p for p in long_pieces if p not in short_pieces]
+            if (
+                added
+                and all(p in long_pieces for p in short_pieces)
+                and not any(p & _ROLE_NOUNS or p & set(_LEVELS.values()) for p in added)
             ):
                 return True
     pa, pb = _title_pieces(title_a), _title_pieces(title_b)

@@ -101,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         tmp.write(src)
         tmp.close()
         before_path = Path(tmp.name)
-    conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
+    conn = db.connect_readonly(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     pairs, n = changed_pairs(conn, load_rules(before_path), dedup)
     for a, b, old, new in pairs:
         word = "now ONE job" if new else "now TWO jobs"

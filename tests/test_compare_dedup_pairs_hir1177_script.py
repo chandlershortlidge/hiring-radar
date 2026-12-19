@@ -37,3 +37,17 @@ def test_every_changed_pair_is_listed_and_nothing_is_written(tmp_path, monkeypat
     assert f"#{b} Acme · AI Engineer, GenAI  /  #{c} AI Engineer: now TWO jobs" in out
     assert "2 of 3 stored pairs at one employer change" in out
     assert conn.total_changes == total
+
+
+def test_a_missing_database_is_an_error_not_a_new_empty_file(tmp_path, monkeypatch):
+    import sqlite3
+
+    import pytest
+
+    before = tmp_path / "old_dedup.py"
+    before.write_text(OLD_RULES)
+    missing = tmp_path / "none.db"
+    monkeypatch.setenv("HIRING_RADAR_DB", str(missing))
+    with pytest.raises(sqlite3.OperationalError):
+        compare.main(["--before", str(before)])
+    assert not missing.exists()

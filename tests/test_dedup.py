@@ -919,3 +919,18 @@ def test_a_recruiter_repost_that_writes_and_for_ampersand_is_one_job():
     # Still only under the same title.
     other = dedup.Candidate(1, "Clera", "AI Engineer, Research", _LONG)
     assert dedup.find_match("Clera", "AI Engineer, Research & Product", reworded, [other]) is None
+
+
+def test_a_title_written_in_two_languages_is_still_one_job_after_hir_1177():
+    # HIR-1177 review: the added piece is the same job named in the other language, not a
+    # specialism, so the short copy whose text sits inside the long one is still one job.
+    short = " ".join(_LONG.split()[:120])
+    for kept, copy in (
+        ("Werkstudent KI (m/w/d)", "Werkstudent KI / Working Student AI (m/w/d)"),
+        ("AI Engineer (m/w/d)", "KI Engineer / AI Engineer (m/w/d)"),
+        ("Software Engineer (m/w/d)", "Software Entwickler / Software Engineer (m/w/d)"),
+    ):
+        assert not dedup.titles_conflict(kept, copy), (kept, copy)
+        assert dedup.is_same_posting(kept, short, copy, _LONG), (kept, copy)
+        m = dedup.find_match("Acme", kept, short, [dedup.Candidate(1, "Acme", copy, _LONG)])
+        assert m is not None and m.job_id == 1, (kept, copy)
