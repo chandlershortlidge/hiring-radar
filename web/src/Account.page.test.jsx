@@ -30,6 +30,7 @@ const reply = (method, path, body) => {
   sent.push([method, path, body]);
   if (path === "/api/auth/state") return [200, server.state];
   if (path === "/api/auth/email") return [200, { sent: true }];
+  if (path === "/api/auth/logout-everywhere" && !server.state.user) return [401, { detail: "not signed in" }];
   if (path === "/api/auth/logout-everywhere") { server.state = { ...server.state, user: null }; return [200, { signed_in: false }]; }
   if (path === "/api/auth/logout") { server.state = { ...server.state, user: null }; return [200, { signed_in: false }]; }
   if (path === "/api/me/import") { const a = server.importAnswer(body); return a?.__status ? [a.__status, { detail: "refused" }] : [200, a]; }
@@ -290,6 +291,25 @@ describe("signed in", () => {
     expect(stored(SAVED_KEY)).toEqual([]);
     expect(localStorage.getItem(MARK)).toBeNull();
     expect(byText(".hdr-actions button", "Sign in")).toBeTruthy();
+  });
+
+  // HIR-1168: phone and laptop signed in; the laptop signed out in another tab; then Sign out
+  // on all devices from the laptop's old Account page. Nothing was signed out, so it must say so.
+  it("signing out on all devices from a page whose sign-in has ended says nothing was signed out", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    server.profile = PROFILE; server.saved = [7];
+    await mount("/account");
+    expect(byText(".account-page dd", "ada@example.com")).toBeTruthy();
+    server.state = { ...server.state, user: null };   // signed out in another tab
+    await click(byText(".account-page button", "Sign out on all devices"));
+    expect(writes()).toEqual([["POST", "/api/auth/logout-everywhere", undefined]]);
+    expect(window.location.pathname).toBe("/account");
+    expect(host.querySelector('.account-page [role="alert"]').textContent).toBe(
+      "Nothing was signed out, because you were already signed out on this device. Sign in, then press Sign out on all devices again.");
+    expect(host.querySelector(".account-page").textContent).toMatch(/You are not signed in\./);
+    expect(byText(".account-page button", "Sign in")).toBeTruthy();
+    expect(localStorage.getItem(PROFILE_KEY)).toBeNull();   // the ended sign-in's copy leaves too
+    expect(localStorage.getItem(MARK)).toBeNull();
   });
 
   it("deletes the account only once DELETE is typed", async () => {
