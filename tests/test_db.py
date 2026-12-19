@@ -499,3 +499,31 @@ def test_a_migration_that_updates_an_indexed_table_survives_a_rival_applying_it(
     assert sorted(results) == [[], [2]]
     check = db.connect(path)
     assert check.execute("SELECT x FROM t").fetchone()[0] == "ab"  # updated once, not twice
+
+
+def test_readonly_reuses_thread_local_connection_and_reopens_on_file_replacement(tmp_path):
+    p = tmp_path / "ro.db"
+    c = db.connect(p)
+    c.execute("CREATE TABLE t (v INT)")
+    c.execute("INSERT INTO t VALUES (1)")
+    c.commit()
+    c.close()
+
+    with db.readonly(p) as c1:
+        assert c1.execute("SELECT v FROM t").fetchall()[0][0] == 1
+        id1 = id(c1)
+    with db.readonly(p) as c2:
+        assert id(c2) == id1
+
+    # Replace the file atomically (new inode): readonly must open the new file.
+    p2 = tmp_path / "ro-new.db"
+    c = db.connect(p2)
+    c.execute("CREATE TABLE t (v INT)")
+    c.execute("INSERT INTO t VALUES (2)")
+    c.commit()
+    c.close()
+    p2.replace(p)
+
+    with db.readonly(p) as c3:
+        assert id(c3) != id1
+        assert c3.execute("SELECT v FROM t").fetchall()[0][0] == 2

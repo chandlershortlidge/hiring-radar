@@ -45,6 +45,7 @@ import os
 import re
 import secrets
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
@@ -466,6 +467,7 @@ def add_routes(
     mailer: Mailer | None = None,
     google: Google | None = None,
     github: GitHub | None = None,
+    ro_conn=None,
 ) -> None:
     """Add the sign-in routes to the app itself (not through a sub-router), so every check
     that walks the app's routes sees them."""
@@ -727,14 +729,21 @@ def add_routes(
         return signed_out()
 
     @r.get("/api/auth/state")
-    def state(request: Request, conn=Depends(conn_dep)):
+    def state(request: Request):
         """Everything the site needs to draw the header in one answer, always 200 (so a
         signed-out visitor's page has no failed request): accounts on, which ways in are set
         up, and who is signed in with which sign-in methods, or null."""
-        user = session_user(conn, request.cookies.get(SESSION_COOKIE), now())
         body = {"enabled": True, "providers": providers_on(), "user": None}
-        if user is not None:
-            body["user"] = {"email": user["email"], "methods": sign_in_methods(conn, user["id"])}
+        token = request.cookies.get(SESSION_COOKIE)
+        if token:
+            cm = ro_conn() if ro_conn is not None else contextmanager(conn_dep)()
+            with cm as conn:
+                user = session_user(conn, token, now())
+                if user is not None:
+                    body["user"] = {
+                        "email": user["email"],
+                        "methods": sign_in_methods(conn, user["id"]),
+                    }
         return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
     @r.get("/api/me")
