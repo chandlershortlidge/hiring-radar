@@ -98,7 +98,7 @@ from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 
-from app import geo
+from app import employer, geo
 
 _INVISIBLE = re.compile("[​‌‍⁠﻿­]")
 # HIR-1129: a private-use character (a web page's icon font) stands where a space was: job
@@ -445,6 +445,21 @@ _LEGAL = re.compile(
 
 def _company_words(name: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", _LEGAL.sub(" ", name)).lower().split())
+
+
+def _other_spellings(title: str, company: str | None) -> list[str]:
+    """The stored employer's other names as the title writes them ("Slalom Consulting" for
+    the stored "Slalom", HIR-1224): the feed's longer name is in the title, and the stored row
+    has only the short one. Runs of up to eight words, as TSMC's long name has seven."""
+    if not company:
+        return []
+    words = re.split(r"[\s|·]+", title)
+    runs = (
+        " ".join(words[i:j])
+        for i in range(len(words))
+        for j in range(i + 1, min(i + 8, len(words)) + 1)
+    )
+    return [r for r in dict.fromkeys(runs) if employer.is_other_spelling(r, company)]
 
 
 def _is_company(piece: str, company: str | None) -> bool:
@@ -1063,12 +1078,17 @@ def clean_title(
     keep_places keeps trailing places and work modes; everything else is still removed.
     One pass can uncover more junk (a closed bracket that turns out empty), so the passes
     repeat until nothing changes. company, the stored employer, lets a trailing " - <that
-    company>" go."""
+    company>" go. So does another name of it (_other_spellings)."""
     if not title:
         return title
     t = _tidy_spaces(title)
+    # The longer names first: the stored "Slalom" would cut the pay after "Slalom Consulting"
+    # and leave the name.
+    names = (*_other_spellings(t, company), company)
     for _ in range(5):
-        once = _clean_once(t, keep_places, company)
+        once = t
+        for name in names:
+            once = _clean_once(once, keep_places, name)
         if once == t:
             break
         t = once

@@ -3222,3 +3222,21 @@ def test_the_ecommerce_club_is_vinted_only_where_the_posting_names_vinted():
     assert (
         employer.employer_of("eCommerce AI Club", "Bij ons werk je aan AI.") == "eCommerce AI Club"
     )
+
+
+@pytest.mark.parametrize("value", ["To Be Discussed Later", "To be discussed later", "TBD"])
+@pytest.mark.parametrize("gap", [" ", "\n\n"])
+@pytest.mark.parametrize(
+    "company, want",
+    [
+        ("E-Solutions, Inc.", "via E-Solutions"),
+        ("Jobot", "via Jobot"),
+        ("Confidential", employer.UNNAMED),
+    ],
+)
+def test_a_client_to_be_discussed_later_is_never_the_employer(company, want, gap, value):
+    """The bug hunt on HIR-1224: a listed recruiter's posting was stored as a company called
+    "To Be Discussed Later"."""
+    text = f"Client:{gap}{value}\n\nWe need an AI Engineer who builds Python services."
+    assert employer.employer_in_text(text) is None
+    assert employer.employer_of(company, text) == want

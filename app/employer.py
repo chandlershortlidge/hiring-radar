@@ -937,6 +937,10 @@ _NOT_NAMES = frozenset(
         "work",
         # The field, not a company: "a company where physics AI is the product" (4377, HIR-997).
         "ai",
+        # "Client: TBD", and "Client: To be discussed" cut at its first capital (HIR-1224).
+        "to",
+        "tbd",
+        "tba",
     )
 )
 # AI products that "power" things in postings but never hire (HIR-1172): "Claude powers the
@@ -1197,6 +1201,21 @@ def posts_for_many(name: str | None) -> bool:
     )
 
 
+@lru_cache(maxsize=65536)
+def is_other_spelling(name: str, stored: str) -> bool:
+    """Whether `name` is another name of the employer stored as `stored`: one the rules above
+    turn into it ("Slalom Consulting" for "Slalom", "United" for "United Airlines"), or the
+    recruiter behind a "via" mark ("E-Solutions" for "via E-Solutions"). app/titles.py asks
+    it, as a title can end in the name the feed gave (HIR-1224). Not "Applied" for Applied
+    Intuition: in a title that is a word of the job ("Research Scientist - Applied"). Pure."""
+    key = dedup.company_key(name)
+    if is_via(stored):
+        stored = stored[len(VIA) :]
+        if key and key == dedup.company_key(stored):
+            return True
+    return stored in (DISPLAY_ALIASES.get(key), PRODUCT_OF.get(key)) and key != "applied"
+
+
 def _looks_like_slug(name: str) -> bool:
     return (
         bool(name) and " " not in name and name.isalnum() and (name.islower() or name[1:].islower())
@@ -1375,6 +1394,8 @@ def employer_in_text(
             key = dedup.company_key(name)
             if name.lower() in _NOT_NAMES or key in skip | {""} or key in _not_employers():
                 continue
+            if name.lower().startswith("to be "):
+                continue  # "Client: To Be Discussed Later" names nobody (HIR-1224)
             if _names_job_site(name):
                 continue  # "one of Built In Boston's Best Places to Work" (HIR-845)
             if _names_reposter(name, skip) or is_confidential(name):
