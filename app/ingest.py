@@ -533,7 +533,10 @@ _FDE_ROLE = re.compile(
     r"|\bforward[\s-]deploy(?:ed|ment)\b"
     # HIR-823: an AI deployment engineer puts the product to work at customers. Not when the
     # title says "edge": that role puts models onto devices ("Edge AI Deployment Engineer").
-    r"|^(?!.*\bedge\b).*\bai\s+deployment\s+engineer",
+    r"|^(?!.*\bedge\b).*\bai\s+deployment\s+engineer"
+    # HIR-1226: an AI customer engineer builds prototypes with customers. Only the role: a
+    # team called "AI Customer Engineering" does not count.
+    r"|\bai\s+customer\s+engineer\b",
     re.I,
 )
 # 2. A title whose job is not AI/ML work, with an AI word beside it, leaves the AI families
@@ -655,7 +658,16 @@ _NOT_AI_ROLE = re.compile(
     r"|\bmemory\s+systems?\s+engineer\b.*\baccelerators?\b"
     r"|\barchitect\b.*\binfrastructure\s+deployment\b|\bai\s+fabric\s+architect"
     r"|\bengineer\s*,\s*e-?commerce\s*\(\s*ai[\s-]native\s*\)"
-    r"|\bhardware\s+production\b|\bfactory\s+test\s+infrastructure\b",
+    r"|\bhardware\s+production\b|\bfactory\s+test\s+infrastructure\b"
+    # HIR-1226 (audit of 2026-12-19): buying ads ("Paid Acquisition"); a title that opens
+    # with "Learning Architect" (staff training; "Machine Learning Architect" stays); a
+    # marketing web developer; a technical onboarding engineer (sets a product up at
+    # customers); and a title that opens with "Produktverantwortliche(r)" (product owner).
+    r"|\bpaid\s+acquisition\b"
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*learning\s+architect\b"
+    r"|\bmarketing\s+web\s+developer"
+    r"|\btechnical\s+onboarding\s+engineer"
+    r"|^\W*produktverantwortliche",
     re.I,
 )
 # HIR-938: two titles where forward-deployed (or applied AI) engineering is the team, not the
@@ -694,7 +706,10 @@ _NOT_AI_EVEN_IF_NAMED = re.compile(
     # ("ML Research Engineer PyTorch Expert") or a title that ends in "- PhD" ("ML Research
     # Scientist - PhD"). PhD internships ("(Internship, Masters or PhD)", "2027 Start
     # (PhD)") end in a bracket and stay.
-    r"|\b(?:pytorch|jax|tensorflow)\s+expert\b|\s[-–—]+\s*ph\.?d\.?\s*$",
+    r"|\b(?:pytorch|jax|tensorflow)\s+expert\b|\s[-–—]+\s*ph\.?d\.?\s*$"
+    # HIR-1226: a freelance AI-trainer gig, even when it names the engineer it wants ("ML
+    # Engineer Specialist - Freelance AI Trainer Project").
+    r"|\bfreelance\s+ai[\s-]+trainer\b",
     re.I,
 )
 # HIR-688: MLOps written apart ("ML Ops Engineer") and AI infrastructure reliability roles
