@@ -540,6 +540,14 @@ def linear_info(key, tickets, post=None):
     return out
 
 
+def curator_digest(days=7):
+    """The bug-memory curator's digest (HIR-1216): the rules merged in the last week, their
+    counters and the command that undoes each; says so when none merged."""
+    import bug_curator
+
+    return bug_curator.scoreboard_section(days)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", default="chandlershortlidge/hiring-radar")
@@ -587,6 +595,7 @@ def main(argv=None):
         gap_section(cases, live, runs),
         versions(a.ref),
     )
+    body += "\n" + curator_digest()
     if a.print:
         print(body)
         return 0

@@ -7,6 +7,11 @@ import pytest
 
 from scripts.review_eval import gap
 from scripts.review_eval import run as ev
+from tests.test_review_eval import original_set
+
+# The tests below that count bugs, changes and controls count the 15 Dec set
+# (`original_set`): the bug curator adds the bugs of new case files to the replay set
+# (HIR-1216), so its size is not fixed.
 
 
 # --- live mode --------------------------------------------------------------------------
@@ -63,7 +68,8 @@ def test_the_live_record_covers_every_case_with_a_round_and_a_model():
         assert lv["verdict"] in (None, "PASS", "CHANDLER", "SENT BACK"), pr
         assert lv["caught"] is (None if lv["kind"] == "control" else False), pr
     mix = json.loads(ev.LIVE.read_text())["mix"]
-    assert mix["buggy"] == 14 and mix["merged"] > mix["buggy"]
+    buggy = sum(c["kind"] == "bug" for c in ev.load_cases())
+    assert mix["buggy"] == buggy >= 14 and mix["merged"] > mix["buggy"]
 
 
 def test_a_recorded_review_gives_its_own_inputs_and_an_old_one_is_rebuilt(monkeypatch):
@@ -475,7 +481,7 @@ def test_a_live_run_made_by_hand_is_read_as_live_mode(tmp_path, monkeypatch):
 def test_false_send_backs_per_catch_count_per_buggy_change_not_per_bug():
     # 18 bugs in 14 changes, 601 merged: 587 clean. One false alarm in six clean changes
     # is 97.8 wrong send-backs; 5 catches in the 14 buggy changes: 97.8 / 5 = 19.6.
-    cases = ev.load_cases()
+    cases = original_set()
     pr_of = {b["ticket"]: c["pr"] for c in cases for b in c["bugs"]}
     tickets = list(pr_of)
     run = {
@@ -501,10 +507,10 @@ def _eighteen(tmp_path, monkeypatch):
     monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
     monkeypatch.setattr(ev, "reviewer_instructions", lambda spec, agent="reviewer": "I")
     monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-x")
-    cases = ev.load_cases()
-    for c in cases:
+    for c in ev.load_cases():
         (tmp_path / f"pr-{c['pr']}.body.md").write_text("b")
     ev.main(["prompts", "lv", "--mode", "live", "--repeats", "5", "--work", str(tmp_path)])
+    cases = original_set()
     tickets = [b["ticket"] for c in cases for b in c["bugs"]]
     grades = {}
     for c in cases:
@@ -601,7 +607,7 @@ def test_a_graded_live_replay_with_no_graded_hunt_is_not_called_missing(
 
 
 def _cost_runs(alarms, catches):
-    cases = ev.load_cases()
+    cases = original_set()
     pr_of = {b["ticket"]: c["pr"] for c in cases for b in c["bugs"]}
     controls = [c["pr"] for c in cases if c["kind"] == "control"]
     runs = [

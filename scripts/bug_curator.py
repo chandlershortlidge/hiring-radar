@@ -43,7 +43,22 @@ A case that is not in the replay set (`scripts/review_eval/cases.json`) cannot b
 **digest** lists the playbook changes merged over the last days, with each rule's counters
 and the commit that undoes it (`git revert <commit>`).
 
-Calls no model. `propose --write` writes only under `bug-memory/playbook/`.
+**pending** and **curate** are what the "Bug curator" workflow runs (HIR-1216), so a new
+case file needs no step from anyone: `pending` names the case files added to main since
+`AUTO_SINCE` that still need a pull request, and `curate` writes one case's rule change and,
+when its bug is not yet in the replay set, the change that introduced it (from GitHub), so
+the gate has something to replay. The workflow opens the pull request as a draft: it waits
+for the judgment above. Every curator pull request adds to the same lines of the replay set,
+so once one merges the others collide; `pending` also names those (`to_rebuild`), and the
+workflow rebuilds each from main.
+
+    python3 scripts/bug_curator.py pending --repo <owner/repo> --out open.tsv --rebuild-out rebuild.tsv
+    python3 scripts/bug_curator.py curate <case> --repo <owner/repo> --body-out b.md --title-out t.txt
+
+Calls no model. `propose --write` writes only under `bug-memory/playbook/`; `curate` also
+writes `scripts/review_eval/cases.json`, its live record (`scripts/review_eval/live.json`)
+and the list of files that change touched, which the tests read
+(`tests/fixtures/review_eval_changed_files.json`).
 """
 
 from __future__ import annotations
@@ -58,7 +73,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MEMORY = ROOT / "bug-memory"
+CASES = MEMORY / "cases"
+REPLAY = ROOT / "scripts" / "review_eval" / "cases.json"
+# The files each replayed bug change touched, which the tests match the playbook against
+# (tests/test_bug_curator.py); kept beside the replay set so the tests need no full history.
+CHANGED = ROOT / "tests" / "fixtures" / "review_eval_changed_files.json"
+# What each replayed change's live review decided, and the clean-to-buggy mix; live-mode
+# replays and the gap report read it for every case in the replay set.
+LIVE = REPLAY.parent / "live.json"
 COUNTERS = ("fired", "accepted", "escaped")
+# Case files added to main from this day on are curated by the "Bug curator" workflow
+# (HIR-1216). The 18 cases before it were taken from the replay set's own answer keys and
+# are left to a person, so the first run does not open 18 pull requests at once.
+AUTO_SINCE = "2026-12-19"
+BRANCH = "bug-memory/curate-"
+# At most this many pull requests a run: a batch of case files (HIR-1221 adds about 50 at
+# once) arrives as a few a run, not as a wall of pull requests in one minute.
+MAX_PER_RUN = 5
 MIN_REPEATS = 3
 MIN_CATCH_SHARE = 2 / 3
 
@@ -103,8 +134,11 @@ def read_case(path: Path) -> dict:
         "area": f.get("area", ""),
         "files": _list(f.get("files", "")),
         "date": path.name[:10],  # case files are named <merge-date>-<id>-<slug>.md
+        "introduced_in": f.get("introduced_in", "").strip("'\""),
         "signal": _section(body, "Signal"),
         "not_for": _section(body, "Does not apply to"),
+        "what": _section(body, "What happened"),
+        "cause": _section(body, "Root cause"),
     }
 
 
@@ -210,6 +244,361 @@ def _append_to(body: list[str], heading: str, line: str) -> list[str]:
     return [*body[: last + 1], line, *body[last + 1 :]]
 
 
+# --- the replay set (HIR-1216) -------------------------------------------------------
+
+
+def introduced_pr(case: dict) -> int | None:
+    """The pull request a case says shipped its bug, or None when the case names none."""
+    m = re.fullmatch(r"#?(\d+)", case["introduced_in"].strip())
+    return int(m.group(1)) if m else None
+
+
+def answer_key(case: dict) -> str:
+    """What the grader checks a review against: the case's What happened and Root cause."""
+    return " ".join(x for x in (case["what"], case["cause"]) if x)
+
+
+def github_pr(n: int, repo: str, root: Path = ROOT) -> dict | None:
+    """The facts the replay set keeps for a merged pull request, or None when it never
+    merged. `base_sha` is main just before the merge: the merge commit's first parent, as
+    for every case already in the set."""
+    d = json.loads(
+        subprocess.run(
+            ["gh", "api", f"repos/{repo}/pulls/{n}"], capture_output=True, text=True, check=True
+        ).stdout
+    )
+    if not d.get("merged_at"):
+        return None
+    merge = d["merge_commit_sha"]
+    base = subprocess.run(
+        ["git", "rev-parse", f"{merge}^1"], cwd=root, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    return {
+        "title": d["title"],
+        "merged_at": d["merged_at"],
+        "merge_sha": merge,
+        "base_sha": base,
+        "head_sha": d["head"]["sha"],
+    }
+
+
+def replay_change(case_path: Path, fetch, replay: Path = REPLAY) -> dict:
+    """The replay set with the case's bug in it: {"kind", "summary", "text"}. `fetch(pr)`
+    gives a merged pull request's facts (`github_pr`), or None.
+
+    * `present`: the bug is in the set already; nothing changes.
+    * `bug`: its pull request is in the set; the bug joins it (a clean control that turns
+      out to have shipped a bug becomes a bug case).
+    * `case`: the pull request is added, after the last bug case, before the controls.
+    * `cannot`: the case names no pull request, the pull request never merged, or the case
+      says too little to grade against. `text` is None and the reason is in `summary`.
+    """
+    case = read_case(case_path)
+    data = json.loads(replay.read_text())
+    bugs = [b["ticket"] for c in data["cases"] for b in c.get("bugs", [])]
+    if case["id"] in bugs:
+        return {"kind": "present", "summary": f"{case['id']} is in the replay set", "text": None}
+    pr = introduced_pr(case)
+    if pr is None:
+        return {
+            "kind": "cannot",
+            "summary": f"{case['id']} names no change that introduced it "
+            f"(introduced_in: {case['introduced_in'] or 'empty'}), so it cannot be replayed",
+            "text": None,
+        }
+    key = answer_key(case)
+    if len(key) <= 40:
+        return {
+            "kind": "cannot",
+            "summary": f"{case['id']}'s What happened and Root cause are too short to grade a "
+            "review against",
+            "text": None,
+        }
+    bug = {"ticket": case["id"], "answer_key": key, "december": False}
+    entry = next((c for c in data["cases"] if c["pr"] == pr), None)
+    if entry is not None:
+        was = entry["kind"]
+        entry["kind"] = "bug"
+        entry["bugs"] = [*entry.get("bugs", []), bug]
+        kind = "bug"
+        summary = f"{case['id']} added to #{pr} in the replay set" + (
+            " (it was a clean control; it is now a bug case)" if was == "control" else ""
+        )
+    else:
+        facts = fetch(pr)
+        if not facts:
+            return {
+                "kind": "cannot",
+                "summary": f"#{pr}, which {case['id']} says introduced it, never merged",
+                "text": None,
+            }
+        new = {"pr": pr, **facts, "kind": "bug", "bugs": [bug]}
+        last_bug = max((i for i, c in enumerate(data["cases"]) if c["kind"] == "bug"), default=-1)
+        data["cases"].insert(last_bug + 1, new)
+        kind = "case"
+        summary = f"#{pr} added to the replay set with {case['id']}"
+    return {
+        "kind": kind,
+        "summary": summary,
+        "text": json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+    }
+
+
+def changed_files_change(entry: dict, root: Path = ROOT, fixture: Path = CHANGED) -> str | None:
+    """The changed-files fixture with the replayed change's files added (`git diff
+    base...head`, as the replay itself reads them), or None when it has them already."""
+    data = json.loads(fixture.read_text())
+    if str(entry["pr"]) in data:
+        return None
+    out = subprocess.run(
+        ["git", "diff", "--name-only", f"{entry['base_sha']}...{entry['head_sha']}"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    data[str(entry["pr"])] = sorted(f for f in out.splitlines() if f)
+    return json.dumps(data, indent=1, ensure_ascii=False) + "\n"
+
+
+def live_change(replay_text: str, pr: int, entry_for, mix_for, live: Path = LIVE) -> str:
+    """The live record with the replayed change `pr` in it, as `replay_text` (the replay set
+    after `replay_change`) has it. Live-mode replays and the gap report read an entry for
+    every case, so a new case gets one (`entry_for(case)`, its live review rebuilt from
+    GitHub, as `run.py live-record` does); a clean control that turns out to have shipped a
+    bug becomes a bug entry. The mix is worked out again (`mix_for(cases)`): one more buggy
+    change, and the merge dates it may widen."""
+    data = json.loads(live.read_text())
+    cases = json.loads(replay_text)["cases"]
+    case = next(c for c in cases if c["pr"] == pr)
+    rec = data["cases"].get(str(pr))
+    if rec is None:
+        data["cases"][str(pr)] = entry_for(case)
+    else:
+        rec["kind"] = case["kind"]
+        rec["caught"] = False if case["kind"] == "bug" else None
+    data["mix"] = mix_for(cases)
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def _replay_tools():
+    """The replay's own live-record helpers (scripts/review_eval/run.py), imported only
+    when `curate` needs them."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from scripts.review_eval import run as ev
+
+    return (lambda case: ev.live_record([case])[str(case["pr"])]), ev.live_mix
+
+
+# --- the workflow (HIR-1216) ---------------------------------------------------------
+
+
+def branch_for(case: dict) -> str:
+    return BRANCH + case["id"].lower()
+
+
+def title_for(case: dict, kind: str) -> str:
+    """The curator pull request's title; `plan` reads the rule back from it."""
+    return f"{case['id']}: bug-memory rule {case['category']} ({kind}, from the curator)"
+
+
+TITLE_RULE = re.compile(r"bug-memory rule (\S+)")
+
+
+def added_cases(root: Path = ROOT, since: str = AUTO_SINCE, ref: str = "HEAD") -> list[Path]:
+    """Case files that reached `ref` since midnight UTC of `since` and are still there,
+    oldest first."""
+    out = subprocess.run(
+        [
+            "git",
+            "log",
+            "--reverse",
+            # main's own line, so a case is dated by the day it reached main, not by the day
+            # a branch commit wrote it; a bare date would mean that day at the current hour
+            "--first-parent",
+            "--diff-merges=first-parent",
+            "--diff-filter=A",
+            f"--since={since}T00:00:00Z",
+            "--format=",
+            "--name-only",
+            ref,
+            "--",
+            str(CASES.relative_to(ROOT)),
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    seen, paths = set(), []
+    for line in out.splitlines():
+        name = line.strip()
+        if name.endswith(".md") and name not in seen and (root / name).exists():
+            seen.add(name)
+            paths.append(root / name)
+    return paths
+
+
+def plan(
+    cases: list[Path], prs: list[dict], memory: Path = MEMORY, limit: int = MAX_PER_RUN
+) -> list[dict]:
+    """For each case: {"case", "branch", "open": bool, "why"}. `prs` are the curator's
+    pull requests in every state, as {"number", "branch", "state", "title"}.
+
+    A case gets one pull request in its life: none is opened when one exists for its
+    branch, open, merged or closed (a closed one is a rejected rule, and stays rejected).
+    Nor when its case is already in its rule. Nor while another open curator pull request
+    changes the same rule file: both would write it, and the second would collide; it is
+    opened on the first run after that one merges or closes. Nor past `limit` in one run."""
+    by_branch = {p["branch"]: p for p in prs}
+    busy = {}
+    for p in prs:
+        m = TITLE_RULE.search(p.get("title", ""))
+        if p["state"] == "open" and m:
+            busy.setdefault(m.group(1), p["number"])
+    out = []
+    for path in cases:
+        case = read_case(path)
+        branch = branch_for(case)
+        row = {"case": path, "branch": branch, "open": False}
+        if branch in by_branch:
+            p = by_branch[branch]
+            row["why"] = f"has pull request #{p['number']} ({p['state']})"
+        elif propose(path, memory)["kind"] == "none":
+            row["why"] = f"already in the rule {case['category']}"
+        elif case["category"] in busy:
+            row["why"] = (
+                f"waits for #{busy[case['category']]}, which changes the same rule "
+                f"({case['category']})"
+            )
+        elif sum(r["open"] for r in out) >= limit:
+            row["why"] = f"next run (at most {limit} a run)"
+        else:
+            row["open"] = True
+            row["why"] = "to open"
+            busy[case["category"]] = "this run"
+        out.append(row)
+    return out
+
+
+def curator_prs(repo: str) -> list[dict]:
+    """The curator's pull requests, every state, from GitHub."""
+    out = subprocess.run(
+        [
+            "gh",
+            "api",
+            "--paginate",
+            f"repos/{repo}/pulls?state=all&per_page=100",
+            "--jq",
+            f'.[] | select(.head.ref | startswith("{BRANCH}")) | '
+            "{number, branch: .head.ref, state, title}",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    prs = [json.loads(line) for line in out.splitlines() if line.strip()]
+    for p in prs:
+        p["mergeable"] = None
+        if p["state"] == "open":
+            p["mergeable"] = json.loads(
+                subprocess.run(
+                    ["gh", "api", f"repos/{repo}/pulls/{p['number']}", "--jq", "{mergeable}"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout
+            )["mergeable"]
+    return prs
+
+
+def to_rebuild(prs: list[dict], cases: Path = CASES) -> list[dict]:
+    """The open curator pull requests GitHub says collide with main, each with its case file:
+    {"case", "branch", "number"}.
+
+    Every curator pull request adds its bug at the same place in the replay set and the
+    changed-files fixture, so once one merges, each other open one collides (HIR-1216
+    review). The curator's change is worked out from main alone, so the workflow rebuilds
+    such a branch from main as it is now, and it merges cleanly again. A pull request whose
+    case file has left main is not rebuilt; it is named in the run's log."""
+    by_id = {}
+    for path in sorted(cases.glob("*.md")):
+        try:
+            by_id[read_case(path)["id"].lower()] = path
+        except (ValueError, KeyError):
+            continue
+    out = []
+    for p in prs:
+        if p["state"] != "open" or p.get("mergeable") is not False:
+            continue
+        case = by_id.get(p["branch"].removeprefix(BRANCH))
+        if case is None:
+            print(f"#{p['number']} collides with main but its case file is gone; not rebuilt")
+            continue
+        out.append({"case": case, "branch": p["branch"], "number": p["number"]})
+    return out
+
+
+def controls_in(replay: Path = REPLAY) -> list[dict]:
+    return [c for c in json.loads(replay.read_text())["cases"] if c["kind"] == "control"]
+
+
+def pr_body(case: dict, change: dict, replay: dict) -> str:
+    """The curator pull request's description, with every section the paperwork check asks."""
+    tid = case["id"]
+    pr = introduced_pr(case)
+    if replay["kind"] == "cannot":
+        replay_line = (
+            f"The replay set is unchanged: {replay['summary']}. Until the bug is in it, this "
+            "rule cannot be judged; add it by hand to `scripts/review_eval/cases.json`."
+        )
+    else:
+        replay_line = f"The replay set: {replay['summary']}."
+    controls = ",".join(str(c["pr"]) for c in controls_in(REPLAY))
+    judge = (
+        f"`uv run python scripts/review_eval/run.py all <run id> --agent bug-hunter --memory "
+        f"--repeats 3 --cases {pr},{controls}` from this branch and again from main, then "
+        f"`uv run python scripts/bug_curator.py judge {tid} --with '<branch runs>-r*' "
+        f"--without '<main runs>-r*'`"
+        if pr
+        else f"`uv run python scripts/bug_curator.py judge {tid} ...` once the bug is in the replay set"
+    )
+    return f"""The bug-memory curator's change for {tid}, opened by the "Bug curator" workflow when its case file reached main (HIR-1216, HIR-1043).
+
+**The rule:** {change["summary"]} (`{change["path"].relative_to(ROOT)}`).
+{replay_line}
+
+**This pull request is a draft on purpose.** A rule is kept only if a replay shows it helps: the bug caught for the right reason in at least two of three repeats, and no more false alarms on the clean changes than without it. Replays are paid model runs and need Chandler's yes, so nothing here runs them. To judge it: {judge}. Kept: mark it ready for review and it goes through review like any other. Rejected: close it with the reasons on {tid}; the workflow never opens a second one for the same case.
+
+No model was called.
+
+## Testing
+None run here: one rule file under `bug-memory/playbook/` and, when shown above, one entry in the replay set and its live record, all written by `scripts/bug_curator.py`. The checks on this pull request read them.
+
+## Risk
+While a draft, none. Once merged, the bug hunter reads this rule on changes to the same files or area.
+
+## How to revert
+Close this pull request. Once merged, the weekly review scoreboard names the `git revert` that undoes it.
+
+## Decisions taken
+None.
+
+## Decided for you
+None.
+
+## Needs Chandler
+None to open it. Judging it needs a paid replay, above.
+
+## Escalations
+None.
+
+## Follow-ups
+None.
+"""
+
+
 # --- judge ---------------------------------------------------------------------------
 
 
@@ -284,15 +673,21 @@ def _judge_cli(ticket: str, with_glob: str, without_glob: str) -> dict:
 # --- digest --------------------------------------------------------------------------
 
 
-def digest(days: int, memory: Path = MEMORY, root: Path = ROOT) -> str:
-    """The playbook changes merged on main over the last `days` days, newest first."""
+def digest(days: int, memory: Path = MEMORY, root: Path = ROOT, heading: bool = True) -> str:
+    """The playbook changes merged on main over the last `days` days, newest first.
+
+    Read along main's own line (first parent), so a change is dated by the day it merged,
+    not the day its commit was written: a curator pull request waits for its replay, often
+    for days (HIR-1216). A change that arrived as a merge is undone with `git revert -m 1`."""
     rel = memory.relative_to(root) / "playbook" / "by-category"
     log = subprocess.run(
         [
             "git",
             "log",
+            "--first-parent",
+            "--diff-merges=first-parent",
             f"--since={days} days ago",
-            "--format=%h%x09%ad%x09%s",
+            "--format=%h%x09%cd%x09%s%x09%p",
             "--date=short",
             "--name-only",
             "--",
@@ -303,7 +698,7 @@ def digest(days: int, memory: Path = MEMORY, root: Path = ROOT) -> str:
         text=True,
         check=True,
     ).stdout
-    lines = [f"# Bug-memory playbook: changes in the last {days} days", ""]
+    lines = [f"# Bug-memory playbook: changes in the last {days} days", ""] if heading else []
     rows = []
     commit = None
     for line in log.splitlines():
@@ -314,9 +709,10 @@ def digest(days: int, memory: Path = MEMORY, root: Path = ROOT) -> str:
             r = read_rule(p) if p.exists() else None
             counters = ", ".join(f"{k} {r[k]}" for k in COUNTERS) if r else "rule since removed"
             cases = ", ".join(r["cases"]) if r else "–"
+            merge = len(commit[3].split()) > 1
+            undo = f"git revert -m 1 {commit[0]}" if merge else f"git revert {commit[0]}"
             rows.append(
-                f"| {commit[1]} | {p.stem} | {commit[2]} | {cases} | {counters} | "
-                f"`git revert {commit[0]}` |"
+                f"| {commit[1]} | {p.stem} | {commit[2]} | {cases} | {counters} | `{undo}` |"
             )
     if not rows:
         return "\n".join([*lines, "No playbook changes merged.", ""])
@@ -326,6 +722,22 @@ def digest(days: int, memory: Path = MEMORY, root: Path = ROOT) -> str:
             "| Merged | Rule | Change | Cases | Counters | To undo |",
             "| -- | -- | -- | -- | -- | -- |",
             *rows,
+            "",
+        ]
+    )
+
+
+def scoreboard_section(days: int = 7, memory: Path = MEMORY, root: Path = ROOT) -> str:
+    """The digest as a section of the weekly review scoreboard (HIR-1216), shown even when
+    nothing merged, so a quiet week reads as quiet and not as a missing report."""
+    return "\n".join(
+        [
+            f"**Bug-memory rules merged in the last {days} days**: what the curator added to "
+            "the rules the bug hunter reads, with each rule's counters (reviews that loaded it, "
+            "findings it led to that were upheld, bugs of its kind that merged after it) and "
+            "the command that undoes it.",
+            "",
+            digest(days, memory, root, heading=False).rstrip("\n"),
             "",
         ]
     )
@@ -343,7 +755,66 @@ def main(argv: list[str] | None = None) -> int:
     j.add_argument("--without", required=True, help="results folders without it")
     d = sub.add_parser("digest", help="the playbook changes merged lately")
     d.add_argument("--days", type=int, default=7)
+    n = sub.add_parser("pending", help="the new case files the workflow opens a pull request for")
+    n.add_argument("--repo", required=True)
+    n.add_argument("--case", type=Path, help="this case only, whenever it was added")
+    n.add_argument(
+        "--out",
+        type=Path,
+        required=True,
+        help="one line per pull request to open: case path, tab, branch",
+    )
+    n.add_argument(
+        "--rebuild-out",
+        type=Path,
+        required=True,
+        help="one line per open pull request to rebuild: case path, tab, branch, tab, number",
+    )
+    c = sub.add_parser("curate", help="write one case's rule change and replay-set entry")
+    c.add_argument("case", type=Path)
+    c.add_argument("--repo", required=True)
+    c.add_argument("--body-out", type=Path, required=True)
+    c.add_argument("--title-out", type=Path, required=True)
     a = ap.parse_args(argv)
+    if a.cmd == "pending":
+        cases = [a.case.resolve()] if a.case else added_cases()
+        prs = curator_prs(a.repo)
+        rows = plan(cases, prs)
+        for r in rows:
+            print(f"{r['case'].name}: {r['why']}")
+        if not rows:
+            print(f"no case file added to main since {AUTO_SINCE}")
+        a.out.write_text("".join(f"{r['case']}\t{r['branch']}\n" for r in rows if r["open"]))
+        rebuild = to_rebuild(prs)
+        for r in rebuild:
+            print(f"#{r['number']} collides with main: to rebuild from main")
+        a.rebuild_out.write_text(
+            "".join(f"{r['case']}\t{r['branch']}\t{r['number']}\n" for r in rebuild)
+        )
+        return 0
+    if a.cmd == "curate":
+        # Every path passed as it is now, not as a default bound when the module loaded.
+        case = read_case(a.case)
+        change = propose(a.case, MEMORY)
+        if change["text"] is None:
+            print(f"{change['kind']}: {change['summary']}; nothing to open")
+            return 1
+        change["path"].parent.mkdir(parents=True, exist_ok=True)
+        change["path"].write_text(change["text"])
+        replay = replay_change(a.case, lambda pr: github_pr(pr, a.repo), REPLAY)
+        if replay["text"] is not None:
+            REPLAY.write_text(replay["text"])
+            pr = introduced_pr(case)
+            entry = next(c for c in json.loads(replay["text"])["cases"] if c["pr"] == pr)
+            fixture = changed_files_change(entry, ROOT, CHANGED)
+            if fixture is not None:
+                CHANGED.write_text(fixture)
+            entry_for, mix_for = _replay_tools()
+            LIVE.write_text(live_change(replay["text"], pr, entry_for, mix_for, LIVE))
+        print(f"{change['kind']}: {change['summary']}; replay set: {replay['summary']}")
+        a.body_out.write_text(pr_body(case, change, replay))
+        a.title_out.write_text(title_for(case, change["kind"]))
+        return 0
     if a.cmd == "propose":
         change = propose(a.case)
         print(f"{change['kind']}: {change['summary']}")
