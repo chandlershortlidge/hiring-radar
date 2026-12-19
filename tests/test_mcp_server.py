@@ -470,6 +470,59 @@ def test_descriptions_only_name_tools_the_server_offers(server):
     assert mcp_server.SKILLS_URI in match
 
 
+# Every snake_case name the descriptions use that is neither a tool nor a tool's input: the
+# fields of the answers and their status words. Written out, so a new name in a description
+# has to be put here or be a real tool (HIR-1212: the pattern above missed 8 of 31 tool
+# mentions, such as "like top_skills;" and "top_skills is one snapshot").
+NOT_TOOLS = {
+    "base_pct", "by_city", "by_family", "current_count", "current_share",
+    "description_text", "few_jobs", "few_skills_listed", "first_seen", "gated_by",
+    "last_seen", "median_salary_mid", "missing_required", "new_city",
+    "nice_to_have_skills", "not_enough_data", "not_read_yet", "not_required", "open_jobs",
+    "previous_count", "previous_share", "rank_score", "ready_from", "required_skills",
+    "salary_n", "selected_count", "skill_id", "window_days",
+}  # fmt: skip
+
+
+def _inputs(schema) -> set[str]:
+    """Every property name anywhere in a tool's input schema."""
+    if isinstance(schema, dict):
+        own = (
+            set(schema.get("properties", {}))
+            if isinstance(schema.get("properties"), dict)
+            else set()
+        )
+        return own.union(*(_inputs(v) for v in schema.values()))
+    if isinstance(schema, list):
+        return set().union(*(_inputs(v) for v in schema))
+    return set()
+
+
+def test_every_snake_case_name_in_a_description_is_a_tool_an_input_or_a_known_field(server):
+    tools = asyncio.run(server.list_tools())
+    resources = asyncio.run(server.list_resources())
+    offered = {t.name for t in tools}
+    inputs = set().union(*(_inputs(t.input_schema) for t in tools))
+    texts = [t.description or "" for t in tools] + [r.description or "" for r in resources]
+    known = offered | inputs | NOT_TOOLS
+
+    def unknown(text: str) -> set[str]:
+        return set(re.findall(rf"\b{_SNAKE}\b", text)) - known
+
+    used = set().union(*(re.findall(rf"\b{_SNAKE}\b", text) for text in texts))
+    missing = set().union(*(unknown(text) for text in texts))
+    assert not missing, f"not a tool here; a field? add it to NOT_TOOLS: {sorted(missing)}"
+    assert NOT_TOOLS <= used - offered - inputs, "NOT_TOOLS lists a name no longer used"
+    # Every real tool mention, whatever sentence it sits in, is caught once misnamed.
+    mentions = 0
+    for text in texts:
+        for m in re.finditer(rf"\b{_SNAKE}\b", text):
+            if m.group(0) in offered:
+                mentions += 1
+                assert unknown(text[: m.start()] + "top_skills" + text[m.end() :]), m.group(0)
+    assert mentions >= 31
+
+
 def test_the_job_tools_describe_nice_to_have_groups(server):
     tools = {t.name: t.description for t in asyncio.run(server.list_tools())}
     for name in ("get_job", "search_jobs", "search_postings"):
