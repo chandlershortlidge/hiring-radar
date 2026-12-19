@@ -1,0 +1,35 @@
+{
+  "base_commit": "142eafb83def509c4c3d11a5a7cd708424cd9f4d",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 532,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T10:37:01Z",
+  "files": [
+    "scripts/split_recruiter_titles_hir817.py",
+    "tests/fixtures/clera_hir1213.json",
+    "tests/test_show_recruiter_texts_hir1179.py",
+    "tests/test_split_recruiter_titles_hir817.py"
+  ],
+  "findings": [],
+  "id": "pr947-r1-reviewer-pass-103701",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 947,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
