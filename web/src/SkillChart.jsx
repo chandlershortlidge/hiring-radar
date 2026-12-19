@@ -40,8 +40,9 @@ export function placeTip({ x, top }, { width, height }, { vw, vh }) {
   return { left, top: y };
 }
 
-function Tip({ anchor, children }) {
-  const ref = useRef(null);
+function Tip({ anchor, tipRef, children }) {
+  const localRef = useRef(null);
+  const ref = tipRef || localRef;
   const [pos, setPos] = useState(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -49,7 +50,7 @@ function Tip({ anchor, children }) {
     const root = document.documentElement;
     setPos(placeTip(anchor, { width: el.offsetWidth, height: el.offsetHeight },
       { vw: root.clientWidth || window.innerWidth, vh: root.clientHeight || window.innerHeight }));
-  }, [anchor.x, anchor.top]);
+  }, [anchor.x, anchor.top, ref]);
   // hidden until measured, so it never flashes at the wrong place
   return createPortal(
     <div ref={ref} className="tip" role="tooltip"
@@ -84,14 +85,16 @@ const oneJob = (label) => label.replace(/\bjobs\b/, "job");
 
 export default function SkillChart({ data, selected, onSelect, profile, note, jobsLabel = "jobs", aliases = {} }) {
   const [shown, setShown] = useState(PAGE);
-  // { id, x, top }: which bar, and the screen point the box hangs from
+  // { id, x, top }: which bar, and the initial screen point the box hangs from.
+  // Subsequent mousemove updates on the same bar reposition the DOM element via tipRef
+  // without re-rendering React on every pixel.
   const [hover, setHover] = useState(null);
-  // The box is fixed to the window, so it would stay put while the bars scroll away under
-  // it: any scroll (the page, or the chart's own column) or resize hides it.
+  const tipRef = useRef(null);
+  const hoverMeta = useRef({ id: null, top: 0 });
   const hovering = !!hover;
   useEffect(() => {
     if (!hovering) return undefined;
-    const hide = () => setHover(null);
+    const hide = () => { hoverMeta.current.id = null; setHover(null); };
     window.addEventListener("scroll", hide, true);
     window.addEventListener("resize", hide);
     return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide); };
@@ -101,7 +104,7 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
   const skills = data?.skills || [];
   const max = useMemo(() => axisMax(skills.length ? pct(skills[0].count, total) : 0), [skills, total]);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(max * t));
-  const have = haveSkills(profile); // AWS counts as Cloud (HIR-660)
+  const have = useMemo(() => haveSkills(profile), [profile]); // AWS counts as Cloud (HIR-660)
   const rank = useMemo(() => Object.fromEntries(skills.map((s, i) => [s.skill_id, i + 1])), [skills]);
   const rows = useMemo(() => filterSkills(skills, aliases, find), [skills, aliases, find]);
 
@@ -132,27 +135,47 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
         const rowTop = (e) => e.currentTarget.getBoundingClientRect().top;
         // A phone has no hover: a tap fires these events too and the box stayed on screen
         // (HIR-797), so the box is only for screens that can hover.
-        const atPointer = (e) => { if (!cannotHover()) setHover({ id: s.skill_id, x: e.clientX, top: rowTop(e) }); };
+        const atEnter = (e) => {
+          if (cannotHover()) return;
+          const top = rowTop(e);
+          hoverMeta.current = { id: s.skill_id, top };
+          setHover({ id: s.skill_id, x: e.clientX, top });
+        };
+        const atMove = (e) => {
+          if (cannotHover()) return;
+          if (hoverMeta.current.id !== s.skill_id) { atEnter(e); return; }
+          const el = tipRef.current;
+          if (!el) return;
+          const root = document.documentElement;
+          const p = placeTip({ x: e.clientX, top: hoverMeta.current.top },
+            { width: el.offsetWidth, height: el.offsetHeight },
+            { vw: root.clientWidth || window.innerWidth, vh: root.clientHeight || window.innerHeight });
+          el.style.left = `${p.left}px`;
+          el.style.top = `${p.top}px`;
+        };
+        const atLeave = () => { hoverMeta.current.id = null; setHover(null); };
         // from the keyboard there is no pointer: hang the box off the bar's count
         const atBar = (e) => {
           if (cannotHover()) return;
           const n = e.currentTarget.querySelector(".n");
           const x = (n || e.currentTarget).getBoundingClientRect().right;
-          setHover({ id: s.skill_id, x, top: rowTop(e) });
+          const top = rowTop(e);
+          hoverMeta.current = { id: s.skill_id, top };
+          setHover({ id: s.skill_id, x, top });
         };
         return (
           <button key={s.skill_id} type="button" className={`bar-row${dim ? " dimmed" : ""}`} aria-pressed={sel}
             aria-label={`${s.display}, ${jobCount(s.count)}, ${pctInt(s.count, total)}%. ${sel ? "Remove from" : "Filter"} job list`}
             onClick={(e) => onSelect(s.skill_id, e.shiftKey || e.metaKey)}
-            onMouseEnter={atPointer} onMouseMove={atPointer} onMouseLeave={() => setHover(null)}
-            onFocus={atBar} onBlur={() => setHover(null)}>
+            onMouseEnter={atEnter} onMouseMove={atMove} onMouseLeave={atLeave}
+            onFocus={atBar} onBlur={atLeave}>
             <span className="name"><span className="rank">{rank[s.skill_id]}</span><span className="label">{s.display}</span></span>
             <span className="track">
               <span className={`fill ${dim && !profile ? "dimmed" : cls}`} style={{ width: w }} />
               <span className="n">{s.count} <span className="pct">{pctInt(s.count, total)}%</span></span>
             </span>
             {hover?.id === s.skill_id && (
-              <Tip anchor={hover}>
+              <Tip anchor={hover} tipRef={tipRef}>
                 <b>{s.display}{profile && (have.has(s.skill_id) ? " · you have this" : " · not in your profile")}</b>
                 <span>{jobCount(s.count)} · {pctInt(s.count, total)}% of {total} {total === 1 ? oneJob(jobsLabel) : jobsLabel}</span>
                 <span className="c">{sel ? "Click to remove this filter" : "Click to filter the jobs"}</span>

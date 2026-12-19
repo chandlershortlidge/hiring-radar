@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { DEGREE_RANK } from "./format.js";
 import { SYNCED, pushProfile } from "./accountSync.js";
-import { typedLanguages } from "./cvProfile.js";
+import { typedLanguages } from "./languages.js";
 
 // The profile is stored under KEY. OLD_KEY is where a profile saved before HIR-668 sits:
 // the first read converts it and stores the result under KEY, and leaves OLD_KEY as it
@@ -137,7 +137,9 @@ export function jobSeniority(job) {
 // visitor doesn't speak it or is a beginner ("No German", "German (A2)", "basic German")
 // does not count, by the CV reader's own rule (HIR-960).
 export const speaksGerman = (profile) =>
-  strings(profile?.languages).some((l) => typedLanguages(l).includes("German"));
+  (typeof profile?._german === "boolean"
+    ? profile._german
+    : strings(profile?.languages).some((l) => typedLanguages(l).includes("German")));
 
 // The levels the profile is after; empty means any level.
 const levels = (profile) => (Array.isArray(profile?.seniority) ? profile.seniority : []);
@@ -199,15 +201,23 @@ export function skillParents(skills) {
   return out;
 }
 
-// The profile as the match reads it: the same profile, carrying the skill list's parents.
-// Only the match reads `parents`; the profile that is saved never has it.
+// The profile as the match reads it: the same profile, carrying the skill list's parents
+// plus non-enumerable precomputed `_have` (Set) and `_german` (boolean) so hot-path
+// match loops never recompute the parent-graph DFS or language regexes per job.
 export function withParents(profile, skills) {
-  return profile ? { ...profile, parents: skillParents(skills) } : profile;
+  if (!profile) return profile;
+  const out = { ...profile, parents: skillParents(skills) };
+  Object.defineProperties(out, {
+    _have: { value: _computeHave(out), enumerable: false },
+    _german: {
+      value: strings(out.languages).some((l) => typedLanguages(l).includes("German")),
+      enumerable: false,
+    },
+  });
+  return out;
 }
 
-// The skills a profile counts as having: its own, and every skill above them, parents of
-// parents included (Vertex AI → GCP → Cloud). A profile with AWS meets a job asking for Cloud.
-export function haveSkills(profile) {
+function _computeHave(profile) {
   const have = new Set(profile?.skills || []);
   const parents = profile?.parents;
   if (!parents) return have;
@@ -216,6 +226,34 @@ export function haveSkills(profile) {
     for (const p of parents[stack.pop()] || []) if (!have.has(p)) { have.add(p); stack.push(p); }
   }
   return have;
+}
+
+// The skills a profile counts as having: its own, and every skill above them, parents of
+// parents included (Vertex AI → GCP → Cloud). A profile with AWS meets a job asking for Cloud.
+export function haveSkills(profile) {
+  if (profile?._have) return profile._have;
+  return _computeHave(profile);
+}
+
+// Precompute Map<impliedSkillId, profileOwnSkills[]> once per profile for O(1) chip tooltips.
+export function givesMap(profile) {
+  const bySkill = new Map();
+  if (!profile?.skills?.length) return bySkill;
+  const parents = profile.parents;
+  for (const own of profile.skills) {
+    const reached = new Set([own]);
+    if (parents) {
+      const stack = [own];
+      while (stack.length) {
+        for (const p of parents[stack.pop()] || []) if (!reached.has(p)) { reached.add(p); stack.push(p); }
+      }
+    }
+    for (const id of reached) {
+      if (!bySkill.has(id)) bySkill.set(id, []);
+      bySkill.get(id).push(own);
+    }
+  }
+  return bySkill;
 }
 
 // The profile's own skills that make it count as having `id`: `id` itself if it is listed, and
@@ -437,10 +475,19 @@ export function matchPct(key) {
 // numbers under 30% but they still order the rows). Never 0.
 export const pillNumber = (share) => Math.max(1, Math.round(share * 100));
 
+// Fast coverage count for orderByMatch and isMatch (skips unused wilsonLower and gates).
+function scoreCoverage(profile, job, have) {
+  const required = requirementUnits(job, profile.parents);
+  let covered = 0;
+  for (let i = 0; i < required.length; i++) if (unitMet(required[i], have)) covered++;
+  return { covered, total: required.length };
+}
+
 export function orderByMatch(profile, jobs, demand = null, read = (job) => job?.read !== false) {
   if (!profile) return jobs;
+  const have = haveSkills(profile);
   const keyed = jobs.map((job, i) => {
-    const share = read(job) ? matchShare(fit(profile, job, demand)) : null;
+    const share = read(job) ? matchShare(scoreCoverage(profile, job, have)) : null;
     const key = share === null ? null : pillNumber(share);
     return { job, i, pill: key === null ? 1 : 0, key: key || 0, seen: Date.parse(job.first_seen) || 0 };
   });
@@ -480,8 +527,18 @@ export const MATCH_PCT = 70;
 // exactly as it does not change `score` (decisions/2026-11-17-hir-16).
 // Whole numbers on both sides, so 7 of 10 is a match whatever floating point makes of 0.7.
 export function isMatch(profile, job) {
-  const f = fit(profile, job);
-  return Boolean(f && f.total && !f.thin && f.covered * 100 >= f.total * MATCH_PCT);
+  if (!profile) return false;
+  const { covered, total } = scoreCoverage(profile, job, haveSkills(profile));
+  return Boolean(total && !thinlyListed(total) && covered * 100 >= total * MATCH_PCT);
 }
 
-export const countMatches = (profile, jobs) => jobs.filter((j) => isMatch(profile, j)).length;
+export function countMatches(profile, jobs) {
+  if (!profile) return 0;
+  const have = haveSkills(profile);
+  let n = 0;
+  for (let i = 0; i < jobs.length; i++) {
+    const { covered, total } = scoreCoverage(profile, jobs[i], have);
+    if (total && !thinlyListed(total) && covered * 100 >= total * MATCH_PCT) n++;
+  }
+  return n;
+}

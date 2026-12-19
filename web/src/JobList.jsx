@@ -32,7 +32,7 @@
 //
 // Does NOT: fetch the profile from anywhere but this browser (profile.js), or rank on the
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
-import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, clearApiCache, withRetry, withSignal } from "./api.js";
 import { listAsk } from "./format.js";
@@ -40,7 +40,7 @@ import { startTiming } from "./errorReports.js";
 import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, searchedWords, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, skillSides, skillsGiving, speaksGerman } from "./profile.js";
+import { EMPTY, fit, givesMap, haveSkills, matchPct, matchShare, orderByMatch, skillSides, speaksGerman } from "./profile.js";
 import { copyLines, jobUrl, sortJobs, useArchived, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -484,32 +484,35 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       onArchive={() => onArchive(j)} archived={archivedOn} closedMark={pinned} />
   );
 
-  // j / k walk the list, Enter opens the cursor's row (spec §1). Typing in a box is not
-  // walking the list, so keys from inputs and selects are left alone.
+  // j / k walk the list, Enter opens the cursor's row (spec §1). Attached once via ref so
+  // renders never tear down and re-register the global window listener.
+  const keyState = useRef(null);
+  keyState.current = { rows, cursor, shownId, open };
   useEffect(() => {
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = e.target?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || e.target?.isContentEditable) return;
       if (e.key !== "j" && e.key !== "k" && e.key !== "Enter") return;
-      if (!rows.length) return;
+      const { rows: curRows, cursor: curCursor, shownId: curShown, open: curOpen } = keyState.current;
+      if (!curRows.length) return;
       if (e.key === "Enter") {
         // a focused row opens itself on Enter (Row's own handler), as do buttons and links
-        if (cursor === null || tag === "BUTTON" || tag === "A" || e.target?.closest?.(".row")) return;
+        if (curCursor === null || tag === "BUTTON" || tag === "A" || e.target?.closest?.(".row")) return;
         e.preventDefault();
-        open(cursor);
+        curOpen(curCursor);
         return;
       }
       e.preventDefault();
-      const at = rows.findIndex((j) => j.id === (cursor ?? shownId));
-      const next = e.key === "j" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
-      const id = rows[next].id;
+      const at = curRows.findIndex((j) => j.id === (curCursor ?? curShown));
+      const next = e.key === "j" ? Math.min(curRows.length - 1, at + 1) : Math.max(0, at - 1);
+      const id = curRows[next].id;
       setCursor(id);
       document.querySelector(`[data-job="${id}"]`)?.scrollIntoView({ block: "nearest" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   // The cities in the filter name the list's scope in every mode — compare mode passes the
   // compared cities in (HIR-196), so there is no compare special case here.
@@ -825,7 +828,7 @@ export function placeLabel(j) {
 // On a narrow line only the company name shortens ("…"); pay, age and the pill stay whole.
 // The row carries an Archive button (Restore in the Archived view, HIR-740) in its top right
 // corner; the title stops short of it.
-export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand, onArchive = null, archived = false, closedMark = true }) {
+export const Row = memo(function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand, onArchive = null, archived = false, closedMark = true }) {
   const cov = profile ? fit(profile, j, demand) : null;
   const pill = matchPill(cov, j);
   const extra = [closedMark && j.status && j.status !== "open" ? cap(j.status) : null, notRead(j) ? NOT_READ : null].filter(Boolean);
@@ -851,14 +854,14 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
       {summary && <span className="sum">{summary}</span>}
     </div>
   );
-}
+});
 
 // The pane beside the list: fetches the opened job's detail and draws it with `Detail`.
 // A failed request (the API was briefly down and answered 502, HIR-542) must not leave
 // the pane on "Loading…" for good: the failure is kept so the pane can say so and offer a
 // retry that asks the server again (HIR-851). `onBack` is the phone's way back to the
 // list; null on a wide screen.
-export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, getView, onBack, refreshKey }) {
+export const JobPane = memo(function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, getView, onBack, refreshKey }) {
   const [d, setD] = useState(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);     // "Try again" bumps it, so the request is sent again
@@ -889,7 +892,7 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
         onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} flag={flag} />}
     </aside>
   );
-}
+});
 
 // How many nice-to-have skills show before "+N more".
 const NICE_SHOWN = 6;
@@ -902,10 +905,11 @@ export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((p) => p.t
 // onOpenPage: it is already the page, so the "Saved copy" link is not repeated there.
 // Nothing here tells the visitor what they lack (Chandler's rule: copy never goes
 // negative); a hard ask is a plain fact in its box.
-export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, flag = null }) {
+export const Detail = memo(function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, flag = null }) {
   const [quote, setQuote] = useState(null);
   const [allNice, setAllNice] = useState(false);
   const [allText, setAllText] = useState(false);
+  const givesBySkill = useMemo(() => givesMap(profile), [profile]);
   const name = `${job.company} — ${job.title}`;
   const url = jobUrl(d || job);
   const head = (
@@ -1003,7 +1007,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
     const on = quote?.skill_id === m.skill_id;
     const addable = Boolean(profile) && !had && Boolean(onAddToProfile);
     const removable = had && Boolean(onRemoveFromProfile);
-    const gives = removable ? skillsGiving(profile, m.skill_id).filter((s) => s !== m.skill_id) : [];
+    const gives = removable ? (givesBySkill.get(m.skill_id) || []).filter((s) => s !== m.skill_id) : [];
     const title = addable ? `Add ${m.display} to your profile`
       : removable ? `Remove ${[m.display, ...gives.map((s) => taxonomy?.[s] || s)].join(", ")} from your profile`
       : "Show the quote";
@@ -1082,7 +1086,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       <DetailMeta d={d} onOpenPage={onOpenPage} />
     </div>
   );
-}
+});
 
 // "Save" or "Saved" in a box as wide as "Saved" (HIR-783): both words are laid in the same
 // grid cell and the one not shown is hidden, so tapping Save never widens the button and
@@ -1188,7 +1192,7 @@ function MatchSide({ line, how = false }) {
 // long scroll. Either "Read less" folds the text and brings the first button back into
 // view (HIR-628 kept the visitor from being left lower down). `onAll(open)` sets the
 // state, which `Detail` keeps.
-function Posting({ d, all, onAll }) {
+const Posting = memo(function Posting({ d, all, onAll }) {
   const top = useRef(null);
   // Set by "Read less"; the scroll waits until the text has folded, so it is measured on
   // the page the visitor will see, not on the long one that is about to go.
@@ -1198,11 +1202,11 @@ function Posting({ d, all, onAll }) {
     folding.current = false;
     top.current?.scrollIntoView?.({ block: "nearest" });
   }, [all]);
-  const paras = paragraphs(d.description_text);
+  const paras = useMemo(() => paragraphs(d.description_text), [d.description_text]);
+  const marked = useMemo(() => hasMarks(paras), [paras]);
   if (!paras.length) return null;
   const long = paras.length > PARAS_SHOWN;
   // Judged on the whole posting, so opening "Read more" never switches how it is drawn.
-  const marked = hasMarks(paras);
   const block = (ps) => marked ? <MarkedPosting paras={ps} /> : <pre className="posting">{ps.join("\n\n")}</pre>;
   const less = () => {
     folding.current = true;
@@ -1217,7 +1221,7 @@ function Posting({ d, all, onAll }) {
       {long && all && <ReadMore open onClick={less} />}
     </div>
   );
-}
+});
 
 // The posting's "Read more" / "Read less": a secondary button (white, plum text and edge)
 // with a chevron pointing the way the text will move. Wording is Chandler's (HIR-785).

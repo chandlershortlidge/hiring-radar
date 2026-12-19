@@ -1,5 +1,5 @@
 import ThemeButton from "./ThemeButton.jsx";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, clearApiCache, fetchSkills, listQuery, relatedUrl, skillsUrl, withRetry } from "./api.js";
 import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, roleJobs, searchedWords, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
@@ -15,16 +15,17 @@ import QueryFilters, { JobCount } from "./QueryFilters.jsx";
 import { Tagline, heroPlace } from "./HomeHero.jsx";
 import { ConnectPage, ConnectPill } from "./ConnectClaude.jsx";
 import SkillChart, { ChartStatus } from "./SkillChart.jsx";
-import CompareChart from "./CompareChart.jsx";
 import CityFit from "./CityFit.jsx";
 import JobList, { MATCH, SORTS } from "./JobList.jsx";
 import RelatedSkills from "./RelatedSkills.jsx";
 import RisingSkills from "./RisingSkills.jsx";
-import ProfileDrawer from "./ProfileDrawer.jsx";
 import JobPage from "./JobPage.jsx";
 import Panel from "./Panel.jsx";
 import { useAccount } from "./account.js";
 import { AccountButton, AccountNote, AccountPage, SignInDrawer } from "./Account.jsx";
+
+const ProfileDrawer = lazy(() => import("./ProfileDrawer.jsx"));
+const CompareChart = lazy(() => import("./CompareChart.jsx"));
 
 // The time windows the server accepts, with the wording a person reads. Keys here and on
 // the server have to match; tests/test_frontend_lists.py fails if they drift (HIR-203).
@@ -629,8 +630,8 @@ export default function App() {
                 without skills in the profile. */}
             {filters.compare && <CityFit profile={profile} filters={filters} cities={compareCities} refreshKey={refresh} />}
             {!skills || !filters.compare ? <ChartStatus failed={skillsFailed} onRetry={reload} />
-              : <CompareChart data={skills} selected={filters.skillIds} onSelect={selectSkill} cities={compareCities} note={chartNote}
-                  onSelectCity={(id, city) => { set({ skillIds: [id] }); goMarket({ ...HOME, view: "city", place: placeByName(city)?.slug || null, family: market.family }); }} />}
+              : <Suspense fallback={null}><CompareChart data={skills} selected={filters.skillIds} onSelect={selectSkill} cities={compareCities} note={chartNote}
+                  onSelectCity={(id, city) => { set({ skillIds: [id] }); goMarket({ ...HOME, view: "city", place: placeByName(city)?.slug || null, family: market.family }); }} /></Suspense>}
           </section></Panel>
           <Panel label="Related skills"><RelatedSkills filters={relatedFilters} skillNames={skillNames} onAdd={addSkill} data={relatedNow} /></Panel>
         </>}
@@ -656,8 +657,8 @@ export default function App() {
 
       {/* "cv": the opened job's "Upload your CV" button opens the drawer at its CV upload (HIR-698) */}
       {drawer === "signin" && <Panel label="The sign-in panel"><SignInDrawer providers={account.state?.providers} onClose={() => setDrawer(null)} /></Panel>}
-      {drawer && drawer !== "signin" && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs}
-        cities={market.view === "city" ? placeCities(market.place) : []} account={account} /></Panel>}
+      {drawer && drawer !== "signin" && <Panel label="The profile drawer"><Suspense fallback={null}><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs}
+        cities={market.view === "city" ? placeCities(market.place) : []} account={account} /></Suspense></Panel>}
     </>
   );
 }
