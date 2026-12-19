@@ -93,7 +93,12 @@ def google_runs(conn, city: str, start: date) -> list[str]:
         f"{city}'s Google for Jobs search runs, {start:%d %b} to {end - timedelta(days=1):%d %b}:"
     ]
     if not rows:
-        lines.append("  none recorded")
+        # A search skipped because the month's JSearch requests reached their cap writes no
+        # row (app/poll.py), so "none" may mean skipped, not that nothing ran (HIR-1186).
+        lines.append(
+            "  none recorded (a search skipped because the month's request cap was reached"
+            " leaves no record, so none may mean skipped)"
+        )
     for r in rows:
         status = "ok" if r["ok"] else f"FAILED: {r['error']}"
         lines.append(f"  {r['ran_at']} {r['label']}: {r['seen']} postings returned, {status}")
