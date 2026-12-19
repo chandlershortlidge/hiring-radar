@@ -65,10 +65,16 @@ def runs(log: list[dict], start: str, end: str) -> list[dict]:
     return [c for c in log if _in(c["date"], start, end)]
 
 
+def _when(c: dict) -> tuple[str, str]:
+    """Oldest first by the comment's full time, not its day (HIR-981): Linear may return
+    the log newest first, and two rounds on one day must still be read in order."""
+    return (c["date"], c.get("at") or "")
+
+
 def last_results(log: list[dict], start: str, end: str) -> dict[str, str]:
     """Each ticket the week's runs started, with the result its last line in the week gave."""
     out: dict[str, str] = {}
-    for c in sorted(runs(log, start, end), key=lambda c: c["date"]):
+    for c in sorted(runs(log, start, end), key=_when):
         for ticket, _, result, _ in LOG_LINE.findall(c["body"] or ""):
             if result != "running":
                 out[ticket] = result
@@ -169,7 +175,7 @@ def section(log: list[dict], start: str, end: str, waiting: list[dict]) -> str:
         lines.append("Nothing failed twice.")
     lines.append("")
     items: list[str] = []
-    for c in sorted(week, key=lambda c: c["date"]):
+    for c in sorted(week, key=_when):
         for item in needs_items(c["body"]):
             if item not in items and not covered(item, waiting):
                 items.append(item)
@@ -195,7 +201,8 @@ QUERY = (
 
 
 def fetch(key: str, team_id: str, post_json) -> list[dict]:
-    """Every comment on the log issue, as {"date", "body"}. post_json(url, payload,
+    """Every comment on the log issue, as {"date", "at", "body"}: the day, the full time
+    it was written, and its text. post_json(url, payload,
     headers) is injected so tests never reach Linear."""
     out, after = [], None
     for _ in range(MAX_PAGES):
@@ -210,7 +217,10 @@ def fetch(key: str, team_id: str, post_json) -> list[dict]:
         if not nodes:
             raise RuntimeError(f'no issue titled "{LOG_TITLE}"')
         page = nodes[0]["comments"]
-        out += [{"date": n["createdAt"][:10], "body": n.get("body") or ""} for n in page["nodes"]]
+        out += [
+            {"date": n["createdAt"][:10], "at": n["createdAt"], "body": n.get("body") or ""}
+            for n in page["nodes"]
+        ]
         if not page["pageInfo"]["hasNextPage"]:
             break
         after = page["pageInfo"]["endCursor"]

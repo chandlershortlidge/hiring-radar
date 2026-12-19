@@ -53,6 +53,49 @@ def test_the_count_line_is_the_same_sentence_as_the_lead_agents_log():
     assert lb.line(ISSUES) == lp.launch_blockers(tickets)["line"]
 
 
+def test_a_ticket_waiting_for_chandler_is_not_also_counted_in_progress():
+    # HIR-981: HIR-667 was In Progress and labelled attended, and was counted in both.
+    both = [
+        {
+            "id": "HIR-4",
+            "title": "x",
+            "state": "In Progress",
+            "labels": ["launch-blocker", "attended"],
+        },
+        {"id": "HIR-5", "title": "y", "state": "In Review", "labels": ["launch-blocker"]},
+    ]
+    want = "Launch blockers: 2 open (1 in progress, 1 waiting for you)"
+    assert lb.line(both) == want
+    assert lp.launch_blockers(both)["line"] == want
+
+
+def test_a_duplicate_is_not_counted_and_both_counts_agree():
+    tickets = ISSUES + [
+        {"id": "HIR-6", "title": "z", "state": "Duplicate", "labels": ["launch-blocker"]}
+    ]
+    nodes = [
+        {
+            "identifier": t["id"],
+            "title": t["title"],
+            "url": None,
+            "state": {"name": t["state"]},
+            "labels": {"nodes": [{"name": n} for n in t["labels"]]},
+        }
+        for t in tickets
+    ]
+    calls = []
+
+    def post_json(url, payload, headers):
+        calls.append(payload["query"])
+        return {"data": {"issues": {"nodes": nodes}}}
+
+    got = lb.fetch("key", "team", post_json)
+    assert '"duplicate"' in calls[0]
+    assert [i["id"] for i in got] == ["HIR-1", "HIR-2", "HIR-3"]
+    assert lb.line(got) == lp.launch_blockers(tickets)["line"]
+    assert lb.line(got).startswith("Launch blockers: 3 open")
+
+
 def test_an_empty_list_says_so():
     assert "Launch blockers: 0 open (0 in progress, 0 waiting for you)." in lb.section([])
 
