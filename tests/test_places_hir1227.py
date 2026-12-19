@@ -154,7 +154,69 @@ def test_a_remote_job_loses_only_the_search_town(location, words, places):
     assert geo.places_of(location, VISION[0], f"{words}\n{TEXT}", VISION[2]) == places
 
 
-def test_a_remote_job_found_under_a_search_town_is_stored(tmp_path):
+# The cities the posting gives as its workplace stay; only the search town goes.
+@pytest.mark.parametrize("url", [VISION[2], XING])
+@pytest.mark.parametrize(
+    "location", ["Berlin", "Berlin; Remote (Germany)", "Berlin (Remote)", "Berlin, Deutschland"]
+)
+@pytest.mark.parametrize(
+    "line, places",
+    [
+        ("Einsatzort: Windhagen oder München.", ["Munich"]),
+        ("Du arbeitest am Standort München oder Windhagen.", ["Munich"]),
+        ("Arbeitsort: München", ["Munich"]),
+        ("Standorte: München, Windhagen", ["Munich"]),
+        ("📍 München", ["Munich"]),
+        ("Du arbeitest am Standort Hamburg oder Frankfurt am Main.", ["Hamburg", "Frankfurt"]),
+        ("Our office in Munich is open to you.", ["Munich"]),
+        # The search's town is a workplace too, in a line that reads as the company's offices.
+        ("Einsatzorte: Berlin, München - weltweit vertreten", ["Berlin", "Munich"]),
+    ],
+)
+def test_a_workplace_the_posting_names_stays(line, places, location, url):
+    assert geo.places_of(location, VISION[0], f"{TEXT}{line}", url) == places
+
+
+def test_a_workplace_stays_when_hamburg_is_the_search_town():
+    text = TEXT + "Einsatzort: Windhagen oder München."
+    assert geo.places_of("Hamburg", VISION[0], text, VISION[2]) == ["Munich"]
+
+
+@pytest.mark.parametrize("title", ["ML Engineer - München", "ML Engineer in München"])
+def test_a_city_in_the_title_stays(title):
+    assert geo.places_of("Berlin", title, TEXT, VISION[2]) == ["Munich"]
+
+
+def test_the_companys_own_offices_are_not_workplaces():
+    text = TEXT + "Wir sind an den Standorten München und Frankfurt vertreten."
+    assert geo.places_of("Berlin", VISION[0], text, VISION[2]) == []
+
+
+# A remote job the board files under the town alone, with no remote mark in the location.
+@pytest.mark.parametrize("url", [VISION[2], XING])
+@pytest.mark.parametrize(
+    "words, places",
+    [
+        ("Du arbeitest remote innerhalb Deutschlands.", GERMAN),
+        ("Remote in Germany. Einsatzort: Windhagen oder München.", GERMAN),
+        ("Location: Remote", [geo.REMOTE_EU]),
+        ("This role is fully remote within Europe.", [geo.REMOTE_EU]),
+        ("Homeoffice möglich, 2 Tage pro Woche.", []),  # a perk, not a remote job
+    ],
+)
+def test_a_job_whose_text_says_remote_is_not_lost(words, places, url):
+    assert geo.places_of("Berlin", VISION[0], f"{words}\n{TEXT}", url) == places
+
+
+@pytest.mark.parametrize(
+    "remote, line, places",
+    [
+        (True, "Du arbeitest remote innerhalb Deutschlands.", GERMAN),
+        (True, "Einsatzort: Windhagen oder München.", ["Munich"]),
+        (False, "Einsatzort: Windhagen oder München.", ["Munich"]),
+    ],
+)
+def test_a_job_found_under_a_search_town_is_stored(tmp_path, remote, line, places):
     from app import ingest
     from app.sources import jsearch
 
@@ -166,19 +228,19 @@ def test_a_remote_job_found_under_a_search_town_is_stored(tmp_path):
                 "job_title": "Machine Learning Engineer (m/w/d)",
                 "job_city": "Berlin",
                 "job_country": "DE",
-                "job_is_remote": True,
+                "job_is_remote": remote,
                 "job_apply_link": VISION[2],
-                "job_description": "Du arbeitest remote innerhalb Deutschlands.\n" + TEXT,
+                "job_description": f"{line}\n{TEXT}",
             }
         ]
     }
     [posting] = jsearch.parse(payload)
-    assert posting.location_raw == "Berlin; Remote (Germany)"
+    assert posting.location_raw == ("Berlin; Remote (Germany)" if remote else "Berlin")
     conn = db.connect(str(tmp_path / "i.db"))
     db.migrate(conn)
     ingest.ingest(conn, [posting])
     stored = {r[0] for r in conn.execute("SELECT place FROM job_place")}
-    assert stored == set(GERMAN)
+    assert stored == set(places)
 
 
 def test_the_other_boards_that_file_under_a_search_town_are_read_the_same_way():
