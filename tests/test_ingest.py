@@ -972,6 +972,54 @@ HIR_1130_CASES = [
 ]
 _HIR_1130_TITLES = {p.values[0] for p in HIR_1130_CASES}
 
+# HIR-1226: the titles of the 2026-12-19 audit, the ones it says to keep, and the titles
+# nearest to them; a numeric test id is the job id.
+HIR_1226_CASES = [
+    pytest.param("AI-Powered Paid Acquisition Growth Engineer", SWE, id="4588"),
+    pytest.param("Learning Architect, AI Readiness", SWE, id="4615"),
+    pytest.param(
+        "Marketing Web Developer, Organic Search & AI Discovery (Senior Associate)", SWE, id="4655"
+    ),
+    pytest.param(
+        "Junior Technical Onboarding Engineer – AI Phone Assistant (x/f/m)", SWE, id="4647"
+    ),
+    pytest.param(
+        "Produktverantwortlicher (m/w/d) AI Developer Experience und Enablement", SWE, id="4104"
+    ),
+    pytest.param("ML Engineer Specialist - Freelance AI Trainer Project", SWE, id="3934"),
+    pytest.param(
+        "Senior AI Customer Engineer, Physical AI, AWS Prototyping and AI Customer Engineering (PACE)",
+        FDE,
+        id="4581",
+    ),
+    # must not move: the jobs the ticket names
+    pytest.param("AI Outcome Customer Engineer III, Forward Deployed Engineering", FDE, id="4298"),
+    pytest.param("Forward Deployed Engineer, Onboarding", FDE, id="3680"),
+    pytest.param("AI Enablement Engineer", "ai-engineer", id="4078"),
+    pytest.param("AI Engineer - Sales and Marketing", "ai-engineer", id="4430"),
+    pytest.param("Machine Learning Engineer, Growth", "ml-engineer", id="4651"),
+    pytest.param(
+        "Marketing AI Marketing Engineer Remote (EU) or Hamburg office", "ai-engineer", id="1598"
+    ),
+    pytest.param("AI Solutions Engineer & Enablement Lead", FDE, id="4592"),
+    pytest.param("AI Engineering, Growth", "ai-engineer", id="2127"),
+    pytest.param("AI Engineer, Growth", "ai-engineer", id="4421"),
+    pytest.param("AI Engineer, Growth", "ai-engineer", id="4426"),
+    pytest.param("AI Engineer, Growth", "ai-engineer", id="4521"),
+    # must not move: near the new words
+    pytest.param("Principal AI & Machine Learning Architect", "ai-engineer", id="3515"),
+    pytest.param("AI Enablement Trainer/Engineer", "ai-engineer", id="2680"),
+    pytest.param(
+        "Freelance Machine Learning Engineer gezocht voor innovatieve AI-projecten",
+        "ml-engineer",
+        id="1209",
+    ),
+    pytest.param(
+        "Software Engineer, AI Customer Engineering", "ai-engineer", id="customer-engineering-team"
+    ),
+]
+_HIR_1226_TITLES = {p.values[0] for p in HIR_1226_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -986,6 +1034,7 @@ _HIR_536_MOVED = (
     | _HIR_938_TITLES
     | _HIR_999_TITLES
     | _HIR_1130_TITLES
+    | _HIR_1226_TITLES
 )
 
 
@@ -1001,7 +1050,9 @@ _HIR_536_MOVED = (
     + HIR_744_CASES
     + HIR_823_CASES
     + HIR_938_CASES
-    + HIR_999_CASES,
+    + HIR_999_CASES
+    + HIR_1130_CASES
+    + HIR_1226_CASES,
 )
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
@@ -1019,6 +1070,8 @@ def test_family_of_only_returns_known_families():
         + HIR_823_CASES
         + HIR_938_CASES
         + HIR_999_CASES
+        + HIR_1130_CASES
+        + HIR_1226_CASES
     )
     assert family_of("") == "ai-engineer"
 
