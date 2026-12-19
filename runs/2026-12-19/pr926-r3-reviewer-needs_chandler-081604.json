@@ -1,0 +1,33 @@
+{
+  "base_commit": "5bbad394382435c74d861922728ffa12e05acb32",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 71,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:16:04Z",
+  "files": [
+    "app/full_text.py",
+    "tests/test_full_text.py"
+  ],
+  "findings": [],
+  "id": "pr926-r3-reviewer-needs_chandler-081604",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 926,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
