@@ -1,0 +1,83 @@
+{
+  "base_commit": "7c7f4609dd9db184f27233ae0a126aa829afd596",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 306,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T10:03:15Z",
+  "files": [
+    "app/geo.py",
+    "scripts/fix_places_hir1227.py",
+    "tests/test_places_hir1227.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a JSearch posting, `job_city` \"Berlin\", `job_is_remote` true, `job_country` \"DE\", beBee link ending `-berlin--talent-\u2026`. The text has \"Du arbeitest remote innerhalb Deutschlands.\", \"Am Unternehmensstandort Windhagen arbeiten rund 2.100 Besch\u00e4ftigte\" and \"53578 Windhagen\". The adapter stores the location as \"Berlin; Remote (Germany)\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "This branch: places `[]`, `new 0`, so the job is turned away.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Main: Berlin, Hamburg, Frankfurt and Munich, `new 1`. The same text with the location \"Remote (Germany)\" alone gives those four cities on this branch too.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Same loss with \"Remote in Germany.\" With \"Homeoffice deutschlandweit\" or no remote wording, main keeps Berlin and this branch stores nothing; \"Remote (Germany)\" alone gives the four cities and Remote (EU) respectively.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `app/geo.py`. `based_elsewhere` is now true through `site_elsewhere`, so `own_location` returns `\"\"` and `places_of` re-reads the posting with no location. That discards \"Remote (Germany)\" as well as \"Berlin\". Where the employer sits does not contradict a remote job.",
+      "file": "app/geo.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: when `site_elsewhere` is the reason, take off only the search town and read the rest of the location (`_without_cities` does this for the remote cases above it in `places_of`). Add tests: \"Berlin; Remote (Germany)\" with \"remote innerhalb Deutschlands\" gives the four German cities, and with no remote wording gives the same as \"Remote (Germany)\" alone. 4622 and 4624 with location \"Berlin\" must still give `[]`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr944-r1-reviewer-sent_back-100315",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 944,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
