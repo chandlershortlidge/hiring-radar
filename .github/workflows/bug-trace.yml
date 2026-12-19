@@ -19,6 +19,12 @@ name: Bug trace
 # touch the site or its data. A bug that already has a note or a draft, or an open draft
 # pull request, is left alone, so a second run changes nothing.
 #
+# Two ways in (HIR-1199). A merge by a person fires `pull_request_target` below. A merge by
+# the merger (scripts/merge_reviewed.py, nearly every merge) fires nothing, because GitHub
+# starts no workflow for what the workflow token does; so the merger starts this one itself
+# with `workflow_dispatch`, the same way it starts CI on main, passing the ticket from the
+# branch and the pull request number.
+#
 # By hand: gh workflow run bug-trace.yml -f ticket=HIR-485 -f pr=303
 
 on:
