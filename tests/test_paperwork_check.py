@@ -218,7 +218,10 @@ def test_an_unnamed_agent_commit_fails_and_says_how_to_fix():
     )
     assert len(found) == 1
     assert "ccccccc" in found[0] and "bbbbbbb" not in found[0]
-    assert "HR_AGENT=worker/HIR-812" in found[0]
+    assert "HR_AGENT=worker/HIR-812 git commit --amend" in found[0]
+    # A bare `export` is gone by the next command (HIR-1077); the advice names the file.
+    assert "export HR_AGENT" not in found[0]
+    assert "echo worker/HIR-812 > AGENT" in found[0]
 
 
 def test_a_commit_with_no_agent_line_passes():
