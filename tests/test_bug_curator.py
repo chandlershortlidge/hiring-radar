@@ -555,6 +555,7 @@ def test_the_workflow_runs_on_a_timer_because_robot_merges_fire_no_push():
     assert "bug_curator.py pending" in steps and "bug_curator.py curate" in steps
     assert "-F draft=true" in steps and "UNDO_PR_TOKEN" in str(wf)
     assert "tests/fixtures/review_eval_changed_files.json" in steps
+    assert "scripts/review_eval/live.json" in steps  # the live record curate writes
     assert bc.BRANCH + "hir-9" == bc.branch_for({"id": "HIR-9"})
 
 
@@ -688,3 +689,91 @@ def test_a_case_written_on_a_branch_before_the_start_day_counts_from_its_merge(
         env={"GIT_COMMITTER_DATE": "2026-12-19T00:30:00Z"},
     )  # fmt: skip
     assert bc.added_cases(tmp_path, "2026-12-19") == [early]
+
+
+# --- fix from the second bug hunt on #955 ------------------------------------------------
+
+
+def _green_after_curate(module, tmp_path: Path, monkeypatch) -> list[str]:
+    """Run every test of `module` that needs nothing but `tmp_path` and `monkeypatch`, each
+    in a folder of its own; the names of the ones that failed, with the reason."""
+    import inspect
+
+    failed = []
+    for name, fn in inspect.getmembers(module, inspect.isfunction):
+        if not name.startswith("test_") or fn.__module__ != module.__name__:
+            continue
+        params = set(inspect.signature(fn).parameters)
+        if not params <= {"tmp_path", "monkeypatch"}:
+            continue
+        here = tmp_path / name
+        here.mkdir(parents=True)
+        kw = {"tmp_path": here, "monkeypatch": monkeypatch}
+        with monkeypatch.context() as mp:
+            kw["monkeypatch"] = mp
+            try:
+                fn(**{k: kw[k] for k in params})
+            except Exception as e:  # noqa: BLE001 - the name and reason are the report
+                failed.append(f"{name}: {type(e).__name__}: {str(e)[:200]}")
+    return failed
+
+
+@pytest.mark.parametrize(
+    "intro, kind", [("#931", "a change not in the replay set"), ("#672", "a clean control")]
+)
+def test_what_curate_writes_leaves_the_replay_tests_green(tmp_path, monkeypatch, intro, kind):
+    """Sent back on #955: `curate` added a new change to the replay set but not to its live
+    record, and six replay tests that pinned the 15 Dec set's size failed. Run on copies of
+    the real replay set, live record and changed-files fixture, `curate` must leave every
+    test that reads them passing, for a new change and for a control that shipped a bug."""
+    from scripts.review_eval import run as ev
+    from tests import test_review_eval, test_review_eval_gap
+
+    replay_dir = tmp_path / "review_eval"
+    replay_dir.mkdir()
+    for f in ("cases.json", "live.json"):
+        shutil.copy(ev.HERE / f, replay_dir / f)
+    changed = tmp_path / "changed.json"
+    shutil.copy(bc.CHANGED, changed)
+    memory = tmp_path / "bug-memory"
+    real_memory_without_rules(memory)
+    c = full_case(
+        memory, "2026-12-20-hir-9001-fake.md", "HIR-9001", "fake-cat-a", intro=f'"{intro}"'
+    )
+
+    for mod, attrs in (
+        (bc, {"REPLAY": replay_dir / "cases.json", "LIVE": replay_dir / "live.json"}),
+        (bc, {"CHANGED": changed, "MEMORY": memory}),
+        (ev, {"CASES": replay_dir / "cases.json", "LIVE": replay_dir / "live.json"}),
+    ):
+        for k, v in attrs.items():
+            monkeypatch.setattr(mod, k, v)
+    # A real change's commits, so the changed-files fixture is read from git as in the run.
+    first = ev.load_cases([55])[0]
+    facts = {k: first[k] for k in ("title", "merged_at", "merge_sha", "base_sha", "head_sha")}
+    monkeypatch.setattr(bc, "github_pr", lambda n, repo: facts)
+    old_mix = json.loads(ev.LIVE.read_text())["mix"]
+    monkeypatch.setattr(
+        bc,
+        "_replay_tools",
+        lambda: (
+            lambda case: ev.live_entry(case, ["review-passed"], 0, []),
+            lambda cases: {**old_mix, "buggy": sum(x["kind"] == "bug" for x in cases)},
+        ),
+    )
+    monkeypatch.setattr(bc, "pr_body", lambda *a: "body")
+    out = tmp_path / "out"
+    out.mkdir()
+    args = ["curate", str(c), "--repo", "o/r"]
+    with monkeypatch.context() as mp:  # the live review's model, without reading git
+        mp.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-x")
+        assert bc.main([*args, "--body-out", str(out / "b"), "--title-out", str(out / "t")]) == 0
+
+    pr = int(intro[1:])
+    live = ev.live_cases()
+    assert live[pr]["kind"] == "bug" and live[pr]["caught"] is False, kind
+    assert {x["pr"] for x in ev.load_cases()} == set(live)
+    assert str(pr) in json.loads(changed.read_text())
+    failed = _green_after_curate(test_review_eval_gap, tmp_path / "gap", monkeypatch)
+    failed += _green_after_curate(test_review_eval, tmp_path / "eval", monkeypatch)
+    assert failed == []

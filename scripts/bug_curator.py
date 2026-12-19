@@ -56,8 +56,9 @@ workflow rebuilds each from main.
     python3 scripts/bug_curator.py curate <case> --repo <owner/repo> --body-out b.md --title-out t.txt
 
 Calls no model. `propose --write` writes only under `bug-memory/playbook/`; `curate` also
-writes `scripts/review_eval/cases.json` and the list of files that change touched, which the
-tests read (`tests/fixtures/review_eval_changed_files.json`).
+writes `scripts/review_eval/cases.json`, its live record (`scripts/review_eval/live.json`)
+and the list of files that change touched, which the tests read
+(`tests/fixtures/review_eval_changed_files.json`).
 """
 
 from __future__ import annotations
@@ -77,6 +78,9 @@ REPLAY = ROOT / "scripts" / "review_eval" / "cases.json"
 # The files each replayed bug change touched, which the tests match the playbook against
 # (tests/test_bug_curator.py); kept beside the replay set so the tests need no full history.
 CHANGED = ROOT / "tests" / "fixtures" / "review_eval_changed_files.json"
+# What each replayed change's live review decided, and the clean-to-buggy mix; live-mode
+# replays and the gap report read it for every case in the replay set.
+LIVE = REPLAY.parent / "live.json"
 COUNTERS = ("fired", "accepted", "escaped")
 # Case files added to main from this day on are curated by the "Bug curator" workflow
 # (HIR-1216). The 18 cases before it were taken from the replay set's own answer keys and
@@ -357,6 +361,36 @@ def changed_files_change(entry: dict, root: Path = ROOT, fixture: Path = CHANGED
     return json.dumps(data, indent=1, ensure_ascii=False) + "\n"
 
 
+def live_change(replay_text: str, pr: int, entry_for, mix_for, live: Path = LIVE) -> str:
+    """The live record with the replayed change `pr` in it, as `replay_text` (the replay set
+    after `replay_change`) has it. Live-mode replays and the gap report read an entry for
+    every case, so a new case gets one (`entry_for(case)`, its live review rebuilt from
+    GitHub, as `run.py live-record` does); a clean control that turns out to have shipped a
+    bug becomes a bug entry. The mix is worked out again (`mix_for(cases)`): one more buggy
+    change, and the merge dates it may widen."""
+    data = json.loads(live.read_text())
+    cases = json.loads(replay_text)["cases"]
+    case = next(c for c in cases if c["pr"] == pr)
+    rec = data["cases"].get(str(pr))
+    if rec is None:
+        data["cases"][str(pr)] = entry_for(case)
+    else:
+        rec["kind"] = case["kind"]
+        rec["caught"] = False if case["kind"] == "bug" else None
+    data["mix"] = mix_for(cases)
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def _replay_tools():
+    """The replay's own live-record helpers (scripts/review_eval/run.py), imported only
+    when `curate` needs them."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from scripts.review_eval import run as ev
+
+    return (lambda case: ev.live_record([case])[str(case["pr"])]), ev.live_mix
+
+
 # --- the workflow (HIR-1216) ---------------------------------------------------------
 
 
@@ -540,7 +574,7 @@ def pr_body(case: dict, change: dict, replay: dict) -> str:
 No model was called.
 
 ## Testing
-None run here: one rule file under `bug-memory/playbook/` and, when shown above, one entry in the replay set, both written by `scripts/bug_curator.py`. The checks on this pull request read them.
+None run here: one rule file under `bug-memory/playbook/` and, when shown above, one entry in the replay set and its live record, all written by `scripts/bug_curator.py`. The checks on this pull request read them.
 
 ## Risk
 While a draft, none. Once merged, the bug hunter reads this rule on changes to the same files or area.
@@ -759,21 +793,24 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
     if a.cmd == "curate":
+        # Every path passed as it is now, not as a default bound when the module loaded.
         case = read_case(a.case)
-        change = propose(a.case)
+        change = propose(a.case, MEMORY)
         if change["text"] is None:
             print(f"{change['kind']}: {change['summary']}; nothing to open")
             return 1
         change["path"].parent.mkdir(parents=True, exist_ok=True)
         change["path"].write_text(change["text"])
-        replay = replay_change(a.case, lambda pr: github_pr(pr, a.repo))
+        replay = replay_change(a.case, lambda pr: github_pr(pr, a.repo), REPLAY)
         if replay["text"] is not None:
             REPLAY.write_text(replay["text"])
             pr = introduced_pr(case)
             entry = next(c for c in json.loads(replay["text"])["cases"] if c["pr"] == pr)
-            fixture = changed_files_change(entry)
+            fixture = changed_files_change(entry, ROOT, CHANGED)
             if fixture is not None:
                 CHANGED.write_text(fixture)
+            entry_for, mix_for = _replay_tools()
+            LIVE.write_text(live_change(replay["text"], pr, entry_for, mix_for, LIVE))
         print(f"{change['kind']}: {change['summary']}; replay set: {replay['summary']}")
         a.body_out.write_text(pr_body(case, change, replay))
         a.title_out.write_text(title_for(case, change["kind"]))

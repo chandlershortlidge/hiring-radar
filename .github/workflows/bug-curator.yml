@@ -98,7 +98,7 @@ jobs:
             git switch -q -C "$2"
             GH_TOKEN="$READ_TOKEN" python3 scripts/bug_curator.py curate "$1" --repo "$REPO" \
               --body-out "$RUNNER_TEMP/body.md" --title-out "$RUNNER_TEMP/title.txt" || return 1
-            git add bug-memory/playbook scripts/review_eval/cases.json tests/fixtures/review_eval_changed_files.json
+            git add bug-memory/playbook scripts/review_eval/cases.json scripts/review_eval/live.json tests/fixtures/review_eval_changed_files.json
             git -c user.name="github-actions[bot]" -c user.email="41898283+github-actions[bot]@users.noreply.github.com" \
               commit -qm "$(cat "$RUNNER_TEMP/title.txt")" -m "Written by scripts/bug_curator.py curate from $1 (HIR-1216)." || return 1
             git push -q -f origin "$2" || return 1
