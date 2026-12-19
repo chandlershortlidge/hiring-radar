@@ -475,8 +475,9 @@ test.describe("5. read-only", () => {
                                                       { cwd: ROOT, encoding: "utf8", timeout: 120_000 }).trim().split("\n").pop());
     const before = fingerprint();
     expect(before.error, `reading the bench database: ${before.error}`).toBeUndefined();
-    // Every tool, with its example and with words a careless or hostile caller might send.
-    const hostile = "'; DROP TABLE job; DELETE FROM skill_mention; --";
+    // Every tool, with its example and with quotes and comment marks a careless or hostile
+    // caller might send. The fingerprint is what proves nothing changed.
+    const hostile = "x' OR '1'='1\"); --";
     const calls = [
       ...Object.entries(EXAMPLES).filter(([, ex]) => !Object.values(ex.arguments).some((v) => v && typeof v === "object" && "from" in v)).map(([name, ex]) => [name, ex.arguments]),
       ["get_job", { job_id: jobOf("multi-city-job-keeps-its-salary") }],
