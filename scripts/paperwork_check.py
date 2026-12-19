@@ -169,10 +169,15 @@ def _items(text: str) -> list[tuple[str, str]]:
             continue
         stack = []  # a free paragraph ends the list
 
+    has_children = {p for _, _, p in found if p is not None}
     out = []
-    for _, item, parent in found:
+    for i, (_, item, parent) in enumerate(found):
         label = LABELLED.match(item)
         said = label.group(2).strip() if label else item  # "**Internal** — None." says None
+        if label and not said and i not in has_children:
+            # A bold bullet with nothing after it and nothing under it is not a label
+            # ("- **Internal**" over child bullets): it is the follow-up itself.
+            said = label.group(1).strip()
         if not said or NONE_ITEM.match(said):
             continue
         context = [item]

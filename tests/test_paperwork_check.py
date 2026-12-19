@@ -162,6 +162,8 @@ def test_a_correct_follow_up_hir_1201_passes(block):
         ("#### Internal\n\n**Later** — drop the old column", "drop the old column"),
         # A sibling is not covered by the bullet before it, only a child by its parent.
         ("- the old helper stays: HIR-900\n- drop the old column later", "drop the old column"),
+        # A bold bullet with nothing under it is the follow-up, not a label (PR #934 review).
+        ("- **Drop the old column later.**", "Drop the old column later"),
     ],
 )
 def test_an_unfinished_follow_up_hir_1201_fails(block, flagged):
@@ -188,6 +190,11 @@ def test_none_scoped_or_formatted_still_means_nothing_to_do(label, said):
     # How past descriptions word "nothing to do" (#924, #832, #786, #804): the review of
     # PR #934 found the first fix of HIR-1201 failed them.
     body = BODY.replace(OLD_INTERNAL, label + said)
+    assert run(pr(body))[0] == []
+
+
+def test_a_bold_bullet_over_children_is_a_label():
+    body = BODY.replace(OLD_INTERNAL, "- **Internal**\n  - None.")
     assert run(pr(body))[0] == []
 
 
