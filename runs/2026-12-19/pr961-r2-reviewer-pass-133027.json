@@ -1,0 +1,39 @@
+{
+  "base_commit": "4c1caa3498e2843b16d8d8eef278cb4d5f4f8ab7",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-628"
+    ],
+    "used": []
+  },
+  "diff_loc": 869,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:30:27Z",
+  "files": [
+    "testbench/README.md",
+    "web/e2e/bench/pages.spec.js",
+    "web/e2e/bench/truth.js",
+    "web/src/benchTruth.test.js"
+  ],
+  "findings": [],
+  "id": "pr961-r2-reviewer-pass-133027",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 961,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
