@@ -604,9 +604,11 @@ def _undo_one_fold(conn, backup, copy, keep):
         conn.execute(statement, {"backup": str(backup), "copy": copy, "keep": keep})
 
 
-def _fold_with_backup_before(conn, tmp_path):
-    """A kept job and a copy with links, places, skills and page facts; the backup taken just
-    before the fold, as the repair workflow does; then the fold."""
+def _fold_with_backup_before(conn, tmp_path, kept_has_facts=True):
+    """A kept job and a copy with links, places, skills, page facts, full text, a screenshot
+    and a dead-link check; the backup taken just before the fold, as the repair workflow does;
+    then the fold. With kept_has_facts=False the kept job has no page facts of its own, so the
+    fold moves the copy's onto it (HIR-1194 review)."""
     keep = add_blank_job(conn, "https://x/1", "2026-11-04T10:00:00Z", company="Acme")
     copy = add_blank_job(conn, "https://x/2", "2026-11-01T10:00:00Z", company="Acme")
     conn.execute(
@@ -639,10 +641,28 @@ def _fold_with_backup_before(conn, tmp_path):
         " VALUES (?, 'f1', 'm', '2026-11-02T00:00:00Z', 'the copy''s facts')",
         (copy,),
     )
+    if kept_has_facts:
+        conn.execute(
+            "INSERT INTO job_facts (job_id, facts_version, model, read_at, summary)"
+            " VALUES (?, 'f1', 'm', '2026-11-05T00:00:00Z', 'the kept job''s facts')",
+            (keep,),
+        )
+    # Rows the kept job has none of, one per job: the fold moves the copy's onto it.
     conn.execute(
-        "INSERT INTO job_facts (job_id, facts_version, model, read_at, summary)"
-        " VALUES (?, 'f1', 'm', '2026-11-05T00:00:00Z', 'the kept job''s facts')",
-        (keep,),
+        "INSERT INTO full_text (job_id, summary, source, evidence, replaced_at)"
+        " VALUES (?, 'the copy''s full text', 's', 'e', '2026-11-02T00:00:00Z')",
+        (copy,),
+    )
+    conn.execute(
+        "INSERT INTO screenshot (job_id, sha256, media_type, bytes)"
+        " VALUES (?, 'copysha', 'image/png', x'00')",
+        (copy,),
+    )
+    # The copy's link was found dead after it was last seen: it closes the copy, not the kept job.
+    conn.execute(
+        "INSERT INTO posting_check (job_id, url, checked_at, outcome, dead_at)"
+        " VALUES (?, 'https://x/2', '2026-12-12T00:00:00Z', 'gone', '2026-12-12T00:00:00Z')",
+        (copy,),
     )
     conn.execute("UPDATE job SET extracted_version='v1' WHERE id IN (?,?)", (keep, copy))
     conn.commit()
@@ -674,6 +694,18 @@ def _holding(conn, job_id):
         "facts": [
             r[0] for r in conn.execute("SELECT summary FROM job_facts WHERE job_id=?", (job_id,))
         ],
+        "full text": [
+            r[0] for r in conn.execute("SELECT summary FROM full_text WHERE job_id=?", (job_id,))
+        ],
+        "screenshot": [
+            r[0] for r in conn.execute("SELECT sha256 FROM screenshot WHERE job_id=?", (job_id,))
+        ],
+        "link check": [
+            tuple(r)
+            for r in conn.execute(
+                "SELECT url, outcome, dead_at FROM posting_check WHERE job_id=?", (job_id,)
+            )
+        ],
         "row": tuple(
             conn.execute(
                 "SELECT duplicate_of, first_seen, last_seen, extracted_version FROM job WHERE id=?",
@@ -683,14 +715,18 @@ def _holding(conn, job_id):
     }
 
 
-def test_the_guide_puts_one_folded_copy_back_as_it_was_and_keeps_later_accounts(conn, tmp_path):
-    keep, copy, backup = _fold_with_backup_before(conn, tmp_path)
+@pytest.mark.parametrize("kept_has_facts", [True, False])
+def test_the_guide_puts_one_folded_copy_back_as_it_was_and_keeps_later_accounts(
+    conn, tmp_path, kept_has_facts
+):
+    keep, copy, backup = _fold_with_backup_before(conn, tmp_path, kept_has_facts)
     with sqlite3.connect(backup) as b:
         b.row_factory = sqlite3.Row
         before = {j: _holding(b, j) for j in (keep, copy)}
     b.close()
     assert _holding(conn, copy)["links"] == []  # the fold emptied it
     assert _holding(conn, keep)["row"][2] == "2026-12-10T00:00:00Z"  # and stretched the kept job
+    assert _holding(conn, keep)["link check"]  # and moved the copy's dead-link check onto it
 
     # After the backup: a sign-up who saves the kept job, and a new job from the poll.
     user = conn.execute(

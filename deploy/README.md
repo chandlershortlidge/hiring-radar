@@ -642,12 +642,15 @@ deleted since come back.
 
 Puts one folded copy back as it was in the backup and changes nothing else (HIR-1194). The
 copy gets back its links, its places and the places a repair took off it, its skill
-reading, and its page facts and full text if the kept job did not take them. The kept job
-loses the places and removed places only the copy had; its first-seen date goes back to its
-own, and its last-seen date to the later of its own in the backup and its own links' since.
-What stays on the kept job: people's saved and archived
-jobs, flags, and the logs of past readings and checks; jobs, accounts and everything else
-stored since the backup are untouched. `<copy id>` is the job the script retired, `<kept id>`
+reading, its page facts, full text, screenshot and its last link check (the check that
+decides whether a dead link closes it). The kept job loses the places and removed places
+only the copy had; its page facts, full text, screenshot and last link check go back to
+what the backup holds for it (none, if it had none), so a fresh reading or check of the
+kept job since the backup is undone too and comes again on the next run; its first-seen
+date goes back to its own, and its last-seen date to the later of its own in the backup and
+its own links' since. What stays on the kept job: people's saved and archived jobs, flags,
+suggested new skills, and the logs of past readings and link checks; jobs, accounts and
+everything else stored since the backup are untouched. `<copy id>` is the job the script retired, `<kept id>`
 the job it was folded into; both are in the script's output on the ticket.
 
 On the VM, with the backup taken just before the fold (its time is in the workflow's comment
@@ -700,8 +703,14 @@ INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, taxonomy_ver
 INSERT INTO extraction_reject (job_id, reason, skill_id, raw_text, item, extractor_version)
   SELECT job_id, reason, skill_id, raw_text, item, extractor_version
   FROM bk.extraction_reject WHERE job_id = :copy;
-INSERT OR IGNORE INTO job_facts SELECT * FROM bk.job_facts WHERE job_id = :copy;
-INSERT OR IGNORE INTO full_text SELECT * FROM bk.full_text WHERE job_id = :copy;
+DELETE FROM job_facts WHERE job_id = :keep;
+INSERT INTO job_facts SELECT * FROM bk.job_facts WHERE job_id IN (:copy, :keep);
+DELETE FROM full_text WHERE job_id = :keep;
+INSERT INTO full_text SELECT * FROM bk.full_text WHERE job_id IN (:copy, :keep);
+DELETE FROM posting_check WHERE job_id = :keep;
+INSERT INTO posting_check SELECT * FROM bk.posting_check WHERE job_id IN (:copy, :keep);
+DELETE FROM screenshot WHERE job_id = :keep;
+INSERT INTO screenshot SELECT * FROM bk.screenshot WHERE job_id IN (:copy, :keep);
 UPDATE job SET first_seen = (SELECT first_seen FROM bk.job WHERE id = :keep),
   last_seen = max((SELECT last_seen FROM bk.job WHERE id = :keep),
                   coalesce((SELECT max(last_seen) FROM job_source WHERE job_id = :keep), ''))
