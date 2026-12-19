@@ -841,3 +841,81 @@ def test_other_roles_are_still_kept_apart_after_hir_889():
         assert dedup.titles_conflict(a, b), (a, b)
         stored = [dedup.Candidate(1, "Acme", a, JD)]
         assert dedup.find_match("Acme", b, JD, stored) is None, (a, b)
+
+
+# --- HIR-1177: the title rules of HIR-967, HIR-889 and HIR-1090, tightened ----------------
+
+
+def test_a_role_plus_a_field_specialism_stays_two_jobs():
+    # Writing "GenAI" / "ML" out added the word "AI" / "Machine Learning" every such title
+    # already has, so the added piece shared a word and the pair merged on alike texts.
+    for kept, copy in (
+        ("AI Engineer", "AI Engineer, GenAI"),
+        ("AI Engineer", "AI Engineer, Generative AI"),
+        ("Machine Learning Engineer", "Machine Learning Engineer, ML Platform"),
+        ("Software Engineer, GenAI", "Software Engineer, AI Infrastructure & Tools"),
+        ("Software Engineer, AI/ML", "Software Engineer, AI/NLP"),
+        ("Software Engineer, AI/ML", "Software Engineer, AI/LLM"),
+        ("Software Engineer, AI/LLM", "Software Engineer, AI/NLP"),
+        (
+            "Machine Learning Engineer (ML) - Healthcare & Life Sciences",
+            "Machine Learning Engineer (ML) - Life Sciences",
+        ),
+    ):
+        assert dedup.titles_conflict(kept, copy), (kept, copy)
+        _stays_two_jobs("Acme", copy, kept)
+
+
+def test_one_job_spelled_two_ways_is_still_one_job_after_hir_1177():
+    fde = "Forward Deployed Engineer (FDE)"
+    for kept, copy in (
+        (f"{fde} - New York", f"{fde} - New York City"),
+        (f"{fde} - San Francisco", f"{fde} - San Francisco Bay Area"),
+        (f"{fde} - Public Sector", f"{fde} - The Public Sector"),
+        (f"{fde} - Enterprise", f"{fde} - Enterprise Customers"),
+        ("Working Student AI Engineering", "Working-Student AI Engineering Berlin"),
+        ("Werkstudent AI Engineering", "Working-Student AI Engineering"),
+        # Left as one on purpose: an AI role and the same role "AI/ML" read as one job.
+        ("Software Engineer, AI", "Software Engineer, AI/ML"),
+    ):
+        assert not dedup.titles_conflict(kept, copy), (kept, copy)
+        m = dedup.find_match("Acme", copy, JD, [dedup.Candidate(1, "Acme", kept, JD)])
+        assert m is not None and m.job_id == 1, (kept, copy)
+
+
+# A posting of 240 distinct words, so every three-word run in it is its own.
+_LONG = " ".join(
+    f"{w}{i}" for i in range(40) for w in ("build", "rag", "evals", "agents", "ship", "teams")
+)
+
+
+def test_a_short_copy_that_spells_the_title_another_way_finds_the_full_posting():
+    # The snippet path asked for every title word as written, so "II" / "2" or "GenAI" /
+    # "Generative AI" on a job site's short extract kept the copy a second job.
+    short = " ".join(_LONG.split()[:110])
+    assert dedup.similarity(short, _LONG) < dedup.THRESHOLD
+    for kept, copy in (
+        ("Software Engineer II", "Software Engineer 2"),
+        ("Data Scientist, GenAI", "Data Scientist, Generative AI"),
+    ):
+        assert dedup.is_same_posting(copy, short, kept, _LONG), (kept, copy)
+        assert dedup.is_same_posting(kept, _LONG, copy, short), (kept, copy)
+    # Another role is still refused on the same texts.
+    assert not dedup.is_same_posting("Software Engineer 3", short, "Software Engineer II", _LONG)
+
+
+def test_a_recruiter_repost_that_writes_and_for_ampersand_is_one_job():
+    from app.employer import is_recruiter_board
+
+    assert is_recruiter_board("Clera")
+    words = _LONG.split()
+    # About a third of the wording kept: above the recruiter bar, below the general one.
+    reworded = " ".join(words[:120] + [w + "x" for w in words[120:]])
+    sim = dedup.similarity(reworded, _LONG)
+    assert dedup.RECRUITER_SAME_TITLE <= sim < dedup.THRESHOLD, sim
+    kept = dedup.Candidate(1, "Clera", "AI Engineer, Research and Product", _LONG)
+    m = dedup.find_match("Clera", "AI Engineer, Research & Product", reworded, [kept])
+    assert m is not None and m.job_id == 1
+    # Still only under the same title.
+    other = dedup.Candidate(1, "Clera", "AI Engineer, Research", _LONG)
+    assert dedup.find_match("Clera", "AI Engineer, Research & Product", reworded, [other]) is None
