@@ -1,0 +1,39 @@
+{
+  "base_commit": "f9bbc166997dde8218894e05e90e11e2bad22984",
+  "bug_memory": {
+    "loaded": [
+      "HIR-485",
+      "HIR-484"
+    ],
+    "used": []
+  },
+  "diff_loc": 207,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T20:47:37Z",
+  "files": [
+    "app/accounts.py",
+    "app/mcp_server.py",
+    "tests/test_accounts.py",
+    "tests/test_mcp_server.py"
+  ],
+  "findings": [],
+  "id": "pr977-r2-reviewer-pass-204737",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 977,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
