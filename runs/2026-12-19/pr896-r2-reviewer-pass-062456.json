@@ -1,0 +1,34 @@
+{
+  "base_commit": "ef6227b6a67565c1b3dae892801ca885fedb055b",
+  "diff_loc": 413,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T06:24:56Z",
+  "files": [
+    "app/caretaker_run.py",
+    "app/langsmith_eval.py",
+    "app/redteam.py",
+    "scripts/run_redteam.py",
+    "tests/test_caretaker_run.py",
+    "tests/test_langsmith_eval.py",
+    "tests/test_merged_work.py",
+    "tests/test_redteam.py"
+  ],
+  "findings": [],
+  "id": "pr896-r2-reviewer-pass-062456",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 896,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
