@@ -1,0 +1,83 @@
+{
+  "base_commit": "142eafb83def509c4c3d11a5a7cd708424cd9f4d",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 298,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T10:37:52Z",
+  "files": [
+    "app/html_text.py",
+    "scripts/hidden_text_sample.py",
+    "tests/test_html_text_hidden.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: `<p>A</p><div style=\"/* x */display:none\">INJECT</div><p>B</p>`, and the same with `color:red;/**/display:none`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: on main the result is `A\\n\\nB` with 1 element dropped. On this branch it is `A\\n\\nINJECT\\n\\nB` with nothing dropped. A browser still hides the div, because CSS ignores comments.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the div's text is dropped, as on main.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `app/html_text.py`, `_DECL = r\"(?:^|[;{\\s])\"`. A declaration may start right after `*/`, and `_DECL` does not accept that. The same applies to `_ZERO_OPACITY`, and to `_ANIMATED` for the fade-in exception.",
+      "file": "app/html_text.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: I ran a scratch script that calls main's `html_to_text_counted` and this branch's on the same input. Output is quoted above.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: in `_hides`, replace `/\\*.*?\\*/` (with DOTALL) by a space in the style value before matching. Add both inputs above to `test_the_hiding_tricks_the_first_version_missed_are_dropped`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr948-r1-reviewer-sent_back-103752",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 948,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
