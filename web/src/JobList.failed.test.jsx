@@ -40,9 +40,9 @@ const FILTERS = { cities: ["Berlin"], compare: false, seniorities: [], families:
   german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
 
 let host, root;
-function Page() {
+function Page({ sort = null }) {
   const [filters, setFilters] = useState(FILTERS);
-  return <JobList filters={filters} setFilters={setFilters} profile={null} taxonomy={{}} />;
+  return <JobList filters={filters} setFilters={setFilters} profile={null} taxonomy={{}} sortPick={sort} />;
 }
 const flush = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
 const heading = () => host.querySelector("#jobs-title").textContent;
@@ -75,5 +75,23 @@ describe("a failed job list load", () => {
     await flush();
     expect(alert()).toBeNull();
     expect(heading()).toMatch(/^3 /);
+  });
+});
+
+// HIR-1162: under Oldest or Company the foot counts the rows; a failed load left it
+// reading "Showing 0 of 0" under the error.
+describe.each(["oldest", "company"])("a failed load sorted by %s", (sort) => {
+  const foot = () => host.querySelector(".jobs-foot").textContent;
+
+  it("shows no count in the foot, and the real one after a retry", async () => {
+    await act(async () => root.render(<Page sort={sort} />));
+    await flush();
+    expect(alert()).toMatch(/Couldn.t load the jobs/);
+    expect(foot()).not.toMatch(/Showing/);
+    down = false;
+    const retry = [...host.querySelectorAll("button")].find((b) => b.textContent === "Try again");
+    await act(async () => retry.click());
+    await flush();
+    expect(foot()).toContain("Showing 3 of 3");
   });
 });

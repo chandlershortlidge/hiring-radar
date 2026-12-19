@@ -225,11 +225,15 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // once: a request still on its way belongs to the old search and is dropped.
   const fetchingMore = useRef(false);
   const [moreBusy, setMoreBusy] = useState(false);
+  // The last "Load more" failed after its retries (HIR-1162): the foot says so, with "Try
+  // again". Before, the button simply came back and nothing said the page never arrived.
+  const [moreFailed, setMoreFailed] = useState(false);
   useEffect(() => {
     let live = true;
     generation.current += 1;
     fetchingMore.current = false;
     setMoreBusy(false);
+    setMoreFailed(false);
     setLoading(true);
     setFailed(false);
     setShown(PAGE);
@@ -388,12 +392,14 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       if (fetchingMore.current) return;
       fetchingMore.current = true;
       setMoreBusy(true);
+      setMoreFailed(false);
       const asked = generation.current;
       // An answer from an older search is dropped whole (HIR-852): not added, and not
       // allowed to free a button the newer search already owns.
       const settle = () => { if (generation.current !== asked) return; fetchingMore.current = false; setMoreBusy(false); };
       fetchMore(asked)
-        .then((r) => { if (r && generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); }, settle);
+        .then((r) => { if (r && generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); },
+          () => { if (generation.current === asked) setMoreFailed(true); settle(); });
     };
 
   // A sort or filter change moves the pane to the first job of the new list (HIR-625): the
@@ -680,12 +686,20 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && !loading && !failed && !ordered.length && !(left > 0) && <div className="empty">{emptyMessage(filters.text, emptyHints(ask, chips.length + (reqChip ? 1 : 0)))}</div>}
           </div>
           <div className="jobs-foot">
+            {!pinned && moreFailed && left > 0 && (
+              <span role="alert">
+                Couldn&apos;t load more jobs.{" "}
+                <button type="button" className="link" onClick={more}>Try again</button>
+              </span>
+            )}
             {/* Busy is aria-disabled, not disabled (HIR-1070): a button that disables itself
                 drops keyboard focus to the page, and the next Enter then opens the job at the
                 j/k cursor. The one-request-at-a-time guard inside more() stops the double click. */}
             {!pinned && left > 0 && <button type="button" className="btn" onClick={more} aria-disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
+            {/* No count for a list that is loading or failed to load (HIR-1162): the empty page
+                left behind read "Showing 0 of 0" under "Couldn't load the jobs". */}
             {pinned ? <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
-              : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${shownTotal}`}</span> : null}
+              : !sectioned && !byMatch && !loading && !failed ? <span>{`Showing ${rows.length} of ${shownTotal}`}</span> : null}
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>
         </div>

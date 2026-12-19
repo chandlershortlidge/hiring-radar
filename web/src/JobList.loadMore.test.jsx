@@ -21,16 +21,20 @@ let held = [];
 let waiting = [];
 let calls = [];
 let opened = [];
+let failMore = false;   // later pages answer with a server error, every try
 vi.mock("./api.js", async (orig) => {
   const real = await orig();
   return {
     ...real,
+    // No waits between tries: a failing page runs out of them at once.
+    withRetry: (fn) => real.withRetry(fn, [0, 0], () => Promise.resolve()),
     api: {
       ...real.api,
       jobs: (_f, { limit, offset }) => {
         calls.push(offset);
         const answer = { jobs: held.slice(offset, offset + limit), total: held.length };
         if (offset === 0) return Promise.resolve(answer);
+        if (failMore) return Promise.reject(Object.assign(new Error("server error"), { status: 500 }));
         return new Promise((resolve) => { waiting.push(() => resolve(answer)); });
       },
       job: () => new Promise(() => {}),
@@ -54,7 +58,7 @@ const answerAll = async () => { const w = waiting; waiting = []; await act(async
 
 beforeEach(async () => {
   localStorage.clear();
-  waiting = []; calls = []; opened = [];
+  waiting = []; calls = []; opened = []; failMore = false;
   held = Array.from({ length: 100 }, (_, i) => make(i + 1));
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
   await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" onOpen={(id) => opened.push(id)} />));
@@ -147,5 +151,24 @@ describe("a job that arrives above the loaded rows before Load more (HIR-1162)",
     expect(calls.slice(0, 3)).toEqual([0, 20, 40]);
     expect(calls[calls.length - 1]).toBe(41);
     expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 60 of 100");
+  });
+});
+
+describe("a Load more that fails (HIR-1162)", () => {
+  const alert = () => host.querySelector('[role="alert"]')?.textContent ?? null;
+
+  it("says it failed and offers Try again, which loads the page", async () => {
+    failMore = true;
+    await act(async () => loadButton().click());
+    await flush();
+    expect(alert()).toMatch(/Couldn.t load more jobs/);
+    expect(rowIds()).toHaveLength(20);
+    failMore = false;
+    const retry = [...host.querySelectorAll("button")].find((b) => b.textContent === "Try again");
+    await act(async () => retry.click());
+    expect(alert()).toBeNull();
+    await answerAll();
+    expect(rowIds()).toHaveLength(40);
+    expect(alert()).toBeNull();
   });
 });
