@@ -349,9 +349,18 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // the next offset starts after it. Archived since the server answered, a job can still leave
   // the answer short: the list then asks again from where it ended, until the number is
   // reached or the server has no more. Offsets stay the server's raw count.
+  //
+  // A job that arrived above the loaded rows since the first page pushes every later job one
+  // place down (HIR-1162): the next page then starts with a job already listed. It is skipped,
+  // not added twice, and still counted in the server's offset (`page.offset`, which runs ahead
+  // of the rows by every repeat skipped). The total drops by one per repeat too: the new job
+  // sits above the rows, out of "Load more"'s reach until the list is loaded afresh, so the
+  // foot's "Showing X of Y" counts what this list can show.
   const fetchMore = async (asked) => {
     let need = Math.min(PAGE, left);
-    let offset = page.jobs.length;
+    let offset = page.offset ?? page.jobs.length;
+    let repeats = page.repeats || 0;
+    const have = new Set(page.jobs.map((j) => j.id));
     const ahead = new Set(aheadIds);
     const got = [];
     let r;
@@ -364,12 +373,14 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       for (const j of r.jobs) {
         if (need === 0) break;
         take += 1;
+        if (have.has(j.id)) { repeats += 1; continue; }
+        have.add(j.id);
+        got.push(j);
         if (hidden.has(j.id)) ahead.delete(j.id); else need -= 1;
       }
-      got.push(...r.jobs.slice(0, take));
       offset += take;
     } while (need > 0 && r.jobs.length > 0 && offset < r.total);
-    return { ...r, jobs: got };
+    return { ...r, total: Math.max(0, r.total - repeats), offset, repeats, jobs: got };
   };
   const more = byMatch
     ? () => setShown((n) => n + PAGE)

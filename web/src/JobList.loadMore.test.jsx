@@ -15,7 +15,7 @@ const make = (id) => ({
   sources: [], required_skills: ["python"], nice_skills: [], skills: [], skill_counts: {}, places: ["Berlin"],
   status: "open", repost_count: 0, read: true,
 });
-const held = Array.from({ length: 100 }, (_, i) => make(i + 1));
+let held = [];
 
 // The first page answers at once; every later page waits until the test lets it go.
 let waiting = [];
@@ -55,6 +55,7 @@ const answerAll = async () => { const w = waiting; waiting = []; await act(async
 beforeEach(async () => {
   localStorage.clear();
   waiting = []; calls = []; opened = [];
+  held = Array.from({ length: 100 }, (_, i) => make(i + 1));
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
   await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" onOpen={(id) => opened.push(id)} />));
   await flush();
@@ -109,5 +110,42 @@ describe("Load more from the keyboard (HIR-1070)", () => {
     expect(calls).toEqual([0, 20, 40]);
     expect(new Set(rowIds()).size).toBe(60);
     expect(opened).toEqual([]);
+  });
+});
+
+describe("a job that arrives above the loaded rows before Load more (HIR-1162)", () => {
+  // a page short by a repeat asks again from where it ended: answer until nothing waits
+  const answerEvery = async () => { while (waiting.length) await answerAll(); };
+  it("lists each job once, and the foot counts the rows", async () => {
+    held = held.slice(0, 25);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" />));
+    await flush();
+    expect(rowIds()).toHaveLength(20);
+    held = [make(500), ...held];   // every job moves one place down
+    await act(async () => loadButton().click());
+    await answerEvery();
+    const ids = rowIds();
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(25);
+    expect(ids).toContain("25");
+    expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 25 of 25");
+    expect(loadButton()).toBeUndefined();
+  });
+
+  it("asks for the next page after the last job it read, not one place early", async () => {
+    held = [make(500), ...held];
+    await act(async () => loadButton().click());
+    await answerEvery();
+    expect(rowIds()).toHaveLength(40);
+    await act(async () => loadButton().click());
+    await answerEvery();
+    const ids = rowIds();
+    expect(ids).toHaveLength(60);
+    expect(new Set(ids).size).toBe(60);
+    expect(calls.slice(0, 3)).toEqual([0, 20, 40]);
+    expect(calls[calls.length - 1]).toBe(41);
+    expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 60 of 100");
   });
 });
