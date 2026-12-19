@@ -1211,10 +1211,12 @@ def test_a_stopped_pr_behind_main_is_left_alone(monkeypatch):
 REQ = ("Python tests", "Rules gate")
 
 
-def line(monkeypatch, prs, behind=(), running=(), failed=(), refused=()):
+def line(monkeypatch, prs, behind=(), running=(), failed=(), refused=(), cancelled=(), moved=()):
     """Fake GitHub for the line: `prs` reviewed and open, those in `behind` behind main,
-    `running` with a required check still going, `failed` with one failed, and GitHub
-    refusing the update of those in `refused`. Returns the list of PRs updated."""
+    `running` with a required check still going, `failed` with one failed, `cancelled`
+    with one cancelled, and GitHub refusing the update of those in `refused` (a conflict)
+    and of those in `moved` (the head moved since the line read it). Returns the list of
+    PRs whose update was attempted."""
     monkeypatch.setattr(mr, "required_checks", lambda: REQ)
     full = [
         {"number": n, "head": {"sha": f"sha{n}"}, "base": {"ref": "main"}, "labels": []}
@@ -1232,6 +1234,11 @@ def line(monkeypatch, prs, behind=(), running=(), failed=(), refused=()):
                 "Python tests": ("completed", "failure"),
                 "Rules gate": ("completed", "success"),
             }
+        if n in cancelled:
+            return {
+                "Python tests": ("completed", "success"),
+                "Rules gate": ("completed", "cancelled"),
+            }
         return {name: ("completed", "success") for name in req}
 
     monkeypatch.setattr(mr, "_required_latest", latest)
@@ -1240,6 +1247,8 @@ def line(monkeypatch, prs, behind=(), running=(), failed=(), refused=()):
     def update(repo, n, head):
         assert head == f"sha{n}"  # only the head the line looked at
         updated.append(n)
+        if n in moved:
+            return mr.HEAD_MOVED
         return n not in refused
 
     monkeypatch.setattr(mr, "_update_branch", update)
@@ -1286,6 +1295,51 @@ def test_a_refused_update_passes_the_turn_to_the_next(monkeypatch):
     updated = line(monkeypatch, prs=[8, 9, 10], behind=(8, 9, 10), refused=(8,))
     assert mr._advance_line("o/r") == 9
     assert updated == [8, 9]
+
+
+# Two merger runs overlapping (HIR-1100): on 17 Dec the second one found the first had
+# just updated a PR, read GitHub's refusal or the cancelled checks as that PR failing, and
+# updated the next one too, restarting two PRs' checks seven times in an evening.
+
+
+def test_an_update_refused_because_the_pr_moved_makes_the_line_wait(monkeypatch):
+    updated = line(monkeypatch, prs=[8, 9, 10], behind=(8, 9, 10), moved=(8,))
+    assert mr._advance_line("o/r") is None
+    assert updated == [8]
+
+
+def test_a_cancelled_check_is_not_a_failure(monkeypatch):
+    # Cancelled because a newer push superseded it: the update finds the PR moved, and waits.
+    updated = line(monkeypatch, prs=[8, 9], behind=(8, 9), cancelled=(8,), moved=(8,))
+    assert mr._advance_line("o/r") is None
+    assert updated == [8]
+    # Cancelled for some other reason, head unchanged: still its turn, the checks re-run.
+    updated = line(monkeypatch, prs=[8, 9], behind=(8, 9), cancelled=(8,))
+    assert mr._advance_line("o/r") == 8
+    assert updated == [8]
+
+
+def test_update_branch_tells_a_moved_head_from_a_conflict(monkeypatch):
+    def fake(stderr):
+        def run(*a, **k):
+            return subprocess.CompletedProcess(a, 1, "", stderr)
+
+        return run
+
+    monkeypatch.setattr(
+        mr.subprocess,
+        "run",
+        fake("gh: expected head sha didn't match current head ref. (HTTP 422)"),
+    )
+    assert mr._update_branch("o/r", 8, "sha8") == mr.HEAD_MOVED
+    monkeypatch.setattr(
+        mr.subprocess, "run", fake("gh: merge conflict between base and head (HTTP 422)")
+    )
+    assert mr._update_branch("o/r", 8, "sha8") is False
+    monkeypatch.setattr(
+        mr.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "{}", "")
+    )
+    assert mr._update_branch("o/r", 8, "sha8") is True
 
 
 def test_in_fixes_only_mode_a_pr_without_the_fix_label_is_not_in_the_line(monkeypatch):

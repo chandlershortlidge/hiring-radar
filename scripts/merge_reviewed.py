@@ -222,6 +222,9 @@ TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"  # Hiring-radar
 LINEAR_URL = "https://api.linear.app/graphql"
 # How a finished check that is not in the way concludes.
 GREEN = ("success", "neutral", "skipped")
+# What _update_branch returns when GitHub refused the update because the PR's branch no
+# longer ends at the commit the merger read (HIR-1100): someone else moved it meanwhile.
+HEAD_MOVED = "head moved"
 # The checks GitHub requires before a merge, from the one file that says what main's
 # protections are (HIR-483). Only these decide (HIR-624): a check that is not required —
 # the before/after screenshots — failing or cancelled leaves GitHub saying 'unstable', and
@@ -1009,8 +1012,10 @@ def _advance_line(
     the merge it is waiting for would leave anything updated now behind again. Otherwise
     the oldest PR that is behind is updated; one whose required checks failed is skipped
     (re-running them cannot help: its worker fixes it), as is one fixes-only mode would
-    not merge anyway (HIR-341). If GitHub refuses an update (a conflict), the next is
-    tried. Returns the number updated, or None.
+    not merge anyway (HIR-341); a check that was cancelled is not a failure. If GitHub
+    refuses an update because of a conflict, the next is tried; if it refuses because the
+    PR moved since it was read (another merger run got there first, HIR-1100), the line
+    waits for that PR and nothing else is updated. Returns the number updated, or None.
 
     With `strict` off (main no longer requires an up-to-date branch, HIR-1035) a PR behind
     main is in the line only when it shares a file with what main changed since it
@@ -1066,10 +1071,20 @@ def _advance_line(
     for i, pr in enumerate(behind):
         m, head = pr["number"], pr["head"]["sha"]
         latest = _required_latest(repo, head, req)
-        if any(st == "completed" and c not in GREEN for st, c in latest.values()):
+        # `cancelled` is not a failure (HIR-1100): a newer push on the same PR cancels the
+        # runs it supersedes, so it usually means someone just moved this PR. The update
+        # below, tied to the head read here, finds that out.
+        if any(st == "completed" and c not in GREEN + ("cancelled",) for st, c in latest.values()):
             print(f"PR #{m} is behind but a required check failed on it; it leaves the line.")
             continue
-        if _update_branch(repo, m, head):
+        result = _update_branch(repo, m, head)
+        if result == HEAD_MOVED:
+            # Another merger run (or a push) moved this PR after we listed it (HIR-1100): it
+            # is most likely being brought up to date right now, so it is in flight and the
+            # line waits for it. Updating the next PR as well would restart two PRs' checks.
+            print(f"PR #{m} changed while the line looked at it; the line waits for it.")
+            return None
+        if result:
             print(f"PR #{m} is next in line; {len(behind) - 1 - i} more behind it.")
             return m
     return None
@@ -1079,7 +1094,9 @@ def _update_branch(repo, n, head):
     """Merge main into PR #n's branch, with UPDATE_TOKEN (a person's token) when it is set:
     a commit pushed with the workflow's own token starts no checks, so the PR would sit
     behind with nothing running (the lesson of the undo drill, HIR-597). True when GitHub
-    accepted the update."""
+    accepted the update; HEAD_MOVED when it refused because the branch no longer ends at
+    `head` (someone moved it since it was read, HIR-1100); False for any other refusal,
+    a conflict with main among them."""
     args = ["api", "-X", "PUT", f"repos/{repo}/pulls/{n}/update-branch"]
     if head:
         args += ["-f", f"expected_head_sha={head}"]
@@ -1093,7 +1110,11 @@ def _update_branch(repo, n, head):
             "looks again when they finish."
         )
         return True
-    print(f"PR #{n} is behind main and the branch update failed: {out.stderr.strip()[:200]}")
+    err = out.stderr.strip()
+    if head and "expected head sha" in err.lower():
+        print(f"PR #{n} moved since the merger read it; branch not updated: {err[:200]}")
+        return HEAD_MOVED
+    print(f"PR #{n} is behind main and the branch update failed: {err[:200]}")
     return False
 
 
