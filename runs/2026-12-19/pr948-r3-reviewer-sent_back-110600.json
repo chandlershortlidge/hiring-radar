@@ -1,0 +1,86 @@
+{
+  "base_commit": "142eafb83def509c4c3d11a5a7cd708424cd9f4d",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 431,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:06:00Z",
+  "files": [
+    "app/check.py",
+    "app/html_text.py",
+    "app/sources/lever.py",
+    "scripts/hidden_text_sample.py",
+    "tests/test_check.py",
+    "tests/test_html_text_hidden.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: `<p>Intro</p><b hidden>x<p>y</b>Visible requirements</p><p>End</p>`. The same happens with `<strong style=\"display:none\">x<p>y</strong>Python and SQL</p>\u2026` and `<a style=\"display:none\" href=\"#\">x<div>y</a>Apply now</div>\u2026`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: on this branch `html_to_text_counted` returns `('Intro', Dropped(elements=1, chars=24))`. \"Visible requirements\" and every later paragraph (\"End\") are dropped as hidden.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: main returns `'Intro\\nVisible requirements\\n\\nEnd'`, and a browser shows the same. For the formatting elements (a, b, big, code, em, font, i, nobr, s, small, strike, strong, tt, u), a closing tag with a block element open inside them goes through the HTML parser's \"adoption agency\" step. That step closes the formatting element. The hidden clone wraps only the text before the `</b>` (\"y\"), so the text after `</b>` and the rest of the page stay visible.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `app/html_text.py` `_Extractor._match`. A closing tag for any element outside `_SPECIAL` returns None as soon as a structural element sits above it, so `</b>` is ignored. The hidden `<b>` then never closes, and everything to the end of the markup counts as hidden. That is correct for `</span>`, the case in the PR body (`<span hidden>x<p>y</span>Z` keeps Z hidden in a browser too). It is wrong for formatting elements. This runs in `clean_posting_text`, so it affects every posting when it is stored and when it is shown.",
+      "file": "app/html_text.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: a scratch script calling `app.html_text.html_to_text_counted` on the three inputs above, on this branch and on a main worktree. Main: `'Intro\\nVisible requirements\\n\\nEnd'`, `'Intro\\nPython and SQL\\n\\nEnd'`, `'Intro\\nApply now\\n\\nEnd'`. Branch: `'Intro'` for all three. `<span hidden>x<p>y</span>Z</p><p>End</p>` gives `'Intro'` on the branch, which matches a browser.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: in `_match`, let a closing tag for a formatting element (a, b, big, code, em, font, i, nobr, s, small, strike, strong, tt, u) close the nearest open element of that name even when a structural element is open above it, as main did. Keep the \"ignore\" rule only for other inline tags such as span. Add a test: `<p>Intro</p><b hidden>x<p>y</b>Visible</p><p>End</p>` must keep \"Visible\" and \"End\". Keep the existing span test, which must still hide Z.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr948-r3-reviewer-sent_back-110600",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 948,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
