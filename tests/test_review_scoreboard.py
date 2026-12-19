@@ -188,3 +188,28 @@ def test_ticket_facts_are_read_from_linear_in_batches_of_a_hundred():
     out = sb.linear_info("key", [f"HIR-{n}" for n in range(1, 151)], post=post)
     assert [len(b) for b in sent] == [100, 50]
     assert out["HIR-150"] == {"created": "2026-12-01T00:00:00Z", "labels": ["Bug"]}
+
+
+# --- one age rule (HIR-1204) --------------------------------------------------------------
+
+
+def test_a_monday_run_over_the_default_weeks_has_a_final_sixty_day_week():
+    for today in (date(2026, 12, 21), date(2026, 12, 28), date(2027, 3, 1)):
+        assert today.weekday() == 0
+        oldest = today - sb.timedelta(weeks=sb.WEEKS - 1)
+        assert sb.judged(oldest, today, 60)
+        changes = [change(1, f"{oldest.isoformat()}T10:00:00+00:00")]
+        row = sb.cohort_table(changes, [], {}, today).splitlines()[2]
+        assert "provisional" not in row
+    assert not sb.judged(date(2026, 10, 26), date(2026, 12, 21), 60)  # 10 weeks: 57 days
+
+
+def test_every_table_counts_a_weeks_age_from_its_last_day():
+    # Week of Mon 26 Oct 2026 ends Sun 1 Nov; on 28 Dec that is 57 days, under 60,
+    # although the Monday is 63 days old.
+    today = date(2026, 12, 28)
+    changes = [change(1, "2026-10-26T10:00:00+00:00")]
+    cohort = sb.cohort_table(changes, [], {}, today).splitlines()[2]
+    assert "provisional" in cohort.split("|")[4]
+    split = sb.split_table(changes, [], lambda c: "v1", "Version", today)
+    assert "v1 (provisional)" in split

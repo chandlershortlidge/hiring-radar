@@ -62,6 +62,9 @@ MEMORY_PATH = "bug-memory"
 NOT_READ = "not read by the reviewer"
 RUNS_REF = "refs/remotes/origin/review-runs"
 WINDOWS = (30, 60)
+# The fewest weeks for which a Monday run still has one week judged at the longest window:
+# the oldest week's Sunday is 7 * (weeks - 1) - 6 days old on a Monday (HIR-1204).
+WEEKS = (WINDOWS[-1] + 6 + 6) // 7 + 1
 KNOWN_SHARE = 0.8  # kinds are shown once this share of the changes' tickets was read
 ACCEPTED = ("accepted", "fixed")
 MERGE_BRANCH = re.compile(r"^Merge pull request #\d+ from (\S+)")
@@ -187,6 +190,12 @@ def monday(iso):
     return d - timedelta(days=d.weekday())
 
 
+def judged(week, today, window=WINDOWS[-1]):
+    """True once `window` days have passed since the last day (Sunday) of the week starting
+    on Monday `week`. The one age rule every table uses (HIR-1204)."""
+    return (today - (week + timedelta(days=6))).days >= window
+
+
 def per(n, d, scale):
     return f"{scale * n / d:.1f}" if d else "–"
 
@@ -222,8 +231,7 @@ def cohort_table(changes, bugs, linear, today):
             txt = f"{n} ({per(n, len(cs), 100)} per 100)"
             if missing:
                 txt = f"cannot tell: {missing} bug(s) with no found date"
-            age = (today - (wk + timedelta(days=6))).days
-            cells.append(txt if age >= w else f"provisional: {txt}")
+            cells.append(txt if judged(wk, today, w) else f"provisional: {txt}")
         undated += missing
         so_far = f"{len(mine)} ({per(len(mine), len(cs), 100)} per 100)"
         lines.append(f"| {wk:%d %b %Y} | {len(cs)} | {cells[0]} | {cells[1]} | {so_far} |")
@@ -250,7 +258,7 @@ def split_table(changes, bugs, key, header, today):
         prs = {c["pr"] for c in cs}
         n = sum(1 for b in bugs if b["pr"] in prs)
         loc = sum(sum(c["lines"].values()) for c in cs)
-        young = any((today - monday(c["merged"])).days < WINDOWS[-1] for c in cs)
+        young = not all(judged(monday(c["merged"]), today) for c in cs)
         mark = " (provisional)" if young else ""
         lines.append(
             f"| {k}{mark} | {len(cs)} | {loc} | {n} | {per(n, len(cs), 100)} | {per(n, loc, 1000)} |"
@@ -498,7 +506,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", default="chandlershortlidge/hiring-radar")
     ap.add_argument("--ref", default="origin/main")
-    ap.add_argument("--weeks", type=int, default=10, help="how many weeks of merges to count")
+    ap.add_argument("--weeks", type=int, default=WEEKS, help="how many weeks of merges to count")
     ap.add_argument("--linear-json", help="ticket facts from a file instead of Linear")
     ap.add_argument("--today", help="YYYY-MM-DD; default: today (UTC)")
     mode = ap.add_mutually_exclusive_group(required=True)
