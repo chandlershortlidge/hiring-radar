@@ -216,3 +216,14 @@ def test_report_runs_end_to_end(tmp_path, monkeypatch, capsys):
     # it opened the database read-only
     with sqlite3.connect(p) as again:
         assert again.execute("SELECT count(*) FROM mcp_call").fetchone()[0] == 1
+
+
+def test_a_day_with_only_eval_traces_comes_from_the_servers_log_plus_the_evals():
+    """Review of PR #972: eval traces outlive the live ones, so a day LangSmith returns
+    only evals for must not read as a LangSmith day with no calls or collections."""
+    ls = {"2026-12-03": Counter({S.OTHER_PROJECTS: 40})}
+    calls = {"2026-12-03": Counter({S.VISITORS: 50})}
+    runs = {"2026-12-03": Counter({S.POLL: 1})}
+    table, source = S.split(ls, calls, runs)
+    assert table["2026-12-03"] == Counter({S.VISITORS: 50, S.POLL: 1, S.OTHER_PROJECTS: 40})
+    assert source["2026-12-03"] != "LangSmith"

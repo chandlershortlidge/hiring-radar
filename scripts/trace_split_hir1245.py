@@ -113,7 +113,7 @@ def langsmith_counts(client) -> tuple[dict[str, Counter], Counter, list[str]]:
                 is_root=True,
                 start_time=START,
                 filter=end_filter,
-                select=["name", "start_time"],
+                select=["id", "name", "run_type", "start_time"],
             ):
                 if not (START <= _aware(r.start_time) < END):
                     continue
@@ -209,21 +209,26 @@ def split(
     calls: dict[str, Counter],
     runs: dict[str, Counter],
 ) -> tuple[dict[str, Counter], dict[str, str]]:
-    """({day: Counter(row)}, {day: source}). A day LangSmith returned anything for is taken
-    from LangSmith, its MCP traces divided among callers in that day's usage-log proportions
-    (largest remainder, so the parts add up); any other day from the stand-ins."""
+    """({day: Counter(row)}, {day: source}). A day the live project returned traces for is
+    taken from LangSmith, its MCP traces divided among callers in that day's usage-log
+    proportions (largest remainder, so the parts add up); any other day from the stand-ins.
+    Other projects' traces (evals) are added from LangSmith either way: they alone do not
+    make a day a LangSmith day, since eval traces can outlive the live ones (HIR-1245
+    review)."""
+    live_kinds = (langsmith_live.MCP, POLL, REREAD, OTHER_LIVE)
     out: dict[str, Counter] = {}
     source: dict[str, str] = {}
     for day in DAYS:
-        ls = ls_days.get(day)
-        if ls:
+        ls = ls_days.get(day, Counter())
+        if any(ls.get(k) for k in live_kinds):
             row = Counter({k: v for k, v in ls.items() if k != langsmith_live.MCP})
             row.update(_divide(ls.get(langsmith_live.MCP, 0), calls.get(day, Counter())))
             out[day], source[day] = row, "LangSmith"
         else:
             row = Counter(calls.get(day, Counter()))
             row.update(runs.get(day, Counter()))
-            out[day], source[day] = row, "server's own log"
+            row[OTHER_PROJECTS] += ls.get(OTHER_PROJECTS, 0)
+            out[day], source[day] = +row, "server's own log"
     return out, source
 
 
