@@ -1163,20 +1163,62 @@ def link_town_elsewhere(url: str | None) -> bool:
     return bool(_ARBEITNOW_OTHER_TOWN.match(url or ""))
 
 
+# beBee's German site puts the town of its search in the link ("…-wirtgen-gmbh-berlin--talent-…"
+# for two Wirtgen jobs in Windhagen, near Bonn, jobs 4622 and 4624, HIR-1227).
+_BEBEE_DE = re.compile(r"^https?://(?:www\.)?bebee\.com/de/", re.I)
+
+# A German address in a posting: "53578 Windhagen".
+_GERMAN_ADDRESS = re.compile(r"(?<![\w.,-])(?:D-)?(\d{5})\s+([A-ZÄÖÜ][\wäöüß-]+)")
+
+# The first two digits of the postcodes in and around each German city. An address there is
+# the city or a suburb ("82166 Gräfelfing" is Munich), never a place elsewhere.
+_POSTCODES_NEAR = {
+    "Berlin": ("10", "12", "13", "14", "15", "16"),
+    "Hamburg": ("20", "21", "22", "25"),
+    "Frankfurt": ("55", "60", "61", "63", "64", "65"),
+    "Munich": ("80", "81", "82", "83", "84", "85"),
+}
+
+
+def site_elsewhere(cities: list[str], text: str | None, url: str | None) -> bool:
+    """Is the posting on a board that files jobs under a search's town, and does it place the
+    employer in another German town (HIR-1227)? It must both name the town as its site ("Am
+    Unternehmensstandort Windhagen") and give an address there ("53578 Windhagen"): an address
+    alone can be a recruiter's or a head office's. An address in or around one of `cities`
+    keeps them."""
+    if not (_BEBEE_DE.match(url or "") or search_town_link(url) or _LEARN4GOOD.match(url or "")):
+        return False
+    if not cities or not all(c in _POSTCODES_NEAR for c in cities):
+        return False
+    if any(_PATTERNS[c].search(link_title(url)) for c in cities):
+        return False  # the listing's own title, in its link, names the city (HIR-686)
+    addresses = _GERMAN_ADDRESS.findall(text or "")
+    if any(code.startswith(_POSTCODES_NEAR[c]) for code, _ in addresses for c in cities):
+        return False
+    return any(
+        not _cities_in(town)
+        and re.search(rf"(?i:standort)(?:\s+in)?\s+{re.escape(town)}(?!\w)", text or "")
+        for _, town in addresses
+    )
+
+
 def based_elsewhere(
     cities: list[str], title: str | None, text: str | None, url: str | None = None
 ) -> bool:
     """Does the posting place the role in a town we do not track, and never name any of
     `cities` in its title or text? By an office sentence naming a town in another state or
     country than all of `cities` (HIR-820, HIR-890), by a list of the US towns the role is
-    available in (`_available_elsewhere`, HIR-1131), by "hybrid work from Leipzig", or by the town at the end of its Arbeitnow link (HIR-939). Any other board's
-    link is not read: the role's own sentence outranks it."""
+    available in (`_available_elsewhere`, HIR-1131), by "hybrid work from Leipzig", by the town at the end of its Arbeitnow link (HIR-939), or by
+    the employer's site and address on a board that files jobs under a search's town
+    (`site_elsewhere`, HIR-1227). Any other board's link is not read: the role's own sentence
+    outranks it."""
     m = _ROLE_OFFICE.search(text or "")
     elsewhere = (
         (m and not _cities_in(m.group(1)) and not _near_any(m.group(1), cities))
         or _available_elsewhere(cities, text)
         or _HYBRID_OTHER_TOWN.search(text or "")
         or link_town_elsewhere(url)
+        or site_elsewhere(cities, text, url)
     )
     return bool(
         elsewhere and cities and not any(posting_names_city(c, title, text) for c in cities)

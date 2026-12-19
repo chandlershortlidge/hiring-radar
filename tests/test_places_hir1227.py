@@ -1,0 +1,193 @@
+"""HIR-1227: two Wirtgen jobs in Windhagen, near Bonn, listed under Berlin, the search town in
+their beBee links; and the repair of the stored ones. The wording is the postings' own."""
+
+import importlib.util
+
+import pytest
+
+from app import db, geo
+from app.ingest import _add_places
+from app.sources import Posting
+
+SITE = "Am Unternehmensstandort\n\nWindhagen arbeiten rund 2.100 Beschäftigte.\n\n"
+ADDRESS = (
+    "WIRTGEN GmbH\nPersonalabteilung · Carolin Gruber\n"
+    "Reinhard-Wirtgen-Straße 2 · 53578 Windhagen\n\n"
+)
+TEXT = "Instandsetzung von Fahrbahnen ist Wirtgen Marktführer.\n" + SITE + ADDRESS
+BEBEE = "https://bebee.com/de/jobs/"
+VISION = (
+    "Computer Vision / ML Engineer (m/w/d) gesucht",
+    TEXT + "Kennwort: Computer Vision / ML Engineer",
+    BEBEE + "computer-vision-ml-engineer-gesucht-wirtgen-gmbh-berlin--talent-650992030802056209",
+)
+FLEET = (
+    "Data Scientist / ML Engineer (m/w/d) - Flotten- & Maschinendaten",
+    TEXT + "Kennwort: Data Scientist / ML Engineer - Flotten- & Maschinendaten",
+    BEBEE + "data-scientist-ml-engineer-flotten-maschinendaten-wirtgen-gmbh-berlin"
+    "--talent-650992066313065489",
+)
+JOBS = [(4622, VISION), (4624, FLEET)]
+
+
+@pytest.mark.parametrize("posting", [VISION, FLEET])
+@pytest.mark.parametrize("location", ["Berlin", "Berlin, Deutschland"])
+def test_a_job_in_windhagen_is_not_listed_under_its_links_search_town(location, posting):
+    assert geo.places_of(location, *posting) == []
+
+
+# The five the ticket keeps: their texts name no other town.
+@pytest.mark.parametrize(
+    "places, title, text, url",
+    [
+        (  # 4340
+            ["Berlin"],
+            "AI Platform Engineer (w/m/d)",
+            "Wenn du dich für Capgemini entscheidest, wählst du ein Unternehmen, in dem du die "
+            "Möglichkeit hast, deinen Karriereweg selbst zu gestalten.",
+            "https://de.jooble.org/jdp/-2833256001321269394/AI-Platform-Engineer-(w%2Fm%2Fd)-+-"
+            "Ingenieur%2C-System-Engineering-%2F-Admin-Berlin",
+        ),
+        (  # 3895
+            ["Berlin"],
+            "Senior Perception & Targeting Engineer — Computer Vision / Edge AI",
+            "Promethion Industries is a European defence technology company building autonomous "
+            "supremacy systems for aerial and multi-domain operations.",
+            "https://de.jooble.org/jdp/2353539516003363718/Senior-Perception-%26-Targeting-"
+            "Engineer-%E2%80%94-Computer-Vision-%2F-Edge-AI-Berlin",
+        ),
+        (  # 3907
+            ["Frankfurt"],
+            "Senior Forward Deployed Engineer - QuantumBlack, AI by McKinsey (m/f/d) - Ingenieur",
+            "As a Senior Forward Deployed Engineer, you'll deploy and scale EcliptOS.",
+            "https://de.jooble.org/jdp/-858186491332530815/Senior-Forward-Deployed-Engineer-+-"
+            "QuantumBlack%2C-AI-by-McKinsey-(m%2Ff%2Fd)-+-Ingenieur-Frankfurt-am-Main",
+        ),
+        (  # 3902
+            ["Berlin", "Munich"],
+            "AI Engineer – AWS & Generative AI (m/w/d)",
+            "BERLIN, MÜNCHEN\n\nAufgaben\n\nIn dieser Position entwickelst und betreibst du "
+            "innovative Generative-AI- und Agentic-AI-Lösungen auf AWS.",
+            "https://www.experteer.de/career/view-jobs/"
+            "ai-engineer-aws-and-generative-ai-m-w-d-berlin-deutschland-61162779",
+        ),
+        (  # 2631
+            ["Hamburg"],
+            "System Engineer – Data Science",
+            "Je nach Einsatzgebiet und Spezialisierung arbeiten Sie an ausgewählten Themen aus "
+            "den folgenden Aufgabenfeldern.",
+            "https://talents.studysmarter.de/companies/sva-system-vertrieb-alexander-gmbh/"
+            "hamburg/system-engineer-data-science-m-w-d-51170185/",
+        ),
+    ],
+)
+def test_the_jobs_the_ticket_keeps_stay_in_their_cities(places, title, text, url):
+    assert geo.places_of("; ".join(places), title, text, url) == places
+
+
+@pytest.mark.parametrize(
+    "location, text, url",
+    [
+        ("Berlin", SITE, VISION[2]),  # no address
+        ("Berlin", ADDRESS, VISION[2]),  # an address alone may be a head office's
+        ("Berlin", TEXT + "Oder in unserem Büro in Berlin.", VISION[2]),  # names the city
+        ("Berlin", TEXT + "Torstraße 1, 10119 Mitte", VISION[2]),  # a second address, in Berlin
+        ("Berlin", TEXT, "https://www.wirtgen-group.com/jobs/4622"),  # not a repost site
+        ("Munich", "Am Standort Gräfelfing. Am Haag 14, 82166 Gräfelfing", VISION[2]),  # suburb
+        ("Berlin", "Am Standort Potsdam. Allee 1, 14467 Potsdam", VISION[2]),
+        ("Amsterdam", TEXT, VISION[2]),  # only German cities are judged by a German address
+        # The listing's own title, in its link, names the city.
+        ("Berlin", TEXT, "https://de.jooble.org/jdp/-28332560/ML-Engineer-Berlin"),
+    ],
+)
+def test_without_a_firm_place_elsewhere_the_city_stays(location, text, url):
+    assert geo.places_of(location, VISION[0], text, url) == [location]
+
+
+def test_the_other_boards_that_file_under_a_search_town_are_read_the_same_way():
+    url = "https://www.xing.com/jobs/berlin-ml-engineer-1"
+    assert geo.places_of("Berlin", VISION[0], TEXT, url) == []
+
+
+def _load_script():
+    spec = importlib.util.spec_from_file_location("fix1227", "scripts/fix_places_hir1227.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _places(conn, job_id, table="job_place"):
+    return {r[0] for r in conn.execute(f"SELECT place FROM {table} WHERE job_id=?", (job_id,))}
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(str(tmp_path / "r.db"))
+    db.migrate(c)
+    # 9000 reads like 4622 but is not named
+    for job_id, (title, text, url) in [*JOBS, (9000, VISION)]:
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " first_seen, last_seen)"
+            " VALUES (?,'Wirtgen GmbH',?,'x','Berlin','Berlin',?,'2026-12-19','2026-12-19')",
+            (job_id, title, text),
+        )
+        c.execute(
+            "INSERT INTO job_source (job_id, source, url, first_seen, last_seen)"
+            " VALUES (?,'url',?,'2026-12-19','2026-12-19')",
+            (job_id, url),
+        )
+        c.execute("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?,'Berlin')", (job_id,))
+    c.commit()
+    return c
+
+
+def test_dry_run_changes_nothing(conn):
+    lines = _load_script().fix(conn, commit=False)
+    assert lines[-1] == "0 places added, 2 places taken off"
+    assert not any("skipped" in line for line in lines)
+    assert all(_places(conn, i) == {"Berlin"} for i, _ in JOBS)
+    assert conn.execute("SELECT count(*) FROM job_place_removed").fetchone()[0] == 0
+
+
+def test_apply_takes_berlin_off_the_two_jobs_and_nothing_else(conn):
+    _load_script().fix(conn, commit=True)
+    for job_id, _ in JOBS:
+        assert _places(conn, job_id) == set()
+        assert _places(conn, job_id, "job_place_removed") == {"Berlin"}
+        assert conn.execute("SELECT city FROM job WHERE id=?", (job_id,)).fetchone()[0] is None
+    assert _places(conn, 9000) == {"Berlin"}
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 3
+    for (reason,) in conn.execute("SELECT reason FROM job_place_removed").fetchall():
+        assert "HIR-1227" in reason
+    assert _load_script().fix(conn, commit=True)[-1] == "0 places added, 0 places taken off"
+
+
+def test_the_next_collection_does_not_undo_the_repair(conn):
+    _load_script().fix(conn, commit=True)
+    for job_id, (title, text, url) in JOBS:
+        posting = Posting(
+            source="url",
+            source_job_id=None,
+            company="Wirtgen GmbH",
+            title=title,
+            url=url,
+            location_raw="Berlin",
+            description_text=text,
+        )
+        _add_places(conn, job_id, posting)
+        assert _places(conn, job_id) == set()
+
+
+def test_a_job_whose_text_changed_is_skipped(conn):
+    conn.execute("UPDATE job SET description_text='Work in Berlin.' WHERE id=4622")
+    conn.commit()
+    lines = _load_script().fix(conn, commit=True)
+    assert any(line.startswith("job 4622: skipped, its stored text") for line in lines)
+    assert _places(conn, 4622) == {"Berlin"}
+
+
+def test_the_repair_workflow_accepts_the_script():
+    from scripts import repair_guard
+
+    assert repair_guard.check("fix_places_hir1227.py") is None
