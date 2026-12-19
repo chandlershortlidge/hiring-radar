@@ -1,0 +1,33 @@
+{
+  "base_commit": "5261847cdff75ee68b23d82052ddf966f2213e92",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 70,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:27:04Z",
+  "files": [
+    "scripts/seed_demo.py",
+    "tests/test_seed_demo.py"
+  ],
+  "findings": [],
+  "id": "pr956-r1-reviewer-pass-112704",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 956,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
