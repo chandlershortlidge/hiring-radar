@@ -1,0 +1,80 @@
+{
+  "base_commit": "c49112ac02a8178e0ce658426dca9d8f465f7082",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 141,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:37:47Z",
+  "files": [
+    ".github/workflows/bug-trace.yml",
+    "bug-memory/README.md",
+    "scripts/bug_trace.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_bug_trace.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: `\"The audit of 18 Dec found two openings listed twice\"`. The PR body gives this as wording that credits the audit. Also `\"The daily audit of 18 December found X\"`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `not recorded`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: `audit`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Why: `\\baudit\\b( of [\\w-]+)? (found|...)` allows only one word after \"of\". `2026-12-18` passes, which is why the test passes. `18 Dec` and `18 December` are two words, so they fail.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: allow a short date of up to a few words between \"audit\" and the verb. Example: `\\baudit\\b( of [\\w-]+( [\\w-]+){0,2})?,? (found|caught|spotted|flagged)\\b`. Add `\"The audit of 18 Dec found two openings listed twice\"` -> `audit` to the parametrised `test_found_by_comes_from_the_ticket`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr935-r1-reviewer-sent_back-083747",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 935,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
