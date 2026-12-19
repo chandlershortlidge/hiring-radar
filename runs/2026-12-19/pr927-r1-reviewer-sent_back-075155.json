@@ -1,0 +1,92 @@
+{
+  "base_commit": "5bbad394382435c74d861922728ffa12e05acb32",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 186,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:51:55Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    ".claude/skills/lead-agent/SKILL.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/review-and-merge.md",
+    "AGENTS.md",
+    "scripts/drop_stale_pass.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** a PR that already has `review-passed`, is behind main, and has stalled in the merge line. Today main still requires up-to-date branches (the live rule reads `strict_required_status_checks_policy: true`). The lead agent's hourly sweep sees it as \"review-passed, not merged, stuck\" and starts a fresh reviewer. The reviewer passes it again.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** the reviewer adds `review-passed`, but the label is already there. GitHub fires no `labeled` event for a label a PR already has, so the merger workflow does not start. The reviewer then reads `behind`, which is \"Anything else\" in `.claude/agents/reviewer.md`, and under the new text it runs no command at all. Nothing starts the merger, so the PR stays stuck. The next sweep starts another reviewer, which does the same.",
+      "file": ".claude/agents/reviewer.md",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the re-review should restart the merger for that PR, so the line moves on. This is the restart the PR body counts on in its Risk section (\"the lead agent's hourly run restarts a stuck reviewed pull request\"). Until now it only worked because the reviewer updated the branch itself.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction (live history, read only):** this happened today on #901. A second reviewer passed it at 2026-12-19T06:33:49Z, 69 commits behind main. The issue events show one `labeled review-passed` (18 Dec, 20:00:39) and none for the second pass. #902 shows the same thing: two pass comments, one `labeled` event. #901 got moving only because that reviewer ran `update-branch`; its comment says so, and the merge commit is at 06:33:30. With this PR's rule text, #901 would still be waiting.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `.claude/agents/reviewer.md`, step 4, the \"Anything else \u2192 no merge command and no branch update\" bullet and the sentence \"adding it starts GitHub's merger\". The sentence is true only the first time. Also `.claude/skills/lead-agent/SKILL.md`, the \"`review-passed`, not merged, stuck\" line.",
+      "file": ".claude/agents/reviewer.md",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** on the `behind` path (anything not `clean` and not `dirty`), have the reviewer start the merger itself, with the same dispatch the \"`clean` but behind\" bullet already uses: `gh api -X POST repos/:owner/:repo/actions/workflows/merge-reviewed.yml/dispatches -f ref=main -f 'inputs[pr]=<n>'`. The merger's `run` then reaches `_advance_line`, and the PR still waits its turn, so nothing jumps the line. Add a rule-file test asserting that the reviewer's behind/anything-else bullet names the `merge-reviewed.yml` dispatch: a PR that already carries `review-passed` and is behind main must still get a merger run after a re-review.",
+      "file": "repo/actions/workflows/merge-reviewed.yml",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr927-r1-reviewer-sent_back-075155",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 927,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
