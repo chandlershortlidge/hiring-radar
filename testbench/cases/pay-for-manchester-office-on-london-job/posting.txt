@@ -1,0 +1,18 @@
+About Oberbaum Analytics
+Oberbaum Analytics measures footfall for high-street retailers from anonymous door counters. Four hundred shops plan their staffing from our numbers.
+
+The role
+You will build the forecasting models and the weekly report that tells a shop manager how many people to expect each hour.
+
+What you'll do
+- Forecast hourly footfall for each shop
+- Quantify the effect of weather and local events
+- Present findings to retail customers each quarter
+
+What we're looking for
+- SQL
+- Python
+
+Salary (Manchester office): £50,000 – £60,000.
+
+Our interview process is three conversations and a paid half-day working session with the team.
