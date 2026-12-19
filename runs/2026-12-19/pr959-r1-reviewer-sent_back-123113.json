@@ -1,0 +1,107 @@
+{
+  "base_commit": "9d94d16a4e4dcc6a6d966492603854c075d32b28",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 798,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T12:31:13Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/SKILL.md",
+    ".claude/skills/work-issue/live-step.md",
+    ".github/workflows/live-step-owed.yml",
+    "scripts/live_step_owed.py",
+    "tests/test_live_step_owed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a ticket whose \"Done when\" list is followed by a bold-label paragraph, which is the same style as the `**Done when:**` and `**Status (\u2026):**` lines the script already handles. For example `**Out of scope:** the repair of stored jobs on the live database is HIR-1100.` The same happens when a `---` rule is followed by context text that names a dry run.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `BULLET` (`^\\s*(?:[-*]|\\d+\\.)`) takes the first `*` of `**Out of scope:**`, and the `-` of `---`, as a list bullet. `SECTION_END` matches neither, so the paragraph becomes a new \"Done when\" item. It hits `LIVE`, the ticket is reopened, and the comment says the item is owed: `*Out of scope:** the repair of stored jobs on the live database is HIR-1100.` A worker is then sent to do a repair the ticket says is out of scope.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the section ends at a bold-label line or a `---` rule, just as it ends at a `#` heading. Only `- `, `* ` (with a space after) or `1. ` counts as a bullet.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `scripts/live_step_owed.py`, `BULLET`, `SECTION_END` and `done_when_items`.",
+      "file": "scripts/live_step_owed.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: I called `owed()` on the branch with three descriptions (script in a scratch folder):",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`**Done when:**\\n- [ ] The parser skips empty titles; a test covers it.\\n\\n**Out of scope:** the repair of stored jobs on the live database is HIR-1100.` returned `['*Out of scope:** the repair of stored jobs on the live database is HIR-1100.']`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`## Done when\\n- [ ] A test covers it.\\n\\n---\\n\\nContext: last week's dry run posted on HIR-468 showed 12 jobs.` returned `[\"-- Context: last week's dry run posted on HIR-468 showed 12 jobs.\"]`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: end the section at a line starting with `**<words>:**` and at `---`. Require a space after a `-` or `*` bullet. Add both inputs above to `NOT_OWED`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr959-r1-reviewer-sent_back-123113",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 959,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
