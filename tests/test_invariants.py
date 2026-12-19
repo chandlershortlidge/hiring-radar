@@ -314,6 +314,20 @@ def test_a_company_repair_that_shortens_a_title_breaks_no_stamp_rule(conn):
     assert invariants.version_stamps_disagree(conn) == []
 
 
+def test_a_job_whose_text_was_replaced_is_not_ungrounded_while_queued(conn):
+    """HIR-1212: new text clears 'up to date for' and queues a re-read; the old quotes stay
+    on show until then and are not a broken row. Once read again, a missing quote counts."""
+    j = new_job(conn)
+    raw(
+        conn,
+        "UPDATE job SET description_text='Rust only.', extracted_version=NULL WHERE id=?",
+        (j,),
+    )
+    assert invariants.ungrounded_quote(conn) == []
+    raw(conn, "UPDATE job SET extracted_version='x1' WHERE id=?", (j,))
+    assert invariants.ungrounded_quote(conn) == [j]
+
+
 def _dead(url):
     raise OSError("gone")
 

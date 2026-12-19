@@ -16,13 +16,14 @@
 // written after every view and once more however the run ends, and an empty `finished`
 // file only when every view was taken (HIR-979). HIR-227 (Add a job blanked the page) reached the live site because nothing
 // before a merge ever opened that drawer.
-// Does NOT: write anything to the live site — only GET /api requests are passed through,
-// everything else is refused, and no drawer is ever submitted. Does not judge the plain
+// Does NOT: write anything to the live site — only GET /api requests and the two reads
+// sent as a POST (READ_POSTS) are passed through, everything else is refused, and no
+// drawer is ever submitted. Does not judge the plain
 // page views or main's build: those are evidence for review. The one assertion is that the
 // drawers open on the branch.
 //
 // How the two builds are served without a server: every request to http://radar.test is
-// intercepted. /api GETs are fetched from SHOT_LIVE with the site login; any other path is
+// intercepted. /api GETs and READ_POSTS are fetched from SHOT_LIVE with the site login; any other path is
 // answered from the build folder (a file if it exists, else index.html, as the real app's
 // catch-all route does).
 //
@@ -40,6 +41,12 @@ const SIDES = { before: process.env.SHOT_BEFORE, after: process.env.SHOT_AFTER }
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
   ".png": "image/png", ".webp": "image/webp", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2" };
 const authHeader = () => ({ authorization: "Basic " + Buffer.from(AUTH).toString("base64") });
+// Reads the app sends as a POST, because the job ids they take are too many for an address:
+// the Saved and Archived views' jobs (HIR-869) and the list's archived-jobs check (HIR-788).
+// Both store nothing on the server (app/api.py). Refusing them left the Archived view's
+// picture empty (HIR-1211). The same list as web/src/api.js and app/busy.py.
+const READ_POSTS = ["/api/jobs/matching", "/api/jobs/by-ids"];
+const isRead = (method, path) => method === "GET" || (method === "POST" && READ_POSTS.includes(path));
 
 // Requests to the live site that have not been answered yet. A drawer fetches its own data
 // after it opens, long after the page's "network idle" moment has passed, so that moment
@@ -60,10 +67,13 @@ async function serve(page, dist) {
     const stand = account?.(url.pathname, req.method());
     if (stand !== undefined) return route.fulfill({ json: stand });
     if (url.pathname.startsWith("/api/")) {
-      if (req.method() !== "GET") return route.abort(); // never write to the live site
+      if (!isRead(req.method(), url.pathname)) return route.abort(); // never write to the live site
       waiting += 1;
       try {
-        const res = await route.fetch({ url: LIVE + url.pathname + url.search, headers: authHeader() });
+        const res = await route.fetch(req.method() === "GET"
+          ? { url: LIVE + url.pathname + url.search, headers: authHeader() }
+          : { url: LIVE + url.pathname + url.search, method: "POST", postData: req.postData(),
+              headers: { ...authHeader(), "content-type": "application/json" } });
         return await route.fulfill({ response: res });
       } catch {
         // The page moved on to the next view before the live site answered: nobody is

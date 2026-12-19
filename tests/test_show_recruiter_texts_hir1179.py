@@ -12,22 +12,31 @@ import pytest
 
 from app import db
 from app.ingest import ingest_one
-from tests.test_dedup_hir817 import SF_CONSTRUCTION
-from tests.test_split_recruiter_titles_hir817 import (
-    BERLIN,
-    FEED,
-    PRICING,
-    SF,
-    SF_REWORDED,
-    _clera,
-    _fold,
-)
+from tests.test_dedup_hir817 import BERLIN_TRADES, SF_CONSTRUCTION, SF_PRICING
+from tests.test_split_recruiter_titles_hir817 import FEED, _clera, _fold
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import repair_guard  # noqa: E402
 
+# Made-up texts shaped like job 432's postings: this tests the report's layout, not the
+# real figures (the repair's test holds Clera's real texts since HIR-1213).
+SF = _clera("3dc0a0f6", "San Francisco", SF_CONSTRUCTION)
+BERLIN = _clera("1aa33133", "Berlin", BERLIN_TRADES)
+PRICING = _clera("be9768a3", "San Francisco", SF_PRICING)
+SF_REWORDED = _clera(
+    "da862873",
+    "San Francisco",
+    """About the company. A seed-stage San Francisco startup builds AI that reads
+construction documents: drawings, specifications and submittals, so general contractors
+catch conflicts before they reach the job site. The role: build the document understanding
+pipeline end to end, from PDF parsing and layout detection to retrieval and LLM review of
+thousands of pages per project. You will work directly with superintendents and project
+managers. What we look for: 4+ years shipping production Python, experience with vision
+language models and evaluation. Pay: $120,000 to $180,000 plus equity. On-site in San
+Francisco five days a week. US work authorization required.""",
+)
 OTHER = _clera("77777777", "Remote", "A different role entirely.", title="Data Scientist")
 
 
