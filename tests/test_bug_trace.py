@@ -315,6 +315,11 @@ def test_a_ticket_that_is_not_a_bug_is_left_alone(repo):
         ("Chandler reported this in chat. Not in scope: the weekly audit.", "Chandler"),
         ("Not in scope: the weekly audit.", "not recorded"),
         ("The daily audit of 2026-12-18 found two openings listed twice", "audit"),
+        ("The audit of 18 Dec found two openings listed twice", "audit"),
+        ("The daily audit of 18 December found X", "audit"),
+        ("Not in scope: the data-quality audit.", "not recorded"),
+        ("Not in scope: the weekly data-quality audit; that stays as is.", "not recorded"),
+        ("Found in the daily data-quality audit of 2026-12-18", "audit"),
     ],
 )
 def test_found_by_comes_from_the_ticket(text, want):

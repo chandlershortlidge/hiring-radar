@@ -424,8 +424,8 @@ FOUND_BY = (
         re.compile(
             r"\b(found|caught|spotted|flagged|seen) (in|by|during) (the |a )?(daily |weekly )?"
             r"(data[- ]quality )?audit\b"
-            r"|\baudit\b( of [\w-]+)? (found|caught|spotted|flagged)\b"
-            r"|\bdata[- ]quality audit\b",
+            # "The audit of 18 Dec found": a date of up to three words between (HIR-1199).
+            r"|\baudit\b( of [\w-]+( [\w-]+){0,2})?,? (found|caught|spotted|flagged)\b",
             re.I,
         ),
     ),
