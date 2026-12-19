@@ -1,0 +1,58 @@
+{
+  "base_commit": "4477c11015da75052b0c27655a1267b80895a331",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 549,
+  "duration_s": 57,
+  "effort": null,
+  "ended_at": "2026-12-19T10:29:44Z",
+  "files": [
+    "scripts/merge_pairs_hir1215.py",
+    "tests/test_merge_pairs_hir1215_script.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Paperwork red: replace the two 'DELETE FROM job_place' test setups with 'UPDATE job_place SET place = 'Berlin'' so no added line deletes from a jobs table",
+      "file": "tests/test_merge_pairs_hir1215_script.py",
+      "line": 289,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Refuse a fold that closes a kept job that was open before ('#<keep> is open and would be closed afterwards'), with a test giving 1542 a dead-link verdict after 1386's last sighting",
+      "file": "scripts/merge_pairs_hir1215.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr946-r1-reviewer-sent_back-102944",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "paperwork_log",
+    "bug_hunt"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 946,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T10:28:47Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
