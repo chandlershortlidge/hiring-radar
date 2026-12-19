@@ -1,0 +1,98 @@
+{
+  "base_commit": "5bbad394382435c74d861922728ffa12e05acb32",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 61,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:01:07Z",
+  "files": [
+    "app/full_text.py",
+    "tests/test_full_text.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** a Remote (EU) job, searched in German as the review fix says. JSearch returns a remote ad with no `job_country` and `job_location` \"Europa\" (also \"Remote, Europa\", \"Europaweit\", \"Europ\u00e4ische Union\", or \"Weltweit\"). `verdicts_on` parses it as \"Europa; Remote\", and `geo.places_of` reads that as Remote (EU), as it does on main.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `_town_outside_europe` treats \"Europa\" as a town abroad. It is not a filler word, `geo.names_eu_region` only knows the English \"europe/european\", it is not in `_EU_COUNTRIES`, and it is no tracked city. So the shortcut is skipped. The fallback then needs `names_eu_region(raw)` or the job's own country code, and finds neither. Verdict: \"another place\". On main the same ad fits. The English twins still fit on this branch: \"Europe\", \"Remote, Europe\", \"Anywhere\", \"Worldwide\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** a region with no town is no town abroad. The body promises that an ad with no town and no country still passes, and lists \"Remote, Europe\" among the ads that fit. The review fix made German \"Anywhere\" (\"Beliebiger Ort\") pass because the German search writes German. The same search writes Europe as \"Europa\" and worldwide as \"Weltweit\", so this is the same defect as the last send-back, one word over.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/full_text.py`, `_town_outside_europe`. Only the English words are known (`geo._FILLER`, `geo._EU_WIDE`) plus the two entries in `_ANYWHERE`.",
+      "file": "app/full_text.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction** (scratch script run on the PR head and on main, `_remote_job(4197, geo.REMOTE_EU, \"de\")` with `_remote_ad(\"self\", job_location=...)` through `ft.verdicts_on`):",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "\"Europa\", \"Remote, Europa\", \"Europaweit\", \"Europ\u00e4ische Union\", \"Weltweit\": main fits; PR gives \"another place\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "\"Europe\", \"Remote, Europe\", \"Anywhere\", \"Worldwide\", \"Beliebiger Ort\": both fit.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** have the town check treat the German region and \"anywhere\" words as no town: at least europa, europaweit, europ\u00e4ische union, weltweit. Better, have it reuse a list geo already keeps: geo's `_OTHER_REGION` already knows europa and weltweit. Add rows for \"Europa\" and \"Weltweit\" (no country, fits True) to `test_a_remote_eu_job_refuses_a_remote_ad_from_a_town_abroad`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr926-r2-reviewer-sent_back-080107",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 926,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
