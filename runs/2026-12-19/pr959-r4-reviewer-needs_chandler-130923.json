@@ -1,0 +1,42 @@
+{
+  "base_commit": "9d94d16a4e4dcc6a6d966492603854c075d32b28",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 890,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:09:23Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/SKILL.md",
+    ".claude/skills/work-issue/live-step.md",
+    ".github/workflows/live-step-owed.yml",
+    "scripts/live_step_owed.py",
+    "tests/test_live_step_owed.py"
+  ],
+  "findings": [],
+  "id": "pr959-r4-reviewer-needs_chandler-130923",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 959,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
