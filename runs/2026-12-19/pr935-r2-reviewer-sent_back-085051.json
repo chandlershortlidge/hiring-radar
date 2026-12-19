@@ -1,0 +1,162 @@
+{
+  "base_commit": "c49112ac02a8178e0ce658426dca9d8f465f7082",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 146,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:50:51Z",
+  "files": [
+    ".github/workflows/bug-trace.yml",
+    "bug-memory/README.md",
+    "scripts/bug_trace.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_bug_trace.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input A: `\"Wrong hours and work mode found by the 17 December audit (HIR-998).\"` The wording is taken from a merged PR body.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `not recorded`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Same result for `\"Found by the 18 Dec data-quality audit.\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Input B: `\"The daily data-quality audit of 2026-12-05 (HIR-646) found about 30 non-AI roles\"`. The wording is taken from `decisions/2026-12-06-hir-649-more-non-ai-titles.md`.",
+      "file": "decisions/2026-12-06-hir-649-more-non-ai-titles.md",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `not recorded`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Same result for `\"The audit (HIR-646) found ...\"`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: `audit` in all four. Each one says the audit found the bug, and that is the case the PR promises to credit.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Why:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "The first branch allows only `daily `/`weekly `/`data-quality ` between \"by the\" and \"audit\". A date there (\"the 17 December audit\") breaks it.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "The second branch allows only plain words after \"audit of\". This repository cites the audit's ticket in brackets (\"(HIR-646)\") between the date and \"found\", and the brackets break it.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Let the first branch take a few words before \"audit\", for example `\\b(found|caught|spotted|flagged|seen) (in|by|during) (the |a )?([\\w-]+ ){0,3}audit\\b`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Let the second branch take brackets in the words after the date, for example `\\baudit\\b( (of|on) [\\w-]+( [\\w()-]+){0,3})?,? (found|caught|spotted|flagged)\\b`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Add both inputs above to the parametrised `test_found_by_comes_from_the_ticket` with `audit`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Keep `\"Not in scope: the data-quality audit.\"` -> `not recorded`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr935-r2-reviewer-sent_back-085051",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 935,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
