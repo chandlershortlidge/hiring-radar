@@ -1,0 +1,42 @@
+{
+  "base_commit": "2f9eb7b3f29d828b64db0279eb8c51d2e6d6dfd0",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 279,
+  "duration_s": 901,
+  "effort": null,
+  "ended_at": "2026-12-19T07:32:52Z",
+  "files": [
+    "decisions/2026-12-18-hir-185-bare-deployment-applies-to-extracted-skills.md",
+    "scripts/compare_thin_listings_hir1005.py",
+    "scripts/search_postings_hir1184.py",
+    "tests/test_compare_thin_listings_hir1005_script.py",
+    "tests/test_search_postings_hir1184_script.py"
+  ],
+  "findings": [],
+  "id": "pr916-r2-reviewer-pass-073252",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "pr_comments"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 916,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-19T07:17:51Z",
+  "tokens": null,
+  "verdict": "pass"
+}
