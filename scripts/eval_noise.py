@@ -33,8 +33,8 @@ Usage:
     uv run python scripts/eval_noise.py <run> --compare-readings 3   # the check's shape (default)
 
 Every repeat of every run given is one reading. The runs must have measured the same
-extractor (same instructions, skill list and model); mixing two would charge a real change
-to noise, so the script refuses.
+extractor (same instructions, skill list and model), under the same output cap, on the same
+test postings; mixing two would charge a real change to noise, so the script refuses.
 
 Does NOT: call the model, write anything, change a stop line, or read held-out runs.
 """
@@ -57,6 +57,11 @@ from app.evaluation import ATTRIBUTE_METRICS, METRICS  # noqa: E402
 Z_SEEN = 1.96
 Z_POWER = 0.8416
 TARGET_DROPS = (0.02, 0.01)
+
+# Scores judged on only some postings, and the reading's count of those postings (HIR-1197).
+# Skill groups are scored only on postings whose key has reviewed groups (22 of 74 in
+# December); sizing them by every posting overstated the labelling needed about 3.4 times.
+SCORED_ON = {"group_f1": "group_n"}
 
 # Plain names for the reader, in the order the table lists them.
 PLAIN = {
@@ -88,6 +93,17 @@ def reading_values(summaries: list[dict]) -> dict[str, list[float]]:
                 if r.get(m) is not None:
                     out[m].append(r[m])
     return out
+
+
+def postings_scored(summaries: list[dict], metric: str, n_postings: int) -> int:
+    """How many postings a score was judged on: all of them, or for a score in SCORED_ON the
+    largest count any reading recorded (a reading that failed on one posting scores one fewer,
+    but the postings that carry the answer are still the larger number)."""
+    key = SCORED_ON.get(metric)
+    if key is None:
+        return n_postings
+    counts = [r[key] for s in summaries for r in s.get("runs") or [] if r.get(key) is not None]
+    return max(counts) if counts else n_postings
 
 
 def posting_variance(hits: list[bool | None]) -> float | None:
@@ -177,7 +193,11 @@ def noise_rows(
                 unstable=unstable(hits[m]),
             )
         else:
-            row.update(sd=row["reading_sd"], n=n_postings, sd_from="readings")
+            row.update(
+                sd=row["reading_sd"],
+                n=postings_scored(summaries, m, n_postings),
+                sd_from="readings",
+            )
         row["smallest_drop"] = smallest_drop(row["sd"], k)
         row["needed"] = {
             t: postings_needed(row["smallest_drop"], row["n"], t) for t in TARGET_DROPS
@@ -278,7 +298,41 @@ def load(args_runs: list[str]) -> tuple[list[Path], list[dict]]:
             f"these runs measured different readers ({', '.join(sorted(map(str, versions)))}); "
             "a real change would be counted as noise"
         )
+    # The extractor fingerprint does not encode the output cap (evals/experiments/README.md),
+    # and a cut-off reading scores nothing: a 4096 and an 8192 run of one reader differ by
+    # far more than noise (HIR-1197). A run that did not record its cap is its own value.
+    caps = {(s.get("meta") or {}).get("max_tokens") for s in summaries}
+    if len(caps) != 1:
+        named = ", ".join(sorted("not recorded" if c is None else str(c) for c in caps))
+        raise SystemExit(
+            f"these runs used different output caps ({named}); "
+            "readings cut off by the smaller cap would be counted as noise"
+        )
+    sets = {posting_set(p.parent, s) for p, s in zip(paths, summaries)}
+    if len(sets) != 1:
+        sizes = ", ".join(sorted({str(len(x)) for x in sets}))
+        raise SystemExit(
+            f"these runs read different sets of test postings (sizes {sizes}); "
+            "their scores are not comparable reading to reading"
+        )
     return [p.parent for p in paths], summaries
+
+
+def posting_set(run_dir: Path, summary: dict) -> frozenset[str]:
+    """The test postings a run read: the golden ids in its predictions, or, when it kept
+    none, as many placeholders as it says it read (so a 20- and a 48-posting run differ)."""
+    pred = run_dir / "predictions.jsonl"
+    ids = set()
+    if pred.is_file():
+        for line in pred.read_text().splitlines():
+            if line.strip():
+                gid = json.loads(line).get("golden_id")
+                if gid:
+                    ids.add(gid)
+    if ids:
+        return frozenset(ids)
+    n = (summary.get("meta") or {}).get("n_goldens") or 0
+    return frozenset(f"#{i}" for i in range(n))
 
 
 def main(argv: list[str] | None = None) -> int:
