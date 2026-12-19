@@ -1750,3 +1750,58 @@ def test_smartrecruiters_job_is_stored_with_the_title_only_and_repair_fixes_a_st
     conn.execute("UPDATE job SET title = ?", (SR_HEADLINE,))
     assert [(l.old, l.new) for l in repair_titles(conn)] == [(SR_HEADLINE, SR_TITLE)]
     assert [r["title"] for r in conn.execute("SELECT title FROM job")] == [SR_TITLE]
+
+
+# HIR-927: a slogan, keyword list or ":" phrase that is the only part naming AI stays ---------
+
+_HIR927 = [
+    ("Software Engineer — Build AI That Ships", "ai-engineer"),
+    ("Backend Engineer - LLMs, Agentic AI, Python", "ai-engineer"),
+    ("Staff Software Engineer (PyTorch, MLOps, Kubernetes)", "ml-platform"),
+    ("Platform Engineer | You'll Build LLM Agents", "ml-platform"),
+    ("Software Engineer: Lead Our AI Roadmap", "ai-engineer"),
+]
+
+
+@pytest.mark.parametrize(("raw", "family"), _HIR927)
+def test_hir927_the_only_ai_words_are_kept_and_decide_the_family(raw, family):
+    for keep_places in (False, True):
+        tidy = clean_title(raw, keep_places=keep_places)
+        assert tidy == raw
+        assert family_of(tidy) == family
+
+
+@pytest.mark.parametrize(("raw", "family"), _HIR927)
+def test_hir927_ingest_files_the_job_under_its_ai_family(conn, raw, family):
+    res = ingest_one(
+        conn,
+        Posting("greenhouse", "927", "https://x/927", "Acme", raw, "Berlin, Germany", JD),
+        when="2026-12-17T00:00:00Z",
+    )
+    row = conn.execute("SELECT title, family FROM job WHERE id=?", (res.job_id,)).fetchone()
+    assert (row["title"], row["family"]) == (raw, family)
+
+
+def test_hir927_a_place_after_the_ai_slogan_still_goes():
+    raw = "Software Engineer — Build AI That Ships - Berlin"
+    assert clean_title(raw) == "Software Engineer — Build AI That Ships"
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        # nothing in the cut part names AI: still cut
+        ("Software Engineer — Power the Future of Travel", "Software Engineer"),
+        ("Backend Engineer | Join Our Growing Team", "Backend Engineer"),
+        ("Software Engineer: From Prototype to Production", "Software Engineer"),
+        ("Software Engineer: Lead Our Payments Roadmap", "Software Engineer"),
+        ("Platform Engineer - Python, Kubernetes, Terraform", "Platform Engineer"),
+        # the title in front names AI itself: the AI slogan or list still goes
+        ("AI Engineer | Build AI That Ships", "AI Engineer"),
+        ("Spatial AI Engineer: From Vision Breakthroughs to Product", "Spatial AI Engineer"),
+        ("ML Engineer - LLMs, Agentic AI, Python", "ML Engineer"),
+        ("AI Engineering Manager: Lead Production-Ready AI", "AI Engineering Manager"),
+    ],
+)
+def test_hir927_other_slogans_and_lists_still_go(raw, want):
+    assert clean_title(raw) == want

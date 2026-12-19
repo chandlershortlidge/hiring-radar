@@ -73,6 +73,9 @@ place or "Remote" glued to a ":" phrase; ", Remote"; request numbers "- SAID 26-
 HIR-990 adds, in `stored_title` only, for a posting with a SmartRecruiters job link: the page
 headline's "| SmartRecruiters" and the employer in front, when that employer is the one the
 link names ("SAP IT Business Systeme Senior AI Scientist … | SmartRecruiters").
+HIR-927: a slogan, a keyword list or a ":" phrase stays when it is the only part of the title
+that names AI ("Software Engineer — Build AI That Ships"), as a sales tail does: the job's
+family is read from the stored title.
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -695,8 +698,29 @@ def _is_sales_tail(head: str, piece: str) -> bool:
         return False
     if not _NAMES_AI.search(piece) or _BACKED.match(piece.strip()):
         return True
+    return _head_names_ai(head)
+
+
+def _head_names_ai(head: str) -> bool:
+    """The title in front of a piece names AI (or forward-deployed work) by itself, its own
+    sales pieces aside."""
     own = " | ".join(p for p in re.split(_SEPARATOR.pattern + r"|:\s+", head) if not _sells(p))
     return bool(_NAMES_AI.search(own) or _FORWARD_DEPLOYED.search(own))
+
+
+def _names_ai_alone(head: str, piece: str) -> bool:
+    """HIR-927: a slogan, keyword list or ":" phrase that is the only part of the title naming
+    AI stays, as a sales tail does (HIR-821): the job's family is read from the stored title,
+    so cutting "— Build AI That Ships" off "Software Engineer" filed an AI job as software
+    engineer, a track the dashboard does not show. The head's own sales pieces do not count."""
+    return bool(_NAMES_AI.search(piece)) and not _head_names_ai(head)
+
+
+def _slogan_or_list(piece: str) -> bool:
+    """The two cuts that judge a piece by its wording alone and can take the only AI words
+    with them: a slogan, and a keyword list."""
+    piece = piece.strip(" ,;:/&+()[]")
+    return bool(_SLOGAN.match(piece)) or _is_skill_list(piece)
 
 
 def _drop_via_ats(t: str, company: str | None, keep_places: bool = False) -> str:
@@ -961,8 +985,10 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             colon
             and len(title[: colon.start()].split()) >= 2
             and (
-                _SLOGAN.match(colon[1].strip())
-                or _COLON_LEAD.match(colon[1].strip())
+                (
+                    (_SLOGAN.match(colon[1].strip()) or _COLON_LEAD.match(colon[1].strip()))
+                    and not _names_ai_alone(title[: colon.start()], colon[1])
+                )
                 or _is_sales_tail(title[: colon.start()], colon[1])
             )
         ):
@@ -1007,6 +1033,9 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             and paren.start() > 0
             and not re.fullmatch(_GENDER, paren[1].strip(), re.I)
             and _is_junk(paren[1], keep_places)
+            and not (
+                _slogan_or_list(paren[1]) and _names_ai_alone(title[: paren.start()], paren[1])
+            )
         ):
             title = title[: paren.start()].rstrip()
             continue
@@ -1015,7 +1044,13 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             if m.start() > 0:
                 last = m
         if last is not None and (
-            _is_junk(title[last.end() :], keep_places)
+            (
+                _is_junk(title[last.end() :], keep_places)
+                and not (
+                    _slogan_or_list(title[last.end() :])
+                    and _names_ai_alone(title[: last.start()], title[last.end() :])
+                )
+            )
             or _is_company(title[last.end() :], company)
             or _is_sales_tail(title[: last.start()], title[last.end() :])
             or (
