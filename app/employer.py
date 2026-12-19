@@ -1278,6 +1278,16 @@ def _trim(name: str) -> str:
     return _GLUED_TWICE.sub(r"\1", " ".join(words))
 
 
+def _possessive(name: str) -> bool:
+    """Whether a cue match starts with "Our", "Your", "Its", "Their" or "This" once the
+    sentence's openers are dropped ("Why Our AI Platform", "Today Our AI Platform",
+    HIR-1172). Pure."""
+    words = name.lower().split()
+    while len(words) > 1 and words[0] in _OPENERS - _POSSESSIVE_LEADS:
+        words.pop(0)
+    return bool(words) and words[0] in _POSSESSIVE_LEADS
+
+
 def employer_in_text(
     text: str | None, url: str | None = None, *, not_this: str | None = None
 ) -> str | None:
@@ -1297,8 +1307,8 @@ def employer_in_text(
     for cue in _CUES:
         powers = cue.pattern == _POWERS
         for m in cue.finditer(text):
-            if powers and m.group("name").split()[0].lower() in _POSSESSIVE_LEADS:
-                continue  # "Our AI Platform powers the" (HIR-1172)
+            if powers and _possessive(m.group("name")):
+                continue  # "Our AI Platform powers the", "Why Our AI Platform …" (HIR-1172)
             name = _trim(m.group("name"))
             key = dedup.company_key(name)
             if name.lower() in _NOT_NAMES or key in skip | {""} or key in _not_employers():

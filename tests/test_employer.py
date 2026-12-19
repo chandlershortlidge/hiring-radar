@@ -2939,13 +2939,28 @@ _TALENT_TEAM = "Acme Analytics is hiring a Data Scientist. Contact our Talent Ac
             )
             for who in ("Applicant", "Associate", "Colleague", "Hire", "Individual")
         ),
+        ("JoinStartup", "Why Our AI Platform Powers the Future of Care.", None, None),
+        ("JoinStartup", "Today Our AI Platform powers the clinics we serve.", None, None),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. Why Our AI Platform Powers the Future of Care.",
+            None,
+            "Contoso Health",
+        ),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. Today Our AI Platform powers the clinics we serve.",
+            None,
+            "Contoso Health",
+        ),
+        ("Confidential", "Why Our AI Platform Powers the Future of Care.", None, "UNNAMED"),
         ("Jobgether", "Part of the Applicant's total compensation.", None, None),
         ("Jobgether", "Why Our Growing Company is hiring", None, None),
         ("Jobgether", "Today Our Growing Company is hiring", None, None),
     ],
 )
 def test_a_product_a_job_site_or_half_a_name_is_not_the_employer(company, text, url, want):
-    expected = want or "via " + company
+    expected = employer.UNNAMED if want == "UNNAMED" else want or "via " + company
     assert employer.employer_of(company, text, url) == expected
 
 
