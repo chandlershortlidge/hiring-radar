@@ -1,0 +1,115 @@
+{
+  "base_commit": "9d94d16a4e4dcc6a6d966492603854c075d32b28",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 844,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T12:47:07Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/SKILL.md",
+    ".claude/skills/work-issue/live-step.md",
+    ".github/workflows/live-step-owed.yml",
+    "scripts/live_step_owed.py",
+    "tests/test_live_step_owed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a ticket with no live item in its \"Done when\" whose body has one of the `OWED_STATUS` phrases on any line. Examples:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "a status line that says the opposite: `**Status (19 Dec):** code done, nothing left after the merge.`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "the Problem paragraph describing the bug: `Twenty tickets closed although work was still to do after the merge.` A ticket about this very feature, or a follow-up to it, reads like that.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "a status line about another pull request, with no live step: `**Status (18 Dec):** Not Done until #940 merges too.`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `owed()` falls back to scanning every line of the body before \"Agent notes\" with `OWED_STATUS`. It does not check that the line is a status line, that it is not negated, or that it names a live step. All three inputs return one owed item. The merge then reopens the ticket with `live-step-owed`. The lead agent sends it to Todo, and a worker is told to do a \"live step\" that does not exist and to write no code. The comment also shows a broken item, `Status (19 Dec):** code done, \u2026`, because the strip regex's `\\W*` eats the opening `**` before the bold group can match.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: a ticket whose body only describes the problem, or says nothing is left, stays Done. The module docstring promises exactly this: \"A status line saying the ticket is not done until *such a step*\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `scripts/live_step_owed.py`, `owed()`, the `for line in body_without_notes(...)` fallback and `OWED_STATUS`.",
+      "file": "scripts/live_step_owed.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: I called `owed()` on the branch, from a scratch script. The three inputs above returned `['Status (19 Dec):** code done, nothing left after the merge.']`, `['Twenty tickets closed although work was still to do after the merge.']` and `['Status (18 Dec):** Not Done until #940 merges too.']`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: count a status match only on a line that starts with a bold `Status` label (`**Status\u2026:**`). Do not count it when the line says \"nothing\" or \"no\" before the phrase. Also require the line to name a live step (one of the `LIVE` patterns). Alternatively, keep the \"not Done until\" form but require that what follows it matches `LIVE`. Fix the strip so the comment shows the line without stray `**`. Add the three inputs above to the not-owed tests.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr959-r2-reviewer-sent_back-124707",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 959,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
