@@ -52,7 +52,6 @@ from app.pay_text import (
     too_big_for_period,
     too_small_for_a_year,
 )
-from app.pay_text_v1 import read_pay as read_pay_v1
 from app.queries import MIN_TEXT_CHARS, open_clause, public_clause
 from app.reread_cost import Tokens, price_eur
 
@@ -532,6 +531,8 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
             stored[0], stored[1], stored[3]
         )
         if not floor and not small and not states_total_pay(text, r["salary_signal"]):
+            from app.pay_text_v1 import read_pay as read_pay_v1
+
             first = read_pay_v1(raw)  # what the first reader was given
             if first is None or (first.min, first.max, first.currency, first.period) != stored:
                 continue

@@ -477,7 +477,7 @@ def judge(job: Thin, p: Posting, rarity: Rarity) -> Verdict:
     few = MIN_DETAILS_CLOSE if title_told or coverage >= CLOSE else MIN_DETAILS
     if len(rare) < few:
         return near(f"only {len(rare)} telling details shared")
-    missing = [s for s in _names(summary) if s in asked and s not in have and s in asked]
+    missing = [s for s in _names(summary) if s in asked and s not in have]
     if len([s for s in missing if rarity.weight(s) >= RARE]) > 1:
         return near("names missing: " + ", ".join(asked[s] for s in missing))
     return Verdict(p, None, coverage, details, same_employer=True)

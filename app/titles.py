@@ -95,12 +95,10 @@ Invariants: pure; idempotent (cleaning a clean title changes nothing); never ret
 empty title for a non-empty one.
 """
 
-import json
 import re
 import unicodedata
 from collections.abc import Sequence
 from functools import lru_cache
-from pathlib import Path
 
 from app import geo
 
@@ -829,15 +827,14 @@ def _is_junk(piece: str, keep_places: bool) -> bool:
     return not keep_places and _is_place_or_mode(piece)
 
 
-_TAXONOMY = Path(__file__).resolve().parent.parent / "taxonomy" / "skills.json"
-
-
 @lru_cache(maxsize=1)
 def _skill_names() -> frozenset[str]:
     """Every skill's id, name and aliases from the skill list, in lower case."""
+    from app.taxonomy import Taxonomy
+
     names = set()
-    for skill in json.loads(_TAXONOMY.read_text(encoding="utf-8"))["skills"]:
-        for n in (skill["id"], skill["display"], *skill.get("aliases", [])):
+    for skill in Taxonomy.load().skills.values():
+        for n in (skill.id, skill.display, *skill.aliases):
             names.add(" ".join(n.lower().split()))
     return frozenset(names)
 

@@ -1592,18 +1592,6 @@ def _insert_screenshot(conn: sqlite3.Connection, job_id: int, s: Screenshot) -> 
     )
 
 
-def store_screenshot(
-    conn: sqlite3.Connection, job_id: int, data: bytes, sha256: str, media_type: str
-) -> None:
-    """Keep the image so stage 1 can be re-run; one per job, replaced if re-added.
-
-    For a job that already exists. A job being created stores its image in the same
-    transaction — pass `screenshot=` to `ingest_one` instead.
-    """
-    with conn:
-        _insert_screenshot(conn, job_id, Screenshot(data, sha256, media_type))
-
-
 def job_id_for_screenshot(conn: sqlite3.Connection, sha256: str) -> int | None:
     row = conn.execute("SELECT job_id FROM screenshot WHERE sha256=?", (sha256,)).fetchone()
     return row["job_id"] if row else None

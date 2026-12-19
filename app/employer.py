@@ -84,13 +84,11 @@ Add a name to REPOSTERS only from a stored job actually seen with it: a real emp
 there would have its name replaced by whatever its posting happens to mention.
 """
 
-import json
 import re
 import urllib.parse
 from collections import Counter
 from collections.abc import Iterable
 from functools import lru_cache
-from pathlib import Path
 
 from app import dedup, geo
 
@@ -978,17 +976,18 @@ _VENDOR_SKILLS = frozenset(
         "Make",
     )
 )
-_TAXONOMY = Path(__file__).resolve().parent.parent / "taxonomy" / "skills.json"
 
 
 @lru_cache(maxsize=1)
 def _not_employers() -> frozenset[str]:
     """company_key of every tracked city and its other names, the place words above, and
     every skill's id, name and aliases except the vendors that are also employers."""
+    from app.taxonomy import Taxonomy
+
     keys = {dedup.company_key(n) for city, names in geo.CITIES.items() for n in (city, *names)}
     keys |= _PLACE_WORDS | _PRODUCT_WORDS
-    for skill in json.loads(_TAXONOMY.read_text(encoding="utf-8"))["skills"]:
-        for n in (skill["id"], skill["display"], *skill.get("aliases", [])):
+    for skill in Taxonomy.load().skills.values():
+        for n in (skill.id, skill.display, *skill.aliases):
             keys.add(dedup.company_key(n))
             keys.add(dedup.company_key(n) + "s")  # "LLMs"
     return frozenset(keys - _VENDOR_SKILLS - {""})

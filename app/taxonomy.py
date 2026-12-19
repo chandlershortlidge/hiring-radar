@@ -79,9 +79,21 @@ class Taxonomy:
             raise TaxonomyError(f"label {key!r} maps to both {index[key]} and {sid}")
         index[key] = sid
 
+    _load_cache: dict[tuple[Path, int], "Taxonomy"] = {}
+
     @classmethod
     def load(cls, path: Path = DEFAULT_PATH) -> "Taxonomy":
-        return cls(json.loads(Path(path).read_text()))
+        p = Path(path).resolve()
+        try:
+            key = (p, p.stat().st_mtime_ns)
+        except OSError:
+            return cls(json.loads(Path(path).read_text()))
+        cached = cls._load_cache.get(key)
+        if cached is not None:
+            return cached
+        tax = cls(json.loads(p.read_text()))
+        cls._load_cache[key] = tax
+        return tax
 
     def resolve(self, label: str) -> str | None:
         label = label.strip()
