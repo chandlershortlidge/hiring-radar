@@ -102,3 +102,108 @@ def test_an_unclosed_hidden_element_in_a_skipped_block_does_not_empty_the_page()
 
 def test_a_block_that_ends_an_unclosed_hidden_child_still_breaks_the_line():
     assert html_to_text("<div>Intro<p hidden>secret</div>Next") == "Intro\nNext"
+
+
+# HIR-1181: text a reader sees is kept, and the hiding tricks the first version missed are
+# dropped.
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        "backface-visibility:hidden",
+        "-webkit-backface-visibility: hidden",
+        "--tw-bg-opacity:0",
+        "--tw-text-opacity: 0;",
+        "opacity:0;transform:translateY(30px)",
+        "transition: opacity .3s; opacity: 0",
+        "opacity:0; animation-name: fadeIn",
+        "opacity:0; will-change: opacity",
+    ],
+)
+def test_styles_that_only_look_like_hiding_keep_the_text(style):
+    text, dropped = html_to_text_counted(
+        f'<p>Before</p><div style="{style}"><p>Python required</p></div><p>After</p>'
+    )
+    assert text == "Before\n\nPython required\n\nAfter" and dropped == Dropped()
+
+
+@pytest.mark.parametrize(
+    "markup, shown",
+    [
+        ("<ul><li><p hidden>x<li>Python<li>SQL</ul>", ["Python", "SQL"]),
+        ("<p hidden>x<main>Python</main>", ["Python"]),
+        ("<p hidden>x<hr>Python", ["Python"]),
+        ("<p hidden><b>x<li>Python", ["Python"]),
+        ("<table><tr><td><p hidden>x<td>Python</table>", ["Python"]),
+    ],
+)
+def test_an_unclosed_hidden_paragraph_ends_where_a_browser_ends_it(markup, shown):
+    text, dropped = html_to_text_counted(f"<p>Intro</p>{markup}")
+    words = [line.lstrip("- ") for line in text.split("\n") if line.strip("- ")]
+    assert words == ["Intro", *shown]
+    assert dropped == Dropped(elements=1, chars=1)
+
+
+def test_a_nested_list_item_does_not_end_the_outer_item():
+    assert html_to_text("<ul><li>a<ul><li>b<li>c</ul><li>d</ul>") == "- a\n\n- b\n- c\n\n- d"
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        f"<span><div hidden>x</span>{SECRET}</div>",
+        f"<b><div hidden>x</b>{SECRET}</div>",
+        f'<p style="opacity:0%">{SECRET}</p>',
+        f'<p style="opacity:.0">{SECRET}</p>',
+        f'<p style="opacity: 0.00 ! important">{SECRET}</p>',
+        f'<p style="font-size:.0px">{SECRET}</p>',
+        f'<p style="font-size:0%">{SECRET}</p>',
+        f'<p style="color:red;display:none">{SECRET}</p>',
+        f'<div style="/* x */display:none">{SECRET}</div>',
+        f'<div style="color:red;/**/display:none">{SECRET}</div>',
+        f'<div style="opacity:/* x */0">{SECRET}</div>',
+    ],
+)
+def test_the_hiding_tricks_the_first_version_missed_are_dropped(hidden):
+    text, dropped = html_to_text_counted(f"<p>Before</p>{hidden}<p>After</p>")
+    assert SECRET not in text and "Before" in text and "After" in text
+    assert dropped.elements == 1
+
+
+def test_a_page_whose_whole_text_would_be_dropped_keeps_it():
+    text, dropped = html_to_text_counted(
+        '<div style="visibility:hidden"><h2>Requirements</h2><p>Python</p></div>'
+    )
+    assert text == "Requirements\n\nPython" and dropped == Dropped()
+
+
+def test_a_comment_cannot_make_a_fade_in_out_of_hidden_text():
+    # A transform inside a CSS comment is no style at all, so the text stays hidden.
+    text, _ = html_to_text_counted(
+        f'<p>A</p><div style="opacity:0;/* transform:none */">{SECRET}</div><p>B</p>'
+    )
+    assert text == "A\n\nB"
+
+
+def test_a_section_passed_alone_can_turn_the_whole_page_floor_off():
+    hidden = f'<div style="display:none"><p>{SECRET}</p></div>'
+    assert html_to_text(hidden) == SECRET
+    assert html_to_text_counted(hidden, keep_if_all_hidden=False) == (
+        "",
+        Dropped(elements=1, chars=len(SECRET.replace(" ", ""))),
+    )
+
+
+def test_a_lever_posting_drops_a_wholly_hidden_list():
+    from app.sources import lever
+
+    text = lever._text(
+        {
+            "descriptionPlain": "We build data tools. Python required.",
+            "lists": [
+                {"text": "Notes", "content": f'<div style="display:none"><p>{SECRET}</p></div>'}
+            ],
+        }
+    )
+    assert SECRET not in text and "Python required." in text

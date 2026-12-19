@@ -50,11 +50,22 @@ _BLOCK = {
 _SKIP = {"script", "style", "noscript", "svg", "head"}
 # A style that hides an element from a reader (HIR-553). The same list the assistant output
 # check uses on text that still holds tags (app/mcp_output.py), here as a style value.
+# HIR-1181: a property counts only where a declaration starts, so `backface-visibility:hidden`
+# and `--tw-bg-opacity:0` hide nothing; a zero is any zero (`0`, `.0`, `0.00`, `0%`).
+_DECL = r"(?:^|[;{\s])"
+_ZERO = r"[-+]?(?:0+(?:\.0*)?|\.0+)"
+_END = r"\s*(?:!\s*important\s*)?(?:;|$)"
 _HIDDEN_STYLE = re.compile(
-    r"display\s*:\s*none|visibility\s*:\s*hidden"
-    r"|font-size\s*:\s*0(?:\.0*)?(?:[a-z%]*)?\s*(?:!important\s*)?(?:;|$)"
-    r"|opacity\s*:\s*0(?:\.0*)?\s*(?:!important\s*)?(?:;|$)",
+    rf"{_DECL}(?:display\s*:\s*none|visibility\s*:\s*hidden)(?![\w-])"
+    rf"|{_DECL}font-size\s*:\s*{_ZERO}(?:[a-z]+|%)?{_END}",
     re.IGNORECASE,
+)
+_ZERO_OPACITY = re.compile(rf"{_DECL}opacity\s*:\s*{_ZERO}%?{_END}", re.IGNORECASE)
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+# Opacity 0 next to a movement or animation style is a section waiting to fade in, which a
+# reader sees a moment later (HIR-1181: a live careers page lost "Open roles" this way).
+_ANIMATED = re.compile(
+    rf"{_DECL}(?:transform|transition|animation|will-change)(?:-[a-z-]+)?\s*:", re.IGNORECASE
 )
 # Elements with no closing tag: one of these marked hidden holds no text to drop.
 _VOID = {
@@ -92,6 +103,27 @@ _CLOSES_P = {
     "h4",
     "h5",
     "h6",
+    # HIR-1181: more of the tags a browser lets end an open <p>.
+    "li",
+    "dl",
+    "dd",
+    "dt",
+    "hr",
+    "main",
+    "nav",
+    "aside",
+    "menu",
+    "figure",
+    "figcaption",
+    "form",
+    "fieldset",
+    "address",
+    "details",
+    "dialog",
+    "hgroup",
+    "summary",
+    "center",
+    "search",
 }
 _ENDED_BY = {
     "p": _CLOSES_P,
@@ -103,14 +135,48 @@ _ENDED_BY = {
     "th": {"td", "th", "tr"},
     "option": {"option"},
 }
+# Elements a browser treats as structure ("special" in the HTML standard). A closing tag for
+# anything else (`</span>`, `</b>`) cannot end one of these, so `<span><div hidden>x</span>S`
+# keeps S hidden; and a start tag looking for an element to end passes over anything else
+# (HIR-1181).
+_SPECIAL = (
+    _BLOCK
+    | _SKIP
+    | _VOID
+    | _CLOSES_P
+    | {
+        "body",
+        "html",
+        "td",
+        "th",
+        "tr",
+        "tbody",
+        "thead",
+        "tfoot",
+        "caption",
+        "colgroup",
+        "button",
+        "select",
+        "textarea",
+        "iframe",
+        "object",
+        "template",
+        "title",
+    }
+)
 
 
 def _hides(attrs) -> bool:
     for name, value in attrs:
         if name == "hidden":
             return True
-        if name == "style" and value and _HIDDEN_STYLE.search(value):
-            return True
+        if name == "style" and value:
+            # CSS ignores comments, so `/* x */display:none` still hides (HIR-1181 review).
+            value = _CSS_COMMENT.sub(" ", value)
+            if _HIDDEN_STYLE.search(value):
+                return True
+            if _ZERO_OPACITY.search(value) and not _ANIMATED.search(value):
+                return True
     return False
 
 
@@ -131,8 +197,9 @@ class _Extractor(HTMLParser):
     where the page ends it: at its closing tag, at its parent's, or where a browser would
     close it for a missing closing tag (`_ENDED_BY`)."""
 
-    def __init__(self):
+    def __init__(self, drop_hidden: bool = True):
         super().__init__(convert_charrefs=True)
+        self._drop_hidden = drop_hidden
         self.parts: list[str] = []
         self._skip = 0
         self._open: list[str] = []
@@ -147,12 +214,27 @@ class _Extractor(HTMLParser):
                 self.dropped += Dropped(1, self._hidden_chars)
             self._hidden_at, self._hidden_chars = None, 0
 
+    def _end_implied(self, tag):
+        # Elements this start tag ends, as a browser does it: `<li>` ends an open `<p>` and
+        # then the `<li>` around it; inline elements and a `<p>` in between are passed over
+        # (`<p hidden><b>x<li>` ends the hidden one too). It stops at other structure, so a
+        # nested list's `<li>` never ends the outer item (HIR-1181).
+        i = len(self._open) - 1
+        while i >= 0:
+            top = self._open[i]
+            if tag in _ENDED_BY.get(top, ()):
+                self._pop_to(i)
+                i = len(self._open) - 1
+            elif top not in _SPECIAL or top == "p":
+                i -= 1
+            else:
+                break
+
     def handle_starttag(self, tag, attrs):
+        self._end_implied(tag)  # `<hr>` ends a `<p>` too, though it holds nothing itself
         if tag not in _VOID:
-            while self._open and tag in _ENDED_BY.get(self._open[-1], ()):
-                self._pop_to(len(self._open) - 1)
             self._open.append(tag)
-            if self._hidden_at is None and _hides(attrs):
+            if self._hidden_at is None and self._drop_hidden and _hides(attrs):
                 self._hidden_at = len(self._open) - 1
         if self._hidden_at is not None:
             return
@@ -175,8 +257,8 @@ class _Extractor(HTMLParser):
         # its own bookkeeping: the skip counter for `</noscript>`, the line break for
         # `</div>` (HIR-553 review).
         visible = self._hidden_at is None
-        if tag in self._open:
-            at = len(self._open) - 1 - self._open[::-1].index(tag)
+        at = self._match(tag)
+        if at is not None:
             visible = visible or at < self._hidden_at
             self._pop_to(at)
         if not visible:
@@ -185,6 +267,16 @@ class _Extractor(HTMLParser):
             self._skip = max(0, self._skip - 1)
         elif tag in _BLOCK:
             self.parts.append("\n")
+
+    def _match(self, tag) -> int | None:
+        """Stack position this closing tag ends, or None when a browser ignores it: a
+        closing tag for an inline element stops at the first structural element above it."""
+        for at in range(len(self._open) - 1, -1, -1):
+            if self._open[at] == tag:
+                return at
+            if tag not in _SPECIAL and self._open[at] in _SPECIAL:
+                return None
+        return None
 
     def handle_data(self, data):
         if self._hidden_at is not None:
@@ -248,23 +340,35 @@ def has_tag(text: str) -> bool:
     return bool(_TAG.search(text) or _PAGE_TAG.search(text))
 
 
-def html_to_text(markup: str) -> str:
-    return html_to_text_counted(markup)[0]
+def _extract(markup: str, drop_hidden: bool) -> tuple[str, Dropped]:
+    p = _Extractor(drop_hidden)
+    p.feed(markup)
+    p.close()
+    return "".join(p.parts), p.dropped
 
 
-def html_to_text_counted(markup: str) -> tuple[str, Dropped]:
-    """`html_to_text`, and the hidden text it dropped (HIR-553)."""
+def html_to_text(markup: str, keep_if_all_hidden: bool = True) -> str:
+    return html_to_text_counted(markup, keep_if_all_hidden)[0]
+
+
+def html_to_text_counted(markup: str, keep_if_all_hidden: bool = True) -> tuple[str, Dropped]:
+    """`html_to_text`, and the hidden text it dropped (HIR-553).
+
+    `keep_if_all_hidden`: when every readable word would be dropped as hidden, keep the text
+    instead (HIR-1181). Right for a whole posting or page; a caller that passes one section
+    of a posting (a Lever list, one candidate block of a page) turns it off, or a wholly
+    hidden section would be kept although the posting has visible text (HIR-1181 review)."""
     dropped = Dropped()
     parse = has_tag(markup)
     if not parse:
         markup = html.unescape(markup)  # plain text, or markup whose tags were escaped
         parse = looks_like_markup(markup)
     if parse:
-        p = _Extractor()
-        p.feed(markup)
-        p.close()
-        text = "".join(p.parts)
-        dropped = p.dropped
+        text, dropped = _extract(markup, drop_hidden=True)
+        if keep_if_all_hidden and dropped.chars and not text.strip():
+            # Everything readable was "hidden": more likely a style we misread than a page
+            # with nothing to show, so the page keeps its text (HIR-1181).
+            text, dropped = _extract(markup, drop_hidden=False)
     else:
         text = markup
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
