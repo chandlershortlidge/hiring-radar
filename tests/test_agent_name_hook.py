@@ -116,3 +116,73 @@ def test_a_persons_commit_outside_claude_gets_no_trailer(repo, env):
     }
     commit_file(repo, "b.txt", person)
     assert agent_of(repo, person) == ""
+
+
+# --- HIR-1208 ------------------------------------------------------------------------
+
+
+def _person(env: dict) -> dict:
+    return {
+        k: v
+        for k, v in env.items()
+        if k not in ("CLAUDECODE", "CCR_AUTO_MODE_ENVIRONMENT", "CLAUDE_CODE_REMOTE")
+    }
+
+
+def test_a_persons_commit_in_a_leftover_agent_worktree_gets_no_trailer(repo, env):
+    """Worktrees are left in place after a run, AGENT file and all. Chandler committing
+    there by hand is not the worker that wrote the file."""
+    (repo / "AGENT").write_text("worker/HIR-1\n")
+    person = _person(env)
+    commit_file(repo, "b.txt", person)
+    assert agent_of(repo, person) == ""
+
+
+def test_hr_agent_still_names_a_commit_outside_claude(repo, env):
+    """HR_AGENT is set on purpose in the command itself, so it counts anywhere."""
+    person = _person(env)
+    commit_file(repo, "b.txt", {**person, "HR_AGENT": "inbox-scan/2026-12-19"})
+    assert agent_of(repo, person) == "inbox-scan/2026-12-19"
+
+
+@pytest.mark.parametrize("how", ["file", "variable"])
+def test_amending_an_unnamed_commit_replaces_the_mark(repo, env, how):
+    """The paperwork check's advice: set the name, then `git commit --amend --no-edit`."""
+    commit_file(repo, "b.txt", env)
+    assert agent_of(repo, env) == "unnamed-claude-session"
+    amend_env = env
+    if how == "file":
+        (repo / "AGENT").write_text("worker/HIR-1\n")
+    else:
+        amend_env = {**env, "HR_AGENT": "worker/HIR-1"}
+    git(repo, "commit", "-q", "--amend", "--no-edit", env=amend_env)
+    msg = git(repo, "log", "-1", "--format=%B", env=env)
+    assert agent_of(repo, env) == "worker/HIR-1"
+    assert "unnamed-claude-session" not in msg
+    assert msg.count("Agent:") == 1
+
+
+def test_amending_still_unnamed_keeps_a_single_mark(repo, env):
+    commit_file(repo, "b.txt", env)
+    git(repo, "commit", "-q", "--amend", "--no-edit", env=env)
+    msg = git(repo, "log", "-1", "--format=%B", env=env)
+    assert msg.count("Agent: unnamed-claude-session") == 1
+
+
+def test_a_real_name_already_on_the_commit_is_kept(repo, env):
+    """Amending in another agent's folder does not rename a commit already named."""
+    (repo / "AGENT").write_text("worker/HIR-1\n")
+    commit_file(repo, "b.txt", env)
+    (repo / "AGENT").write_text("reviewer/PR-9\n")
+    git(repo, "commit", "-q", "--amend", "--no-edit", env=env)
+    assert agent_of(repo, env) == "worker/HIR-1"
+
+
+def test_rebase_exec_amend_names_every_older_unnamed_commit(repo, env):
+    """The advice for older commits: a rebase that amends each one."""
+    commit_file(repo, "b.txt", env)
+    commit_file(repo, "c.txt", env)
+    (repo / "AGENT").write_text("worker/HIR-1\n")
+    git(repo, "rebase", "-q", "-x", "git commit -q --amend --no-edit", "HEAD~2", env=env)
+    assert agent_of(repo, env, "HEAD") == "worker/HIR-1"
+    assert agent_of(repo, env, "HEAD~1") == "worker/HIR-1"
