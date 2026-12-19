@@ -1,0 +1,16 @@
+About Cabinetry Cloud
+Cabinetry Cloud runs the ordering system that cabinet factories and kitchen fitters share. Nine factories take their orders through it.
+
+The role
+You will work on the billing and ordering side of the product: price lists, supplier catalogues and the order a fitter sends to the factory.
+
+What you'll do
+- Maintain the supplier catalogue importers
+- Build the order export for three cabinet factories
+- Keep the billing service reliable at month end
+
+What we're looking for
+- TypeScript
+- SQL
+
+We welcome applicants of every background and will adjust the process to what you need.

@@ -1,0 +1,57 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "pytorch",
+        "requirement": "required",
+        "raw_text": "Deep experience with PyTorch",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "python",
+        "requirement": "required",
+        "raw_text": "Fluent Python",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "docker",
+        "requirement": "required",
+        "raw_text": "Comfort with Docker",
+        "alternative_group": null
+      }
+    ],
+    "seniority": null,
+    "seniority_basis": null,
+    "seniority_signal": null,
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "A machine learning engineer role at a company that reads historical handwriting. You train and serve the recognition models.",
+    "duties": [
+      "Train transformer models on scanned documents",
+      "Own the model serving path",
+      "Design labeling guidelines with archivists"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": null,
+    "salary_max": null,
+    "salary_currency": null,
+    "salary_period": null,
+    "salary_signal": null,
+    "education_field": null,
+    "education_signal": null
+  }
+}

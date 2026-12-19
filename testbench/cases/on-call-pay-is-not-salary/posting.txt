@@ -1,0 +1,19 @@
+About Nordlicht
+Nordlicht runs the model-serving platform that three hundred European news sites use to recommend articles. Our New York office looks after the American customers.
+
+The role
+You will run and improve the platform other teams train and deploy on: the clusters, the feature store and the release pipeline.
+
+What you'll do
+- Operate GPU clusters across two regions
+- Build the deployment pipeline for model releases
+- Join the on-call rotation one week in six
+
+What we're looking for
+- Deep Kubernetes knowledge
+- Terraform
+- Python
+
+On-call pay: $500 per month.
+
+We welcome applicants of every background and will adjust the process to what you need.

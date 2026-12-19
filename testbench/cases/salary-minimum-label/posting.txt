@@ -1,0 +1,18 @@
+About Sundial Health
+Sundial Health schedules home visits for nurses who care for people after surgery. Our routing saves each nurse about an hour of driving a day.
+
+The role
+You will own the models that predict how long a visit takes, which decide how many patients a nurse can see before the day runs over.
+
+What you'll do
+- Train visit-length models on two years of visit records
+- Monitor model drift after each release
+- Pair with the routing team on how predictions are used
+
+What we're looking for
+- Python and its data libraries
+- MLOps experience
+
+Minimum salary: $130,000.
+
+We review applications in the order they arrive and reply to everyone within two weeks.
