@@ -1400,6 +1400,8 @@ class RateLimit:
                 b"This server offers no listening stream: POST only.\n",
                 (b"allow", b"POST"),
             )
+        if _too_large_content_length(scope):
+            return await _refuse_too_large(send)
         headers = {k: v.decode("latin-1") for k, v in scope.get("headers") or []}
         wait, issued, which = self.allow(
             (scope.get("client") or ("unknown",))[0],
@@ -1429,8 +1431,10 @@ class RateLimit:
         modern = bool(version) and version not in HANDSHAKE_PROTOCOL_VERSIONS
         connection = None if modern else (issued or headers.get(b"mcp-session-id") or None)
         scope = {**scope, CONNECTION_KEY: connection}
+        body, receive = await _buffered(receive, _MAX_BODY_READ)
+        if body is None:
+            return await _refuse_too_large(send)
         if issued and self.on_connect is not None:
-            body, receive = await _buffered(receive)
             _note_initialize(body, issued, version or None, self.on_connect)
         await self.app(scope, receive, send_with_id)
 
@@ -1488,7 +1492,46 @@ _REFUSED = {
     "at once, then about {per_minute} a minute, shared by everyone connecting from it (an "
     "assistant's servers count as one address). Try again in {wait}.",
 }
-_MAX_BODY_READ = 65_536  # a refused request's body is read only to find its id
+# Largest real MCP request is `match_profile` with every taxonomy skill (~4.3 KB); 64 KB
+# leaves ~15x headroom while capping both Content-Length and chunked bodies (Caddyfile too).
+_MAX_BODY_READ = 65_536
+BODY_TOO_LARGE = "The request is too large."
+
+
+def _too_large_content_length(scope) -> bool:
+    """Pure: whether the request declares a Content-Length over `_MAX_BODY_READ` (or invalid)."""
+    for name, value in scope.get("headers") or ():
+        if name == b"content-length":
+            try:
+                length = int(value)
+            except ValueError:
+                return True
+            if length < 0 or length > _MAX_BODY_READ:
+                return True
+    return False
+
+
+async def _refuse_too_large(send) -> None:
+    """413 with a JSON-RPC error body and `connection: close`."""
+    body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {"code": RATE_LIMITED, "message": BODY_TOO_LARGE},
+        }
+    ).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 413,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+                (b"connection", b"close"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
 
 
 async def _request_id(receive) -> str | int | None:
@@ -1512,16 +1555,20 @@ async def _request_id(receive) -> str | int | None:
     return rid if isinstance(rid, (str, int)) and not isinstance(rid, bool) else None
 
 
-async def _buffered(receive):
-    """The request's whole body, and a `receive` that hands it on unchanged: the body of a
-    connection's first request is read for what the client says about itself (HIR-750)."""
-    chunks, first = [], None
+async def _buffered(receive, max_bytes: int = _MAX_BODY_READ):
+    """Read the request body up to `max_bytes`, returning `(body, replay)` or `(None, None)`
+    as soon as the running total exceeds `max_bytes` so a chunked upload cannot fill memory."""
+    chunks, total, first = [], 0, None
     while True:
         message = await receive()
         if message["type"] != "http.request":
             first = message
             break
-        chunks.append(message.get("body", b""))
+        chunk = message.get("body", b"")
+        total += len(chunk)
+        if total > max_bytes:
+            return None, None
+        chunks.append(chunk)
         if not message.get("more_body"):
             break
     body = b"".join(chunks)

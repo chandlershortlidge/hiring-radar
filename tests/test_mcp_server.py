@@ -2051,3 +2051,148 @@ def test_the_app_serves_mcp_behind_the_rate_limit(db_path):
             and second.headers["retry-after"] == "1"
         )
         assert connect_and_ping()[0].status_code == 200
+
+
+# --- request body size cap --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value",
+    [str(mcp_server._MAX_BODY_READ + 1).encode(), b"not-a-number", b"-1"],
+    ids=["over-cap", "invalid", "negative"],
+)
+def test_mcp_refuses_oversized_content_length_before_reading_body(value):
+    reads, sent = [], []
+
+    async def app(scope, receive, send):  # pragma: no cover - must not run
+        raise AssertionError("the app was reached")
+
+    async def receive():
+        reads.append(1)
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(msg):
+        sent.append(msg)
+
+    limit = mcp_server.RateLimit(app, clock=lambda: 0.0)
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "client": ("1.1.1.1", 1),
+        "headers": [(b"content-length", value)],
+    }
+    asyncio.run(limit(scope, receive, send))
+    headers = dict(sent[0]["headers"])
+    body = json.loads(sent[1]["body"])
+    assert sent[0]["status"] == 413 and headers[b"connection"] == b"close"
+    assert body["error"]["message"] == mcp_server.BODY_TOO_LARGE
+    assert reads == []
+
+
+@pytest.mark.parametrize(
+    "extra_headers",
+    [
+        [],  # new connection (buffered + on_connect)
+        [(b"mcp-session-id", b"0123456789abcdef0123456789abcdef")],  # existing session
+        [(b"mcp-protocol-version", b"2026-07-28")],  # sessionless protocol
+    ],
+    ids=["new-connection", "existing-session", "sessionless"],
+)
+def test_mcp_refuses_oversized_chunked_body_without_reading_past_cap(extra_headers):
+    reads, sent, connected = [], [], []
+
+    async def app(scope, receive, send):  # pragma: no cover - must not run
+        raise AssertionError("the app was reached")
+
+    chunks = [b"x" * 10_000 for _ in range(10)]
+
+    async def receive():
+        i = len(reads)
+        reads.append(i)
+        return {
+            "type": "http.request",
+            "body": chunks[i],
+            "more_body": i + 1 < len(chunks),
+        }
+
+    async def send(msg):
+        sent.append(msg)
+
+    limit = mcp_server.RateLimit(app, clock=lambda: 0.0, on_connect=lambda *a: connected.append(a))
+    scope = {"type": "http", "method": "POST", "client": ("1.1.1.1", 1), "headers": extra_headers}
+    asyncio.run(limit(scope, receive, send))
+    headers = dict(sent[0]["headers"])
+    assert sent[0]["status"] == 413 and headers[b"connection"] == b"close"
+    assert b"mcp-session-id" not in headers
+    assert len(reads) == 7  # 7 * 10,000 = 70,000 > 65,536; chunks 8-10 are never read
+    assert connected == []
+
+
+def test_mcp_accepts_request_at_body_cap_and_worst_case_real_tool_call(db_path):
+    # Exact boundary: _MAX_BODY_READ bytes goes through unchanged.
+    seen = []
+
+    async def app(scope, receive, send):
+        msg = await receive()
+        seen.append(msg["body"])
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    payload = b"a" * mcp_server._MAX_BODY_READ
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": payload, "more_body": False}
+
+    async def send(msg):
+        sent.append(msg)
+
+    limit = mcp_server.RateLimit(app, clock=lambda: 0.0)
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "client": ("1.1.1.1", 1),
+        "headers": [(b"content-length", str(len(payload)).encode())],
+    }
+    asyncio.run(limit(scope, receive, send))
+    assert sent[0]["status"] == 200 and seen == [payload]
+
+    # Real worst case: match_profile passing every skill in the full taxonomy fits with >10x room.
+    full_tax = Taxonomy.load()
+    call_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "match_profile",
+                "arguments": {"skills": sorted(full_tax.skills), "city": ["Berlin"], "limit": 50},
+            },
+        }
+    ).encode()
+    assert len(call_body) < mcp_server._MAX_BODY_READ / 10
+
+    # End-to-end over FastAPI TestClient: oversized POST /mcp returns 413.
+    with TestClient(create_app(db_path, TAX)) as c:
+        big = b'{"jsonrpc":"2.0","id":1,"method":"ping","pad":"' + b"x" * 70_000 + b'"}'
+        r = c.post(
+            "/mcp",
+            content=big,
+            headers={
+                "content-type": "application/json",
+                "accept": "application/json, text/event-stream",
+            },
+        )
+        assert r.status_code == 413
+        assert r.json()["error"]["message"] == mcp_server.BODY_TOO_LARGE
+
+
+def test_the_web_server_caps_mcp_request_body_at_the_same_size():
+    from tests.test_caddyfile_domain import sites
+
+    site = sites()["hiringradar.app"]
+    block = re.search(r"handle @mcp \{(.*?)reverse_proxy", site, re.S)
+    assert block, "the MCP endpoint has its own handle block"
+    size = re.search(r"request_body \{\s*max_size (\d+)KB\s*\}", block.group(1))
+    assert size, "its body size is capped before the request reaches the app"
+    assert int(size.group(1)) * 1000 <= mcp_server._MAX_BODY_READ
