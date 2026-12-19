@@ -1,0 +1,37 @@
+{
+  "base_commit": "06cf77a651c1d24c8a778b1eebdaf40ccffc2b63",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-628"
+    ],
+    "used": []
+  },
+  "diff_loc": 84,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:17:47Z",
+  "files": [
+    "web/src/RelatedSkills.jsx",
+    "web/src/RelatedSkills.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr919-r1-reviewer-pass-071747",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 919,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
