@@ -130,6 +130,13 @@ Check it on the live site with a dry run.
     # A plain paragraph after the list, separated by a blank line.
     "paragraph-after": "## Done when\n\n- [ ] A test covers it.\n\n"
     "Background: the dry run on the live site last week found 12 jobs.",
+    # Second review of #959: a status line that says nothing is left.
+    "status-nothing-left": "**Status (19 Dec):** code done, nothing left after the merge.",
+    # ... a problem paragraph that only describes the bug (no bold Status label).
+    "problem-paragraph": "## Problem\n\n"
+    "Twenty tickets closed although work was still to do after the merge.",
+    # ... a status line waiting on another pull request, with no live step.
+    "status-other-pr": "**Status (18 Dec):** Not Done until #940 merges too.",
 }
 
 
@@ -141,6 +148,25 @@ def test_owed_tickets_are_found(tid):
 @pytest.mark.parametrize("tid", sorted(NOT_OWED))
 def test_code_only_tickets_are_left_closed(tid):
     assert lso.owed(NOT_OWED[tid]) == [], tid
+
+
+def test_an_indented_paragraph_does_not_end_the_list():
+    # Second review of #959: an item's indented second paragraph belongs to it, and the
+    # dry-run item after it is still read.
+    text = """## Done when
+- [ ] Code change lands.
+
+  With a test for the empty title.
+
+- [ ] The dry run is posted here.
+"""
+    assert lso.owed(text) == ["The dry run is posted here."]
+
+
+def test_a_status_line_is_shown_without_stray_stars():
+    assert lso.owed(OWED["HIR-966"]) == [
+        "Status (17 Dec): fix in PR 734. Left after merge: dispatch the clean-up dry run."
+    ]
 
 
 def test_only_the_live_items_are_named():

@@ -11,8 +11,10 @@ Does:
 2. Find the items that need the live site or a posted result: a repair or dry run, a check
    "on the live site" or "on the live database", a list or report "posted here" or "on
    this ticket" / "on HIR-n", "a comment on ...". A ticked box ("- [x]") counts as met.
-   A status line saying the ticket is not done until such a step ("Not Done until",
-   "Still to do after merge", "Remaining after merge") counts too.
+   A bold status line ("**Status (17 Dec):** ...") saying such a step is still to do
+   after the merge ("Not Done until", "Left after merge") counts too, when the "Done
+   when" has no live item; one that says "nothing left after the merge", or names no
+   live step, does not.
 3. If one is owed: wait until Linear has moved the ticket to Done (it does so a few
    seconds after the merge; waiting first stops it from overwriting this step), then move
    it back to In Progress, add the label `live-step-owed`, and comment the owed items.
@@ -81,6 +83,12 @@ OWED_STATUS = re.compile(
     r"(not (mark )?done until|do not mark done|(still to do|remaining|left) after (the )?(merge|it merges))",
     re.IGNORECASE,
 )
+# Only a bold "Status" label starts a status line: "**Status (17 Dec):**" or "**Status**:".
+STATUS_LINE = re.compile(
+    r"^\s*\*\*\s*(status\b[^*:\n]*?)\s*(?::\s*\*\*|\*\*\s*:)\s*", re.IGNORECASE
+)
+# "nothing left after the merge", "no step remaining after merge": the clause says the opposite.
+NEGATED = re.compile(r"\b(nothing|no|none)\b[^.;:]*$", re.IGNORECASE)
 
 # A bullet is "- ", "* " or "1. " with a space after: "**bold" and "---" are not bullets.
 CHECKED = re.compile(r"^\s*[-*]\s+\[[xX]\]")
@@ -118,8 +126,15 @@ def done_when_items(description):
         if inside and SECTION_END.match(line):
             inside = False
             continue
-        if inside and not blank and items and after_blank and not BULLET.match(line):
-            inside = False  # a paragraph after the list is not part of it
+        if (
+            inside
+            and not blank
+            and items
+            and after_blank
+            and not BULLET.match(line)
+            and not line[0].isspace()
+        ):
+            inside = False  # a paragraph after the list is not part of it; an indented one is
         if inside and not blank:
             if BULLET.match(line) or not items:
                 items.append((BULLET.sub("", line).strip(), bool(CHECKED.match(line))))
@@ -140,8 +155,13 @@ def owed(description):
     if live:  # every live item ticked: met, whatever an old status line still says
         return [text for text, ticked in live if not ticked]
     for line in body_without_notes(plain(description)).splitlines():
-        if OWED_STATUS.search(line):
-            return [re.sub(r"^\W*(\*\*[^*]*\*\*)?\s*", "", line).strip()]
+        label = STATUS_LINE.match(line)
+        if not label:
+            continue
+        rest = line[label.end() :].strip()
+        m = OWED_STATUS.search(rest)
+        if m and not NEGATED.search(rest[: m.start()]) and any(p.search(rest) for p in LIVE):
+            return [f"{label.group(1).strip()}: {rest}"]
     return []
 
 
