@@ -371,7 +371,12 @@ def employers(job: Thin) -> list[str]:
 
 # Google's "Anywhere" on a German search (the recorded Berlin search writes a remote ad
 # with no region "Beliebiger Ort   •  über XING"): no town, like "Anywhere" (HIR-1183).
-_ANYWHERE = frozenset({"anywhere", "beliebiger ort"})
+# A location with no town in it, beyond geo's English filler words: Google's German search
+# writes "Anywhere" as "Beliebiger Ort", Europe as "Europa" and worldwide as "Weltweit".
+# Not geo's region list for titles: that one also names India or the US (HIR-1183).
+_NO_TOWN = frozenset(
+    {"anywhere", "beliebiger ort", "europa", "europaweit", "europäische union", "weltweit"}
+)
 
 
 def _town_outside_europe(raw: str) -> bool:
@@ -380,8 +385,8 @@ def _town_outside_europe(raw: str) -> bool:
     city are no such town. With no gazetteer, an untracked European town ("Lisbon") counts
     as one too: a wrong full text is worse than keeping the summary (HIR-1183)."""
     for part in re.split(r"[,;|/()]", raw):
-        words = re.findall(r"[a-zäöüß0-9]+", part.lower())
-        if not words or all(w in geo._FILLER for w in words) or " ".join(words) in _ANYWHERE:
+        words = [w for w in re.findall(r"[a-zäöüß0-9]+", part.lower()) if w not in geo._FILLER]
+        if not words or " ".join(words) in _NO_TOWN:
             continue
         if geo.names_eu_region(part) or any(w in geo._EU_COUNTRIES for w in words):
             continue

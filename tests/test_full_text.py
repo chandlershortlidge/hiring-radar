@@ -263,6 +263,11 @@ def test_a_remote_eu_job_never_takes_a_remote_us_ad(country):
         ({"job_location": "Anywhere"}, True),
         ({"job_location": "Beliebiger Ort   •  über XING"}, True),
         ({"job_location": "Remote, Europe"}, True),
+        ({"job_location": "Europa"}, True),
+        ({"job_location": "Remote, Europa"}, True),
+        ({"job_location": "Europaweit"}, True),
+        ({"job_location": "Europäische Union"}, True),
+        ({"job_location": "Weltweit"}, True),
     ],
 )
 def test_a_remote_eu_job_refuses_a_remote_ad_from_a_town_abroad(fields, fits):
