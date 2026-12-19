@@ -1,0 +1,30 @@
+{
+  "board": "greenhouse:meridiandesk",
+  "company": "Meridian Desk",
+  "title": "Research Engineer - Help Desk Automation",
+  "location": "San Francisco, CA",
+  "bug": "HIR-928",
+  "expected_to_fail": "HIR-928",
+  "wrong_today": [
+    "title",
+    "required",
+    "separate"
+  ],
+  "visitor_sees": "A Research Engineer job on the Help Desk Automation team at Meridian Desk in San Francisco. Its title keeps the team name: \"Research Engineer - Help Desk Automation\". It is a different job from the Research Engineer on the Help Center AI team.",
+  "expect": {
+    "listed": true,
+    "title": "Research Engineer - Help Desk Automation",
+    "cities": [
+      "San Francisco"
+    ],
+    "track": "research",
+    "separate_from": "team-name-help-center-ai",
+    "company": "Meridian Desk",
+    "required": [
+      "Agents",
+      "Python",
+      "SQL"
+    ],
+    "nice_to_have": []
+  }
+}

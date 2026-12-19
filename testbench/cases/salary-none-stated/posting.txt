@@ -1,0 +1,19 @@
+About Mosaic Ledger
+Mosaic Ledger reconciles invoices for hospital purchasing departments. We match purchase orders, deliveries and bills that never quite agree.
+
+The role
+You will build the matching models and the review screen where a purchasing clerk accepts or corrects what the model proposes.
+
+What you'll do
+- Build document extraction for invoices and delivery notes
+- Design the human review loop and learn from its corrections
+- Report matching accuracy to customers each month
+
+What we're looking for
+- Strong Python skills
+- Good SQL
+
+Nice to have
+- FastAPI
+
+We welcome applicants of every background and will adjust the process to what you need.

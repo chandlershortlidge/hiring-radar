@@ -1,0 +1,11 @@
+{
+  "board": "greenhouse:halyardsecurity",
+  "company": "Halyard Security",
+  "title": "Test Automation Engineer, AI Platform",
+  "location": "New York, NY",
+  "bug": "HIR-938",
+  "visitor_sees": "A Test Automation Engineer job at Halyard Security. It tests software and is not an AI engineering role, so it is not in any of the site's AI job lists.",
+  "expect": {
+    "listed": false
+  }
+}

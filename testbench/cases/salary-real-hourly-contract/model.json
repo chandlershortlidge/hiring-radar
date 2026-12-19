@@ -1,0 +1,51 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "pytorch",
+        "requirement": "required",
+        "raw_text": "Production experience with PyTorch",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "python",
+        "requirement": "required",
+        "raw_text": "Python",
+        "alternative_group": null
+      }
+    ],
+    "seniority": null,
+    "seniority_basis": null,
+    "seniority_signal": null,
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "A six-month contract for a machine learning engineer at a maker of kiln inspection robots. The work is on perception models for thermal video.",
+    "duties": [
+      "Improve crack detection on thermal video",
+      "Build a pipeline for field recordings",
+      "Hand over documented training code"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": 85,
+    "salary_max": 110,
+    "salary_currency": "USD",
+    "salary_period": "hour",
+    "salary_signal": "$85 – $110 per hour",
+    "education_field": null,
+    "education_signal": null
+  }
+}

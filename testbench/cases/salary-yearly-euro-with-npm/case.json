@@ -1,0 +1,24 @@
+{
+  "board": "greenhouse:spreewaldsystems",
+  "company": "Spreewald Systems",
+  "title": "AI Engineer",
+  "location": "Berlin, Germany",
+  "bug": "HIR-922",
+  "visitor_sees": "An AI Engineer job at Spreewald Systems in Berlin. Its salary is €70k–90k per year. The pay line mentions the tools npm and pnpm; \"npm\" must not be read as \"per month\".",
+  "expect": {
+    "listed": true,
+    "title": "AI Engineer",
+    "cities": [
+      "Berlin"
+    ],
+    "track": "ai-engineer",
+    "salary": "€70k–90k per year",
+    "company": "Spreewald Systems",
+    "required": [
+      "TypeScript",
+      "Agents",
+      "LLMs"
+    ],
+    "nice_to_have": []
+  }
+}

@@ -276,6 +276,8 @@ cd web && npm install && npm run build && cd ..   # once, and after frontend cha
 cd web && npm test && cd ..                       # the frontend's own tests (vitest), e.g. the CV matcher
 uv run python -m app serve                        # http://127.0.0.1:8000 (API + built frontend)
 cd web && npm run dev                             # frontend with hot reload on :5173, proxies /api to :8000
+cd web && npm run bench                           # the end-to-end test bench: known postings in, a browser checks each job (testbench/README.md)
+cd web && npm run bench:serve                     # only start the bench site, to look around: http://127.0.0.1:8010
 HIRING_RADAR_DB=/tmp/demo.db uv run python scripts/seed_demo.py   # fake data to look at the UI without model calls
 # PR screenshots: the "PR screenshots" workflow (.github/workflows/pr-demo.yml) has been switched off since
 # 4 Dec 2026 and posts nothing. When a ticket asks for before/after screenshots, take and post them yourself:
@@ -293,6 +295,21 @@ alters a page's shape on purpose (a new section, a renamed class, a moved button
 robot's check in `web/e2e/` in the same PR; a release is no longer where that is found out. By
 hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
 `WATCH_URL=http://localhost:8000 npm run watch`.
+
+**The test bench checks that what the pages show is right** (HIR-1007). The robot visitor
+proves the live pages load; it cannot know the right answer for a job, and it cannot sign in
+or save, because it must not change the live site. The check "Test bench (known jobs)" runs
+on every pull request, all on the CI machine: about 40 made-up postings whose right answers
+are written down (`testbench/cases/`) go through the real daily collection (`python -m app
+poll`, with fake job boards and recorded model answers, so no model is called and nothing is
+paid), the site is started on that database behind its real web server rules with accounts
+on and a fake email box, and a browser (`web/e2e/bench/`) fails when a job shows anything
+but its written-down answer: "this job showed $150,000 a month, should be a year". It also
+runs the safety probes (a file outside the site, the admin password, a sign-in link opened
+in another browser). By hand: `cd web && npm run bench`. How a case is written, how an
+open bug's case is marked expected-to-fail, and how another suite plugs in:
+`testbench/README.md`. A new browser suite that needs to sign in, save or write goes on the
+bench, never in the robot visitor.
 
 ### Stack
 
@@ -430,6 +447,14 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   threshold and writes that ticket's text, and the 8-week hit-rate trend for the Monday
   summary. Never runs a check, fetches, calls a model or writes to the database; filing
   the ticket is `app/caretaker_run.py`'s. "Already had it" is never a miss.
+- `testbench/` — the end-to-end test bench (HIR-1007), imported by nothing in `app/`.
+  `cases/<id>/` is one known posting: its text, the answer a visitor should see
+  (`case.json`) and the recorded model answers (`model.json`). `fake_board.py` serves the
+  postings in the boards' own formats, `fake_model.py` answers with the recordings,
+  `build.py` runs the real `poll` command over them into a fresh database, `serve.py`
+  starts the site on it (accounts on, fake email box, Caddy with `deploy/Caddyfile`'s
+  rules). The browser half is `web/e2e/bench/` with `web/playwright.bench.config.js`;
+  `tests/test_testbench.py` and `web/src/benchCompare.test.js` test the bench itself.
 - `web/src/` — `App.jsx` (filters, header, stats, controls, and the one route: `/jobs/{id}`
   read from the address bar), `JobPage.jsx` (a job's own page: detail + the stored posting
   text), `SkillChart.jsx`,
@@ -596,6 +621,16 @@ Three layout rules:
   ticket's to fix gets `@pytest.mark.xfail(strict=True, reason="HIR-n: ...")` naming the
   ticket that will fix it; that ticket removes the mark. Bugs in what the model reads get a
   Golden instead, and source or setup breakages get neither.
+- **A wrong-data bug is fixed only when its case is on the bench** (HIR-1007, Chandler
+  17 Dec 2026). Wrong data is anything a visitor can see that the posting does not say: a
+  salary, title, employer, city, track, level, language or skill that is wrong, a job that
+  is missing or should not be there, two roles shown as one, one job shown twice. The pull
+  request that fixes such a bug adds a case to `testbench/cases/` (the posting that showed
+  the bug, and the right answer in plain words), or, when the case is already there marked
+  as expected to fail, takes that mark off; the check "Test bench (known jobs)" fails
+  until it does. This is on top of the unit or property test the
+  fix already needs, not in its place: the unit test pins the rule, the bench proves the
+  visitor sees the right job. `testbench/README.md` says how.
 - **The product is written Hiring Radar** (HIR-584, Chandler 3 Dec 2026): two words, both
   capitalised, in anything a person or an assistant reads: page text, titles, buttons,
   messages, the MCP server's display name and descriptions, the README and docs prose.
