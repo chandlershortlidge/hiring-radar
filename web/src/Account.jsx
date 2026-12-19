@@ -21,8 +21,9 @@ export const SIGN_IN_LINE = "Accounts are optional. Signing in keeps your profil
 const here = () => window.location.pathname + window.location.search;
 
 // The header: "Sign in" when signed out; the email's first letter in a round button when
-// signed in, opening a small menu (Account, Sign out).
-export function AccountButton({ account, onSignIn, onOpenAccount }) {
+// signed in, opening a small menu (Account, Sign out). `onAccountPage`: the Account page is
+// the one open now.
+export function AccountButton({ account, onSignIn, onOpenAccount, onAccountPage = false }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -38,9 +39,10 @@ export function AccountButton({ account, onSignIn, onOpenAccount }) {
   const email = account.user.email;
   // A profile the account refused is only in this browser, and signing out deletes it: the
   // menu's Sign out then opens the Account page, which says so next to its own Sign out (HIR-1058).
+  // On that page already, the warning is in view, so it signs out (HIR-1166).
   const signOut = () => {
     setOpen(false);
-    if (account.profileRefused) onOpenAccount();
+    if (account.profileRefused && !onAccountPage) onOpenAccount();
     else account.signOut().catch(() => {});
   };
   return (
