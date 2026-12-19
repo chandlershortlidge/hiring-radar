@@ -11,7 +11,7 @@ import App from "./App.jsx";
 import { useSaved } from "./saved.js";
 import { useProfile } from "./profile.js";
 import { SEARCH_WAIT, setSynced } from "./accountSync.js";
-import { EDIT_REFUSED, SESSION_ENDED_BEFORE_IMPORT, sessionEndedNote } from "./account.js";
+import { EDIT_REFUSED, EDIT_REFUSED_HERE, SESSION_ENDED_BEFORE_IMPORT, sessionEndedNote } from "./account.js";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -553,6 +553,28 @@ describe("a profile the account refused", () => {
     expect(host.querySelector(".acct-note").textContent.trim()).toBe(sessionEndedNote(true, true));
     expect(host.querySelector(".acct-note").textContent).toContain("so it has been deleted");
     expect(stored(PROFILE_KEY)).toBeNull();
+  });
+
+  it("a later save refused too says the change stays in this browser, and a reload still has it", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT") { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "unknown skills" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Saver /></>);
+    const edited = { ...PROFILE, seniority: ["senior"] };
+    act(() => save(edited));
+    await settle();
+    expect(sent).toContainEqual(["PUT", "/api/me/profile"]);
+    const note = host.querySelector(".acct-note").textContent.trim();
+    expect(note).toBe(EDIT_REFUSED_HERE);
+    expect(note).not.toContain("shows the profile in your account");
+    act(() => root.unmount()); host.remove();
+    await mount("/berlin");
+    expect(stored(PROFILE_KEY)).toEqual(edited);
   });
 
   it("the Account page with an accepted profile still says it stays in the account", async () => {

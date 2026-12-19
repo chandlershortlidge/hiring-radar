@@ -193,6 +193,9 @@ export const SESSION_ENDED_BEFORE_IMPORT = "You are no longer signed in, so your
 // The note when the account refuses a profile save for the profile itself (HIR-1166): the
 // change is not in the account, and the next load reads the account's profile over it.
 export const EDIT_REFUSED = "Your latest profile change could not be saved to your account, so it is only on this page for now: the next time the page opens, it shows the profile in your account. Check your profile and save it again.";
+// The same, when the account refused this browser's profile at sign-in and so has none of its
+// own: the change stays in this browser, and the next load offers it to the account again.
+export const EDIT_REFUSED_HERE = "Your latest profile change could not be saved to your account, so it stays only in this browser. Check your profile and save it again.";
 
 // Whether this browser holds a profile that is in no account: one an account refused at
 // sign-in (it owns the copy but never marked it, HIR-959). Clearing it deletes the only copy.
@@ -269,13 +272,14 @@ export function useAccount() {
   // sign-in (HIR-1058). A reload would find the same by sending the browser's copy again.
   // A later save the account refused (HIR-1166) is in this browser only: say so, and the drawer
   // stops saying it is in the account until a save is taken.
+  // Which note depends on whether the account has a profile the next load reads over this one.
   useEffect(() => {
     const taken = () => setRefused(false);
-    const notTaken = () => { setRefused(true); setNote(EDIT_REFUSED); };
+    const notTaken = () => { setNote(profileRefused(email) ? EDIT_REFUSED_HERE : EDIT_REFUSED); setRefused(true); };
     window.addEventListener(PROFILE_TAKEN, taken);
     window.addEventListener(PROFILE_REFUSED, notTaken);
     return () => { window.removeEventListener(PROFILE_TAKEN, taken); window.removeEventListener(PROFILE_REFUSED, notTaken); };
-  }, []);
+  }, [email]);
 
   // Another open tab marked the browser as the account's, its corrected profile taken (HIR-1166):
   // this tab reads the mark again, so its warning goes too.
