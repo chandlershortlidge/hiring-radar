@@ -1,0 +1,40 @@
+{
+  "base_commit": "0b920ce5c2b6acc3852fe817eed9db208d0d87f3",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 208,
+  "duration_s": 907,
+  "effort": null,
+  "ended_at": "2026-12-19T08:58:45Z",
+  "files": [
+    "scripts/review_scoreboard.py",
+    "tests/test_review_scoreboard.py"
+  ],
+  "findings": [],
+  "id": "pr936-r2-reviewer-pass-085845",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "pr_comments",
+    "local_test_run"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 936,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-19T08:43:38Z",
+  "tokens": null,
+  "verdict": "pass"
+}
