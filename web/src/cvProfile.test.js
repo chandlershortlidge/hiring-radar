@@ -207,6 +207,27 @@ describe("findDegree", () => {
     expect(findDegree("Upon completing my Master's in Physics I moved to Berlin").level).toBe("master");
   });
 
+  // HIR-1165: a degree with a later year, or after "looking for" / "available from", is not done yet.
+  it("does not count a degree finished in a later year or one the CV is waiting for", () => {
+    const y = { year: 2026 };
+    expect(findDegree("After completing my Master's in Data Science in March 2027, I want to work in ML", y).level).toBe("");
+    expect(findDegree("BSc Physics, 2024. Available from October 2027, after finishing my Master's in Physics", y))
+      .toEqual({ level: "bachelor", field: "Physics" });
+    expect(findDegree("Upon completing my Master's in 2027 I will move to Berlin", y).level).toBe("");
+    expect(findDegree("Looking for a working student role while I complete my Master's in AI", y).level).toBe("");
+    expect(findDegree("M.Sc. Physics, 2023 – 2027", y).level).toBe("");
+  });
+  it("still counts a degree finished this year or before", () => {
+    const y = { year: 2026 };
+    expect(findDegree("M.Sc. Physics, TU Berlin, 2026", y).level).toBe("master");
+    expect(findDegree("MSc Physics, 2020. I want to start in 2027.", y).level).toBe("master");
+    expect(findDegree("After completing my Master's in Physics in 2025 I joined SAP", y).level).toBe("master");
+  });
+  it("reads a degree completed with an adverb or a length before it as finished", () => {
+    expect(findDegree("After successfully completing my Master's in Physics I joined SAP").level).toBe("master");
+    expect(findDegree("After completing my three-year Bachelor's in Physics I joined SAP").level).toBe("bachelor");
+  });
+
   it("still reads a degree being finished as unfinished", () => {
     expect(findDegree("Currently finishing my Master's in Physics").level).toBe("");
     expect(findDegree("Completing my Master's in 2027").level).toBe("");
