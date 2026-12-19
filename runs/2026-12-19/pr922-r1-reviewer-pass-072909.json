@@ -1,0 +1,45 @@
+{
+  "base_commit": "06cf77a651c1d24c8a778b1eebdaf40ccffc2b63",
+  "bug_memory": {
+    "loaded": [
+      "HIR-717",
+      "HIR-783",
+      "HIR-659"
+    ],
+    "used": [
+      "HIR-783"
+    ]
+  },
+  "diff_loc": 59,
+  "duration_s": 384,
+  "effort": null,
+  "ended_at": "2026-12-19T07:29:09Z",
+  "files": [
+    "web/src/ProfileDrawer.jsx",
+    "web/src/phoneTextSize.test.js",
+    "web/src/styles.css"
+  ],
+  "findings": [],
+  "id": "pr922-r1-reviewer-pass-072909",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 922,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T07:22:45Z",
+  "tokens": null,
+  "verdict": "pass"
+}
