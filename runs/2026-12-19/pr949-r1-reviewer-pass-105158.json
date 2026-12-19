@@ -1,0 +1,39 @@
+{
+  "base_commit": "9130084dfda62946313b0416ba232ce6e456a61e",
+  "bug_memory": {
+    "loaded": [
+      "HIR-625",
+      "HIR-628",
+      "HIR-783"
+    ],
+    "used": [
+      "HIR-625"
+    ]
+  },
+  "diff_loc": 96,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T10:51:58Z",
+  "files": [
+    "web/src/JobList.jsx",
+    "web/src/JobList.phoneScroll.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr949-r1-reviewer-pass-105158",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 949,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
