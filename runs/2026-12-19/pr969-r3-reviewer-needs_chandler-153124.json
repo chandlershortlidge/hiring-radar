@@ -1,0 +1,42 @@
+{
+  "base_commit": "ca0dac8c5505bcd5f0f0f63c0ff5522d6049dfd1",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 468,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T15:31:24Z",
+  "files": [
+    "app/__main__.py",
+    "app/dedup.py",
+    "app/repair.py",
+    "scripts/compare_dedup_pairs_hir1177.py",
+    "scripts/merge_duplicates.py",
+    "tests/test_compare_dedup_pairs_hir1177_script.py",
+    "tests/test_dedup.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [],
+  "id": "pr969-r3-reviewer-needs_chandler-153124",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 969,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
