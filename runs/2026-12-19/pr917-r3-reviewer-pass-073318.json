@@ -1,0 +1,33 @@
+{
+  "base_commit": "2f9eb7b3f29d828b64db0279eb8c51d2e6d6dfd0",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 282,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:33:18Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py"
+  ],
+  "findings": [],
+  "id": "pr917-r3-reviewer-pass-073318",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 917,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
