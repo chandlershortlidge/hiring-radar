@@ -124,3 +124,28 @@ describe("a Load more answer for an old search", () => {
     expect(button("more")?.getAttribute("aria-disabled") ?? "false").toBe("false");
   });
 });
+
+// HIR-1162: a job that arrived above the loaded rows pushes a repeat onto the next page. The
+// repeat is skipped, but the heading keeps the server's total, so it still equals the city
+// numbers beside it (HIR-663), which come from the same answer.
+describe("a repeat skipped in compare mode", () => {
+  it("keeps the heading's count equal to the city numbers", async () => {
+    await act(async () => root.render(<Page />));
+    await answer(pending.shift(), range(1, 20), 40, { Berlin: 25, Munich: 15 });
+    expect(title()).toMatch(/^40 /);
+    expect(host.textContent).toContain("Berlin 25 + Munich 15");
+
+    await act(async () => button("more").click());
+    await answer(pending.shift(), range(20, 20), 41, { Berlin: 26, Munich: 15 });   // job 20 again
+    const rest = pending.shift();
+    expect(rest.opts.offset).toBe(40);
+    await answer(rest, [make(40)], 41, { Berlin: 26, Munich: 15 });
+
+    const ids = rows().map((r) => r.getAttribute("data-job"));
+    expect(ids).toHaveLength(40);
+    expect(new Set(ids).size).toBe(40);
+    expect(title()).toMatch(/^41 /);   // Berlin 26 + Munich 15, no job in both
+    expect(host.textContent).toContain("Berlin 26 + Munich 15");
+    expect(button("more")).toBeUndefined();
+  });
+});

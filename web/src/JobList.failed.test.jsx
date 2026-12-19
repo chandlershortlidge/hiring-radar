@@ -128,3 +128,25 @@ describe.each([
     expect(foot()).toContain(countText);
   });
 });
+
+// HIR-1162 review: a later request that fills the failed ids (the kept list changed after
+// the server came back) must clear the failure, not leave it above the listed jobs.
+describe("a failed Saved view whose list changes after the server recovers", () => {
+  it("lists the jobs with no alert and its count back", async () => {
+    localStorage.setItem("hiring-radar.saved.v1", JSON.stringify([7, 8]));
+    down = false;
+    await act(async () => root.render(<Page />));
+    await flush();
+    down = true;
+    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("Saved ·")).click());
+    await flush();
+    expect(alert()).toMatch(/Couldn.t load your saved jobs/);
+    down = false;
+    localStorage.setItem("hiring-radar.saved.v1", JSON.stringify([7, 8, 9]));
+    await act(async () => window.dispatchEvent(new StorageEvent("storage", { key: "hiring-radar.saved.v1" })));
+    await flush();
+    expect(host.querySelectorAll(".row[data-job]")).toHaveLength(3);
+    expect(alert()).toBeNull();
+    expect(host.querySelector(".jobs-foot").textContent).toContain("Showing all 3 saved");
+  });
+});

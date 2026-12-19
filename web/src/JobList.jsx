@@ -286,6 +286,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const retryPin = () => { setPinFailed(false); setPinRetry((n) => n + 1); };
   // Every kept id has its answer (a job, or null for one the server does not have).
   const pinReady = pinIds.every((id) => pinJobs.has(id));
+  // The failure lasts only while some kept id is still without its answer: a later request
+  // that fills them (the list changed after the server came back) clears it, and the next
+  // new id then shows "Loading", not the old failure.
+  const pinDown = pinFailed && !pinReady;
+  useEffect(() => { if (pinReady) setPinFailed(false); }, [pinReady]);
 
   // Which archived jobs these filters cover, so the count can leave them out even before
   // their page is loaded. Asked again when the filters or the archived list change (an
@@ -340,7 +345,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // A section's count shows only once all its jobs are loaded (HIR-885): before that it
   // would count the first page, "This week · 20 jobs" over a week of 60. Archived jobs not
   // loaded yet never show, so with only those left the list is complete (HIR-1071).
-  const allIn = page.jobs.length + archivedAhead >= page.total;
+  const reach = Math.max(0, page.total - (page.repeats || 0));   // see fetchMore (HIR-1162)
+  const allIn = page.jobs.length + archivedAhead >= reach;
   const whole = useMemo(() => (sectioned ? completeSections(page.jobs, allIn) : new Set()),
     [sectioned, page.jobs, allIn]);
   const sectionCount = (x) => (whole.has(x.key) ? <span className="age-count">· {jobCount(x.jobs.length)}</span> : null);
@@ -352,7 +358,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // Newest pages from the server, so a folded Older stops the paging: what it would load
   // lands under the fold. Show opens it and "Load more" comes back.
   const left = byMatch ? listed.length - rows.length
-    : olderHidden ? 0 : Math.max(0, page.total - page.jobs.length - archivedAhead);
+    : olderHidden ? 0 : Math.max(0, reach - page.jobs.length - archivedAhead);
   // A click adds exactly the number on the button (HIR-1071). The server pages by its own
   // count, archived jobs included, so each request also covers the archived jobs known to be
   // ahead (at least a page, at most what one request carries): a long run of them costs one
@@ -364,9 +370,10 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // A job that arrived above the loaded rows since the first page pushes every later job one
   // place down (HIR-1162): the next page then starts with a job already listed. It is skipped,
   // not added twice, and still counted in the server's offset (`page.offset`, which runs ahead
-  // of the rows by every repeat skipped). The total drops by one per repeat too: the new job
-  // sits above the rows, out of "Load more"'s reach until the list is loaded afresh, so the
-  // foot's "Showing X of Y" counts what this list can show.
+  // of the rows by every repeat skipped). The job that caused it sits above the rows, out of
+  // "Load more"'s reach until the list is loaded afresh, so what the list can still load and
+  // the foot's "Showing X of Y" leave one job out per repeat (`reach`). The heading keeps the
+  // server's total: it and the city numbers beside it are one answer and must add up (HIR-663).
   const fetchMore = async (asked) => {
     let need = Math.min(PAGE, left);
     let offset = page.offset ?? page.jobs.length;
@@ -391,7 +398,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       }
       offset += take;
     } while (need > 0 && r.jobs.length > 0 && offset < r.total);
-    return { ...r, total: Math.max(0, r.total - repeats), offset, repeats, jobs: got };
+    return { ...r, offset, repeats, jobs: got };
   };
   // Keyboard focus through "Load more" (HIR-1162): the last page removes the button, and
   // focus fell to the page, where the next Enter opened the job at the j/k cursor. When the
@@ -461,7 +468,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // row as before (HIR-625) and the address is corrected to that job, in place, so the back
   // button does not return to the dead link. A failed request is treated the same way:
   // the pane never shows one job under another job's address.
-  const listAnswered = pinned ? pinReady || pinFailed : !loading && (page !== EMPTY_PAGE || failed);
+  const listAnswered = pinned ? pinReady || pinDown : !loading && (page !== EMPTY_PAGE || failed);
   const offList = openId !== null && openId !== undefined && !rowIds.has(openId) && !(holding && holding.id === openId);
   const fromPage = offList ? page.jobs.find((j) => j.id === openId) || null : null;
   const wantId = offList && !fromPage && listAnswered ? openId : null;
@@ -703,13 +710,13 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
                 </div>
               );
             }) : rows.map(rowFor)}
-            {pinned && pinFailed && (
+            {pinned && pinDown && (
               <div className="empty" role="alert">
                 {savedOn ? "Couldn't load your saved jobs." : "Couldn't load your archived jobs."}{" "}
                 <button type="button" className="link" onClick={retryPin}>Try again</button>
               </div>
             )}
-            {pinned && !pinFailed && !pinReady && !rows.length && <div className="empty">{savedOn ? "Loading your saved jobs…" : "Loading your archived jobs…"}</div>}
+            {pinned && !pinDown && !pinReady && !rows.length && <div className="empty">{savedOn ? "Loading your saved jobs…" : "Loading your archived jobs…"}</div>}
             {savedOn && !rows.length && pinReady && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
             {archivedOn && !rows.length && pinReady && <div className="empty">Nothing archived. Archive a job to clear it out of your list.</div>}
             {!pinned && failed && (
@@ -735,8 +742,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && left > 0 && <button type="button" className="btn" ref={moreButton} onClick={more} aria-disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
             {/* No count for a list that is loading or failed to load (HIR-1162): the empty page
                 left behind read "Showing 0 of 0" under "Couldn't load the jobs". */}
-            {pinned ? !pinFailed && <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
-              : !sectioned && !byMatch && !loading && !failed ? <span>{`Showing ${rows.length} of ${shownTotal}`}</span> : null}
+            {pinned ? !pinDown && <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
+              : !sectioned && !byMatch && !loading && !failed ? <span>{`Showing ${rows.length} of ${Math.max(0, reach - archivedHere)}`}</span> : null}
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>
         </div>
