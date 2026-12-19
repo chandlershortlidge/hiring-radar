@@ -1,0 +1,113 @@
+{
+  "base_commit": "ca0dac8c5505bcd5f0f0f63c0ff5522d6049dfd1",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-628",
+      "HIR-625"
+    ],
+    "used": []
+  },
+  "diff_loc": 384,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T15:06:39Z",
+  "files": [
+    "web/src/JobList.failed.test.jsx",
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMore.test.jsx",
+    "web/src/JobList.loadMoreRace.test.jsx"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** any list on the live server, sorted by Newest, Oldest, Company or Reposts, with more than one page (for example 100 jobs). Click \"Load 20 more\" until the button is gone.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** the real `/api/jobs` answer includes `offset` (and `limit`) as sent: `app/queries.py` `list_jobs` returns `\"offset\": offset`, and `app/api.py` `jobs_response` passes it through. The first page is stored as the page as-is, so `page.offset` is `0`. `fetchMore` in `web/src/JobList.jsx` starts at `page.offset ?? page.jobs.length`, which is 0, so the first \"Load more\" asks for offset 0 again. All 20 jobs come back as already listed and are counted as 20 \"repeats\". The loop then asks for offset 20, so the right jobs appear. But `reach` becomes `total - 20`, so:",
+      "file": "app/queries.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "the foot reads \"Showing 40 of 80\" under a heading of 100;",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "\"Load more\" disappears after 80 jobs, and the last 20 jobs can never be reached;",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`allIn` turns true one page early, so the Newest sections show their \"\u00b7 N jobs\" counts while jobs are still missing.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the first \"Load more\" asks for offset 20. All 100 jobs can be loaded, and the foot reads \"Showing 40 of 100\" after one click.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `web/src/JobList.jsx` `fetchMore`: `let offset = page.offset ?? page.jobs.length;`. It trusts an `offset` field that the first-page answer already has, with a different meaning: the request's start, not \"where the next page starts\".",
+      "file": "web/src/JobList.jsx",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** I copied the harness from `JobList.loadMore.test.jsx` and changed one thing: the fake server answers like the real one, `{ jobs, total, limit, offset }`. Result on this branch: requests `[0, 0, 20]`, then \"Showing 40 of 80\"; after clicking through, 80 rows, \"Showing 80 of 80\", 100 expected. On main's `JobList.jsx` the same test sends `[0, 20, 40, 60, 80]` and ends with 100 rows and \"Showing 100 of 100\". The pull request's own 22 tests in the three changed files pass only because their fake server leaves `offset` out.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** keep the next server offset under a name the server never sends (for example `nextOffset`, set only by `fetchMore`), or drop the server's `offset` when the first page is stored. Make the fake server in the \"Load more\" tests echo `limit` and `offset` as `/api/jobs` does. Add a test: with 100 jobs and an echoing server, the first \"Load more\" asks for offset 20, and clicking through ends at 100 rows and \"Showing 100 of 100\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr968-r3-reviewer-sent_back-150639",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 968,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
