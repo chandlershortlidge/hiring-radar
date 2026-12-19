@@ -1,0 +1,86 @@
+{
+  "base_commit": "f6fc039de1fafa6a9afe9d8d5b6f0aa640625c41",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-628",
+      "HIR-625"
+    ],
+    "used": []
+  },
+  "diff_loc": 142,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:00:54Z",
+  "files": [
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMoreArchived.test.jsx"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: Oldest sort, 171 jobs, jobs 21-170 archived by this visitor, job 171 not. The button reads \"Load 1 more\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: one click sends 151 requests to `/api/jobs`, one after another: `[20,1], [21,1], [22,1], \u2026` (offset, limit). Each one waits for the last, and each has its own retries. The button stays busy until all of them finish.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: a few requests at most. The body's Risk section says \"a click makes a few more small requests\". Here the number of requests grows with the number of archived jobs.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `fetchMore` in `web/src/JobList.jsx`. The loop asks for `limit: need`, and `need` is the number of visible jobs still missing. That number does not shrink when an answer is all archived, so with `need` = 1 every follow-up request fetches one job.",
+      "file": "web/src/JobList.jsx",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: a scratch vitest using the PR's own test harness (`land(171, range(21, 170))`, then one click). It logged `requests in one click: 151`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: size each follow-up request to cover the archived jobs as well. For example, ask for `need` plus the known archived jobs still ahead (`archivedAhead`), with at least `PAGE` and at most `FIT_MAX`. Then keep only the answer up to the `need`-th visible job, and move the offset to match, so the button still adds exactly its number. Add a test with one visible job behind 150 archived ones that checks a click makes at most 2-3 requests.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr918-r1-reviewer-sent_back-070054",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 918,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
