@@ -108,9 +108,9 @@ def test_a_bug_with_no_found_date_says_so_rather_than_zero():
 
 def test_lines_per_area_count_the_bug_in_its_own_area():
     changes = [change(1, "2026-12-01T00:00:00+00:00", {"web page": 2000, "automation": 500})]
-    text = sb.area_table(changes, [bug("HIR-9", 1, ["web/src/App.tsx"])])
-    assert "| web page | 2000 | 1 | 0.5 |" in text
-    assert "| automation | 500 | 0 | 0.0 |" in text
+    text = sb.area_table(changes, [bug("HIR-9", 1, ["web/src/App.tsx"])], TODAY, lambda c: "v1")
+    assert "| v1 (provisional) | web page | 2000 | 1 | 0.5 |" in text
+    assert "| v1 (provisional) | automation | 500 | 0 | 0.0 |" in text
 
 
 def test_kind_comes_from_the_ticket_label():
@@ -213,3 +213,29 @@ def test_every_table_counts_a_weeks_age_from_its_last_day():
     assert "provisional" in cohort.split("|")[4]
     split = sb.split_table(changes, [], lambda c: "v1", "Version", today)
     assert "v1 (provisional)" in split
+
+
+# --- split by version (HIR-1204) ----------------------------------------------------------
+
+
+def test_area_and_kind_are_split_by_the_version_in_force():
+    today = date(2027, 3, 1)
+    changes = [
+        change(1, "2026-12-15T10:00:00+00:00", {"web page": 1000}, ticket="HIR-1", sha="new"),
+        change(2, "2026-11-02T10:00:00+00:00", {"web page": 500}, ticket="HIR-2", sha="old"),
+    ]
+    bugs = [bug("HIR-9", 2, ["web/src/App.tsx"])]
+    version = {"new": "v2", "old": "v1"}
+    of = lambda c: version[c["sha"]]  # noqa: E731
+
+    area = sb.area_table(changes, bugs, today, of).splitlines()
+    assert area[2:] == ["| v2 | web page | 1000 | 0 | 0.0 |", "| v1 | web page | 500 | 1 | 2.0 |"]
+
+    linear = {"HIR-1": {"labels": ["Bug"]}, "HIR-2": {"labels": ["Bug"]}}
+    kind = sb.split_table(changes, bugs, lambda c: sb.kind_of(c["ticket"], linear), "Kind",
+                          today, of).splitlines()  # fmt: skip
+    assert kind[0].startswith("| Reviewer instructions / bug memory | Kind | Changes")
+    assert kind[2:] == [
+        "| v2 | bug fix | 1 | 1000 | 0 | 0.0 | 0.0 |",
+        "| v1 | bug fix | 1 | 500 | 1 | 100.0 | 2.0 |",
+    ]
