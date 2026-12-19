@@ -415,18 +415,19 @@ def instructions_spec(
     if spec or mode != "live":
         return spec
     day = f"git:{case['base_sha']}"
-
-    def has(obj: str) -> bool:
-        return (
-            subprocess.run(["git", "cat-file", "-e", obj], cwd=ROOT, capture_output=True).returncode
-            == 0
-        )
-
     # A commit missing from a shallow copy is not proof the agent was missing that day:
     # keep the copy of the day, so reading it fails loudly rather than replay today's.
-    if not has(f"{case['base_sha']}^{{commit}}"):
+    if not _git_has(f"{case['base_sha']}^{{commit}}"):
         return day
-    return day if has(f"{case['base_sha']}:.claude/agents/{agent}.md") else None
+    return day if _git_has(f"{case['base_sha']}:.claude/agents/{agent}.md") else None
+
+
+def _git_has(obj: str) -> bool:
+    """Whether this checkout's git store holds `obj` (a commit, or `sha:path`)."""
+    return (
+        subprocess.run(["git", "cat-file", "-e", obj], cwd=ROOT, capture_output=True).returncode
+        == 0
+    )
 
 
 def replay_model(live: dict, spec: str | None, agent: str) -> str:

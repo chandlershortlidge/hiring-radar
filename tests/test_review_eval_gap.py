@@ -227,9 +227,15 @@ def test_enough_bugs_with_no_fall_is_not_supported():
 def test_the_bug_hunter_replays_as_live_on_its_own_file_and_model(tmp_path, monkeypatch):
     monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
     case = ev.load_cases([55])[0]
+    day = f"git:{case['base_sha']}"
+    # Stub the git lookup, so the test does not depend on how much history the checkout
+    # has (GitHub's test job clones only recent commits). On #55's merge day the commit
+    # exists, the reviewer's file does, the bug hunter's does not.
+    held = {f"{case['base_sha']}^{{commit}}", f"{case['base_sha']}:.claude/agents/reviewer.md"}
+    monkeypatch.setattr(ev, "_git_has", lambda obj: obj in held)
     # It did not exist when #55 merged, so there is no copy of the day to replay.
     assert ev.instructions_spec(case, None, "live", "bug-hunter") is None
-    assert ev.instructions_spec(case, None, "live") == f"git:{case['base_sha']}"
+    assert ev.instructions_spec(case, None, "live") == day
     (tmp_path / "pr-55.body.md").write_text("b")
     f = ev.write_prompts("lv", tmp_path, [case], None, "bug-hunter", "live")[0]
     text = f.read_text()
@@ -240,6 +246,11 @@ def test_the_bug_hunter_replays_as_live_on_its_own_file_and_model(tmp_path, monk
     assert ev.replay_model({"model": "claude-live-1"}, None, "bug-hunter") == ev.reviewer_model(
         None, "bug-hunter"
     )
+    # A shallow copy without that commit keeps the copy of the day, so it fails loudly
+    # instead of replaying today's instructions as if they were the day's.
+    monkeypatch.setattr(ev, "_git_has", lambda obj: False)
+    assert ev.instructions_spec(case, None, "live", "bug-hunter") == day
+    assert ev.instructions_spec(case, None, "live") == day
 
 
 def test_a_later_round_is_handed_the_earlier_send_back_comments():
