@@ -1,0 +1,135 @@
+{
+  "base_commit": "a9d1a45f5ffde43b4c6255acac6f3978ba061e19",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 1031,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:14:54Z",
+  "files": [
+    ".github/workflows/bug-curator.yml",
+    "scripts/bug_curator.py",
+    "scripts/review_scoreboard.py",
+    "tests/test_bug_curator.py",
+    "tests/test_review_eval.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** a new case file whose bug is not in the replay set yet. This is the normal case, and the reason `curate` writes the replay set at all. My test case: a fake HIR-9001, `introduced_in: \"#931\"`, category `fake-cat-a`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `curate` adds #931 to `scripts/review_eval/cases.json` and to the changed-files fixture, but not to `scripts/review_eval/live.json`. Several tests in `tests/test_review_eval_gap.py` read the real replay set and expect exactly the 15 Dec one (18 bugs in 14 changes, 6 controls, every case in `live.json`). Six of them fail:",
+      "file": "scripts/review_eval/cases.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`test_the_live_record_covers_every_case_with_a_round_and_a_model`: `live.json` has no entry for 931 (`Extra items in the right set: 931`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`test_false_send_backs_per_catch_count_per_buggy_change_not_per_bug`: `... | 21 |` instead of `19.6`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`test_a_repeat_with_no_grades_is_not_a_run`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`test_a_run_graded_in_part_does_not_lower_the_mean`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`test_the_cost_of_false_alarms_is_worked_out_over_all_runs_together`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`test_a_hunt_replay_that_graded_no_visible_bug_is_not_said_to_have_caught_none`: \"none of the 7 bugs\", expected 6",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the files `curate` writes should leave the test suite as green as main, apart from the HIR-1237 test the body already names. A rule the replay keeps should then be mergeable as it stands. The same applies when a clean control becomes a bug case (`kind: bug`), which also changes these counts.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `scripts/bug_curator.py` (`curate` / `replay_change`: no `live.json` entry is written) and `tests/test_review_eval_gap.py`, which pins the replay set's size and contents.",
+      "file": "scripts/bug_curator.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction (scratch worktree of this head):** I added the fake case above and ran `python3 scripts/bug_curator.py curate bug-memory/cases/2026-12-19-hir-9001-fake.md --repo \u2026` (read-only `gh api` for #931). Then `uv run pytest -q tests/test_review_eval_gap.py` gave 6 failed and 28 passed. With the same tests on the clean head, after stashing my changes: 34 passed. `tests/test_review_eval.py` failed only on the HIR-1237 test (`[931]`). `tests/test_bug_memory.py` failed only on my fake case's missing sections.",
+      "file": "scripts/bug_curator.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** either have `curate` write what the replay code needs for a new case (its `live.json` entry, or a documented \"no live review recorded\" entry that `live_cases` and the gap report accept), or make the gap tests check that the 15 Dec set is still there instead of checking its exact size, as you did for the three other tests. Then add a test that runs `curate` on a case that is not yet in the replay set, in a copy of the real `scripts/review_eval/` and fixture. After it, `tests/test_review_eval_gap.py` must still pass, and so must every other test file that reads `cases.json` or `live.json`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr955-r2-reviewer-sent_back-111454",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 955,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
