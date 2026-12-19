@@ -255,6 +255,21 @@ def judge_board(
     board gave us before, and when we last saw any of it); `find_move()` runs the search."""
     out = []
     label, day = run.label, run.day
+    if run.error and run.error.startswith(poll.STORING_FAILED):
+        # HIR-1188: the board answered and our code failed to store what it gave. That is
+        # our fault, never the board's: report it, and never search for a new board or
+        # pause this one, however many days it lasts.
+        err = run.error[len(poll.STORING_FAILED) :]
+        return [
+            Finding(
+                label,
+                "store_failed",
+                "report",
+                f"{label} answered with {run.seen} postings, but storing them crashed on "
+                f"our side ({err}); the board is fine, the storing code needs fixing.",
+                {"error": run.error, "seen": run.seen},
+            )
+        ]
     silent = (not run.ok) or run.seen == 0
     dead = (
         silent
