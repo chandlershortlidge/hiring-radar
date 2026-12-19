@@ -1,0 +1,82 @@
+{
+  "base_commit": "2cb0a11a7bd47375142b01284591e7c83fe3d685",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 178,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T06:54:22Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a reposted or \"Confidential\" posting whose text has a title-case heading such as `Why Our AI Platform Powers the Future of Care.` (or `Today Our AI Platform powers the clinics we serve.`), and no other name for the employer.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: the stored employer is **\"AI Platform\"**. Both `employer_of(\"Confidential\", text)` and `employer_of(\"abundantcode\", text)` return `AI Platform`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the PR says this rule \"ignores Our / Your / Its / Their / This \u2026 powers the\". So the posting should name no employer: \"via\" the reposter, or the unnamed mark for Confidential. The bare `Our AI Platform powers the \u2026` already does this (returns None).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `employer_in_text` in `app/employer.py`. The skip tests `m.group(\"name\").split()[0]` against `_POSSESSIVE_LEADS`. That is the raw match, before the sentence openers are dropped. The match starts at \"Why\", \"Today\", \"At\", \"Join\" and so on. Then `_trim` drops both the opener and \"Our\", so \"AI Platform\" gets a weak vote. A weak vote is enough when no other rule finds a name. This PR fixes the same \"opener before Our\" pattern in `is_description` (\"Why Our Growing Company is hiring\"), but not here.",
+      "file": "app/employer.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction (scratch script on the PR head): `employer_in_text(\"Why Our AI Platform Powers the Future of Care. Apply now.\")` gives `AI Platform`, and `employer_in_text(\"Our AI Platform powers the next generation of care.\")` gives `None`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: before the possessive check, drop the leading `_OPENERS` words that are not possessive leads (as `is_description` now does), then test the first remaining word. Add tests: `Why Our AI Platform Powers the Future of Care.` and `Today Our AI Platform powers the clinics we serve.` must give no employer, and with `Contoso Health is hiring.` added they must give Contoso Health.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr917-r1-reviewer-sent_back-065422",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 917,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
