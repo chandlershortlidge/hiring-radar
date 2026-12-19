@@ -983,11 +983,21 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .btn.match-go { flex: 1 1 100%; }
   .page .detail { padding: 16px; }
   .drawer { width: 100%; }
-  /* HIR-867: iPhone Safari zooms the page in when a box with text under 16px gets focus,
-     and does not zoom back out. Every text box and dropdown is 16px on a phone; important
-     so the boxes with a size of their own (sign-in email, "Type DELETE", the pickers'
-     search) are raised too. Desktop keeps its sizes; pinch-zoom stays allowed. */
+  /* HIR-1065: at 16px "None / bootcamp" is wider than half the drawer on a 390px phone and
+     was cut off. The degree level and the field of study take a row each. */
+  .deg-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* HIR-867: iPhone Safari zooms the page in when a box with text under 16px gets focus,
+   and does not zoom back out. Every text box and dropdown is 16px on a phone; important
+   so the boxes with a size of their own (sign-in email, "Type DELETE", the pickers'
+   search) are raised too. Desktop keeps its sizes; pinch-zoom stays allowed.
+   HIR-1065: a phone held sideways is wider than 720px (an iPhone is up to 932px), so the
+   rule also covers a touch screen no taller than 500px. iPads and desktops are untouched. */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   input, select, textarea { font-size: 16px !important; }
+  /* HIR-1065: the home page's role picker stays 17px, the size of the city picker beside it */
+  .qbar.landing select.qb-sel { font-size: 17px !important; }
 }
 
 /* narrowest phones (HIR-282): below about 380px the middle marker touches "…% of jobs"

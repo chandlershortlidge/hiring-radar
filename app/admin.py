@@ -798,7 +798,7 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
             + _cell(r.bad_calls, "n")
             + _cell(f"{r.empties} empty · {r.refused} refused")
             + f"<td class=wrap>{_e(tel.args_text(r.last_args) or 'no filters')} {_chips(r.error_codes)}</td>"
-            + _cell(f"{r.first_at[5:16].replace('T', ' ')}–{r.last_at[11:16]}")
+            + _cell(loop_when(r.first_at, r.last_at))
             + f"<td><span class='pill {'yes' if r.recovered else 'no'}'>{'Yes' if r.recovered else 'No'}</span></td>"
             + "</tr>"
             for r in t.loops
@@ -1051,6 +1051,13 @@ code.chip { font-size: 12px; border: 1px solid var(--line); border-radius: 4px; 
 .pill.ok { background: var(--line); } .pill.bad { background: var(--mark); }
 td.flag { background: var(--mark); } tr.few td { color: var(--muted); }
 """
+
+
+def loop_when(first_at: str, last_at: str) -> str:
+    """A retry loop's span as its row shows it: "07-01 09:00–09:50", with the end's date
+    too when it falls on another day, so a long loop never looks short (HIR-1193)."""
+    end = last_at[11:16] if last_at[:10] == first_at[:10] else last_at[5:16].replace("T", " ")
+    return f"{first_at[5:16].replace('T', ' ')}–{end}"
 
 
 def _cell(value, cls: str = "") -> str:
