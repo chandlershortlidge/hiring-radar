@@ -1,0 +1,84 @@
+{
+  "base_commit": "2f9eb7b3f29d828b64db0279eb8c51d2e6d6dfd0",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 579,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:32:49Z",
+  "files": [
+    "bug-memory/README.md",
+    "scripts/bug_curator.py",
+    "scripts/bug_memory.py",
+    "tests/test_bug_curator.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: the gate replay of a web-ui bug, for example HIR-783, with its case hidden (`match(files, exclude={\"HIR-783\"})`), on a bug memory where the rules for the other web-ui cases already exist.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: the matcher puts the rules of the chosen *other* cases (HIR-717, HIR-628, HIR-625) into `wanted` first and the new rule found by its own files last; `sections[:MAX_SECTIONS]` (2) then cuts the new rule. The result is `sections ['inherited-style.md', 'state-carried-between-items.md']`, with no `text-overflow-small-screen.md`, though that rule's `files` match the change exactly. The \"with the rule\" replay never sees the rule, is the same as the \"without\" replay, and `judge` rejects it. Six cases are web-ui today, so once two web-ui rules are kept, no later web-ui rule can pass its gate. The same cut applies on live hunts: a rule that names the exact file changed loses to rules that only share an area.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: a rule whose own `areas`/`files` match the change ranks ahead of rules that come in only through another case's category. At the least, the rule the gate is testing must always be named.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `scripts/bug_memory.py`, `match()`, the new loop that appends after the `by-category` rules of `chosen`, then `sections[:MAX_SECTIONS]`.",
+      "file": "scripts/bug_memory.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: a scratch copy of `bug-memory/`, `propose --write` run for all 18 cases (one rule each), then `bm.match(['web/src/styles.css','web/src/JobList.jsx'], exclude={'HIR-783'}, memory=copy)`. Output above.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: put rules matched by their own files (then by their own areas) first in `wanted`. Add a test with three same-area cases, each with its own rule, that checks the hidden case's rule is among `sections`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr924-r1-reviewer-sent_back-073249",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 924,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
