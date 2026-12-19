@@ -5,7 +5,7 @@ One test per pattern the ticket names, each on a title seen live (job id in the 
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from app import db
+from app import db, geo
 from app.dedup import title_key
 from app.ingest import family_of, ingest_one
 from app.repair import repair_titles
@@ -1699,6 +1699,80 @@ def test_hir1129_a_private_use_character_counts_as_a_space(raw, want):
     for keep_places in (False, True):
         assert clean_title(raw, keep_places=keep_places) == want
     assert stored_title("San Francisco", raw, "Python engineers wanted.") == want
+
+
+# --- HIR-1225: a labelled location, who may apply, "gesucht", a lone star, a hidden character ---
+
+
+@pytest.mark.parametrize(
+    ("location", "raw", "want"),
+    [
+        (  # 4579
+            "Boston, MA",
+            "Data Scientist / Machine Learning Engineer Location : Boston MA or Charlotte",
+            "Data Scientist / Machine Learning Engineer",
+        ),
+        (  # 4591
+            "Los Angeles, CA",
+            "AI Engineer – Agentic AI | USA (PST Candidates Only)",
+            "AI Engineer – Agentic AI",
+        ),
+        (  # 4618, with the control character the live title most likely hides
+            "München",
+            "Senior Software Engineer \x96 Full Stack & AI (m/w/d)",
+            "Senior Software Engineer Full Stack & AI (m/w/d)",
+        ),
+        ("München", "AI & Knowledge Graph Architect*", "AI & Knowledge Graph Architect"),  # 4619
+        (  # 4622
+            "Berlin",
+            "Computer Vision / ML Engineer (m/w/d) gesucht",
+            "Computer Vision / ML Engineer (m/w/d)",
+        ),
+        (  # 3945
+            "Austin, TX",
+            "Lead AI Engineer with MLOps , need locals only",
+            "Lead AI Engineer with MLOps",
+        ),
+        (  # 1640
+            "Boston, MA",
+            "AI Platform Engineer With ROPES ASSESSMENT REQUIRED",
+            "AI Platform Engineer",
+        ),
+    ],
+)
+def test_hir1225_titles_come_out_clean(location, raw, want):
+    assert stored_title(location, raw, "Python engineers wanted.") == want
+    assert clean_title(want) == want
+
+
+@pytest.mark.parametrize(
+    "hidden", ["\x96", "\x00", "\x7f", "\u200e", "\u202c", "\ue089", "\U000e0041"]
+)
+def test_hir1225_any_hidden_character_leaves_one_space(hidden):
+    assert clean_title(f"Software Engineer {hidden} Full Stack") == "Software Engineer Full Stack"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Senior Data Engineer* / Machine Learning Engineer*",  # 134: a gender star on each noun
+        "Staff Applied Scientist, Location Intelligence",  # 1682: a field, not a label
+        "Forward Deployed Engineer (Audit experience required)",  # 3044
+        "AI FDE Engineer - Banking Client Experience Required",  # 3703
+        "AI Engineer with Risk Assessment",
+    ],
+)
+def test_hir1225_real_parts_of_a_title_stay(title):
+    assert clean_title(title) == title
+
+
+def test_hir1225_a_place_the_place_rules_read_stays():
+    # Location "Remote": without "USA" the job would move to Remote (EU), so it stays.
+    raw = "AI Engineer – Agentic AI | USA (PST Candidates Only)"
+    text = "Python engineers wanted."
+    new = stored_title("Remote", raw, text)
+    assert "USA" in new
+    assert geo.places_of("Remote", new, text) == geo.places_of("Remote", raw, text)
 
 
 # --- HIR-990: a SmartRecruiters page's headline is not the job title -----------------------
