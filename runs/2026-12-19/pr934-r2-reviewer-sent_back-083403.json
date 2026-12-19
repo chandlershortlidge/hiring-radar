@@ -1,0 +1,82 @@
+{
+  "base_commit": "6891e5751b0767181860b7401e05b7594cf1d7f4",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 283,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:34:03Z",
+  "files": [
+    "scripts/paperwork_check.py",
+    "tests/test_paperwork_check.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a Follow-ups section with `- **Drop the old_score column after the backfill.**` and no ticket anywhere.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `untracked_follow_ups` returns `[]`, so the check passes. Main returns the item and fails the check, which is correct.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: it is flagged as a follow-up with no ticket, as on main.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `_items` in `scripts/paperwork_check.py`, in the final loop. `LABELLED.match(item)` matches any bullet whose whole text is bold. It then takes the empty text after the closing `**` as what the item says (`said = \"\"`), and `if not said \u2026 continue` drops the item. This rule is there for parent bullets like `- **Internal**` that carry child bullets. But it also drops a bold bullet that is the follow-up itself, with no children and no wrapped text. The description describes this label treatment only for a bold label line followed by text on the next line, not for bullets.",
+      "file": "scripts/paperwork_check.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: a scratch script loaded both copies of the script and ran each on `\"## Follow-ups\\n\\n- **Drop the old_score column after the backfill.**\\n\"`. Result: main = `['**Drop the old_score column after the backfill.**']`, branch = `[]`. Not seen in the 928 past bodies, so it is a miss waiting to happen, not one that has happened yet.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: treat a bullet whose whole text is bold as a label only when other items sit under it (children or wrapped text). Otherwise treat the bold text as the item, and check it against \"none\" and for a ticket as usual. Add a test: `- **Drop the old column later.**` alone in Follow-ups gives one untracked follow-up. Keep `- **Internal**` with a child `- None.` giving none.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr934-r2-reviewer-sent_back-083403",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 934,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
