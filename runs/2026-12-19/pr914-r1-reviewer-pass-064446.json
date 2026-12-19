@@ -1,0 +1,33 @@
+{
+  "base_commit": "8d2c03fcd2506301b9572aa469277c1abefdfee8",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 370,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T06:44:46Z",
+  "files": [
+    "scripts/show_recruiter_texts_hir1179.py",
+    "tests/test_show_recruiter_texts_hir1179.py"
+  ],
+  "findings": [],
+  "id": "pr914-r1-reviewer-pass-064446",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 914,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
