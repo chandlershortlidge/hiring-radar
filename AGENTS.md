@@ -1425,7 +1425,7 @@ a person.
 
 **No person presses anything: the reviewer merges, or labels the PR and GitHub does it**
 (HIR-136, HIR-157, HIR-151). The reviewer reads `mergeable_state` and that picks the path. A
-`clean` PR — required checks already green, branch up to date — is **merged directly**,
+`clean` PR — required checks already green, branch level with main — is **merged directly**,
 `gh api -X PUT repos/:owner/:repo/pulls/<n>/merge -f merge_method=merge`, and the reviewer
 usually arrives after CI has finished. Any other state gets no merge command: the
 `review-passed` label is already on, the reviewer brings the branch up to date, and
@@ -1447,12 +1447,20 @@ only on organization-owned repositories, and this one belongs to a personal acco
 HIR-124 wrote a queue into these rules anyway, which is why every autopilot PR stalled
 until HIR-136.
 
-Because nothing is testing each PR against the latest main for us, **being behind main is
-the reviewer's job**: `main` requires branches to be up to date before they merge
-(`strict_required_status_checks_policy`, still on as of 4 Nov), so after labelling the PR
-the reviewer brings the branch up to date and the checks re-run. That is also why the two
-merge paths above never overlap — with that policy on, a branch behind main reports
-`behind`, never `clean`. A
+**A PR behind main is re-checked only when it shares a file with main** (HIR-1035,
+Chandler 17 Dec). Re-running every waiting PR's checks after each merge was what limited
+how fast things merged. So `main` no longer requires branches to be up to date
+(`strict_required_status_checks_policy` is off in `config/github-protections.json`;
+Chandler switches the live setting, never an agent). GitHub's merger compares a reviewed
+PR that is behind with every file main changed since it branched off: nothing in common,
+it merges as it is; a file in common, it is brought up to date in the line (HIR-1032) and
+its checks re-run first. After each merge it also merges the waiting PRs that share
+nothing. Main's own checks and the robot visitor still run after every merge, which is
+what catches the rare break between two PRs that touch different files.
+`scripts/merge_pace.py` counts merges per hour and the re-checks skipped, for the lead
+agent's log. While the live setting is still on, or cannot be read, the merger and the
+reviewer keep the old way: every PR behind main is brought up to date, and a branch behind
+main reports `behind`, never `clean`. A
 **worker still never merges main into its branch** — doing that during review is what
 produced the duplicate edits of 3 Nov; the point is that it happens once, at the end, and
 not by the author. A real conflict drops the PR back to its author, which is the one case
