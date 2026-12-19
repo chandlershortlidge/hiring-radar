@@ -1,0 +1,105 @@
+{
+  "base_commit": "a9d1a45f5ffde43b4c6255acac6f3978ba061e19",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 844,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:08:37Z",
+  "files": [
+    ".github/workflows/bug-curator.yml",
+    "scripts/bug_curator.py",
+    "scripts/review_scoreboard.py",
+    "tests/test_bug_curator.py",
+    "tests/test_review_eval.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** two new case files of *different* categories whose bugs are not yet in the replay set (for example HIR-A introduced in #700, category `cat-a`; HIR-B introduced in #701, category `cat-b`). This is the normal case for the ~50 notes HIR-1221 will add.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `plan()` opens both in the same run, because it only holds back a second case that writes the *same rule file*. But `replay_change()` writes both into `scripts/review_eval/cases.json` at the same spot (`data[\"cases\"].insert(last_bug + 1, new)`, right after the last bug case), and `changed_files_change()` adds both at the end of `tests/fixtures/review_eval_changed_files.json`. Each branch is cut from the same main, so once the first draft merges, the second one conflicts in `cases.json` (and in the fixture). With five a run, every curator pull request conflicts with every other one that merges before it. The workflow never touches an existing pull request again (\"one pull request in its life\"), so each one has to be rebased by hand. The same happens when two cases of different categories name the same `introduced_in` change: both add an entry for that change.",
+      "file": "scripts/review_eval/cases.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** what the body promises for rule files (\"two cases ... would collide, so the second waits\") should also hold for the shared replay set and fixture. Two curator pull requests that are open at the same time must not edit the same lines.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `scripts/bug_curator.py`, `plan()` (the `busy` check looks only at categories), `replay_change()` (where the insert goes) and `changed_files_change()`.",
+      "file": "scripts/bug_curator.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction (scratch worktree of this head):** I added two fake cases (HIR-9001 \u2192 #700 `cat-a`, HIR-9002 \u2192 #701 `cat-b`), ran `replay_change` for each on its own branch from the same base with a stub `fetch`, committed both and merged one into the other. Result: `CONFLICT (content): Merge conflict in scripts/review_eval/cases.json`. Both inserts land at line 253 (`\"pr\": 700` versus `\"pr\": 701`).",
+      "file": "scripts/review_eval/cases.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** add a test where two pending cases of different categories both need a replay-set entry. They must not both be opened as conflicting pull requests in one run, and a merged first one must leave the second mergeable. Either of these would pass it:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "while any open curator pull request changes `cases.json`, hold back other cases that would change it (keep the \"waits for #n\" wording);",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "make the edit conflict-free and rebase open curator branches on main each run.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr955-r1-reviewer-sent_back-110837",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 955,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
