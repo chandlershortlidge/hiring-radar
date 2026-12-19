@@ -111,6 +111,7 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
         )
     for table in _READING_TABLES:
         conn.execute(f"DELETE FROM {table} WHERE job_id=?", (drop,))
+    _keep_latest_click(conn, keep, drop)
     for table, col in tables_referencing_job(conn):
         # OR IGNORE, then delete what could not move: a row the kept job already has (one
         # screenshot per job) is dropped rather than moved, as it was before.
@@ -127,6 +128,25 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
         conn.execute("UPDATE job SET duplicate_of=? WHERE id=?", (keep, drop))
         return
     conn.execute("DELETE FROM job WHERE id=?", (drop,))
+
+
+_CLICK_TIMES = {"user_saved_job": "saved_at", "user_archived_job": "archived_at"}
+
+
+def _keep_latest_click(conn: sqlite3.Connection, keep: int, drop: int) -> None:
+    """A person who saved (or archived) both copies keeps the later time on the kept job
+    (HIR-1171). The move below drops the copy's row as already there, which kept the older
+    time, and a third copy joined later was then judged against that stale time."""
+    tables = {t for t, _ in tables_referencing_job(conn)}
+    for table, stamp in _CLICK_TIMES.items():
+        if table not in tables:
+            continue  # an older schema, before archived jobs (migration 044)
+        conn.execute(
+            f"UPDATE {table} AS k SET {stamp} = d.{stamp} FROM {table} AS d"
+            f" WHERE k.job_id = :keep AND d.job_id = :drop AND d.user_id = k.user_id"
+            f" AND d.{stamp} > k.{stamp}",
+            {"keep": keep, "drop": drop},
+        )
 
 
 def _one_of_saved_or_archived(conn: sqlite3.Connection, job_id: int) -> None:
