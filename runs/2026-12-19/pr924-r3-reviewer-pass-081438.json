@@ -1,0 +1,42 @@
+{
+  "base_commit": "94a8a82675f330b4f018ede907816dda385658cb",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 861,
+  "duration_s": 670,
+  "effort": null,
+  "ended_at": "2026-12-19T08:14:38Z",
+  "files": [
+    "bug-memory/README.md",
+    "scripts/bug_curator.py",
+    "scripts/bug_memory.py",
+    "tests/fixtures/review_eval_changed_files.json",
+    "tests/test_bug_curator.py"
+  ],
+  "findings": [],
+  "id": "pr924-r3-reviewer-pass-081438",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "agents_md"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 924,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-19T08:03:28Z",
+  "tokens": null,
+  "verdict": "pass"
+}
