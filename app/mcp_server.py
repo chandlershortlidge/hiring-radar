@@ -28,6 +28,7 @@ the robot visitor calls it on the live site after every deploy and every morning
 the tool table in HIR-103.
 """
 
+import asyncio
 import difflib
 import functools
 import hashlib
@@ -38,6 +39,7 @@ import re
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -46,6 +48,7 @@ from pathlib import Path
 from typing import Any, Literal, get_args
 from uuid import uuid4
 
+import anyio
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -56,6 +59,7 @@ from mcp.types import ToolAnnotations
 
 from app import db, fit, langsmith_live, mcp_output, mcp_usage, queries as q, scope
 from app.geo import CITIES, REMOTE_EU
+from app.response_cache import ResponseCache, data_version
 from app.taxonomy import Taxonomy, load_added
 
 PATH = "/mcp"
@@ -394,6 +398,84 @@ def build_server(
     )
     added = load_added() if skill_added is None else skill_added
     sizes = mcp_output.load_limits() if limits is None else limits
+    # Resolve git release once at startup instead of spawning subprocess on the event loop.
+    mcp_usage.release()
+    parents_map = {sid: list(s.parents) for sid, s in tax.skills.items() if s.parents}
+    skills_resource_json = json.dumps(
+        {
+            "version": tax.version,
+            "skills": [
+                {
+                    "id": s.id,
+                    "display": s.display,
+                    "aliases": list(s.aliases),
+                    "parents": list(s.parents),
+                }
+                for s in sorted(tax.skills.values(), key=lambda s: s.id)
+            ],
+        }
+    )
+
+    def _compute_cached(key):
+        kind = key[0]
+        at = now()
+        with mcp_usage.db_time(), db.readonly(db_path) as conn:
+            if kind == "search_jobs":
+                _, f, _hour, sort, limit, offset, min_salary = key
+                r = q.list_jobs(conn, f, at, sort, limit, offset, min_salary=min_salary)
+                return {"total": r["total"], "offset": offset, "jobs": [_job(j) for j in r["jobs"]]}
+            if kind == "skill_demand":
+                _, f, _hour = key
+                demand = q.skill_frequency(conn, f, at, with_places=False)
+                top = [
+                    {k: v for k, v in s.items() if k != "by_city"}
+                    for s in demand["skills"][:MAX_SKILLS_TO_RETURN]
+                ]
+                pay = q.skill_salaries(conn, f, at, [s["skill_id"] for s in top])
+                for skill in top:
+                    skill.update(pay[skill["skill_id"]])
+                return {"total": demand["total"], "skills": top}
+            if kind == "related_skills":
+                _, f, _hour = key
+                related = q.related_skills(conn, f, at)
+                pay = q.skill_salaries(conn, f, at, [s["skill_id"] for s in related["skills"]])
+                for skill in related["skills"]:
+                    skill.update(pay[skill["skill_id"]])
+                return related
+            if kind == "rising_skills":
+                _, f, _hour = key
+                return q.rising_skills(conn, f, at, added)
+            if kind == "match_pool":
+                _, f, _hour = key
+                demand = {
+                    s["skill_id"]: s["count"]
+                    for s in q.skill_frequency(conn, f, at, with_places=False)["skills"]
+                }
+                jobs = q.list_jobs(conn, f, at, "newest", 100_000, 0)["jobs"]
+                return demand, jobs
+            raise ValueError(f"unknown mcp cache key: {kind}")
+
+    mcp_cache = ResponseCache(
+        _compute_cached,
+        lambda: data_version(db_path),
+        stale_ok=False,
+        max_bytes=16 * 1024 * 1024,
+    )
+
+    def _canonical(f: q.Filters) -> q.Filters:
+        return q.Filters(
+            cities=tuple(sorted(f.cities)),
+            seniorities=tuple(sorted(f.seniorities)),
+            families=tuple(sorted(f.families)),
+            requirement=f.requirement,
+            window=f.window,
+            german=f.german,
+            degree=f.degree,
+            production=f.production,
+            skill_ids=tuple(sorted(f.skill_ids)),
+            query=f.query.strip(),
+            text=f.text.strip(),
+        )
 
     def tool(fn):
         """Register `fn` as a read-only tool whose answer passes the output checks
@@ -546,9 +628,9 @@ def build_server(
             )
         except ValueError as e:
             raise Refused("bad_filter", str(e)) from None
-        with connect() as conn:
-            r = q.list_jobs(conn, f, now(), sort, limit, offset, min_salary=min_salary)
-        return {"total": r["total"], "offset": offset, "jobs": [_job(j) for j in r["jobs"]]}
+        return mcp_cache.get(
+            ("search_jobs", _canonical(f), now()[:13], sort, limit, offset, min_salary)
+        )
 
     @tool
     def search_postings(
@@ -772,15 +854,7 @@ def build_server(
             )
         except ValueError as e:
             raise Refused("bad_filter", str(e)) from None
-        at = now()
-        with connect() as conn:
-            demand = q.skill_frequency(conn, f, at, with_places=False)
-            top = demand["skills"][:MAX_SKILLS_TO_RETURN]
-            pay = q.skill_salaries(conn, f, at, [s["skill_id"] for s in top])
-        for skill in top:
-            skill.pop("by_city", None)
-            skill.update(pay[skill["skill_id"]])
-        return {"total": demand["total"], "skills": top}
+        return mcp_cache.get(("skill_demand", _canonical(f), now()[:13]))
 
     @tool
     def related_skills(
@@ -846,13 +920,7 @@ def build_server(
             )
         except ValueError as e:
             raise Refused("bad_filter", str(e)) from None
-        at = now()
-        with connect() as conn:
-            related = q.related_skills(conn, f, at)
-            pay = q.skill_salaries(conn, f, at, [s["skill_id"] for s in related["skills"]])
-        for skill in related["skills"]:
-            skill.update(pay[skill["skill_id"]])
-        return related
+        return mcp_cache.get(("related_skills", _canonical(f), now()[:13]))
 
     @tool
     def rising_skills(
@@ -910,8 +978,7 @@ def build_server(
             )
         except ValueError as e:
             raise Refused("bad_filter", str(e)) from None
-        with connect() as conn:
-            return q.rising_skills(conn, f, now(), added)
+        return mcp_cache.get(("rising_skills", _canonical(f), now()[:13]))
 
     @tool
     def match_profile(
@@ -1014,39 +1081,23 @@ def build_server(
             "production": production,
             "degree": "" if degree == "none" else degree,
             # A skill counts for every skill above it in our list: AWS meets Cloud (HIR-660).
-            "parents": {sid: list(s.parents) for sid, s in tax.skills.items() if s.parents},
+            "parents": parents_map,
         }
         try:
             f = q.make_filters(tax.skills, cities=city or (), families=family or ())
         except ValueError as e:
             raise Refused("bad_filter", str(e)) from None
-        at = now()
-        with connect() as conn:
-            # Skill demand only orders missing_required, as the dashboard's skill counts do.
-            demand = {
-                s["skill_id"]: s["count"]
-                for s in q.skill_frequency(conn, f, at, with_places=False)["skills"]
-            }
-            # Every open job, newest first as the dashboard's Best match asks for them, page
-            # by page; no age limit, as the site has none since HIR-604 (HIR-1066). Unlike
-            # the dashboard it never stops at 200.
-            jobs, offset = [], 0
-            while True:
-                page = q.list_jobs(conn, f, at, "newest", FIT_PAGE, offset)["jobs"]
-                jobs += page
-                if len(page) < FIT_PAGE:
-                    break
-                offset += FIT_PAGE
+        demand, jobs = mcp_cache.get(("match_pool", _canonical(f), now()[:13]))
         if day is not None:
             jobs = [j for j in jobs if j["first_seen"][:10] >= day]
         # A posting not read yet has no skills or hard asks to score: ranked, it would look
         # like a fit with nothing to fail (HIR-484). Left out, and counted.
         not_read = sum(not j["read"] for j in jobs)
-        ranked = fit.rank_jobs(profile, [j for j in jobs if j["read"]], demand)
+        ranked = fit.rank_with_fit(profile, [j for j in jobs if j["read"]], demand)
         return {
             "ranked": len(ranked),
             "not_read_yet": not_read,
-            "jobs": [_match(j, fit.fit(profile, j, demand), profile) for j in ranked[:limit]],
+            "jobs": [_match(j, f_dict, profile) for j, f_dict in ranked[:limit]],
         }
 
     # --- resources ------------------------------------------------------------------
@@ -1061,20 +1112,7 @@ def build_server(
     def skills() -> str:
         # Every skill, as the dashboard's /api/taxonomy lists them. Skills belong to no
         # place or career track, so nothing here is incubating and nothing is left out.
-        return json.dumps(
-            {
-                "version": tax.version,
-                "skills": [
-                    {
-                        "id": s.id,
-                        "display": s.display,
-                        "aliases": list(s.aliases),
-                        "parents": list(s.parents),
-                    }
-                    for s in sorted(tax.skills.values(), key=lambda s: s.id)
-                ],
-            }
-        )
+        return skills_resource_json
 
     return server
 
@@ -1161,6 +1199,9 @@ _SESSION_ID = re.compile(r"[0-9a-f]{32}")  # the ids `RateLimit` hands out; noth
 
 
 _SHARED_FORGET_S = 3600  # rows idle this long leave the shared file: every bucket is full by then
+_SHARED_MAX_ROWS = 50_000  # hard cap so /dev/shm cannot fill under abuse
+_HARD_MAX_VISITORS = 50_000  # hard cap for in-memory fallback buckets
+_MCP_CONCURRENCY = 12  # isolate MCP traffic from the dashboard's 40-thread pool
 
 
 class SharedCounts:
@@ -1183,6 +1224,7 @@ class SharedCounts:
         self.path = str(path)
         self._conn: sqlite3.Connection | None = None
         self._writes = 0
+        self._lock = threading.Lock()
 
     @staticmethod
     def path_for(db_path: Path | str, ram: Path | None = None) -> Path:
@@ -1195,7 +1237,6 @@ class SharedCounts:
 
     def _db(self) -> sqlite3.Connection:
         if self._conn is None:
-            # One request at a time per process (the event loop), so one connection does.
             conn = sqlite3.connect(
                 self.path, timeout=2, isolation_level=None, check_same_thread=False
             )
@@ -1205,6 +1246,7 @@ class SharedCounts:
                 "CREATE TABLE IF NOT EXISTS bucket (kind TEXT NOT NULL, who TEXT NOT NULL,"
                 " tokens REAL NOT NULL, at REAL NOT NULL, PRIMARY KEY (kind, who)) WITHOUT ROWID"
             )
+            conn.execute("CREATE INDEX IF NOT EXISTS bucket_at ON bucket (at)")
             self._conn = conn
         return self._conn
 
@@ -1212,38 +1254,114 @@ class SharedCounts:
     def _name(who: str) -> str:
         return hashlib.sha256(f"hiring-radar mcp limit:{who}".encode()).hexdigest()
 
-    def has(self, kind: str, who: str) -> bool:
-        row = (
-            self._db()
-            .execute("SELECT 1 FROM bucket WHERE kind = ? AND who = ?", (kind, self._name(who)))
-            .fetchone()
+    def _prune(self, c: sqlite3.Connection, now: float) -> None:
+        self._writes += 1
+        if self._writes % 1000 == 0:
+            c.execute("DELETE FROM bucket WHERE at < ?", (now - _SHARED_FORGET_S,))
+            count = c.execute("SELECT count(*) FROM bucket").fetchone()[0]
+            if count > _SHARED_MAX_ROWS:
+                c.execute(
+                    "DELETE FROM bucket WHERE (kind, who) IN ("
+                    " SELECT kind, who FROM bucket ORDER BY at ASC LIMIT ?"
+                    ")",
+                    (count - _SHARED_MAX_ROWS,),
+                )
+
+    def _take_in_tx(
+        self, c: sqlite3.Connection, kind: str, who: str, burst: float, rate: float, now: float
+    ) -> float:
+        name = self._name(who)
+        row = c.execute(
+            "SELECT tokens, at FROM bucket WHERE kind = ? AND who = ?", (kind, name)
+        ).fetchone()
+        # max(0, ...): a wall clock set back must not drain anyone's bucket.
+        tokens = burst if row is None else min(burst, row[0] + max(0.0, now - row[1]) * rate)
+        wait = (1 - tokens) / rate if tokens < 1 else 0.0
+        c.execute(
+            "INSERT OR REPLACE INTO bucket (kind, who, tokens, at) VALUES (?, ?, ?, ?)",
+            (kind, name, tokens if wait else tokens - 1, now),
         )
-        return row is not None
+        return wait
+
+    def has(self, kind: str, who: str) -> bool:
+        with self._lock:
+            row = (
+                self._db()
+                .execute("SELECT 1 FROM bucket WHERE kind = ? AND who = ?", (kind, self._name(who)))
+                .fetchone()
+            )
+            return row is not None
 
     def take(self, kind: str, who: str, burst: float, rate: float, now: float) -> float:
         """Buckets.take on the shared row, in one write transaction, so two processes
         cannot both spend the last token."""
-        c, name = self._db(), self._name(who)
-        c.execute("BEGIN IMMEDIATE")
-        try:
-            row = c.execute(
-                "SELECT tokens, at FROM bucket WHERE kind = ? AND who = ?", (kind, name)
-            ).fetchone()
-            # max(0, ...): a wall clock set back must not drain anyone's bucket.
-            tokens = burst if row is None else min(burst, row[0] + max(0.0, now - row[1]) * rate)
-            wait = (1 - tokens) / rate if tokens < 1 else 0.0
-            c.execute(
-                "INSERT OR REPLACE INTO bucket (kind, who, tokens, at) VALUES (?, ?, ?, ?)",
-                (kind, name, tokens if wait else tokens - 1, now),
-            )
-            self._writes += 1
-            if self._writes % 1000 == 0:
-                c.execute("DELETE FROM bucket WHERE at < ?", (now - _SHARED_FORGET_S,))
-            c.execute("COMMIT")
-        except BaseException:
-            c.execute("ROLLBACK")
-            raise
-        return wait
+        with self._lock:
+            c = self._db()
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                wait = self._take_in_tx(c, kind, who, burst, rate, now)
+                self._prune(c, now)
+                c.execute("COMMIT")
+            except BaseException:
+                c.execute("ROLLBACK")
+                raise
+            return wait
+
+    def allow_tx(
+        self,
+        address: str,
+        session: str,
+        modern: bool,
+        sessions_cfg: tuple[float, float],
+        new_cfg: tuple[float, float],
+        addr_cfg: tuple[float, float],
+        now: float,
+    ) -> tuple[float, str | None, str | None]:
+        """Run the entire RateLimit.allow() check in ONE SQLite write transaction instead of
+        3-4 separate transactions."""
+        with self._lock:
+            c = self._db()
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                if modern:
+                    wait = self._take_in_tx(c, "address", address, *addr_cfg, now)
+                    self._prune(c, now)
+                    c.execute("COMMIT")
+                    return (wait, None, "address") if wait else (0.0, None, None)
+
+                known = (
+                    c.execute(
+                        "SELECT 1 FROM bucket WHERE kind = 'connection' AND who = ?",
+                        (self._name(session),),
+                    ).fetchone()
+                    is not None
+                )
+                if known:
+                    checks = (
+                        ("connection", session, sessions_cfg),
+                        ("address", address, addr_cfg),
+                    )
+                    issued = None
+                else:
+                    issued = None if _SESSION_ID.fullmatch(session) else uuid4().hex
+                    checks = (
+                        ("new_connections", address, new_cfg),
+                        ("address", address, addr_cfg),
+                        ("connection", issued or session, sessions_cfg),
+                    )
+                wait, which = 0.0, None
+                for kind, who, (burst, rate) in checks:
+                    w = self._take_in_tx(c, kind, who, burst, rate, now)
+                    if w:
+                        wait, which = w, kind
+                        break
+                self._prune(c, now)
+                c.execute("COMMIT")
+                return wait, None if wait else issued, which
+            except BaseException:
+                if c.in_transaction:
+                    c.execute("ROLLBACK")
+                raise
 
 
 class Buckets:
@@ -1290,7 +1408,7 @@ class Buckets:
                 self._fell_back(e)
         now = self.clock()
         tokens, last = self.buckets.get(who, (self.burst, now))
-        tokens = min(self.burst, tokens + (now - last) * self.rate)
+        tokens = min(self.burst, tokens + max(0.0, now - last) * self.rate)
         if tokens < 1:
             self.buckets[who] = (tokens, now)
             return (1 - tokens) / self.rate
@@ -1303,12 +1421,14 @@ class Buckets:
         """Forget idle visitors (allowance full again); if none is idle, the one seen longest
         ago that is not being refused. A refused visitor is never forgotten, or forgetting
         would hand it a full allowance (HIR-863): when every visitor is being refused the
-        table grows past the cap until the next new visitor finds one that is not."""
-        held = {k: t + (now - at) * self.rate for k, (t, at) in self.buckets.items()}
+        table grows past the soft cap up to `_HARD_MAX_VISITORS` so it cannot OOM."""
+        held = {k: t + max(0.0, now - at) * self.rate for k, (t, at) in self.buckets.items()}
         idle = [k for k, t in held.items() if t >= self.burst]
         if not idle:
             free = [k for k, t in held.items() if t >= 1]
             idle = [min(free, key=lambda k: self.buckets[k][1])] if free else []
+        if not idle and len(self.buckets) >= _HARD_MAX_VISITORS:
+            idle = [min(self.buckets, key=lambda k: self.buckets[k][1])]
         for k in idle:
             del self.buckets[k]
 
@@ -1361,6 +1481,7 @@ class RateLimit:
         self.sessions = Buckets(burst, rate, clock, shared, "connection")
         self.new_sessions = Buckets(new_burst, new_rate, clock, shared, "new_connections")
         self.addresses = Buckets(ip_burst, ip_rate, clock, shared, "address")
+        self._limiter = anyio.CapacityLimiter(_MCP_CONCURRENCY)
 
     def allow(
         self, address: str, session: str, version: str
@@ -1368,6 +1489,27 @@ class RateLimit:
         """(0 if the request may go ahead, else the seconds until it may; the session id to
         hand the client, if this request began a connection and brought no usable id; which
         allowance refused it, a key of `_REFUSED`, or None)."""
+        modern = bool(version) and version not in HANDSHAKE_PROTOCOL_VERSIONS
+        shared = self.sessions.shared
+        if (
+            shared is not None
+            and self.new_sessions.shared is shared
+            and self.addresses.shared is shared
+        ):
+            try:
+                return shared.allow_tx(
+                    address,
+                    session,
+                    modern,
+                    (self.sessions.burst, self.sessions.rate),
+                    (self.new_sessions.burst, self.new_sessions.rate),
+                    (self.addresses.burst, self.addresses.rate),
+                    self.sessions.clock(),
+                )
+            except sqlite3.Error as e:
+                self.sessions._fell_back(e)
+                self.new_sessions.shared = None
+                self.addresses.shared = None
 
         def first(*checks: tuple[str, Buckets, str]) -> tuple[float, str | None]:
             for name, buckets, who in checks:
@@ -1375,7 +1517,7 @@ class RateLimit:
                     return wait, name
             return 0.0, None
 
-        if version and version not in HANDSHAKE_PROTOCOL_VERSIONS:
+        if modern:
             wait, which = first(("address", self.addresses, address))
             return wait, None, which
         if session in self.sessions:
@@ -1406,14 +1548,17 @@ class RateLimit:
         if _too_large_content_length(scope):
             return await _refuse_too_large(send)
         headers = {k: v.decode("latin-1") for k, v in scope.get("headers") or []}
-        wait, issued, which = self.allow(
-            (scope.get("client") or ("unknown",))[0],
-            headers.get(b"mcp-session-id", ""),
-            headers.get(b"mcp-protocol-version", ""),
-        )
+        addr = (scope.get("client") or ("unknown",))[0]
+        sess = headers.get(b"mcp-session-id", "")
+        ver = headers.get(b"mcp-protocol-version", "")
+        if self.sessions.shared is not None:
+            wait, issued, which = await asyncio.to_thread(self.allow, addr, sess, ver)
+        else:
+            wait, issued, which = self.allow(addr, sess, ver)
         if wait:
             # Always traced, within the month's budget, unless it is ours (HIR-724).
-            langsmith_live.mcp_refused(
+            await asyncio.to_thread(
+                langsmith_live.mcp_refused,
                 which,
                 mcp_usage.client_of(headers.get(b"user-agent")),
                 _from_our_agent(headers.get(langsmith_live.AGENT_HEADER.encode())),
@@ -1430,16 +1575,16 @@ class RateLimit:
 
         # The connection this request belongs to, for the usage log (HIR-750): the id this
         # class hands out or took on; none on the protocol version that has no connections.
-        version = headers.get(b"mcp-protocol-version", "")
-        modern = bool(version) and version not in HANDSHAKE_PROTOCOL_VERSIONS
-        connection = None if modern else (issued or headers.get(b"mcp-session-id") or None)
+        modern = bool(ver) and ver not in HANDSHAKE_PROTOCOL_VERSIONS
+        connection = None if modern else (issued or sess or None)
         scope = {**scope, CONNECTION_KEY: connection}
         body, receive = await _buffered(receive, _MAX_BODY_READ)
         if body is None:
             return await _refuse_too_large(send)
         if issued and self.on_connect is not None:
-            _note_initialize(body, issued, version or None, self.on_connect)
-        await self.app(scope, receive, send_with_id)
+            _note_initialize(body, issued, ver or None, self.on_connect)
+        async with self._limiter:
+            await self.app(scope, receive, send_with_id)
 
     async def _refuse(self, send, wait: float, which: str, request_id: str | int | None) -> None:
         """429 with Retry-After, and a JSON-RPC error a client hands to its model (HIR-218).

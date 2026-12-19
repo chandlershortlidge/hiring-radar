@@ -193,7 +193,28 @@ def _open_rw(db_path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=rw", uri=True, timeout=5)
 
 
-def _write(conn: sqlite3.Connection, items: list) -> None:
+_SCHEMA_CACHE: dict[tuple[str, int], tuple[bool, bool]] = {}
+
+
+def _schema_flags(conn: sqlite3.Connection, db_path: Path | None = None) -> tuple[bool, bool]:
+    """Cached `(has_session_table, has_telemetry_columns)` per (path, inode) so batches do
+    not run two `PRAGMA table_info()` queries on every write."""
+    key = None
+    if db_path is not None:
+        try:
+            resolved = os.fspath(Path(db_path).resolve())
+            key = (resolved, os.stat(resolved).st_ino)
+        except OSError:
+            key = None
+    if key is not None and key in _SCHEMA_CACHE:
+        return _SCHEMA_CACHE[key]
+    flags = (_has_session_table(conn), _has_telemetry_columns(conn))
+    if key is not None:
+        _SCHEMA_CACHE[key] = flags
+    return flags
+
+
+def _write(conn: sqlite3.Connection, items: list, db_path: Path | None = None) -> None:
     """Write a batch of calls and connections seen, in one transaction.
 
     Connections first, then calls: a call on the handshake protocol versions whose process
@@ -201,47 +222,60 @@ def _write(conn: sqlite3.Connection, items: list) -> None:
     HIR-847), and takes it here from the connection's row, which whichever process saw the
     `initialize` wrote."""
     with conn:
-        sessions = _has_session_table(conn)
+        sessions, new = _schema_flags(conn, db_path)
         if sessions:
-            for i in items:
-                if isinstance(i, SessionSeen):
-                    conn.execute(
-                        _UPSERT_SESSION,
-                        (
-                            i.session_id,
-                            i.seen_at,
-                            i.seen_at,
-                            i.client_name,
-                            i.client_version,
-                            i.protocol_version,
-                            0,
-                        ),
-                    )
+            seen_rows = [
+                (
+                    i.session_id,
+                    i.seen_at,
+                    i.seen_at,
+                    i.client_name,
+                    i.client_version,
+                    i.protocol_version,
+                    0,
+                )
+                for i in items
+                if isinstance(i, SessionSeen)
+            ]
+            if seen_rows:
+                conn.executemany(_UPSERT_SESSION, seen_rows)
         calls = [i for i in items if isinstance(i, Call)]
         if sessions:
             calls = [_named(conn, c) for c in calls]
         if calls:
-            new = _has_telemetry_columns(conn)
             conn.executemany(
                 _INSERT_CALL if new else _INSERT_CALL_OLD,
                 [_values(c) if new else _old_values(c) for c in calls],
             )
         if not sessions:
             return
+        # Aggregate per-session increments across the batch into one upsert per session.
+        agg: dict[str, list] = {}
         for c in calls:
-            if c.session_id:
-                conn.execute(
-                    _UPSERT_SESSION,
-                    (
-                        c.session_id,
-                        c.called_at,
-                        c.called_at,
-                        c.client_name,
-                        c.client_version,
-                        c.protocol_version,
-                        1,
-                    ),
-                )
+            if not c.session_id:
+                continue
+            row = agg.get(c.session_id)
+            if row is None:
+                agg[c.session_id] = [
+                    c.session_id,
+                    c.called_at,
+                    c.called_at,
+                    c.client_name,
+                    c.client_version,
+                    c.protocol_version,
+                    1,
+                ]
+            else:
+                if c.called_at < row[1]:
+                    row[1] = c.called_at
+                if c.called_at > row[2]:
+                    row[2] = c.called_at
+                row[3] = row[3] or c.client_name
+                row[4] = row[4] or c.client_version
+                row[5] = row[5] or c.protocol_version
+                row[6] += 1
+        if agg:
+            conn.executemany(_UPSERT_SESSION, [tuple(v) for v in agg.values()])
 
 
 def _named(conn: sqlite3.Connection, call: Call) -> Call:
@@ -327,6 +361,8 @@ class Writer:
         self.failed = 0
         self._started = False
         self._lock = threading.Lock()
+        self._conn: sqlite3.Connection | None = None
+        self._ino: int | None = None
         _WRITERS.add(self)
 
     def submit(self, item: Call | SessionSeen) -> bool:
@@ -379,12 +415,22 @@ class Writer:
         if not self.db_path.exists():  # a test server pointed at no database
             return
         try:
-            conn = _open_rw(self.db_path)
-            try:
-                _write(conn, items)
-            finally:
-                conn.close()
+            ino = os.stat(self.db_path).st_ino
+            if self._conn is not None and ino != self._ino:
+                self._conn.close()
+                self._conn = None
+            if self._conn is None:
+                self._conn = _open_rw(self.db_path)
+                self._ino = ino
+            _write(self._conn, items, self.db_path)
         except Exception as e:  # noqa: BLE001 - a log that cannot be written is a warning
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                except sqlite3.Error:
+                    pass
+                self._conn = None
+                self._ino = None
             with self._lock:
                 self.failed += len(items)
             print(

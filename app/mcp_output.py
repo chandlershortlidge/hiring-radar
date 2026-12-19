@@ -355,7 +355,8 @@ _REMOVALS = (
     (
         "hidden HTML elements",
         re.compile(
-            rf"<(?P<tag>[a-z][\w-]*)(?=\s)[^>]*?(?:{_HIDDEN_STYLE})[^>]*>.*?</(?P=tag)\s*>", _FLAGS
+            rf"<(?P<tag>[a-z][\w-]*)(?=\s)[^<>]*?(?:{_HIDDEN_STYLE})[^<>]*>.*?</(?P=tag)\s*>",
+            _FLAGS,
         ),
     ),
     # Real HTML elements only: plain postings hold `List<String>` and "<your name>".
@@ -366,6 +367,7 @@ _REMOVALS = (
     ),
 )
 HIDDEN_CHARS = "hidden characters"
+_ASCII_HIDDEN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def _hidden(ch: str) -> bool:
@@ -390,17 +392,24 @@ def clean(text: str) -> tuple[str, Counter]:
     patterns then run, marker look-alikes last, and again until nothing more is removed,
     since taking one thing out can join the text around it into another."""
     removed: Counter = Counter()
-    kept = "".join(ch for ch in text if not _hidden(ch))
-    if len(kept) != len(text):
-        removed[HIDDEN_CHARS] += len(text) - len(kept)
+    if text.isascii():
+        kept, n = _ASCII_HIDDEN.subn("", text)
+        if n:
+            removed[HIDDEN_CHARS] += n
+    else:
+        kept = "".join(ch for ch in text if not _hidden(ch))
+        if len(kept) != len(text):
+            removed[HIDDEN_CHARS] += len(text) - len(kept)
     text = kept
+    if "<" not in text and "[" not in text:
+        return text, removed
     while True:
         before = text
         for name, pattern in _REMOVALS:
             text, n = pattern.subn("", text)
             if n:
                 removed[name] += n
-        if text == before:
+        if text == before or ("<" not in text and "[" not in text):
             return text, removed
 
 
@@ -536,7 +545,20 @@ def check(tool: str, out: Any, limits: Limits, job_id: Any = None) -> tuple[dict
     overhead = len(report.postings) * (len(BEGIN) + len(END) + 120)
     rows = next((k for k in ("jobs", "skills") if isinstance(out.get(k), list)), None)
     if rows and _size(out) + overhead > limits.max_response_chars:
-        total = len(out[rows])
+        items = out[rows]
+        total = len(items)
+        # Measure each row once in O(N) instead of re-serializing the whole list per pop.
+        out[rows] = []
+        base = _size(out) + overhead
+        keep = 0
+        used = base
+        for item in items:
+            step = len(json.dumps(item, ensure_ascii=False, default=str)) + (2 if keep else 0)
+            if used + step > limits.max_response_chars:
+                break
+            used += step
+            keep += 1
+        out[rows] = items[:keep]
         while out[rows] and _size(out) + overhead > limits.max_response_chars:
             out[rows].pop()
         left_out = total - len(out[rows])

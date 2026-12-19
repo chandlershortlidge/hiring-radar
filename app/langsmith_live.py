@@ -56,6 +56,7 @@ import os
 import random
 import sqlite3
 import sys
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -386,15 +387,32 @@ class Budget:
 
     def __init__(self, path: Path | str | None = None, month=_month):
         self.path, self.month = Path(path or budget_path()), month
+        self._lock = threading.Lock()
+        self._conn: sqlite3.Connection | None = None
+        self._ino: int | None = None
 
     def _db(self) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        c = sqlite3.connect(self.path, timeout=2, isolation_level=None)
-        c.execute(
-            "CREATE TABLE IF NOT EXISTS sent (month TEXT NOT NULL, kind TEXT NOT NULL,"
-            " n INTEGER NOT NULL, PRIMARY KEY (month, kind)) WITHOUT ROWID"
-        )
-        return c
+        try:
+            ino = os.stat(self.path).st_ino
+        except FileNotFoundError:
+            ino = None
+        if self._conn is not None and ino != self._ino:
+            try:
+                self._conn.close()
+            except sqlite3.Error:
+                pass
+            self._conn = None
+        if self._conn is None:
+            c = sqlite3.connect(self.path, timeout=2, isolation_level=None, check_same_thread=False)
+            c.execute("PRAGMA journal_mode = WAL")
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS sent (month TEXT NOT NULL, kind TEXT NOT NULL,"
+                " n INTEGER NOT NULL, PRIMARY KEY (month, kind)) WITHOUT ROWID"
+            )
+            self._conn = c
+            self._ino = os.stat(self.path).st_ino
+        return self._conn
 
     _ADD = (
         "INSERT INTO sent (month, kind, n) VALUES (?, ?, 1)"
@@ -402,33 +420,32 @@ class Budget:
     )
 
     def count(self, kind: str) -> None:
-        c = self._db()
-        try:
+        with self._lock:
+            c = self._db()
             c.execute(self._ADD, (self.month(), kind))
-        finally:
-            c.close()
 
     def take_mcp(self, ceiling: int = MCP_CEILING) -> bool:
-        c, month = self._db(), self.month()
-        try:
+        with self._lock:
+            c, month = self._db(), self.month()
             c.execute("BEGIN IMMEDIATE")
-            total = c.execute("SELECT coalesce(sum(n), 0) FROM sent WHERE month = ?", (month,))
-            if total.fetchone()[0] >= ceiling:
-                c.execute("ROLLBACK")
-                return False
-            c.execute(self._ADD, (month, MCP))
-            c.execute("COMMIT")
-            return True
-        finally:
-            c.close()
+            try:
+                total = c.execute("SELECT coalesce(sum(n), 0) FROM sent WHERE month = ?", (month,))
+                if total.fetchone()[0] >= ceiling:
+                    c.execute("ROLLBACK")
+                    return False
+                c.execute(self._ADD, (month, MCP))
+                c.execute("COMMIT")
+                return True
+            except BaseException:
+                if c.in_transaction:
+                    c.execute("ROLLBACK")
+                raise
 
     def sent(self) -> dict[str, int]:
-        c = self._db()
-        try:
+        with self._lock:
+            c = self._db()
             rows = c.execute("SELECT kind, n FROM sent WHERE month = ?", (self.month(),))
             return dict(rows.fetchall())
-        finally:
-            c.close()
 
 
 # --- MCP tool calls (HIR-448, HIR-724) ------------------------------------------------------

@@ -311,6 +311,22 @@ def _seen_ms(job):
     return t.timestamp() * 1000
 
 
+def rank_with_fit(profile, jobs, demand=None):
+    """Same order as `rank_jobs`, returning `(job, fit_dict)` pairs so callers do not
+    compute `fit()` a second time for the returned top slice."""
+    if not profile:
+        return [(j, None) for j in jobs]
+    scored = []
+    for j in jobs:
+        f = fit(profile, j, demand) if j.get("read") is not False else None
+        pill = (
+            _pill_number(f["covered"] / f["total"]) if f and f["total"] and f["covered"] else None
+        )
+        scored.append(((1 if pill is None else 0, -(pill or 0), -_seen_ms(j)), j, f))
+    scored.sort(key=lambda item: item[0])
+    return [(j, f) for _, j, f in scored]
+
+
 def rank_jobs(profile, jobs, demand=None):
     """The site's Best match order (web/src/profile.js orderByMatch, HIR-741, HIR-916).
 
