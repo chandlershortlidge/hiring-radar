@@ -1,0 +1,82 @@
+{
+  "base_commit": "6891e5751b0767181860b7401e05b7594cf1d7f4",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 252,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:29:02Z",
+  "files": [
+    "scripts/paperwork_check.py",
+    "tests/test_paperwork_check.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a Follow-ups line such as `**Changes what you'd see** \u2014 nothing on the dashboard.` (PR #924's body word for word), `**Changes what you'd see:** none beyond this PR.` (#832), `none from this PR.` (#786), `nothing on the list.` (#804), `None filed.`, `None while accounts are off.`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `untracked_follow_ups` returns each line as a follow-up with no ticket. The check fails with `The follow-up \"nothing on the dashboard.\" names no ticket`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: these pass, as they do on main. Each says there is nothing left to do. The template says \"None\" is fine for either list.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `NONE_ITEM` in `scripts/paperwork_check.py`. `(?:none|nothing|n/a|no follow[- ]?ups?)\\s*(?:$|[.!;:,(\u2014\u2013-])` needs punctuation right after the word, so \"None beyond\u2026\", \"nothing on\u2026\" and \"None filed\" no longer count as \"none\". The same goes for formatted \"none\": `*None*` and `` `None` `` are now flagged too, and they passed before.",
+      "file": "scripts/paperwork_check.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: I ran main's `untracked_follow_ups` and this branch's on the bodies of all 928 pull requests in the repo. 43 bodies give a different result. About 35 of those are new false failures, all of this kind: #924, #921, #911, #893, #832, #804, #786, #734, #731, #689, #659, #647, #601, #598, #564, #514, #513, #486, #474, #472, #464, #362, #359, #328, #322, #314, #304, #280, #268, #249, #236, #218, #214, #212, #191, #190, #173, #167. Five of the last ~130 are plain false failures (#924, #832, #804, #786, #911). This change sets out to remove false failures, and it adds more than the five it fixes.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: keep catching sentences where none/nothing is the subject of a follow-up (\"None of the tests\u2026\", \"Nothing reads the old column\u2026\"). Stop rejecting \"none/nothing\" followed by a qualifier that only scopes it. One way: treat the item as \"none\" unless the word is followed by \"of\", or is the subject of a verb. Another way: accept \"none/nothing\" followed by beyond/from/filed/in/on/for/yet/while/here/known/needed, plus emphasis or code marks around the word. Add a regression test that runs this exact list and expects no follow-ups: \"nothing on the dashboard.\", \"none beyond this PR.\", \"none from this PR.\", \"None filed.\", \"*None*\", \"`None`\". Keep the two existing miss tests.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr934-r1-reviewer-sent_back-082902",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 934,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
