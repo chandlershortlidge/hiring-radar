@@ -104,6 +104,83 @@ def test_without_a_firm_place_elsewhere_the_city_stays(location, text, url):
     assert geo.places_of(location, VISION[0], text, url) == [location]
 
 
+XING = "https://www.xing.com/jobs/hamburg-ml-engineer-1"
+
+
+# Towns people commute from stay with their city, at each city's edges.
+@pytest.mark.parametrize("url", [VISION[2], XING])
+@pytest.mark.parametrize(
+    "city, code, town",
+    [
+        ("Hamburg", "24558", "Henstedt-Ulzburg"),
+        ("Hamburg", "24568", "Kaltenkirchen"),
+        ("Hamburg", "23843", "Bad Oldesloe"),
+        ("Hamburg", "21335", "Lüneburg"),
+        ("Hamburg", "27356", "Rotenburg"),
+        ("Hamburg", "19258", "Boizenburg"),
+        ("Berlin", "16225", "Eberswalde"),
+        ("Berlin", "14943", "Luckenwalde"),
+        ("Berlin", "03222", "Lübbenau"),
+        ("Berlin", "17268", "Templin"),
+        ("Frankfurt", "35510", "Butzbach"),
+        ("Frankfurt", "56410", "Montabaur"),
+        ("Frankfurt", "67547", "Worms"),
+        ("Munich", "86899", "Landsberg"),
+        ("Munich", "85049", "Ingolstadt"),
+    ],
+)
+def test_a_town_in_the_commuter_area_keeps_the_city(city, code, town, url):
+    text = f"Am Unternehmensstandort {town} arbeiten wir.\nHauptstraße 1 · {code} {town}"
+    assert geo.places_of(city, VISION[0], text, url) == [city]
+
+
+GERMAN = list(geo.GERMAN_CITIES)
+
+
+# Where the employer sits does not contradict a remote job: only the search town goes.
+@pytest.mark.parametrize(
+    "words, places",
+    [
+        ("Du arbeitest remote innerhalb Deutschlands.", GERMAN),
+        ("Remote in Germany.", GERMAN),
+        ("Homeoffice deutschlandweit.", GERMAN),
+        ("", [geo.REMOTE_EU]),
+    ],
+)
+@pytest.mark.parametrize(
+    "location", ["Berlin; Remote (Germany)", "Remote (Germany)", "Berlin (Remote)"]
+)
+def test_a_remote_job_loses_only_the_search_town(location, words, places):
+    assert geo.places_of(location, VISION[0], f"{words}\n{TEXT}", VISION[2]) == places
+
+
+def test_a_remote_job_found_under_a_search_town_is_stored(tmp_path):
+    from app import ingest
+    from app.sources import jsearch
+
+    payload = {
+        "data": [
+            {
+                "job_id": "x1",
+                "employer_name": "Wirtgen GmbH",
+                "job_title": "Machine Learning Engineer (m/w/d)",
+                "job_city": "Berlin",
+                "job_country": "DE",
+                "job_is_remote": True,
+                "job_apply_link": VISION[2],
+                "job_description": "Du arbeitest remote innerhalb Deutschlands.\n" + TEXT,
+            }
+        ]
+    }
+    [posting] = jsearch.parse(payload)
+    assert posting.location_raw == "Berlin; Remote (Germany)"
+    conn = db.connect(str(tmp_path / "i.db"))
+    db.migrate(conn)
+    ingest.ingest(conn, [posting])
+    stored = {r[0] for r in conn.execute("SELECT place FROM job_place")}
+    assert stored == set(GERMAN)
+
+
 def test_the_other_boards_that_file_under_a_search_town_are_read_the_same_way():
     url = "https://www.xing.com/jobs/berlin-ml-engineer-1"
     assert geo.places_of("Berlin", VISION[0], TEXT, url) == []
