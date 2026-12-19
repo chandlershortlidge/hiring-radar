@@ -1,0 +1,39 @@
+{
+  "base_commit": "1e322ca5373c6f65d133556e06f68df36dd85277",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 6,
+  "duration_s": 647,
+  "effort": null,
+  "ended_at": "2026-12-19T09:05:16Z",
+  "files": [
+    "config/feeds.json"
+  ],
+  "findings": [],
+  "id": "pr938-r1-reviewer-pass-090516",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "agents_md",
+    "apply_fixes_rerun"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 938,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T08:54:29Z",
+  "tokens": null,
+  "verdict": "pass"
+}
