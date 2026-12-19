@@ -1,0 +1,123 @@
+{
+  "base_commit": "ca0dac8c5505bcd5f0f0f63c0ff5522d6049dfd1",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 439,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T15:14:18Z",
+  "files": [
+    "app/__main__.py",
+    "app/dedup.py",
+    "app/repair.py",
+    "scripts/compare_dedup_pairs_hir1177.py",
+    "scripts/merge_duplicates.py",
+    "tests/test_compare_dedup_pairs_hir1177_script.py",
+    "tests/test_dedup.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** one employer. One copy is titled `KI Engineer (m/w/d)`. The other is `KI-Ingenieur / KI Engineer (m/w/d)`, and the first copy's text sits inside the second's. The same happens with:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`Machine Learning Engineer (m/w/d)` / `Machine Learning Ingenieur / Machine Learning Engineer (m/w/d)`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`Data Engineer (m/w/d)` / `Data Engineer / Data Ingenieur (m/w/d)`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`Software Engineer (m/w/d)` / `Software Entwicklerin / Software Engineer (m/w/d)`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`AI Specialist (m/w/d)` / `KI Specialist / AI Specialist (m/w/d)`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `titles_conflict` returns True, so the pair is two jobs. On main it is one job, through the containment path.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** one job. This is the shape the last send-back was about, and the one the new test is named for: \"a title written in two languages is still one job\". The added piece is the same job in the other language, not a specialism.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/dedup.py`, `titles_conflict`, in the HIR-1177 block. The exemption is `p & _ROLE_NOUNS or p & set(_LEVELS.values())`. `_ROLE_NOUNS` holds only engineer, scientist, analyst, researcher, architect, developer, designer, manager, consultant, entwickler and berater, and it matches whole words only. So `ingenieur`, `specialist`, `entwicklerin` and other `-in` forms do not count as role nouns. The codebase already has a wider job-noun list in two places: `app/titles.py` `_JOB_NOUN` and `app/full_text.py` `_ROLE_NOUN`. Both include `specialist`, `lead` and `ingenieur`, and both accept an `s` or `in` ending. `KI-Ingenieur` is a title already used in the tests (`tests/test_places_hir700.py`), and the HIR-117 decision names it as a real German title.",
+      "file": "app/dedup.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** I loaded main's `app/dedup.py` and the branch's side by side. In each pair the shorter text is the first 150 words of the longer one.",
+      "file": "app/dedup.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** an added piece that holds any job noun, in the same sense as `app/titles.py`'s `_JOB_NOUN`, is a whole title, not a specialism. That means `ingenieur`, `specialist` and `lead`, plus the `s` and `in` endings (`entwicklerin`, `ingenieurin`). Match the endings too, not only exact words. Do not widen `_ROLE_NOUNS` itself: it also drives the \"each names a kind of role the other lacks\" check, and changing it would move other pairs. Extend `test_a_title_written_in_two_languages_is_still_one_job_after_hir_1177` with `KI Engineer (m/w/d)` / `KI-Ingenieur / KI Engineer (m/w/d)` and `Software Engineer (m/w/d)` / `Software Entwicklerin / Software Engineer (m/w/d)`, with contained text at one employer: both must stay one job. \"Machine Learning Engineer\" / \"\u2026, ML Platform\" must still be two.",
+      "file": "app/titles.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr969-r2-reviewer-sent_back-151418",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 969,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
