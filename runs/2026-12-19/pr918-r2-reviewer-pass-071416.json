@@ -1,0 +1,37 @@
+{
+  "base_commit": "2aadb6168eb88c8e5136f0d87a4179f1462e3023",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-628",
+      "HIR-625"
+    ],
+    "used": []
+  },
+  "diff_loc": 195,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:14:16Z",
+  "files": [
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMoreArchived.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr918-r2-reviewer-pass-071416",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 918,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
