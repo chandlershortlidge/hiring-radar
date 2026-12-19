@@ -261,6 +261,7 @@ def test_a_remote_eu_job_never_takes_a_remote_us_ad(country):
         ({"job_location": "Dallas, TX", "job_country": "US"}, False),
         ({}, True),
         ({"job_location": "Anywhere"}, True),
+        ({"job_location": "Beliebiger Ort   •  über XING"}, True),
         ({"job_location": "Remote, Europe"}, True),
     ],
 )

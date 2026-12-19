@@ -369,6 +369,11 @@ def employers(job: Thin) -> list[str]:
     return [n for i, n in enumerate(names) if n and n not in names[:i] and not employer.is_via(n)]
 
 
+# Google's "Anywhere" on a German search (the recorded Berlin search writes a remote ad
+# with no region "Beliebiger Ort   •  über XING"): no town, like "Anywhere" (HIR-1183).
+_ANYWHERE = frozenset({"anywhere", "beliebiger ort"})
+
+
 def _town_outside_europe(raw: str) -> bool:
     """Does the location name a town we cannot place in Europe ("Bengaluru; Remote",
     "Dallas, TX; Remote")? Remote words, an EU region or country, and a tracked European
@@ -376,7 +381,7 @@ def _town_outside_europe(raw: str) -> bool:
     as one too: a wrong full text is worse than keeping the summary (HIR-1183)."""
     for part in re.split(r"[,;|/()]", raw):
         words = re.findall(r"[a-zäöüß0-9]+", part.lower())
-        if not words or all(w in geo._FILLER for w in words):
+        if not words or all(w in geo._FILLER for w in words) or " ".join(words) in _ANYWHERE:
             continue
         if geo.names_eu_region(part) or any(w in geo._EU_COUNTRIES for w in words):
             continue
