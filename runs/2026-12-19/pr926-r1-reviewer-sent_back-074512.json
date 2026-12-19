@@ -1,0 +1,82 @@
+{
+  "base_commit": "5bbad394382435c74d861922728ffa12e05acb32",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 55,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:45:12Z",
+  "files": [
+    "app/full_text.py",
+    "tests/test_full_text.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** a Remote (EU) job (searched as `de`, the default for remote jobs in `country_of`). JSearch returns a remote ad with no `job_country` and `job_location` \"Beliebiger Ort   \u2022  \u00fcber XING\". That is Google's German for \"Anywhere\", and it is how the recorded Berlin search writes a remote ad with no region (`tests/fixtures/feeds/jsearch_recorded.json`, two of ten results; also noted in the `app/sources/jsearch.py` docstring). `verdicts_on` parses with country `None`, so `location_raw` is \"Beliebiger Ort; Remote\".",
+      "file": "tests/fixtures/feeds/jsearch_recorded.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `geo.places_of` still reads it as Remote (EU). But `_town_outside_europe` treats \"Beliebiger Ort\" as a town, because neither word is in `geo._FILLER`. So the shortcut is skipped and `_place_fits` returns False, giving the verdict \"another place\". On main the same ad passes.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the same as \"Anywhere; Remote\", which still passes. The PR body promises that an ad with no town and no country \"still passes for a Remote (EU) job, as #840 left it\". On a German search, \"Beliebiger Ort\" is the usual form of that ad, not a rare one.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/full_text.py`, `_town_outside_europe`. The filler test `all(w in geo._FILLER for w in words)` only knows the English words.",
+      "file": "app/full_text.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction** (scratch script, PR head): `ft.verdicts_on(_remote_job(4197, geo.REMOTE_EU, \"de\"), [_remote_ad(\"self\", job_location=\"Beliebiger Ort   \u2022  \u00fcber XING\")], RARITY)` gives location_raw 'Beliebiger Ort; Remote' and reason 'another place'. With `job_location=\"Anywhere\"` the place check passes. Calling `_place_fits` directly on \"Beliebiger Ort; Remote\" gives True on main and False on this branch.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** treat JSearch's localized \"Anywhere\" (\"Beliebiger Ort\", i.e. what `jsearch.is_anywhere` should also recognise) as no town in `_town_outside_europe`. Add a row `({\"job_location\": \"Beliebiger Ort   \u2022  \u00fcber XING\"}, True)` to `test_a_remote_eu_job_refuses_a_remote_ad_from_a_town_abroad`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr926-r1-reviewer-sent_back-074512",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 926,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
