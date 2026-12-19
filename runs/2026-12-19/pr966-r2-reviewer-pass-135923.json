@@ -1,0 +1,43 @@
+{
+  "base_commit": "5e6ecee562777c2797e346a290c35a02a9efa11f",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 276,
+  "duration_s": 776,
+  "effort": null,
+  "ended_at": "2026-12-19T13:59:23Z",
+  "files": [
+    ".githooks/commit-msg",
+    "AGENTS.md",
+    "scripts/name_unnamed_commits.sh",
+    "scripts/paperwork_check.py",
+    "tests/test_agent_name_hook.py",
+    "tests/test_paperwork_check.py"
+  ],
+  "findings": [],
+  "id": "pr966-r2-reviewer-pass-135923",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "previous_review"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 966,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-19T13:46:27Z",
+  "tokens": null,
+  "verdict": "pass"
+}
