@@ -31,7 +31,10 @@ CI runs it on every pull request as the check "Test bench (known jobs)".
    (`deploy/Caddyfile`, with only the address, the port and the password changed).
 4. **The browser.** `web/e2e/bench/known-jobs.spec.js` opens every job's page and the job
    lists it belongs in and compares what a visitor reads with the written-down answer.
-   `safety.spec.js` runs the safety probes.
+   `pages.spec.js` opens every other page and control (city lists, sorts, filters, the
+   chart, compare mode, the job page, the admin page, errors, phone width, keyboard) and
+   checks what they show against `truth.js`, which works the right answer out from the
+   cases alone. `safety.spec.js` runs the safety probes.
 
 ## A case
 
@@ -112,6 +115,10 @@ Add a spec file to `web/e2e/bench/`; nothing else. `web/e2e/bench/bench.js` give
 - `test` with the `problems` fixture: a page error, a "couldn't load" box or a server
   error fails the test;
 - `rawGet(origin, path)`: a request whose path is sent exactly as typed.
+- `truth.js` (import it yourself): one entry per stored job, worked out from the cases,
+  with `listOf` (which jobs a list holds), `SORT_ORDER`, `skillCounts`, and `unsureIn` /
+  `sure` to leave out the jobs a known open bug gets wrong. A page list lives in the head of
+  `pages.spec.js`: a new page gets a line there and a test.
 
 The database is built fresh for every run and thrown away, so a suite may sign in, save
 and delete. Tests run one at a time, in file order, against the one database: a suite that

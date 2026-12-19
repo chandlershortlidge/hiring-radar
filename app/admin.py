@@ -314,14 +314,19 @@ class Spend:
     note: str = ""
 
 
-def model_reading(conn: sqlite3.Connection, month: str) -> tuple[float, int, int]:
+def model_reading(
+    conn: sqlite3.Connection, month: str, before: str | None = None
+) -> tuple[float, int, int]:
     """(euros, readings priced, readings with no token counts) for the readings stored in
-    `month` (YYYY-MM), each priced at its model's full rate. An upper bound: a reading
-    sent as a batch cost half, and the record does not say which were."""
+    `month` (YYYY-MM) — only those stored before `before` (an ISO time) when it is given —
+    each priced at its model's full rate. An upper bound: a reading sent as a batch cost
+    half, and the record does not say which were. Used only for readings no recorded run
+    covers (HIR-493)."""
     eur, priced, blank = 0.0, 0, 0
-    for row in conn.execute(
-        "SELECT model, usage FROM extraction_log WHERE created_at LIKE ?", (f"{month}-%",)
-    ):
+    sql, args = "SELECT model, usage FROM extraction_log WHERE created_at LIKE ?", [f"{month}-%"]
+    if before is not None:
+        sql, args = sql + " AND created_at < ?", args + [before]
+    for row in conn.execute(sql, args):
         try:
             usage = json.loads(row["usage"])
         except (ValueError, TypeError):
@@ -348,20 +353,49 @@ def search_spend(conn: sqlite3.Connection, month: str) -> float:
 
 
 def spend(conn: sqlite3.Connection, month: str) -> list[Spend]:
-    """This month's use next to each limit we have, read from the counters that exist."""
-    eur, priced, blank = model_reading(conn, month)
+    """This month's use next to each limit we have, read from the counters that exist.
+
+    Model reading is the sum of the month's recorded runs (run_cost, HIR-449), at the
+    batch half rate where it applied, so it agrees with the per-run table (HIR-493).
+    Readings stored before the first run was recorded belong to no run: they are added
+    the old way, at the full rate, and that part is named as an upper bound. Eval runs
+    are left out: they run on a laptop and are listed in their own table."""
+    first = run_cost.first_recorded(conn)
+    recorded = run_cost.runs(conn, f"{month}-01", f"{month}-31") if first else []
+    ran = sum(r.cost_eur for r in recorded)
+    if first is None or first[:7] >= month:  # some (or all) of the month predates the record
+        old, priced, blank = model_reading(conn, month, before=first)
+    else:
+        old, priced, blank = 0.0, 0, 0
+    used = f"€{ran + old:.2f} ({_n(len(recorded), 'run')})"
+    note = "What each recorded run cost, at the batch half rate where it applied."
+    if priced or blank:
+        used = (
+            f"€{ran + old:.2f}: {_n(len(recorded), 'run')} €{ran:.2f}, plus at most €{old:.2f}"
+            f" ({_n(priced, 'reading')} from before run costs were recorded)"
+        )
+        note += (
+            " Readings from before "
+            + (
+                f"{first[:10]}, when run costs began to be recorded,"
+                if first
+                else "run costs were recorded"
+            )
+            + " are priced at the full rate, so that part is an upper bound."
+        )
+        if blank:
+            note += (
+                f" {_n(blank, 'reading')} of those came with no token counts"
+                " and could not be priced."
+            )
+    note += " Eval runs are not included."
     searches = search_spend(conn, month)
     return [
         Spend(
             "Model reading",
-            f"at most €{eur:.2f} ({_n(priced, 'reading')})",
+            used,
             f"no monthly limit; one city launch or bulk read stops above €{MAX_LAUNCH_COST_EUR:.0f}",
-            "Priced at the full rate; readings sent as a batch cost half."
-            + (
-                f" {_n(blank, 'reading')} came with no token counts and could not be priced."
-                if blank
-                else ""
-            ),
+            note,
         ),
         Spend(
             "Google for Jobs searches (JSearch)",

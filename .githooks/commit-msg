@@ -19,20 +19,44 @@
 # repair merges went out unnamed). The name therefore also lives in a gitignored file,
 # AGENT, at the root of the worktree, written next to TICKET at the start of the session.
 # HR_AGENT, when set, wins; otherwise the hook reads AGENT.
+#
+# The AGENT file is read only inside a Claude session (HIR-1208). Worktrees are left in
+# place after a run, so the file outlives the agent that wrote it; a person committing
+# there by hand must still get no trailer. HR_AGENT is set on purpose, so it counts anywhere.
+#
+# A message that already says `Agent: unnamed-claude-session` gets that line replaced when
+# a name is now known (HIR-1208), so `git commit --amend --no-edit` after setting the name
+# fixes an unnamed commit. Any other existing Agent line is left alone.
 
 root=$(git rev-parse --show-toplevel) || exit 1
 msg="$1"
 
 # --- agent trailer ---------------------------------------------------------------------
-if ! grep -qiE '^Agent: ' "$msg"; then
+in_claude=
+{ [ -n "$CLAUDECODE" ] || [ -n "$CCR_AUTO_MODE_ENVIRONMENT" ] || [ -n "$CLAUDE_CODE_REMOTE" ]; } && in_claude=1
+
+# What the message already says: nothing, only the unnamed mark, or a real name.
+existing=$(grep -iE '^Agent: ' "$msg" | sed -E 's/^[Aa][Gg][Ee][Nn][Tt]: *//' | tr -d '[:space:]' | sort -u)
+case "$existing" in
+"") have=none ;;
+unnamed-claude-session) have=unnamed ;;
+*) have=named ;;
+esac
+
+if [ "$have" != named ]; then
 	agent="$HR_AGENT"
-	if [ -z "$agent" ] && [ -f "$root/AGENT" ]; then
+	if [ -z "$agent" ] && [ -n "$in_claude" ] && [ -f "$root/AGENT" ]; then
 		agent=$(tr -d '[:space:]' < "$root/AGENT")
 	fi
-	if [ -z "$agent" ] && { [ -n "$CLAUDECODE" ] || [ -n "$CCR_AUTO_MODE_ENVIRONMENT" ] || [ -n "$CLAUDE_CODE_REMOTE" ]; }; then
+	if [ -z "$agent" ] && [ -n "$in_claude" ]; then
 		agent="unnamed-claude-session"
 	fi
-	if [ -n "$agent" ]; then
+	if [ "$have" = unnamed ] && [ "$agent" != unnamed-claude-session ] && [ -n "$agent" ]; then
+		# Drop the unnamed mark; the name is added below in its place.
+		grep -viE '^Agent: *unnamed-claude-session[[:space:]]*$' "$msg" > "$msg.hr-agent" && mv "$msg.hr-agent" "$msg"
+		have=none
+	fi
+	if [ "$have" = none ] && [ -n "$agent" ]; then
 		# `git merge -m` hands over a message with no final newline; interpret-trailers
 		# then glues the trailer onto the subject with no blank line, and git does not
 		# read it as a trailer (HIR-1077). End the message with a newline first.
