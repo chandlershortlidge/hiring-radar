@@ -1052,8 +1052,11 @@ def launch_blockers(tickets):
     """The count the run's log carries near its top (HIR-921): every open ticket labelled
     `launch-blocker`, how many are under way and how many wait for Chandler (`attended`)."""
     open_ = [t for t in tickets if is_launch_blocker(t) and t.get("state") not in CLOSED]
-    under_way = sum(1 for t in open_ if t.get("state") in UNDER_WAY)
     waiting = sum(1 for t in open_ if "attended" in _labels(t))
+    # One group per ticket (HIR-981): one waiting for Chandler is not also "in progress".
+    under_way = sum(
+        1 for t in open_ if t.get("state") in UNDER_WAY and "attended" not in _labels(t)
+    )
     return {
         "open": len(open_),
         "in_progress": under_way,
