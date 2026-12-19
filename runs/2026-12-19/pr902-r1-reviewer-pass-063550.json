@@ -1,0 +1,38 @@
+{
+  "base_commit": "8d2c03fcd2506301b9572aa469277c1abefdfee8",
+  "bug_memory": null,
+  "diff_loc": 78,
+  "duration_s": 39,
+  "effort": null,
+  "ended_at": "2026-12-19T06:35:50Z",
+  "files": [
+    "web/src/AddSkillChip.jsx",
+    "web/src/AddSkillChip.test.jsx",
+    "web/src/styles.css"
+  ],
+  "findings": [],
+  "id": "pr902-r1-reviewer-pass-063550",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "pr_comments",
+    "fixes_only_mode"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 902,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T06:35:11Z",
+  "tokens": null,
+  "verdict": "pass"
+}
