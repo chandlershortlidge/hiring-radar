@@ -320,6 +320,11 @@ def test_a_ticket_that_is_not_a_bug_is_left_alone(repo):
         ("Not in scope: the data-quality audit.", "not recorded"),
         ("Not in scope: the weekly data-quality audit; that stays as is.", "not recorded"),
         ("Found in the daily data-quality audit of 2026-12-18", "audit"),
+        # The audit's own wordings from past PR bodies and decisions (HIR-1199 review).
+        ("Wrong hours and work mode found by the 17 December audit (HIR-998).", "audit"),
+        ("Found by the 18 Dec data-quality audit.", "audit"),
+        ("The daily data-quality audit of 2026-12-05 (HIR-646) found about 30 roles", "audit"),
+        ("The audit (HIR-646) found two openings listed twice", "audit"),
     ],
 )
 def test_found_by_comes_from_the_ticket(text, want):

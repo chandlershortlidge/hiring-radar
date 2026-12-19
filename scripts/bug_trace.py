@@ -422,10 +422,12 @@ FOUND_BY = (
     (
         "audit",
         re.compile(
-            r"\b(found|caught|spotted|flagged|seen) (in|by|during) (the |a )?(daily |weekly )?"
-            r"(data[- ]quality )?audit\b"
-            # "The audit of 18 Dec found": a date of up to three words between (HIR-1199).
-            r"|\baudit\b( of [\w-]+( [\w-]+){0,2})?,? (found|caught|spotted|flagged)\b",
+            # "Found by the 17 December audit": up to three words before "audit" (HIR-1199).
+            r"\b(found|caught|spotted|flagged|seen) (in|by|during) (the |a )?([\w-]+ ){0,3}audit\b"
+            # "The audit of 18 Dec found", "The audit of 2026-12-05 (HIR-646) found": a date of
+            # up to three words, then the audit's ticket in brackets, both optional (HIR-1199).
+            r"|\baudit\b( (of|on) [\w-]+( [\w-]+){0,2})?( \([^)]{1,20}\))?,? "
+            r"(found|caught|spotted|flagged)\b",
             re.I,
         ),
     ),
