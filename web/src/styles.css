@@ -423,6 +423,9 @@ select.sel { padding-right: 28px; }
 .pop-row .name { font-size: 13px; }
 .pop-row .share { font: 11.5px var(--mono); color: var(--text-quiet); white-space: nowrap; }
 .pop-empty { padding: 6px; font-size: 12.5px; color: var(--text-quiet); }
+/* Done, and the clear layer a tap outside lands on, as the filter menus have (HIR-1069) */
+.skill-pop-foot { display: flex; justify-content: flex-end; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.skill-pop-foot .qdone { height: 36px; padding: 0 14px; font-size: 13px; }
 .search { position: relative; display: flex; align-items: center; }
 .search svg { position: absolute; left: 10px; color: var(--text-quiet); }
 .search input { width: 260px; padding-left: 30px; }
@@ -792,8 +795,8 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
    under the open menu takes the tap outside it, so that tap only closes the menu. */
 .qmenu-note { flex: 1; min-width: 0; }
 .qmenu-foot .qdone { flex: none; margin-left: auto; height: 36px; padding: 0 14px; font-size: 13px; }
-.qmenu-back { display: none; }
-@media (hover: none) { .qmenu-back { display: block; position: fixed; inset: 0; z-index: 29; background: transparent; cursor: pointer; } }
+.qmenu-back, .skill-back { display: none; }
+@media (hover: none) { .qmenu-back, .skill-back { display: block; position: fixed; inset: 0; z-index: 29; background: transparent; cursor: pointer; } }
 .qb-right { display: flex; align-items: center; gap: 12px; }
 .qcount { font-size: 13px; color: var(--text); }
 .qset { font-size: 12.5px; white-space: nowrap; }
@@ -1029,7 +1032,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
      a menu's Done, "Clear filters", the Undo bar, the open job's buttons, its skills and
      "Saved copy", and the profile panel's controls. Each grows its own box, so its tap
      area never reaches over a neighbour; the rows around them get taller instead. */
-  .qmenu-foot .qdone { height: 44px; }
+  .qmenu-foot .qdone, .skill-pop-foot .qdone { height: 44px; }
   .btn.ghost.clear-filters, .btn.ghost.pane-back, .btn.ghost.clear { min-height: 44px; }
   .undo-bar .link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
   .undo-bar .x, .drawer-head .x { width: 44px; height: 44px; }
