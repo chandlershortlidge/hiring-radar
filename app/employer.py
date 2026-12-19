@@ -1201,19 +1201,46 @@ def posts_for_many(name: str | None) -> bool:
     )
 
 
-@lru_cache(maxsize=65536)
-def is_other_spelling(name: str, stored: str) -> bool:
-    """Whether `name` is another name of the employer stored as `stored`: one the rules above
-    turn into it ("Slalom Consulting" for "Slalom", "United" for "United Airlines"), or the
-    recruiter behind a "via" mark ("E-Solutions" for "via E-Solutions"). app/titles.py asks
-    it, as a title can end in the name the feed gave (HIR-1224). Not "Applied" for Applied
-    Intuition: in a title that is a word of the job ("Research Scientist - Applied"). Pure."""
-    key = dedup.company_key(name)
-    if is_via(stored):
-        stored = stored[len(VIA) :]
-        if key and key == dedup.company_key(stored):
-            return True
-    return stored in (DISPLAY_ALIASES.get(key), PRODUCT_OF.get(key)) and key != "applied"
+# The other names of one employer that HIR-1224 turns into the name on the left, written as
+# the feeds write them: a title can still end in one ("AI Engineer at Slalom Consulting", stored
+# as "Slalom"), and loses it as it did when that name was stored. An explicit list on purpose:
+# PRODUCT_OF and dedup.company_key also hold products and brands, and "AI Engineer - Kimchi" at
+# Cast AI or "AI Engineer - Facebook" at Meta is another job than "AI Engineer". Add only a name
+# of the employer itself.
+_TITLE_NAMES = {
+    dedup.company_key(stored): names
+    for stored, names in {
+        "Visa": ("Visa Technology and Operations LLC", "Visa U.S.A. Inc."),
+        "PwC": ("PricewaterhouseCoopers GmbH WPG",),
+        "Akamai": ("Akamai Technologies, Inc.",),
+        "Chime": ("Chime Financial, Inc",),
+        "Crowe": ("Crowe LLP",),
+        "General Motors": ("General Motors (GM)", "General Motors Company"),
+        "Hyatt": ("Hyatt Hotels Corporation",),
+        "IMC": ("IMC Trading",),
+        "KPMG": ("KPMG AG Wirtschaftsprüfungsgesellschaft",),
+        "Lululemon": ("Lululemon Athletica Inc.",),
+        "Pinterest": ("Pinterest Engineering",),
+        "SIGNAL IDUNA": ("SIGNAL IDUNA Krankenversicherung a. G.", "SIGNAL IDUNA Gruppe"),
+        "Smartly.io": ("Smartly.io Solutions GmbH",),
+        "TSMC": ("TSMC - Taiwan Semiconductor Manufacturing Company Limited",),
+        "Amazon Web Services": ("Amazon Web Services (AWS)",),
+        "Slalom": ("Slalom Consulting",),
+        "Anduril": ("Anduril Industries",),
+        "United Airlines": ("United",),
+        "via E-Solutions": ("E-Solutions, Inc.",),
+        "via Selby Jennings": ("Selby Jennings",),
+        "via Business Needs": ("Business Needs Inc",),
+        "via Tech Junction": ("Tech Junction Ltd",),
+        "via GamblingCareers.com": ("GamblingCareers.com",),
+    }.items()
+}
+
+
+def title_names(stored: str | None) -> tuple[str, ...]:
+    """The employer's other names that app/titles.py takes off the end of a title (HIR-1224),
+    for the name stored on the job; empty for nearly every employer. Pure."""
+    return _TITLE_NAMES.get(dedup.company_key(stored), ())
 
 
 def _looks_like_slug(name: str) -> bool:
@@ -1480,14 +1507,23 @@ def _starts_name(name: str, reposter: str | None) -> bool:
 _JOINERS = re.compile(r"\s+(?:&|and)\s+", re.IGNORECASE)
 
 
+# Listed recruiters whose name is ordinary words, so that another company's name can end in it
+# (HIR-1224): "Adaptive Solutions" in "E-Solutions", "Biotech Junction" in "Tech Junction". Only
+# the whole name is theirs.
+_WHOLE_NAME_ONLY = frozenset(
+    dedup.company_key(n) for n in ("E-Solutions, Inc.", "Business Needs Inc", "Tech Junction Ltd")
+)
+
+
 def _names_reposter(name: str, skip: set[str]) -> bool:
     """Whether a cue match is the reposter after all (HIR-745): one of the names joined in
     it by "and" or "&" is a reposter ("About TEKsystems and TEKsystems Global Services"), or
     ends with one that the page's heading was glued onto ("PrivacyPragmatike is an Equal
-    Opportunity Employer"). Pure."""
+    Opportunity Employer"), unless other companies' names end so (_WHOLE_NAME_ONLY). Pure."""
+    endings = [r for r in skip - _WHOLE_NAME_ONLY if len(r) >= 5]
     for part in _JOINERS.split(name):
         key = dedup.company_key(part)
-        if key in skip or any(len(r) >= 5 and key.endswith(r) for r in skip):
+        if key in skip or any(key.endswith(r) for r in endings):
             return True
     return False
 

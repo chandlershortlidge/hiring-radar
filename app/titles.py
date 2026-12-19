@@ -447,19 +447,19 @@ def _company_words(name: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", _LEGAL.sub(" ", name)).lower().split())
 
 
-def _other_spellings(title: str, company: str | None) -> list[str]:
-    """The stored employer's other names as the title writes them ("Slalom Consulting" for
-    the stored "Slalom", HIR-1224): the feed's longer name is in the title, and the stored row
-    has only the short one. Runs of up to eight words, as TSMC's long name has seven."""
-    if not company:
+def _other_names(title: str, company: str | None) -> list[str]:
+    """The stored employer's other names that the title holds ("Slalom Consulting" for the
+    stored "Slalom", HIR-1224). Only the names listed in app/employer.py, never a product,
+    and not across a dash or bar: in "at Slalom - Consulting" the last word is a team."""
+    names = employer.title_names(company)
+    if not names:
         return []
-    words = re.split(r"[\s|·]+", title)
-    runs = (
-        " ".join(words[i:j])
-        for i in range(len(words))
-        for j in range(i + 1, min(i + 8, len(words)) + 1)
-    )
-    return [r for r in dict.fromkeys(runs) if employer.is_other_spelling(r, company)]
+
+    def words(s: str) -> str:
+        return f" {_company_words(re.sub(r'\s[-–—|·]\s', ' _ ', s))} "
+
+    held = words(title)
+    return [n for n in names if words(n) in held]
 
 
 def _is_company(piece: str, company: str | None) -> bool:
@@ -1078,13 +1078,13 @@ def clean_title(
     keep_places keeps trailing places and work modes; everything else is still removed.
     One pass can uncover more junk (a closed bracket that turns out empty), so the passes
     repeat until nothing changes. company, the stored employer, lets a trailing " - <that
-    company>" go. So does another name of it (_other_spellings)."""
+    company>" go. So does another name of it (_other_names)."""
     if not title:
         return title
     t = _tidy_spaces(title)
     # The longer names first: the stored "Slalom" would cut the pay after "Slalom Consulting"
     # and leave the name.
-    names = (*_other_spellings(t, company), company)
+    names = (*_other_names(t, company), company)
     for _ in range(5):
         once = t
         for name in names:

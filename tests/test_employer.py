@@ -3240,3 +3240,40 @@ def test_a_client_to_be_discussed_later_is_never_the_employer(company, want, gap
     text = f"Client:{gap}{value}\n\nWe need an AI Engineer who builds Python services."
     assert employer.employer_in_text(text) is None
     assert employer.employer_of(company, text) == want
+
+
+@pytest.mark.parametrize("company", ["Jobot", "Confidential", "E-Solutions, Inc.", "Tech Junction"])
+@pytest.mark.parametrize(
+    "named",
+    [
+        "Adaptive Solutions",
+        "Creative Solutions",
+        "Enterprise Solutions",
+        "Acme Solutions",
+        "Insight Solutions",
+        "Biotech Junction",
+        "Fintech Junction",
+        "Modern Business Needs",
+    ],
+)
+def test_an_employer_whose_name_ends_like_a_listed_recruiter_is_still_read(company, named):
+    """The second bug hunt on HIR-1224: "Adaptive Solutions" was taken for "E-Solutions"."""
+    text = f"{named} is seeking an AI Engineer to build LLM products in Python."
+    assert employer.employer_of(company, text) == named
+
+
+@pytest.mark.parametrize(
+    "named",
+    ["E-Solutions", "Business Needs", "Tech Junction", "Selby Jennings", "PrivacySelby Jennings"],
+)
+def test_a_listed_recruiters_own_name_is_never_the_employer(named):
+    text = f"{named} is seeking an AI Engineer to build LLM products in Python."
+    assert employer.employer_of("Jobot", text) == "via Jobot"
+
+
+def test_each_name_a_title_may_lose_is_a_name_of_that_employer():
+    for stored, names in employer._TITLE_NAMES.items():
+        for name in names:
+            text = "United Airlines is seeking an engineer." if name == "United" else "We hire."
+            got = employer.employer_of(name, text)
+            assert employer.dedup.company_key(got) == stored, name

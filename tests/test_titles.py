@@ -1780,6 +1780,18 @@ def test_the_employers_longer_name_goes_from_the_title_too(longer, stored, shape
         ("AI Engineer - Consulting", "Slalom"),
         ("Research Scientist - Applied", "Applied Intuition"),
         ("ML Engineer - Robotics", "via Robotics Technologies"),
+        # A product or a brand is not the employer's own name (the second bug hunt).
+        ("AI Engineer - Kimchi", "Cast AI"),
+        ("AI Engineer - Facebook", "Meta"),
+        ("AI Engineer - AWS", "Amazon Web Services"),
+        ("AI Engineer - Builders", "Superpower Hub"),
+        ("AI Engineer - Shield", "Shield AI"),
+        # The second word of a longer name on its own is a team.
+        ("AI Engineer at Slalom - Consulting", "Slalom"),
+        ("Software Engineer at IMC - Trading", "IMC"),
+        ("Software Engineer - Engineering", "Pinterest"),
+        ("AI Engineer - United Club", "United Airlines"),
+        ("AI Engineer | Price", "PwC"),
     ],
 )
 def test_a_title_piece_that_is_not_the_employers_other_name_stays(title, company):
@@ -1818,3 +1830,30 @@ def test_repair_cleans_a_stored_title_that_kept_the_longer_name(conn):
     )
     assert [line.new for line in repair_titles(conn)] == ["AI Engineer"]
     assert repair_titles(conn) == []
+
+
+@pytest.mark.parametrize("company, brand", [("Cast AI", "Kimchi"), ("Meta", "Facebook")])
+def test_ingest_keeps_a_products_job_apart_from_the_employers_other_job(conn, company, brand):
+    other = (
+        f"You run inference serving for {brand}: GPU autoscaling, request routing and a "
+        "control plane in Go. You own latency and cost for every model we host."
+    )
+    for n, (title, text) in enumerate((("AI Engineer", JD), (f"AI Engineer - {brand}", other)), 1):
+        ingest_one(
+            conn, Posting("greenhouse", str(n), f"https://x/{n}", company, title, "Berlin", text)
+        )
+    rows = conn.execute("SELECT company, title FROM job ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == [
+        (company, "AI Engineer"),
+        (company, f"AI Engineer - {brand}"),
+    ]
+
+
+@pytest.mark.parametrize("keep", [True, False])
+@pytest.mark.parametrize(
+    "title",
+    ["AI Engineer - United States", "AI Engineer (United Kingdom)", "AI Engineer, United States"],
+)
+def test_united_airlines_titles_read_a_country_as_any_employers_do(title, keep):
+    want = clean_title(title, keep_places=keep, company="Acme")
+    assert clean_title(title, keep_places=keep, company="United Airlines") == want
