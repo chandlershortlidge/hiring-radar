@@ -62,7 +62,7 @@ PATH = "/mcp"
 # The version the server reports when a client connects, and the one its Server Card and its
 # MCP Registry entry state (app/discovery.py, HIR-480). Raise it with a change to the tools,
 # then publish the registry entry again (deploy/README.md).
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 # What a person sees when they connect it (HIR-584): the name is always "Hiring Radar".
 # `NAME` is the server's technical id, which clients and the site watch match on; it stays.
 NAME = "hiring-radar"

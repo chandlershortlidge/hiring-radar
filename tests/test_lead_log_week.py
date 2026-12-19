@@ -101,6 +101,20 @@ def test_the_week_counts_runs_and_the_last_result_of_each_ticket():
     assert "It worked 3 rounds and started 3 tickets: 1 failed, 1 merged, 1 waiting." in text
 
 
+def test_two_tries_on_one_day_report_the_last_even_when_linear_gives_newest_first():
+    # HIR-981: on 14-17 Dec the log came back newest first, and sorting by the day alone
+    # kept that order, so a ticket that failed at 07:00 and merged at 09:00 read "failed".
+    morning = dict(run("2026-11-10", [line("HIR-80", "failed")]), at="2026-11-10T07:00:00Z")
+    later = dict(run("2026-11-10", [line("HIR-80", "merged")]), at="2026-11-10T09:00:00Z")
+    assert ll.last_results([later, morning], START, END) == {"HIR-80": "merged"}
+    assert ll.last_results([morning, later], START, END) == {"HIR-80": "merged"}
+
+
+def test_the_full_time_survives_reading_linear():
+    post, _ = fake_linear([[LOG[3]]])
+    assert ll.fetch("key", "team", post)[0]["at"] == "2026-11-10T07:00:00.000Z"
+
+
 def test_needs_you_lines_drop_nothing_and_what_an_open_pull_request_already_carries():
     text = ll.section(LOG, START, END, WAITING)
     needs = text.split("not listed above")[1]
@@ -153,7 +167,7 @@ def fake_linear(pages):
 
 def test_every_page_of_the_log_is_read():
     post, calls = fake_linear([LOG[:3], LOG[3:]])
-    assert ll.fetch("key", "team", post) == LOG
+    assert ll.fetch("key", "team", post) == [dict(c, at=c["date"] + "T07:00:00.000Z") for c in LOG]
     assert calls == [None, "c0"]
 
 
