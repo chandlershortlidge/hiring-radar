@@ -17,8 +17,8 @@ rule, `playbook/by-category/<category>.md`, which names every case behind it:
 
 * `new`: no rule for the category yet; one is created from the case's signal.
 * `add`: the rule exists; the case's id joins its list, one signal line and one "does not
-  apply" line are appended, and when the bug merged after the rule existed, `escaped`
-  goes up by one (a bug that got through despite the rule).
+  apply" line are appended, and when the bug merged after the day the rule was written
+  (`since`), `escaped` goes up by one (a bug that got through despite the rule).
 * `none`: the case is already in the rule.
 
 Each rule keeps three counters: `fired` (reviews that loaded it), `accepted` (findings it
@@ -53,6 +53,7 @@ import json
 import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -130,7 +131,7 @@ def _fmt(items: list[str]) -> str:
     return "[" + ", ".join(items) + "]"
 
 
-def propose(case_path: Path, memory: Path = MEMORY) -> dict:
+def propose(case_path: Path, memory: Path = MEMORY, today: str | None = None) -> dict:
     """The smallest playbook change for one case: {"kind", "path", "text", "summary"}.
     `text` is the rule file as it would be after the change (None for `none`)."""
     case = read_case(case_path)
@@ -143,7 +144,7 @@ def propose(case_path: Path, memory: Path = MEMORY) -> dict:
                 f"cases: {_fmt([case['id']])}",
                 f"areas: {_fmt([case['area']] if case['area'] else [])}",
                 f"files: {_fmt(case['files'])}",
-                f"since: {case['date']}",
+                f"since: {today or date.today().isoformat()}",
                 *(f"{k}: 0" for k in COUNTERS),
                 "---",
                 f"# {case['category']}",
@@ -173,7 +174,8 @@ def propose(case_path: Path, memory: Path = MEMORY) -> dict:
             "summary": f"{case['id']}: already in {case['category']}",
         }
     front, body = _split(path.read_text())
-    escaped = case["date"] >= rule["since"] if rule["since"] else False
+    # Only a bug merged strictly after the day the rule was written got through despite it.
+    escaped = case["date"] > rule["since"] if rule["since"] else False
     changes = {
         "cases": _fmt(rule["cases"] + [case["id"]]),
         "areas": _fmt(rule["areas"] + [a for a in [case["area"]] if a and a not in rule["areas"]]),

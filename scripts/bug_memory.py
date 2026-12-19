@@ -131,15 +131,22 @@ def match(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEMO
         {"id": c["id"], "path": c["path"], "why": why, "category": c["category"]}
         for _, c, why in scored[:MAX_CASES]
     ]
-    wanted = [memory / "playbook" / "by-area" / f"{a}.md" for a in sorted(areas)]
-    wanted += [memory / "playbook" / "by-category" / f"{c['category']}.md" for c in chosen]
-    # A rule also comes in by its own areas and files (HIR-1043), so it still reaches a
-    # change whose cases are hidden: the curator's gate replays a rule on the change its
-    # case came from, with that case hidden.
+    # A rule comes in by its own files and areas first (HIR-1043): the most files shared
+    # with the change, then a shared area. So it reaches a change whose cases are hidden
+    # (the curator's gate replays a rule on the change its case came from, with that case
+    # hidden), and a rule naming the changed file is not cut by rules that only come in
+    # through another case's category.
+    own = []
     for rule in sorted((memory / "playbook" / "by-category").glob("*.md")):
         meta = _front(rule.read_text())
-        if areas & set(_list(meta.get("areas", ""))) or touched & set(_list(meta.get("files", ""))):
-            wanted.append(rule)
+        shared = len(touched & set(_list(meta.get("files", ""))))
+        same_area = bool(areas & set(_list(meta.get("areas", ""))))
+        if shared or same_area:
+            own.append(((shared, same_area), rule))
+    own.sort(key=lambda r: r[0], reverse=True)  # stable: ties keep name order
+    wanted = [rule for _, rule in own]
+    wanted += [memory / "playbook" / "by-area" / f"{a}.md" for a in sorted(areas)]
+    wanted += [memory / "playbook" / "by-category" / f"{c['category']}.md" for c in chosen]
     sections = []
     for p in wanted:
         if p.exists() and p not in sections:

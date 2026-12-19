@@ -46,11 +46,11 @@ Sections: What happened, Root cause, Signal, Minimal diff, Generalizes to, Does 
 
 ## The playbook and its curator (HIR-1043)
 
-A rule file is `playbook/by-category/<category>.md`: front matter `category`, `cases` (every case behind it), `areas`, `files`, `since` (the merge date of its first case) and three counters, `fired` (reviews that loaded it), `accepted` (its findings that were upheld) and `escaped` (bugs of its kind that merged after it existed); then **Signals** and **Does not apply to**, one line per case, each naming its case.
+A rule file is `playbook/by-category/<category>.md`: front matter `category`, `cases` (every case behind it), `areas`, `files`, `since` (the day the rule was written) and three counters, `fired` (reviews that loaded it), `accepted` (its findings that were upheld) and `escaped` (bugs of its kind that merged after it existed); then **Signals** and **Does not apply to**, one line per case, each naming its case.
 
 The curator, never the reviewer or the bug hunter, changes it, one confirmed case at a time:
 
-1. `python3 scripts/bug_curator.py propose bug-memory/cases/<case>.md --write` makes the smallest change: a new rule for a new category; otherwise the case joins its category's rule (two lines added, its id and files added to the lists, `escaped` up by one when the bug merged after the rule existed). Nothing else in the file moves.
+1. `python3 scripts/bug_curator.py propose bug-memory/cases/<case>.md --write` makes the smallest change: a new rule for a new category; otherwise the case joins its category's rule (two lines added, its id and files added to the lists, `escaped` up by one when the bug merged after the day the rule was written). Nothing else in the file moves.
 2. The change is replayed, from its branch and from main, with `scripts/review_eval/run.py --agent bug-hunter --memory --repeats 3` on the case's change and the clean changes (the case's own file is hidden from its replay; the rule reaches it by its areas and files). Replays are model runs: none is paid for without Chandler's yes.
 3. `uv run python scripts/bug_curator.py judge <case id> --with '<branch runs>-r*' --without '<main runs>-r*'` keeps the change only when the case is caught for the right reason in at least two thirds of at least three repeats, and the clean changes get no more false alarms than without it. Kept: it merges as its own commit. Rejected: its pull request is closed with the reasons on the bug's ticket.
 4. `python3 scripts/bug_curator.py digest --days 7` lists what merged, with the counters and the `git revert` that undoes each one.

@@ -48,7 +48,7 @@ def test_every_real_case_gives_a_rule_with_its_signal(path, tmp_path):
 def test_a_second_case_of_the_same_kind_joins_the_rule_and_moves_nothing(tmp_path):
     m = tmp_path / "m"
     first = case(m, "2026-12-01-hir-1-a.md", "HIR-1", "two-paths", "Two lists built apart.")
-    write(bc.propose(first, m))
+    write(bc.propose(first, m, today="2026-12-01"))
     before = bc.rule_path("two-paths", m).read_text().splitlines()
 
     second = case(
@@ -69,7 +69,8 @@ def test_a_second_case_of_the_same_kind_joins_the_rule_and_moves_nothing(tmp_pat
     assert rule["cases"] == ["HIR-1", "HIR-2"]
     assert rule["areas"] == ["search", "mcp-tools"]
     assert rule["files"] == ["app/queries.py", "app/mcp_tools.py"]
-    assert rule["escaped"] == 1, "a bug merged after the rule existed got through despite it"
+    assert rule["since"] == "2026-12-01"
+    assert rule["escaped"] == 1, "a bug merged after the rule was written got through despite it"
     # Only the lists and the counter changed; every other line is still there, in order,
     # and two lines were added, each under its own heading.
     changed = {"cases:", "areas:", "files:", "escaped:"}
@@ -84,8 +85,26 @@ def test_a_second_case_of_the_same_kind_joins_the_rule_and_moves_nothing(tmp_pat
 
 def test_a_bug_older_than_the_rule_does_not_count_as_escaped(tmp_path):
     m = tmp_path / "m"
-    write(bc.propose(case(m, "2026-12-09-hir-2-b.md", "HIR-2", "two-paths", "x."), m))
+    write(bc.propose(case(m, "2026-12-09-hir-2-b.md", "HIR-2", "two-paths", "x."), m, "2026-12-09"))
     write(bc.propose(case(m, "2026-11-01-hir-1-a.md", "HIR-1", "two-paths", "y."), m))
+    assert bc.read_rule(bc.rule_path("two-paths", m))["escaped"] == 0
+
+
+def test_a_rule_written_after_both_bugs_merged_counts_neither_as_escaped(tmp_path):
+    """Sent back on #924: the rule is dated the day it is written, not its first bug's
+    merge date, or every later case of a backlog counts as getting through despite it."""
+    m = tmp_path / "m"
+    write(bc.propose(case(m, "2026-12-01-hir-1-a.md", "HIR-1", "two-paths", "x."), m, "2026-12-19"))
+    write(bc.propose(case(m, "2026-12-08-hir-2-b.md", "HIR-2", "two-paths", "y."), m, "2026-12-19"))
+    rule = bc.read_rule(bc.rule_path("two-paths", m))
+    assert rule["since"] == "2026-12-19"
+    assert rule["escaped"] == 0
+
+
+def test_a_bug_merged_the_day_the_rule_was_written_is_not_escaped(tmp_path):
+    m = tmp_path / "m"
+    write(bc.propose(case(m, "2026-12-01-hir-1-a.md", "HIR-1", "two-paths", "x."), m, "2026-12-08"))
+    write(bc.propose(case(m, "2026-12-08-hir-2-b.md", "HIR-2", "two-paths", "y."), m))
     assert bc.read_rule(bc.rule_path("two-paths", m))["escaped"] == 0
 
 
@@ -107,6 +126,33 @@ def test_the_hunter_is_shown_a_rule_even_when_its_case_is_hidden(tmp_path):
     assert found["cases"] == []
     assert found["sections"] == [bc.rule_path("two-paths", m)]
     assert bm.match(["web/src/App.jsx"], exclude={"HIR-1"}, memory=m)["sections"] == []
+
+
+def test_a_hidden_cases_rule_is_named_ahead_of_rules_from_other_cases_in_its_area(tmp_path):
+    """Sent back on #924: three web-ui cases, each with its own rule. With one case hidden,
+    its rule (which names the changed file) must still be among the two sections named,
+    not cut by the rules the other two cases bring in by category."""
+    m = tmp_path / "m"
+    for i, f in ((1, "web/src/A.jsx"), (2, "web/src/B.jsx"), (3, "web/src/C.jsx")):
+        p = case(m, f"2026-12-0{i}-hir-{i}-x.md", f"HIR-{i}", f"kind-{i}", "x.", "web-ui", [f])
+        write(bc.propose(p, m))
+    found = bm.match(["web/src/C.jsx"], exclude={"HIR-3"}, memory=m)
+    assert {c["id"] for c in found["cases"]} == {"HIR-1", "HIR-2"}
+    assert found["sections"][0] == bc.rule_path("kind-3", m)
+
+
+def test_with_a_rule_for_every_real_case_each_hidden_cases_rule_still_reaches_it(tmp_path):
+    """The reviewer's reproduction, on the 18 real cases: every rule reaches the replay of
+    its own case, with that case hidden."""
+    shutil.copytree(ROOT / "bug-memory", tmp_path / "m")
+    m = tmp_path / "m"
+    paths = sorted((m / "cases").glob("*.md"))
+    for p in paths:
+        write(bc.propose(p, m))
+    for p in paths:
+        c = bc.read_case(p)
+        found = bm.match(c["files"], exclude={c["id"]}, memory=m)
+        assert bc.rule_path(c["category"], m) in found["sections"], c["id"]
 
 
 def run(bugs: dict, controls: dict) -> dict:
