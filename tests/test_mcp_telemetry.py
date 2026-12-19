@@ -796,3 +796,78 @@ def test_refusals_from_before_tracking_are_not_recorded(db_path):  # noqa: F811
     )
     s = tel.summary(db.connect(db_path), *window())
     assert s.reasons == [("not recorded", 1), ("schema", 1)]
+
+
+def test_a_success_in_the_same_second_as_the_last_bad_answer_counts_as_recovered(db_path):  # noqa: F811
+    # HIR-1193: the good answer shares the last bad one's second; its filters are not the loop's.
+    when = at(minutes=7)
+    for m in (10, 9):
+        put(
+            db_path,
+            called_at=at(minutes=m),
+            session_id="s1",
+            client_name="claude-ai",
+            outcome="empty_result",
+            result_count=0,
+            args_json='{"city": "BAD"}',
+        )
+    put(
+        db_path,
+        called_at=when,
+        session_id="s1",
+        client_name="claude-ai",
+        outcome="empty_result",
+        result_count=0,
+        args_json='{"city": "BAD"}',
+    )
+    put(
+        db_path,
+        called_at=when,
+        session_id="s1",
+        client_name="claude-ai",
+        args_json='{"city": "GOOD"}',
+    )
+    c = db.connect(db_path)
+    (loop,) = tel.retry_loops(c, *window())
+    assert (loop.bad_calls, loop.last_args, loop.recovered) == (3, {"city": "BAD"}, True)
+
+
+def test_pauses_of_exactly_the_limit_always_keep_the_loop_together(db_path):  # noqa: F811
+    # HIR-1193: julianday's rounding dropped about two in three of these at random.
+    start = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+    for s in range(200):
+        base = start + timedelta(seconds=37 * s)
+        for k in range(tel.RETRY_CALLS):
+            t = base + timedelta(minutes=tel.RETRY_MINUTES * k)
+            put(
+                db_path,
+                called_at=t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                session_id=f"s{s}",
+                client_name="claude-ai",
+                outcome="empty_result",
+                result_count=0,
+            )
+    c = db.connect(db_path)
+    assert len(tel.retry_loops(c, "2026-07-01", "2026-07-02")) == 200
+
+
+def test_a_pause_one_second_past_the_limit_ends_the_loop(db_path):  # noqa: F811
+    for m, sec in ((40, 0), (25, -1), (10, -2)):
+        t = datetime.now(timezone.utc) - timedelta(minutes=m, seconds=sec)
+        put(
+            db_path,
+            called_at=t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            session_id="s1",
+            client_name="claude-ai",
+            outcome="empty_result",
+            result_count=0,
+        )
+    c = db.connect(db_path)
+    assert tel.retry_loops(c, *window()) == []
+
+
+def test_a_loop_that_ends_on_another_day_shows_the_end_date():
+    from app.admin import loop_when
+
+    assert loop_when("2026-07-01T09:00:00Z", "2026-07-01T09:50:00Z") == "07-01 09:00–09:50"
+    assert loop_when("2026-07-01T09:00:00Z", "2026-07-02T09:50:00Z") == "07-01 09:00–07-02 09:50"

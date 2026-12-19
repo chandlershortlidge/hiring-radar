@@ -89,17 +89,29 @@ def page_table(models: dict, keys: list[str]) -> list[str]:
 
 
 def groups_block(models: dict, keys: list[str]) -> list[str]:
-    out = [">>> Per group: panel score mean (direct rating mean in brackets)", ""]
-    out.append("| Group | | n | " + " | ".join(NAMES[k] for k in keys) + " |")
-    out.append("|---|---|---|" + "---|" * len(keys))
-    first = models.get(keys[0], {}).get("segments", {})
+    """Each model's group mean beside its own head-count: Gemini can leave blanks that
+    Claude does not, so one shared n would be wrong for one of them (HIR-1195)."""
+    out = [
+        ">>> Per group: panel score mean (direct rating mean in brackets), and how many "
+        "respondents each model scored in that group",
+        "",
+    ]
+    head = " | ".join(f"{NAMES[k]} | n" for k in keys)
+    out.append("| Group | | " + head + " |")
+    out.append("|---|---|" + "---|---|" * len(keys))
+    segs = {k: models.get(k, {}).get("segments", {}) for k in keys}
     for attr, label in GROUPS.items():
-        for value, g in first.get(attr, {}).items():
+        values: list[str] = []
+        for k in keys:
+            values += [v for v in segs[k].get(attr, {}) if v not in values]
+        for value in sorted(values):
             cells = []
             for k in keys:
-                s = models.get(k, {}).get("segments", {}).get(attr, {}).get(value, {})
-                cells.append(f"{num(s.get('mean'))} ({num(s.get('direct_mean'), 1)})")
-            out.append(f"| {label} | {value} | {g['n']} | " + " | ".join(cells) + " |")
+                g = segs[k].get(attr, {}).get(value, {})
+                cells.append(
+                    f"{num(g.get('mean'))} ({num(g.get('direct_mean'), 1)}) | {g.get('n', 0)}"
+                )
+            out.append(f"| {label} | {value} | " + " | ".join(cells) + " |")
     out += ["", ">>>"]
     return out
 
@@ -149,9 +161,19 @@ def themes_block(t: dict | None, answered: int) -> list[str]:
     if t.get("error"):
         return [f"**Themes:** the reading failed ({t['error'][:120]})."]
     if not t.get("themes"):
+        if t.get("cut"):
+            return [
+                "**Themes:** the reading's reply was cut off before its first complete theme, "
+                "so none are shown."
+            ]
         return ["**Themes:** the reading returned no usable themes."]
     kinds = {"like": "Like", "objection": "Objection", "confusion": "Confusion"}
     out = [f"**Themes** (from both models' answers; counts are respondents out of {answered})"]
+    if t.get("cut"):
+        out.append(
+            f"The reading's reply was cut off: only the {len(t['themes'])} themes it finished "
+            "are shown, and later ones are missing."
+        )
     for th in t["themes"]:
         line = f"- **{kinds.get(th.get('kind'), 'Theme')}:** {th.get('theme')} — {th['count']} respondents"
         ma = th.get("most_among")
@@ -241,6 +263,10 @@ STATUS = {
 }
 
 
+# Statuses of a run that stopped before any answer was asked for: no answers.jsonl exists.
+NOTHING_ASKED = ("probe-failed", "over-cap", "estimate")
+
+
 def build(
     s: dict, prev: dict | None = None, evidence: str = "", run_url: str = "", answers_url: str = ""
 ) -> str:
@@ -262,7 +288,11 @@ def build(
     if note:
         out += [f"**{note}**", ""]
     if s.get("scoring_error"):
-        out += [f"**No scores: {s['scoring_error']}.**", ""]
+        out += [
+            f"**No scores: {s['scoring_error']}.** The answers are saved: start the panel "
+            "workflow in rescore mode with this run's id to score them without asking again.",
+            "",
+        ]
     pages = s.get("pages_result") or {}
     for key, meta in (s.get("pages") or {}).items():
         p = pages.get(key)
@@ -301,7 +331,8 @@ def build(
     if pages:
         out.append(failures(pages, keys))
     answers_url = answers_url or (f"{evidence}/answers.jsonl" if evidence else "")
-    if answers_url:
+    # A run that stopped before asking anyone wrote no answers file (HIR-1195).
+    if answers_url and s.get("status") not in NOTHING_ASKED:
         out.append(f"Every answer, with its scores: [answers.jsonl]({answers_url}).")
     out += ["", LIMITS]
     cut_pages = [m.get("name", k) for k, m in (s.get("pages") or {}).items() if m.get("cut")]

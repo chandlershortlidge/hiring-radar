@@ -279,7 +279,7 @@ def morning(
                     )
                 )
                 if search
-                else (lambda: None)
+                else ct.no_search  # HIR-1188: nothing searched is not "nothing found"
             )
             found += ct.judge_board(feed, run, history, n, last_seen, find_move)
         else:

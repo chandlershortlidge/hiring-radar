@@ -289,6 +289,17 @@ describe("CV-only rules (HIR-661)", () => {
     expect(got("Owned regression testing")).not.toContain("machine-learning");
   });
 
+  // HIR-1165: "Regression" in a list of kinds of test is testing, not a model.
+  it("does not tick Machine Learning from Regression in a list of tests", () => {
+    expect(got("Testing: Functional, Regression, Smoke")).not.toContain("machine-learning");
+    expect(got("Manual, Regression and Integration Testing")).not.toContain("machine-learning");
+    expect(got("Regression & Unit Tests, Selenium")).not.toContain("machine-learning");
+    expect(got("functional, regression, smoke")).not.toContain("machine-learning");
+  });
+  it("still ticks it for a regression model on a CV that also names testing elsewhere", () => {
+    expect(got("Linear Regression on rent data in Python. Unrelated: wrote unit tests for the API")).toContain("machine-learning");
+  });
+
   it("does not read A/B or hypothesis testing as Software Testing, but still reads testing", () => {
     expect(got("Ran A/B testing for ranking models; hypothesis testing")).not.toContain("testing");
     expect(got("Ran A/B testing for ranking models")).toContain("a-b-testing");
@@ -345,6 +356,21 @@ describe("bare \"spring\" is the season unless written as the framework (HIR-102
     expect(spring("Exchange, Spring, 2024")).toBe(false);
     expect(spring("Exchange term Spring (2024)")).toBe(false);
     expect(spring("Java, Spring, Docker")).toBe(true);
+  });
+
+  // HIR-1165: a range of years or a number after it is a job's dates or a count, not the season.
+  it("ticks it for a Java line with a year range or a number after Spring", () => {
+    expect(spring("Backend Developer, Java/Spring (2019–2022)")).toBe(true);
+    expect(spring("Java, Spring, 2019 - 2022")).toBe(true);
+    expect(spring("Java, Spring, 1000+ users")).toBe(true);
+    expect(spring("Java, Spring 2020 – present")).toBe(true);
+  });
+  it("does not tick it for a season followed by a job title", () => {
+    expect(spring("Exchange in Spring\nData Analyst at SAP")).toBe(false);
+    expect(spring("Winter/Spring Data Science Fellowship")).toBe(false);
+    expect(spring("Graduated last Spring\nSecurity Analyst, Bosch")).toBe(false);
+    expect(spring("Experienced in Spring Data JPA and Spring Security")).toBe(true);
+    expect(spring("Experience in Spring Security, OAuth2")).toBe(true);
   });
 
   it("does not tick it for lower-case spring on its own", () => {
