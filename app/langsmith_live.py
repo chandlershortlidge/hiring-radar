@@ -32,7 +32,8 @@ Invariants:
   - One trace per run, not per job, however many cities are added — the free plan allows
     5,000 traces a month and the eval shares it (HIR-160). Jobs are children of the run.
   - Every trace sent from this machine is counted for the month (`Budget`). Extraction runs
-    are always traced; MCP calls stop being traced once the month's count reaches
+    are never held back by that count (though a catch-up with nothing to read opens no
+    trace at all, HIR-1112); MCP calls stop being traced once the month's count reaches
     MCP_CEILING, so the polls and re-reads keep their room (HIR-724: the plan ran out on
     9 Dec, almost all of it MCP calls).
   - A run flushes its own client when it closes, capped at FLUSH_TIMEOUT_S. The SDK sends
@@ -354,7 +355,7 @@ def run(kind: str, metadata: dict | None = None, inputs: dict | None = None):
 
 # The free plan's 5,000 traces a month ran out on 9 Dec 2026, mostly on MCP calls (HIR-724).
 # Past this many traces sent from this machine in a calendar month (UTC), MCP calls are no
-# longer traced; extraction runs always are. The 1,000 left over are the polls', re-reads'
+# longer traced; extraction runs still are. The 1,000 left over are the polls', re-reads'
 # and adds' room: a few a day.
 MCP_CEILING = 4_000
 BUDGET_FILE = "LANGSMITH_BUDGET_FILE"
@@ -461,6 +462,22 @@ def mcp_enabled() -> bool:
     )
 
 
+@contextmanager
+def no_mcp_traces():
+    """No MCP call inside this block is traced, whatever key is set: for our own scripts
+    that call the tools in-process, such as the red-team set's (HIR-1191). Sets MCP_SWITCH
+    off and puts back what was there."""
+    before = os.environ.get(MCP_SWITCH)
+    os.environ[MCP_SWITCH] = "off"
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop(MCP_SWITCH, None)
+        else:
+            os.environ[MCP_SWITCH] = before
+
+
 class McpCall:
     """What an MCP call's trace will carry. Held until the call has ended, because whether
     it is traced at all depends on how it ended (HIR-724). `run_tree` is the trace once one
@@ -489,7 +506,21 @@ def _send_mcp(name: str, tags: list[str], inputs: dict, metadata: dict, outputs:
             metadata=metadata,
         ) as run_tree:
             Run(run_tree).finish(outputs)
+            if run_tree is not None and outputs.get("ok") is not True:
+                # The trace opens after the call, so no exception reaches it: without this a
+                # failed call closed as a success, and LangSmith's error filter missed it
+                # (HIR-1191). Its kind and outcome only: the message can hold what a person
+                # typed.
+                _safe("MCP error", run_tree.end, error=_error_text(outputs))
     return run_tree
+
+
+def _error_text(outputs: dict) -> str:
+    """What a failed MCP call's trace says went wrong: the error's type, the outcome and
+    its code, whichever are set — never the error's message."""
+    kind = outputs.get("error") or "failed"
+    rest = [str(v) for v in (outputs.get("outcome"), outputs.get("error_code")) if v]
+    return f"{kind}: {' / '.join(rest)}" if rest else kind
 
 
 @contextmanager

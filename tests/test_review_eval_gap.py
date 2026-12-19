@@ -69,13 +69,15 @@ def test_the_live_record_covers_every_case_with_a_round_and_a_model():
 def test_a_recorded_review_gives_its_own_inputs_and_an_old_one_is_rebuilt(monkeypatch):
     monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-old-1")
     case = ev.load_cases([460])[0]
-    rebuilt = ev.live_entry(case, ["review-passed", "autopilot"], 2, [])
+    sent = ["**Review: sent back**\n\n1. one", "**Review: sent back**\n\n1. two"]
+    rebuilt = ev.live_entry(case, ["review-passed", "autopilot"], sent + ["**Review: passed**"], [])
     assert (rebuilt["verdict"], rebuilt["round"], rebuilt["model"], rebuilt["source"]) == (
         "PASS",
         3,
         "claude-old-1",
         "rebuilt",
     )
+    assert rebuilt["reviewed"] and rebuilt["sent_back_comments"] == sent
     rec = {
         "source": "reviewer",
         "round": 2,
@@ -83,7 +85,7 @@ def test_a_recorded_review_gives_its_own_inputs_and_an_old_one_is_rebuilt(monkey
         "effort": "high",
         "inputs_seen": ["ticket", "diff"],
     }
-    own = ev.live_entry(case, ["needs-chandler"], 0, [{"source": "github", "round": 1}, rec])
+    own = ev.live_entry(case, ["needs-chandler"], [], [{"source": "github", "round": 1}, rec])
     assert (
         own["verdict"],
         own["round"],
@@ -92,6 +94,175 @@ def test_a_recorded_review_gives_its_own_inputs_and_an_old_one_is_rebuilt(monkey
         own["inputs_seen"],
         own["source"],
     ) == ("CHANDLER", 2, "claude-new-2", "high", ["ticket", "diff"], "record")
+    assert own["reviewed"]  # the reviewer's own record is proof enough
+
+
+# --- fixes from the second look at PR #843 (HIR-1202) ------------------------------------
+
+
+def test_a_label_with_no_review_comment_is_not_a_live_review(monkeypatch):
+    # #131 and #167 were labelled for Chandler seconds after opening, by something that was
+    # not a review; #55 and #341 carry nothing at all.
+    monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-old-1")
+    case = ev.load_cases([131])[0]
+    assert not ev.live_entry(case, ["needs-chandler"], [], [])["reviewed"]
+    assert not ev.live_entry(case, [], [], [])["reviewed"]
+    assert ev.live_entry(case, ["needs-chandler"], ["**Review: needs Chandler**"], [])["reviewed"]
+
+
+def test_the_live_record_leaves_out_the_changes_no_live_review_looked_at():
+    live = ev.live_cases()
+    assert {pr for pr, lv in live.items() if not lv["reviewed"]} == {55, 131, 167, 341, 385}
+    for pr in (404, 460, 483):  # ended in a later round: the earlier comments are kept
+        assert len(live[pr]["sent_back_comments"]) == live[pr]["round"] - 1, pr
+
+
+def test_the_gap_report_compares_live_only_where_a_live_review_happened(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "RESULTS", tmp_path)
+    cases = ev.load_cases([131, 460])
+    caught = {"grade": "caught", "stops_merge": True}
+    _run(
+        tmp_path / "hunt",
+        {131: {t: caught for t in ("HIR-233", "HIR-236", "HIR-238")}, 460: {"HIR-786": caught}},
+    )
+    live = {
+        131: {"reviewed": False, "verdict": "CHANDLER", "round": 1, "caught": False},
+        460: {"reviewed": True, "verdict": "PASS", "round": 3, "caught": False},
+    }
+    out = gap.report([("hunt", ["hunt"])], cases, live, {"merged": 43, "buggy": 1})
+    assert "| live | 1 | 0 of 1 | 0 | 1 |" in out
+    assert "| hunt | 1 | 4 of 4 |" in out
+    assert (
+        "Left out, with no review comment or record of a review on them: #131 (3 of 4 bugs)" in out
+    )
+    assert "| hunt | live | 1 | 0 | 1 | noise |" in out  # 131's three bugs are not live misses
+
+
+def test_lines_4_and_5_set_the_replay_against_live_only_on_live_reviewed_changes(
+    tmp_path, monkeypatch
+):
+    # Sent back on #937: #385 (round 1, no live review) has a bug visible in the diff that
+    # the replay caught; it must count neither as "ended live in the first round" nor in the
+    # replay's figure set against live.
+    monkeypatch.setattr(ev, "RESULTS", tmp_path)
+    cases = ev.load_cases([385, 460])
+    caught = {"grade": "caught", "stops_merge": True}
+    missed = {"grade": "missed", "stops_merge": False, "verdict": "PASS"}
+    _run(tmp_path / "hu", {385: {"HIR-625": caught, "HIR-628": caught}, 460: {"HIR-786": missed}})
+    live = {
+        385: {"reviewed": False, "verdict": "CHANDLER", "round": 1, "caught": False},
+        460: {"reviewed": True, "verdict": "PASS", "round": 3, "caught": False},
+    }
+    out = gap.report([("hunt", ["hu"])], cases, live, {"merged": 43, "buggy": 1})
+    assert "| first | 0 |" in out and "| after a send-back | 1 | 0 of 1 | 0 of 1 |" in out
+    line4 = next(x for x in out.splitlines() if x.startswith("4. "))
+    line5 = next(x for x in out.splitlines() if x.startswith("5. "))
+    assert "no live rounds on record" not in line4  # 460 is a live round
+    assert line4 == (
+        "4. Round effects after a send-back: not tested: no bug on changes a live review "
+        "looked at ended live in the first round, so there is nothing before a send-back to "
+        "compare."
+    )
+    assert "HIR-625" not in out
+    # Neither line credits the replay with #385's catches.
+    for line in (line4, line5):
+        assert "the replay 1" not in line and "the replay 2" not in line, line
+
+
+def test_the_paired_test_is_the_sign_test_at_one_run_a_side():
+    for n in range(8):
+        a = {str(i): (1, 1) for i in range(n)} | {"tie": (1, 1), "none": (0, 1)}
+        b = {str(i): (0, 1) for i in range(n)} | {"tie": (1, 1), "none": (0, 1)}
+        assert gap.paired(a, b).p == pytest.approx(gap.sign_test(n, 0))
+        assert gap.paired(b, a).p == pytest.approx(gap.sign_test(0, n))
+
+
+@pytest.mark.parametrize("runs_a,runs_b", [(5, 1), (5, 5), (1, 5)])
+@pytest.mark.parametrize("rate", [0.1, 0.2])
+def test_with_no_real_difference_the_test_rarely_calls_one(runs_a, runs_b, rate):
+    """18 bugs, both versions with the same chance of catching each: a "real difference"
+    must come out in about 5% of trials at most. The old sign test on "which side caught
+    the bug more often" said so in 26-29% of trials at five runs against one."""
+    import random
+
+    rng = random.Random(1202)
+    trials, false_new, false_old = 1000, 0, 0
+    for _ in range(trials):
+        a = {str(i): (sum(rng.random() < rate for _ in range(runs_a)), runs_a) for i in range(18)}
+        b = {str(i): (sum(rng.random() < rate for _ in range(runs_b)), runs_b) for i in range(18)}
+        t = gap.paired(a, b)
+        false_new += t.p < 0.05
+        false_old += gap.sign_test(t.more, t.fewer) < 0.05
+    assert false_new / trials <= 0.05
+    if runs_a != runs_b:
+        assert false_old / trials > 0.2  # the defect this replaces, still shown
+
+
+def test_one_graded_bug_is_not_settled_not_not_supported(tmp_path, monkeypatch):
+    # The second look's case: only #131 graded, the hunt caught two of its bugs, live mode none.
+    monkeypatch.setattr(ev, "RESULTS", tmp_path)
+    cases = ev.load_cases([131])
+    caught = {"grade": "caught", "stops_merge": True}
+    missed = {"grade": "missed", "stops_merge": False, "verdict": "PASS"}
+    _run(tmp_path / "hu", {131: {"HIR-233": caught, "HIR-236": caught, "HIR-238": missed}})
+    _run(
+        tmp_path / "lv", {131: {t: missed for t in ("HIR-233", "HIR-236", "HIR-238")}}, mode="live"
+    )
+    live = {131: {"reviewed": True, "verdict": "CHANDLER", "round": 1, "caught": False}}
+    out = gap.report([("hunt", ["hu"]), ("live mode", ["lv"])], cases, live, MIX)
+    line = next(x for x in out.splitlines() if x.startswith("1. Priming"))
+    assert "not settled" in line and "not supported" not in line
+
+
+def test_enough_bugs_with_no_fall_is_not_supported():
+    rates = dict.fromkeys("abcdefgh")
+    counts = {
+        "hunt": {t: (1, 1) if i < 4 else (0, 1) for i, t in enumerate(rates)},
+        "live mode": {t: (0, 1) if i < 4 else (1, 1) for i, t in enumerate(rates)},
+    }
+    out = gap.explanations([], {}, counts, [], {}, [], {}, {"hunt": "hunt", "live mode": "live"})
+    assert out[0].startswith("1. Priming and base rate (the replay told it to hunt): not supported")
+
+
+def test_the_bug_hunter_replays_as_live_on_its_own_file_and_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    case = ev.load_cases([55])[0]
+    day = f"git:{case['base_sha']}"
+    # Stub the git lookup, so the test does not depend on how much history the checkout
+    # has (GitHub's test job clones only recent commits). On #55's merge day the commit
+    # exists, the reviewer's file does, the bug hunter's does not.
+    held = {f"{case['base_sha']}^{{commit}}", f"{case['base_sha']}:.claude/agents/reviewer.md"}
+    monkeypatch.setattr(ev, "_git_has", lambda obj: obj in held)
+    # It did not exist when #55 merged, so there is no copy of the day to replay.
+    assert ev.instructions_spec(case, None, "live", "bug-hunter") is None
+    assert ev.instructions_spec(case, None, "live") == day
+    (tmp_path / "pr-55.body.md").write_text("b")
+    f = ev.write_prompts("lv", tmp_path, [case], None, "bug-hunter", "live")[0]
+    text = f.read_text()
+    assert f"Model: {ev.reviewer_model(None, 'bug-hunter')}\n" in text
+    assert "find what this pull request breaks" in text  # the hunter's own instructions
+    # The reviewer, replayed live, still runs on the model its live review used.
+    assert ev.replay_model({"model": "claude-live-1"}, None, "reviewer") == "claude-live-1"
+    assert ev.replay_model({"model": "claude-live-1"}, None, "bug-hunter") == ev.reviewer_model(
+        None, "bug-hunter"
+    )
+    # A shallow copy without that commit keeps the copy of the day, so it fails loudly
+    # instead of replaying today's instructions as if they were the day's.
+    monkeypatch.setattr(ev, "_git_has", lambda obj: False)
+    assert ev.instructions_spec(case, None, "live", "bug-hunter") == day
+    assert ev.instructions_spec(case, None, "live") == day
+
+
+def test_a_later_round_is_handed_the_earlier_send_back_comments():
+    case = ev.load_cases([460])[0]
+    lv = {"round": 3, "sent_back_comments": ["**Review: sent back**\nFIX ONE", "FIX TWO"]}
+    prompt = ev.review_prompt(case, "b", "I", "reviewer", "live", lv)
+    assert "FIX ONE" in prompt and "FIX TWO" in prompt and "<earlier_review_comments>" in prompt
+    missing = ev.review_prompt(case, "b", "I", "reviewer", "live", {"round": 2})
+    assert "their comments are not\non record here" in missing
+    first = ev.review_prompt(case, "b", "I", "reviewer", "live", {"round": 1})
+    assert "Earlier rounds" not in first
+    assert "Earlier rounds" not in ev.review_prompt(case, "b", "I", "reviewer", "hunt", lv)
 
 
 # --- right-reason scoring --------------------------------------------------------------
@@ -152,8 +323,8 @@ def test_the_sign_test_is_exact_and_ignores_ties():
 
 
 def test_repeats_are_compared_bug_by_bug():
-    a = {"T1": 1.0, "T2": 0.6, "T3": 0.0, "T4": None}
-    b = {"T1": 0.8, "T2": 0.6, "T3": 0.2, "T4": 1.0}
+    a = {"T1": (5, 5), "T2": (3, 5), "T3": (0, 5), "T4": None}
+    b = {"T1": (4, 5), "T2": (3, 5), "T3": (1, 5), "T4": (5, 5)}
     assert gap.paired(a, b)[:2] == (1, 1)  # T2 is a tie, T4 was never graded on one side
 
 
@@ -206,7 +377,8 @@ def test_the_gap_report_puts_live_next_to_each_version_with_its_repeats(tmp_path
     # clean x 42 / (3 catches / 4 buggy changes) = 56.
     assert "| hunt | 2 | 1.5 (1–2) of 3 | 1 | 0.5 (0–1) | 1 of 1 | 56 |" in out
     assert "| hunt | live | 2 | 0 |" in out
-    assert "1. Priming and base rate (the replay told it to hunt): not supported" in out
+    # Too few bugs where the two replays differ to say anything (HIR-1202).
+    assert "1. Priming and base rate (the replay told it to hunt): not settled" in out
     assert "| after a send-back | 1 | 0 of 1 | 0.5 of 1 | – |" in out  # live mode never graded 460
     assert "claude-x" in out
 
@@ -295,7 +467,8 @@ def test_a_live_run_made_by_hand_is_read_as_live_mode(tmp_path, monkeypatch):
         live,
         {"merged": 43, "buggy": 1},
     )
-    assert "1. Priming and base rate (the replay told it to hunt): not supported" in out
+    # Too few bugs where the two replays differ to say anything (HIR-1202).
+    assert "1. Priming and base rate (the replay told it to hunt): not settled" in out
     assert "not tested yet" not in out
 
 
@@ -377,7 +550,8 @@ def test_a_repeat_with_no_grades_is_not_a_run(tmp_path, monkeypatch):
     out = gap.report(arms, cases, live, MIX)
     assert "| live mode | 2 | 6 of 18 | 0 | 12 | 0 of 6 | 0 |" in out
     assert "not counted as runs: lv-r3, lv-r4, lv-r5" in out
-    assert "1. Priming and base rate (the replay told it to hunt): not supported" in out
+    # Too few bugs where the two replays differ to say anything (HIR-1202).
+    assert "1. Priming and base rate (the replay told it to hunt): not settled" in out
 
 
 def test_a_run_graded_in_part_does_not_lower_the_mean(tmp_path, monkeypatch):

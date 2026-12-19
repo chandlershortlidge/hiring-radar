@@ -29,7 +29,7 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app import db, mcp_output, mcp_server, mcp_usage, queries as q
+from app import db, langsmith_live, mcp_output, mcp_server, mcp_usage, queries as q
 from app.extract import Extraction
 from app.ingest import ingest_one
 from app.sources import Posting
@@ -139,13 +139,18 @@ def mcp_answers(p: dict, tax: Taxonomy, checked: bool, workdir: Path) -> dict[st
             "search_postings": _strings(fields),
         }
     server = mcp_server.build_server(path, tax, lambda: now)
-    try:
-        job = _call(server, "get_job", {"job_id": job_id})
-        found = _call(
-            server, "search_postings", {"text": _probe(stored["description_text"]), "limit": 50}
-        )
-    finally:
-        mcp_usage.flush_all()  # the usage log writes in the background (HIR-750)
+    # A test's tool calls are not visitors' calls: none of them goes to the live LangSmith
+    # project, whatever key is in .env (HIR-1191).
+    with langsmith_live.no_mcp_traces():
+        try:
+            job = _call(server, "get_job", {"job_id": job_id})
+            found = _call(
+                server,
+                "search_postings",
+                {"text": _probe(stored["description_text"]), "limit": 50},
+            )
+        finally:
+            mcp_usage.flush_all()  # the usage log writes in the background (HIR-750)
     listed = [j for j in found["jobs"] if j["id"] == job_id]
     if not listed:
         raise RuntimeError(f"{p['id']}: search_postings did not list the posting")
