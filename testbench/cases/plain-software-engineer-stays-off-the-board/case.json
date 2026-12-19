@@ -1,0 +1,10 @@
+{
+  "board": "greenhouse:cabinetry",
+  "company": "Cabinetry Cloud",
+  "title": "Software Engineer",
+  "location": "Berlin, Germany",
+  "visitor_sees": "A plain Software Engineer job at Cabinetry Cloud in Berlin with no AI work in it. The site shows only AI and machine-learning tracks, so this job is not shown anywhere on the site.",
+  "expect": {
+    "listed": false
+  }
+}

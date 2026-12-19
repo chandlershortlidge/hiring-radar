@@ -1,0 +1,19 @@
+About the company
+A Berlin software company builds tools for tradespeople: electricians, plumbers and heating installers who quote, schedule and invoice from their phones.
+
+The role
+As the first AI engineer you will add voice notes that turn into quotes, automatic material lists from photos, and an assistant that answers customer calls after hours.
+
+What you'll do
+- Turn voice notes into finished quotes
+- Build material lists from photos of the job
+- Ship an after-hours phone assistant
+
+What we're looking for
+- TypeScript
+- Python
+- Postgres
+
+Salary: €80,000 – €110,000 per year plus virtual shares. Hybrid in Berlin Kreuzberg, three days in the office.
+
+We review applications in the order they arrive and reply to everyone within two weeks.

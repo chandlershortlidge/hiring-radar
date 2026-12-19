@@ -1,0 +1,22 @@
+{
+  "board": "greenhouse:sundialhealth",
+  "company": "Sundial Health",
+  "title": "Machine Learning Engineer",
+  "location": "San Francisco, CA",
+  "bug": "HIR-923",
+  "visitor_sees": "A Machine Learning Engineer job at Sundial Health in San Francisco. The posting only gives a floor (\"Minimum salary: $130,000\"), so the Salary box says \"Not specified\".",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "San Francisco"
+    ],
+    "track": "ml-engineer",
+    "salary": null,
+    "company": "Sundial Health",
+    "required": [
+      "Python",
+      "MLOps"
+    ],
+    "nice_to_have": []
+  }
+}

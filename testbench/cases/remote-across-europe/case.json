@@ -1,0 +1,23 @@
+{
+  "board": "lever:nordlicht",
+  "company": "Nordlicht",
+  "title": "AI Engineer",
+  "location": "Europe",
+  "remote": true,
+  "visitor_sees": "An AI Engineer job at Nordlicht that can be done remotely from anywhere in Europe. It is listed under Remote (EU) and shows \"Remote\" as its work mode.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "Remote (EU)"
+    ],
+    "track": "ai-engineer",
+    "company": "Nordlicht",
+    "required": [
+      "Python",
+      "LLMs"
+    ],
+    "nice_to_have": [
+      "FastAPI"
+    ]
+  }
+}

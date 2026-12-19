@@ -1,0 +1,24 @@
+{
+  "board": "greenhouse:riverbendrobotics",
+  "company": "Riverbend Robotics",
+  "title": "Machine Learning Engineer, Grasping",
+  "location": "Berlin, Germany",
+  "visitor_sees": "A Machine Learning Engineer, Grasping job at Riverbend Robotics. The employer posted it once for Berlin and once for Munich; the site shows it as one job, listed in both cities.",
+  "expect": {
+    "listed": true,
+    "title": "Machine Learning Engineer, Grasping",
+    "cities": [
+      "Berlin",
+      "Munich"
+    ],
+    "track": "ml-engineer",
+    "company": "Riverbend Robotics",
+    "required": [
+      "PyTorch",
+      "Python"
+    ],
+    "nice_to_have": [
+      "Docker"
+    ]
+  }
+}
