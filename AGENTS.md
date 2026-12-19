@@ -1590,10 +1590,11 @@ decisions that I need to make"). What slows it down, and nothing else:
 5. **A red main branch or robot visitor.** Only the repair is started until it is green,
    unless the only open robot-visitor tickets are waiting for Chandler; then other work
    continues (HIR-304).
-6. **Two failures.** A ticket that failed twice waits for Monday. One that failed today
-   waits for tomorrow (HIR-934): rounds follow each other in minutes, and a second try
-   that soon would meet the same cause. The repair for a red check is not put off, since
-   nothing else may start while it is red.
+6. **Two failures.** A ticket that failed twice waits for Monday. One that failed waits
+   12 hours from its failure (HIR-934, HIR-982): rounds follow each other in minutes, and
+   a second try that soon would meet the same cause. The same holds for a fix of a pull
+   request's failed check. The repair for a red check, and the repair of a pull request
+   that clashes with main, wait only for the next hourly start: never twice in one run.
 
 **Its hard limits are code**, not instructions: `scripts/lead_pick.py` decides which
 tickets may start, and the lead agent starts nothing else. Besides the six above: never a
