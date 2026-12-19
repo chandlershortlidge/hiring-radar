@@ -400,7 +400,10 @@ const ROLE_PATTERNS = [
   ["Data scientist", /\bdata\s+scientist\b/i],
   ["LLM / applied scientist", /\b(?:applied|research|llm|ai|nlp)\s+scientist\b/i],
 ];
-const HEADER_END = /\b(?:summary|profile|about me|skills|experience|professional experience|work experience|education|projects|selected projects|berufserfahrung|kenntnisse|ausbildung)\b\s*:?\s*(?:\n|$)/i;
+const HEADINGS_SRC = "summary|profile|about me|skills|experience|professional experience|work experience|education|projects|selected projects|berufserfahrung|kenntnisse|ausbildung";
+const HEADER_END = new RegExp(`\\b(?:${HEADINGS_SRC})\\b\\s*:?\\s*(?:\\n|$)`, "i");
+/** A line that is only a section heading ("Experience", "SKILLS:"), any case (HIR-1165). */
+export const HEADING_LINE = new RegExp(`^\\s*(?:${HEADINGS_SRC})\\s*:?\\s*$`, "i");
 // The same headings in capitals end the header wherever they stand, line break or not:
 // "Jane Doe Berlin EXPERIENCE Data Scientist, Acme" is a past job, not a target (HIR-1165).
 const HEADER_END_CAPS = /\b(?:SUMMARY|PROFILE|ABOUT ME|SKILLS|EXPERIENCE|PROFESSIONAL EXPERIENCE|WORK EXPERIENCE|EDUCATION|PROJECTS|SELECTED PROJECTS|BERUFSERFAHRUNG|KENNTNISSE|AUSBILDUNG)\b/;

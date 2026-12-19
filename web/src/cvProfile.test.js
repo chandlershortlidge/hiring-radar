@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findRole, readCvProfile } from "./cvProfile.js";
+import { pageText } from "./cvText.js";
 import { EMPTY } from "./profile.js";
 
 // Sample CVs (HIR-670). Invented people; none is a real CV. Each says what it exercises.
@@ -346,5 +347,25 @@ describe("fillFromCv and the role", () => {
     const { profile, marks } = fillFromCv({ ...EMPTY, role: "Data scientist" }, { role: "AI engineer" });
     expect(profile.role).toBe("Data scientist");
     expect(marks.role).toBe(false);
+  });
+});
+
+// HIR-1165 review: pdf.js marks the end of every visual line, so a PDF that wraps a sentence
+// must read like the sentence on one line. Items shaped as pdf.js gives them, one per line.
+describe("readCvProfile on PDF text that wraps", () => {
+  const pdf = (...lines) => pageText(lines.map((str) => ({ str, hasEOL: true })));
+  const read = (...lines) => readCvProfile(pdf(...lines), { year: 2026 });
+  it("reads a degree still being studied as unfinished across a wrap", () => {
+    expect(read("Data analyst in retail analytics, currently pursuing a", "Master's in Data Science at TU Berlin.").degree.level).toBe("");
+    expect(read("Analyst moving into ML. Currently completing my", "MSc in Statistics, LMU Munich.").degree.level).toBe("");
+    expect(read("Available from October 2027, after finishing my", "Master's in Data Science at TU Berlin.").degree.level).toBe("");
+  });
+  it("reads a field wrapped over two lines whole", () => {
+    expect(read("EDUCATION", "Master of Science in Computer", "Science, TU Munich, 2016 – 2018").degree)
+      .toEqual({ level: "master", field: "Computer Science" });
+  });
+  it("reads a joined title wrapped after the slash, and stops at a heading", () => {
+    expect(read("Jane Doe", "Data Scientist /", "ML Engineer", "SUMMARY", "Built models").role).toBe("Data scientist");
+    expect(read("Jane Doe", "Berlin", "Experience", "Data Scientist, Acme 2021-2024").role).toBe("");
   });
 });

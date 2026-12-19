@@ -12,9 +12,13 @@
 //   - A scanned PDF (images, no text layer) yields almost nothing and is rejected with a
 //     message that says to paste the text instead, rather than silently matching zero skills.
 //   - Errors are CvReadError with a sentence meant for the person, not a stack trace.
-//   - A PDF keeps its line breaks: pdf.js marks the last piece of each line, and that piece
-//     is followed by a line break, not a space (HIR-1165). The CV readers find headings by
-//     the line they end, so a PDF must read like the same CV pasted as text.
+//   - A PDF line ends in a line break only when it is a section heading ("Experience",
+//     "SKILLS"); every other line joins the next with a space (HIR-1165). pdf.js marks the
+//     end of every visual line, soft wraps inside a sentence included, and the degree and
+//     role readers must read a wrapped "currently pursuing a / Master's" as one sentence.
+//     The heading's line break is what ends the CV's header for the role reader.
+
+import { HEADING_LINE } from "./cvProfile.js";
 
 export const MAX_BYTES = 10 * 1024 * 1024;
 export const MIN_CHARS = 200;
@@ -26,9 +30,24 @@ function extOf(name) {
   return m ? m[1].toLowerCase() : "";
 }
 
-/** One PDF page's text pieces → its text, a line break after each piece that ends a line. */
+/**
+ * One PDF page's text pieces → its text: the pieces joined with spaces, and a line break
+ * after a line that is only a section heading.
+ */
 export function pageText(items) {
-  return (items || []).map((i) => (i.str || "") + (i.hasEOL ? "\n" : " ")).join("").replace(/[ \t]+$/gm, "");
+  let out = "";
+  let line = [];
+  const endLine = () => {
+    const text = line.join(" ");
+    if (text) out += text + (HEADING_LINE.test(text) ? "\n" : " ");
+    line = [];
+  };
+  for (const i of items || []) {
+    if (i.str) line.push(i.str);
+    if (i.hasEOL) endLine();
+  }
+  endLine();
+  return out.replace(/[ \t]+$/gm, "");
 }
 
 async function pdfText(file) {

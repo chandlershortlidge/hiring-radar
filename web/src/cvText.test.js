@@ -47,15 +47,16 @@ describe("readCvFile", () => {
   });
 });
 
-// HIR-1165: pdf.js marks the piece that ends each line; the page keeps that line break.
+// HIR-1165: pdf.js marks the end of every visual line; only a heading's line keeps its break.
 describe("pageText", () => {
-  it("puts a line break after each piece that ends a line, a space elsewhere", () => {
-    const items = [
-      { str: "Jane", hasEOL: false }, { str: "Doe", hasEOL: true },
-      { str: "EXPERIENCE", hasEOL: true },
-      { str: "Data Scientist, Acme", hasEOL: false }, { str: "2021-2024", hasEOL: true },
-    ];
-    expect(pageText(items)).toBe("Jane Doe\nEXPERIENCE\nData Scientist, Acme 2021-2024\n");
+  const eol = (...lines) => lines.flatMap((l) => l.split("|").map((str, k, a) => ({ str, hasEOL: k === a.length - 1 })));
+  it("puts a line break after a heading line, a space after every other line", () => {
+    expect(pageText(eol("Jane|Doe", "EXPERIENCE", "Data Scientist, Acme|2021-2024")))
+      .toBe("Jane Doe EXPERIENCE\nData Scientist, Acme 2021-2024");
+    expect(pageText(eol("Jane Doe", "Work Experience:", "Acme"))).toBe("Jane Doe Work Experience:\nAcme");
+  });
+  it("joins a sentence wrapped over two lines with a space", () => {
+    expect(pageText(eol("currently pursuing a", "Master's in Data Science"))).toBe("currently pursuing a Master's in Data Science");
   });
   it("joins with spaces when no piece is marked", () => {
     expect(pageText([{ str: "Jane" }, { str: "Doe" }])).toBe("Jane Doe");
