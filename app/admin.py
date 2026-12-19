@@ -201,11 +201,10 @@ def overview(conn: sqlite3.Connection, now: str, version: str, evals: Path = EVA
     """One row per collected place, then one per career track, in app/scope.py's order.
     `version` is the current extractor's: a job read at an older one and still open is
     waiting to be read again, exactly as the collector counts it."""
-    from app.pipeline import _pending_clause
+    from app.pipeline import pending_counts_by_family, pending_counts_by_place
 
     runs, goldens = labelling_picks(evals), reviewed_goldens(evals)
     open_sql, open_params = open_clause(now)
-    pend_sql, pend_params = _pending_clause(version, now, include_held=True)
 
     # Grouped queries replace ~88 per-place/per-track SQL scans with 8 grouped queries.
     place_totals = {
@@ -222,13 +221,7 @@ def overview(conn: sqlite3.Connection, now: str, version: str, evals: Path = EVA
             open_params,
         )
     )
-    place_waiting = dict(
-        conn.execute(
-            f"SELECT jp.place, count(*) FROM job_place jp JOIN job j ON j.id = jp.job_id"
-            f" WHERE {pend_sql} GROUP BY jp.place",
-            pend_params,
-        )
-    )
+    place_waiting = pending_counts_by_place(conn, version, include_held=True, now=now)
     place_sources = dict(
         conn.execute(
             "SELECT jp.place, count(DISTINCT s.source)"
@@ -250,13 +243,7 @@ def overview(conn: sqlite3.Connection, now: str, version: str, evals: Path = EVA
             open_params,
         )
     )
-    track_waiting = dict(
-        conn.execute(
-            f"SELECT j.family, count(*) FROM job j"
-            f" WHERE j.family IS NOT NULL AND {pend_sql} GROUP BY j.family",
-            pend_params,
-        )
-    )
+    track_waiting = pending_counts_by_family(conn, version, include_held=True, now=now)
     track_sources = dict(
         conn.execute(
             "SELECT j.family, count(DISTINCT s.source)"

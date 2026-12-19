@@ -384,6 +384,42 @@ def pending_count(
     return conn.execute(f"SELECT count(*) FROM job j WHERE {where}", params).fetchone()[0]
 
 
+def pending_counts_by_place(
+    conn: sqlite3.Connection,
+    version: str,
+    *,
+    include_held: bool = False,
+    now: str | None = None,
+) -> dict[str, int]:
+    """`pending_count` grouped by `job_place.place` in one query."""
+    where, params = _pending_clause(version, now, include_held)
+    return dict(
+        conn.execute(
+            f"SELECT jp.place, count(*) FROM job_place jp JOIN job j ON j.id = jp.job_id"
+            f" WHERE {where} GROUP BY jp.place",
+            params,
+        )
+    )
+
+
+def pending_counts_by_family(
+    conn: sqlite3.Connection,
+    version: str,
+    *,
+    include_held: bool = False,
+    now: str | None = None,
+) -> dict[str, int]:
+    """`pending_count` grouped by `job.family` in one query."""
+    where, params = _pending_clause(version, now, include_held)
+    return dict(
+        conn.execute(
+            f"SELECT j.family, count(*) FROM job j"
+            f" WHERE j.family IS NOT NULL AND {where} GROUP BY j.family",
+            params,
+        )
+    )
+
+
 def jobs_needing_extraction(
     conn: sqlite3.Connection,
     version: str,

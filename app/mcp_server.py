@@ -48,7 +48,6 @@ from pathlib import Path
 from typing import Any, Literal, get_args
 from uuid import uuid4
 
-import anyio
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -1481,7 +1480,13 @@ class RateLimit:
         self.sessions = Buckets(burst, rate, clock, shared, "connection")
         self.new_sessions = Buckets(new_burst, new_rate, clock, shared, "new_connections")
         self.addresses = Buckets(ip_burst, ip_rate, clock, shared, "address")
-        self._limiter = anyio.CapacityLimiter(_MCP_CONCURRENCY)
+        self._limiter_loop: tuple[asyncio.AbstractEventLoop, asyncio.Semaphore] | None = None
+
+    def _get_limiter(self) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        if self._limiter_loop is None or self._limiter_loop[0] is not loop:
+            self._limiter_loop = (loop, asyncio.Semaphore(_MCP_CONCURRENCY))
+        return self._limiter_loop[1]
 
     def allow(
         self, address: str, session: str, version: str
@@ -1583,7 +1588,7 @@ class RateLimit:
             return await _refuse_too_large(send)
         if issued and self.on_connect is not None:
             _note_initialize(body, issued, ver or None, self.on_connect)
-        async with self._limiter:
+        async with self._get_limiter():
             await self.app(scope, receive, send_with_id)
 
     async def _refuse(self, send, wait: float, which: str, request_id: str | int | None) -> None:

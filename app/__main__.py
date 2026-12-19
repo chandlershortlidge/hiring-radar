@@ -84,7 +84,7 @@ from app.env import load_env, main_checkout_env  # noqa: E402,F401  (main_checko
 load_env(ROOT)
 
 from app import db, scope  # noqa: E402
-from app.constants import REGION_OF, REGIONS, now_iso  # noqa: E402
+from app.constants import REGIONS, now_iso  # noqa: E402
 
 if TYPE_CHECKING:
     from app import add, geo, langsmith_live, run_cost, send_checks
@@ -803,11 +803,11 @@ def cmd_discover_boards(args):
         print(line)
     if not args.launch:
         return
-    from app.geo import ACTIVE_CITIES
+    from app import geo
 
-    if args.launch not in ACTIVE_CITIES:
+    if args.launch not in geo.ACTIVE_CITIES:
         sys.exit(f"{args.launch!r} is not collected; add it to geo.ACTIVE_CITIES first")
-    if args.launch not in REGION_OF:
+    if args.launch not in geo.REGION_OF:
         sys.exit(
             f"{args.launch!r} has no region, so neither daily poll covers it; add it to geo.REGION_OF first"
         )
