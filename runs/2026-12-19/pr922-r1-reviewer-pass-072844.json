@@ -1,0 +1,40 @@
+{
+  "base_commit": "06cf77a651c1d24c8a778b1eebdaf40ccffc2b63",
+  "bug_memory": {
+    "loaded": [
+      "HIR-717",
+      "HIR-783",
+      "HIR-659"
+    ],
+    "used": [
+      "HIR-783"
+    ]
+  },
+  "diff_loc": 59,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:28:44Z",
+  "files": [
+    "web/src/ProfileDrawer.jsx",
+    "web/src/phoneTextSize.test.js",
+    "web/src/styles.css"
+  ],
+  "findings": [],
+  "id": "pr922-r1-reviewer-pass-072844",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 922,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
