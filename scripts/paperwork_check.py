@@ -66,11 +66,17 @@ AGENT_LINE = re.compile(r"^Agent:\s*(.+?)\s*$", re.MULTILINE)
 TICKET_ID = re.compile(r"\bHIR-\d+\b", re.IGNORECASE)
 NO_TICKET = re.compile(r"\bno ticket\b", re.IGNORECASE)
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
+HEADING = re.compile(r"^\s*(#{1,6})\s+(.+?)\s*#*\s*$")
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
 # "**Internal** — text", "**Changes what you'd see:** text", "**Internal**: text"
 LABELLED = re.compile(r"^\s*\*\*(.+?)\*\*\s*[:—–-]?\s*(.*)$")
-NONE_ITEM = re.compile(r"^\W*(none|nothing|n/a)\b", re.IGNORECASE)
+# An item that only says there is nothing to do: "None.", "Nothing", "n/a", "No follow-ups —
+# all filed". Not "None of the tests cover the phone layout" nor "Nothing reads the old
+# column; drop it later": there the word starts a sentence that is itself a follow-up
+# (HIR-1201).
+NONE_ITEM = re.compile(
+    r"^\W*(?:none|nothing|n/a|no follow[- ]?ups?)\s*(?:$|[.!;:,(—–-])", re.IGNORECASE
+)
 
 
 def _load(name: str):
@@ -83,17 +89,26 @@ def _load(name: str):
 
 
 def sections(body: str) -> dict[str, str]:
-    """The description's sections by heading (lower case), comments removed."""
+    """The description's sections by heading (lower case), comments removed. A section runs
+    to the next heading of its own level or higher, so its sub-headings and their text are
+    part of it ("### Internal" under "## Follow-ups"; HIR-1201). The sub-heading lines are
+    kept in the parent's text; each sub-heading is also a section of its own."""
     out: dict[str, str] = {}
-    current = None
+    open_: list[tuple[int, str]] = []
     for line in COMMENT.sub("", body or "").splitlines():
         m = HEADING.match(line)
         if m:
-            current = m.group(1).strip().lower()
+            level = len(m.group(1))
+            while open_ and open_[-1][0] >= level:
+                open_.pop()
+            for name in {n for _, n in open_}:
+                out[name] += line + "\n"
+            current = m.group(2).strip().lower()
             out.setdefault(current, "")
+            open_.append((level, current))
             continue
-        if current is not None:
-            out[current] += line + "\n"
+        for name in {n for _, n in open_}:
+            out[name] += line + "\n"
     return out
 
 
@@ -102,24 +117,75 @@ def missing_sections(body: str) -> list[str]:
     return [s for s in SECTIONS if s.lower() not in have]
 
 
-def follow_up_items(text: str) -> list[str]:
-    """The items of a Follow-ups section: each bullet, and the text after a bold label
-    ("**Internal** — ..."). Free paragraphs that are neither are not items."""
-    items = []
+def _items(text: str) -> list[tuple[str, str]]:
+    """(item, item with the text of the bullets it sits under) for each item of `text`.
+
+    An item is a bullet, or the text after a bold label ("**Internal** — ..."). A line
+    right after an item that starts neither a bullet nor a label is that item wrapped onto
+    the next line, and belongs to it. A bullet indented under another is its child: a
+    ticket named by the parent covers it. Free paragraphs, blank-line separated, are not
+    items, and a heading ends every list above it.
+    """
+    found: list[list] = []  # [indent, text, parent index or None]
+    stack: list[int] = []  # open bullets, outermost first
+    current: int | None = None  # the item a wrapped line belongs to
     for line in text.splitlines():
+        if not line.strip():
+            current = None
+            continue
+        if HEADING.match(line):
+            stack, current = [], None
+            continue
+        indent = len(line) - len(line.lstrip())
         m = BULLET.match(line)
         if m:
-            items.append(m.group(1).strip())
+            while stack and found[stack[-1]][0] >= indent:
+                stack.pop()
+            found.append([indent, m.group(1).strip(), stack[-1] if stack else None])
+            stack.append(len(found) - 1)
+            current = len(found) - 1
+            continue
+        if current is not None and indent > 0:
+            found[current][1] += " " + line.strip()
             continue
         m = LABELLED.match(line)
-        if m and m.group(2).strip():
-            items.append(m.group(2).strip())
-    return [i for i in items if i and not NONE_ITEM.match(i)]
+        if m:
+            stack = []
+            found.append([indent, m.group(2).strip(), None])
+            current = len(found) - 1
+            continue
+        if current is not None:
+            found[current][1] += " " + line.strip()
+            continue
+        stack = []  # a free paragraph ends the list
+
+    out = []
+    for _, item, parent in found:
+        label = LABELLED.match(item)
+        said = label.group(2).strip() if label else item  # "**Internal** — None." says None
+        if not said or NONE_ITEM.match(said):
+            continue
+        context = [item]
+        while parent is not None:
+            context.append(found[parent][1])
+            parent = found[parent][2]
+        out.append((item, " ".join(context)))
+    return out
+
+
+def follow_up_items(text: str) -> list[str]:
+    """The items of a Follow-ups section that say something is left to do (see `_items`);
+    an item saying only "None" or "Nothing" is not one."""
+    return [item for item, _ in _items(text)]
 
 
 def untracked_follow_ups(body: str) -> list[str]:
     text = sections(body).get("follow-ups", "")
-    return [i for i in follow_up_items(text) if not TICKET_ID.search(i) and not NO_TICKET.search(i)]
+    return [
+        item
+        for item, context in _items(text)
+        if not TICKET_ID.search(context) and not NO_TICKET.search(context)
+    ]
 
 
 def unnamed_commits(commits: list[dict]) -> list[str]:

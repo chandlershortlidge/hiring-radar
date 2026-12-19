@@ -123,6 +123,59 @@ def test_a_follow_up_with_a_ticket_or_none_passes(line):
     assert found == []
 
 
+# HIR-1201: correct descriptions the check used to fail, and unfinished follow-ups it let
+# through. Each replaces the Follow-ups section's "Internal" line.
+OLD_INTERNAL = "**Internal** — the old helper stays for the admin page: HIR-900."
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "- **Internal** — None.",
+        "- **Changes what you'd see:** none",
+        "- No follow-ups.",
+        "- No follow-ups — the rest was filed before.",
+        "- n/a",
+        "- the old helper stays for the\n  admin page: HIR-900.",
+        "- the old helper stays for the\nadmin page: HIR-900.",
+        "- the old helper stays: HIR-900\n  - it is used by the admin page\n    - and the export",
+        "- **HIR-900** keeps the old helper for the admin page",
+        "### Internal\n\n- the old helper stays: HIR-900",
+    ],
+)
+def test_a_correct_follow_up_hir_1201_passes(block):
+    body = BODY.replace(OLD_INTERNAL, block)
+    found, _ = run(pr(body))
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    "block, flagged",
+    [
+        (
+            "- Nothing reads the old column any more; drop it later.",
+            "Nothing reads the old column",
+        ),
+        ("- None of the tests cover the phone layout.", "None of the tests"),
+        ("**Internal** — None of the tests cover the phone layout.", "None of the tests"),
+        ("### Internal\n\n- drop the old column later", "drop the old column later"),
+        ("#### Internal\n\n**Later** — drop the old column", "drop the old column"),
+        # A sibling is not covered by the bullet before it, only a child by its parent.
+        ("- the old helper stays: HIR-900\n- drop the old column later", "drop the old column"),
+    ],
+)
+def test_an_unfinished_follow_up_hir_1201_fails(block, flagged):
+    body = BODY.replace(OLD_INTERNAL, block)
+    found, _ = run(pr(body))
+    assert len(found) == 1 and "names no ticket" in found[0] and flagged in found[0]
+
+
+def test_a_sub_heading_still_counts_as_its_own_section():
+    # "### Testing" nested under Follow-ups is still the Testing section the template asks for.
+    body = BODY.replace("## Testing", "### Testing")
+    assert "Testing" not in pc.missing_sections(body)
+
+
 def test_text_outside_follow_ups_is_not_read_as_one():
     body = BODY.replace("## Risk\n\nSmall.", "## Risk\n\n- a bullet with no ticket at all")
     assert run(pr(body))[0] == []
