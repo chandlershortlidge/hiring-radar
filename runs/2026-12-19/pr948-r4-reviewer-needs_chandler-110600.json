@@ -1,0 +1,37 @@
+{
+  "base_commit": "142eafb83def509c4c3d11a5a7cd708424cd9f4d",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 431,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:06:00Z",
+  "files": [
+    "app/check.py",
+    "app/html_text.py",
+    "app/sources/lever.py",
+    "scripts/hidden_text_sample.py",
+    "tests/test_check.py",
+    "tests/test_html_text_hidden.py"
+  ],
+  "findings": [],
+  "id": "pr948-r4-reviewer-needs_chandler-110600",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 948,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
