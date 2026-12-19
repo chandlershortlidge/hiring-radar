@@ -510,7 +510,7 @@ def test_sign_out_everywhere_without_a_session_ends_nothing(env):
     stranger = env.client()
     stranger.cookies.set(SESSION_COOKIE, "made-up", domain="testserver")
     r = stranger.post("/api/auth/logout-everywhere", headers={"Origin": SITE})
-    assert r.status_code == 200 and r.json() == {"signed_in": False}
+    assert r.status_code == 401 and r.json() == {"detail": "not signed in"}
     assert c.get("/api/me").status_code == 200
 
 
@@ -520,8 +520,25 @@ def test_sign_out_everywhere_with_an_expired_session_ends_nothing(env):
     env.clock.move(days=29)
     sign_in_by_email(env, current)
     env.clock.move(days=1)
-    assert old.post("/api/auth/logout-everywhere", headers={"Origin": SITE}).status_code == 200
+    assert old.post("/api/auth/logout-everywhere", headers={"Origin": SITE}).status_code == 401
     assert current.get("/api/me").status_code == 200
+
+
+def test_sign_out_everywhere_from_a_page_whose_sign_in_ended_says_nothing_was_signed_out(env):
+    """HIR-1168: phone and laptop signed in, the laptop signed out in another tab, then Sign
+    out on all devices from the laptop's old page. Nothing can be ended, so the answer is a
+    refusal (as Delete account gives), never a success while the phone stays signed in."""
+    phone, laptop = env.client(), env.client()
+    sign_in_by_email(env, phone)
+    sign_in_by_email(env, laptop)
+    stale = laptop.cookies.get(SESSION_COOKIE)
+    assert laptop.post("/api/auth/logout", headers={"Origin": SITE}).status_code == 200
+    laptop.cookies.set(SESSION_COOKIE, stale, domain="testserver")  # the old tab's cookie
+    r = laptop.post("/api/auth/logout-everywhere", headers={"Origin": SITE})
+    assert r.status_code == 401 and r.json() == {"detail": "not signed in"}
+    assert "max-age=0" in r.headers["set-cookie"].lower()
+    assert phone.get("/api/me").json() == {"email": "ada@example.com"}
+    assert sessions(env) == 1
 
 
 def test_signing_in_again_in_the_same_browser_ends_the_old_session(env):
