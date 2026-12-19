@@ -1,0 +1,77 @@
+{
+  "base_commit": "c49112ac02a8178e0ce658426dca9d8f465f7082",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 489,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:43:44Z",
+  "files": [
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/gap.py",
+    "scripts/review_eval/live.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval_gap.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** today's live record from this branch and the two posted replays. I ran `run.py gap --arm 'hunt, 17 Dec reviewer=plan-2026-12-17' --arm 'hunt, earlier reviewer=plan-old-2026-12-17'`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** line 4 reads: \"not settled (replay ahead on 0 bugs, live on 0 \u2026): 15 of 18 bugs ended live in the first round, before any send-back; live caught 0 of 7, the replay 4 of 15.\" The replay's 4 catches are HIR-233 and HIR-238 (#131), HIR-659 (#341) and HIR-625 (#385). All of them are on changes this PR says no live review looked at; I listed them from `read_run`. So the line counts 8 bugs as having \"ended live in the first round\" when no live review ever saw them. It also sets a replay lead of 4 to 0 next to live, and that lead comes entirely from the excluded changes. Its own head says the replay was ahead on 0 bugs, so the line contradicts itself. The \"By the round\" table's `first | 15` row has the same problem, and so does line 5 (\"live caught 0 of 2 and the replay 3 of 6\").",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the body promises that the five changes \"leave the live column and every comparison with it\". A line that compares live with the replay should count only bugs on changes a live review looked at, on both sides, and its \"N of 18 ended live in round 1\" should not include unreviewed changes.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `scripts/review_eval/gap.py`, in `report`: `first = [t for t in tickets if live.get(pr_of[t], {}).get(\"round\", 1) == 1]`. It keeps changes with `\"reviewed\": false`, because their round defaults to 1. The same goes for `yes` in `explanations`, and for `caught(hunt[0], first)` / `caught(hunt[0], yes)`, which take the replay over all bugs while live is taken over the reviewed ones.",
+      "file": "scripts/review_eval/gap.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** build `first` and the round table from bugs whose change has a live review, and pass `explanations` the reviewed bugs, so that lines 4 and 5 give the replay's catches on the same bugs as live's. The replay's count over all bugs may stay in a clearly separate clause if you want it. Add a test: one round-1 change with `\"reviewed\": false` whose bug the replay caught must count neither in line 4's \"ended live in the first round\" nor in the replay's figure set against live.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr937-r1-reviewer-sent_back-084344",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 937,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
