@@ -107,6 +107,10 @@ def langsmith_counts(client) -> tuple[dict[str, Counter], Counter, list[str]]:
             continue  # nothing since 1 Dec
         if _aware(p.start_time) >= END:
             continue  # created after 9 Dec
+        # Counted apart and merged only once the whole project has been read: a read that
+        # breaks off partway would otherwise leave a part-day labelled as LangSmith's.
+        days: dict[str, Counter] = defaultdict(Counter)
+        n = 0
         try:
             for r in client.list_runs(
                 project_id=p.id,
@@ -117,10 +121,15 @@ def langsmith_counts(client) -> tuple[dict[str, Counter], Counter, list[str]]:
             ):
                 if not (START <= _aware(r.start_time) < END):
                     continue
-                by_day[_day(r.start_time)][kind_of_trace(p.name, r.name)] += 1
-                by_project[p.name] += 1
+                days[_day(r.start_time)][kind_of_trace(p.name, r.name)] += 1
+                n += 1
         except Exception as e:  # noqa: BLE001 - one unreadable project is reported, not fatal
             problems.append(f"project {p.name!r} could not be read: {type(e).__name__}: {e}")
+            continue
+        for day, kinds in days.items():
+            by_day[day].update(kinds)
+        if n:
+            by_project[p.name] += n
     return by_day, by_project, problems
 
 

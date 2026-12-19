@@ -227,3 +227,26 @@ def test_a_day_with_only_eval_traces_comes_from_the_servers_log_plus_the_evals()
     table, source = S.split(ls, calls, runs)
     assert table["2026-12-03"] == Counter({S.VISITORS: 50, S.POLL: 1, S.OTHER_PROJECTS: 40})
     assert source["2026-12-03"] != "LangSmith"
+
+
+class _BreaksPartway(FakeClient):
+    """Yields the project's runs newest first, then fails as a timed-out page would."""
+
+    def list_runs(self, project_id, is_root, start_time, filter, select):
+        yield from super().list_runs(project_id, is_root, start_time, filter, select)
+        raise ConnectionError("read timed out")
+
+
+def test_a_project_that_breaks_off_partway_counts_nothing():
+    """Review of PR #972: a read that fails after some pages must not leave a part-day
+    labelled LangSmith; every day comes from the server's log instead."""
+    client = _BreaksPartway({LIVE: [("mcp.get_job", _t(9))] * 3 + [("mcp.get_job", _t(8))] * 2})
+    ls, projects, problems = S.langsmith_counts(client)
+    assert ls == {}
+    assert LIVE not in projects
+    assert problems == [f"project {LIVE!r} could not be read: ConnectionError: read timed out"]
+    calls = {d: Counter({S.VISITORS: 100}) for d in S.DAYS}
+    table, source = S.split(ls, calls, {})
+    for d in S.DAYS:
+        assert source[d] == "server's own log"
+        assert table[d] == Counter({S.VISITORS: 100})
