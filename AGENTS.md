@@ -130,8 +130,9 @@ carry.
    ```
 
    A Claude session that commits without setting it gets `Agent: unnamed-claude-session`,
-   and the reviewer sends such a PR back; write the name, then `git commit --amend --no-edit`,
-   and the hook replaces that mark (HIR-1208). Chandler's own commits from his terminal carry
+   and the reviewer sends such a PR back; write the name, then run
+   `scripts/name_unnamed_commits.sh` and force-push: it renames only the branch's own
+   unnamed commits (HIR-1208). For the newest alone, `git commit --amend --no-edit` does it. Chandler's own commits from his terminal carry
    no trailer, even in a worktree an agent left behind: the hook reads `AGENT` only inside a
    Claude session. Nothing here changes who GitHub sees: every agent session still acts under
    Chandler's account with his admin rights (the cloud session's GitHub connection signs

@@ -269,12 +269,10 @@ def problems(
         out.append(
             f"Commit(s) {', '.join(bad)} were made by an agent that did not say who it was "
             f"(their 'Agent:' line reads '{UNNAMED}'). Fix: write your name into the AGENT "
-            f"file at the worktree root (for a worker, `echo worker/{ticket_id} > AGENT`; or "
-            f"put it in the same command, `HR_AGENT=worker/{ticket_id} git commit --amend "
-            "--no-edit`); the commit hook then replaces the unnamed mark when each commit is "
-            "amended: `git commit --amend --no-edit` for the newest, "
-            "`git rebase -x 'git commit --amend --no-edit' <first bad commit>~1` for older "
-            "ones. Then force-push."
+            f"file at the worktree root (for a worker, `echo worker/{ticket_id} > AGENT`), "
+            "then run `scripts/name_unnamed_commits.sh`: it renames only this branch's "
+            "unnamed commits and leaves main's alone. Then force-push. (For the newest commit "
+            f"alone, `HR_AGENT=worker/{ticket_id} git commit --amend --no-edit` does the same.)"
         )
 
     if ticket is None:
