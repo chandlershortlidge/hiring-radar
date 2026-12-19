@@ -218,8 +218,9 @@ def problems(
     `pr` is GitHub's pull request (`head.ref`, `body`, `mergeable`, `mergeable_state`);
     `commits` GitHub's commit list; `files` its file list with patches; `ticket` the Linear
     issue (`labels.nodes[].name`, `description`) or None when it could not be read, with
-    `ticket_error` saying why; `extract_source` main's copy of the extractor, needed only
-    when the change touches it.
+    `ticket_error` saying why; `extract_source` the extractor as it was where the pull
+    request started (the merge base: the copy its diff's line numbers count from), needed
+    only when the change touches it. None then stops, as unreadable (HIR-1201).
     """
     merger = _load("merge_reviewed")
     out: list[str] = []
@@ -335,6 +336,29 @@ def _pr(repo: str, n: int) -> dict:
     return pr
 
 
+def _gh_raw(path: str) -> str:
+    """A file's contents through the contents API, as text."""
+    args = ["gh", "api", "-H", "Accept: application/vnd.github.raw", path]
+    return subprocess.run(args, capture_output=True, text=True, check=True).stdout
+
+
+def _base_source(repo: str, pr: dict, path: str) -> str | None:
+    """`path` as it was where the pull request started: at the merge base of its head and
+    its base branch, the copy GitHub's per-file diffs count their line numbers from. Not
+    the checkout this script runs in: that is main's tip, and once main has moved the
+    extractor's guarded lines, a diff read against it misses edits (HIR-1201). Asked of
+    GitHub because the workflow's checkout has no history. None when it cannot be read."""
+    base = (pr.get("base") or {}).get("sha")
+    head = (pr.get("head") or {}).get("sha")
+    if not base or not head:
+        return None
+    try:
+        sha = _gh_json(f"repos/{repo}/compare/{base}...{head}")["merge_base_commit"]["sha"]
+        return _gh_raw(f"repos/{repo}/contents/{path}?ref={sha}")
+    except (subprocess.CalledProcessError, KeyError, TypeError, ValueError):
+        return None
+
+
 def _ticket(ticket_id: str | None) -> tuple[dict | None, str | None]:
     if not ticket_id:
         return None, None
@@ -362,8 +386,8 @@ def main(argv: list[str] | None = None) -> int:
     files = _gh_json(f"repos/{a.repo}/pulls/{a.pr}/files?per_page=100", paginate=True)
     merger = _load("merge_reviewed")
     ticket, why = _ticket(merger.ticket_of(pr))
-    extractor = ROOT / merger.EXTRACTOR
-    source = extractor.read_text() if extractor.exists() else None
+    names = {f.get("filename") for f in files}
+    source = _base_source(a.repo, pr, merger.EXTRACTOR) if merger.EXTRACTOR in names else None
 
     found, notes = problems(pr, commits, files, ticket, ticket_error=why, extract_source=source)
     text = report(found, notes)

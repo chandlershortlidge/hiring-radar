@@ -268,3 +268,72 @@ def test_the_report_lists_each_fix():
     text = pc.report(["one", "two"], ["a note"])
     assert "2 thing(s) to fix" in text and "- one" in text and "a note" in text
     assert pc.report([], []).startswith("Paperwork check: passed.")
+
+
+# --- main: which copy of the extractor the diff is read against (HIR-1201) --------------
+
+
+def _main_with(monkeypatch, files):
+    """Run `main` with GitHub and Linear replaced; returns (extract_source passed, raw paths)."""
+    the_pr = pr()
+    the_pr["base"] = {"sha": "b" * 40}
+    the_pr["head"]["sha"] = "h" * 40
+    raw = []
+
+    def gh_json(path, paginate=False):
+        if "/compare/" in path:
+            assert path.endswith(f"{'b' * 40}...{'h' * 40}")
+            return {"merge_base_commit": {"sha": "m" * 40}}
+        return files if path.split("?")[0].endswith("/files") else []
+
+    def gh_raw(path):
+        raw.append(path)
+        return "the merge base's extractor\n"
+
+    seen = {}
+
+    def problems(*args, extract_source=None, **kw):
+        seen["source"] = extract_source
+        return [], []
+
+    monkeypatch.setattr(pc, "_pr", lambda repo, n: the_pr)
+    monkeypatch.setattr(pc, "_gh_json", gh_json)
+    monkeypatch.setattr(pc, "_gh_raw", gh_raw)
+    monkeypatch.setattr(pc, "_ticket", lambda t: (AUTOPILOT, None))
+    monkeypatch.setattr(pc, "problems", problems)
+    assert pc.main(["--repo", "o/r", "--pr", "1"]) == 0
+    return seen["source"], raw
+
+
+def test_the_extractor_is_read_as_it_was_where_the_pull_request_started(monkeypatch):
+    files = [{"filename": "app/extract.py", "patch": "@@ -1 +1 @@\n-a\n+b"}]
+    source, raw = _main_with(monkeypatch, files)
+    assert source == "the merge base's extractor\n"
+    assert raw == [f"repos/o/r/contents/app/extract.py?ref={'m' * 40}"]
+
+
+def test_the_extractor_is_not_fetched_when_the_change_leaves_it_alone(monkeypatch):
+    source, raw = _main_with(monkeypatch, CODE)
+    assert source is None and raw == []
+
+
+def test_an_unreadable_merge_base_gives_no_source(monkeypatch):
+    def fail(*a, **k):
+        raise pc.subprocess.CalledProcessError(1, "gh")
+
+    monkeypatch.setattr(pc, "_gh_json", fail)
+    assert pc._base_source("o/r", {"base": {"sha": "b"}, "head": {"sha": "h"}}, "x") is None
+    assert pc._base_source("o/r", {"head": {}}, "x") is None
+
+
+def test_an_edit_inside_the_instructions_stops_when_read_against_its_own_copy():
+    merger = pc._load("merge_reviewed")
+    started = pc.ROOT.joinpath("app/extract.py").read_text()
+    ranges = merger.guarded_ranges(started)
+    assert ranges, "the extractor has no guarded instructions to test against"
+    s, _ = ranges[0]
+    line = started.splitlines()[s - 1]
+    patch = f"@@ -{s},1 +{s},1 @@\n-{line}\n+{line} changed"
+    files = [{"filename": "app/extract.py", "patch": patch}]
+    found, _ = run(files=files, extract_source=started)
+    assert any("Chandler's yes" in p for p in found)
