@@ -1,0 +1,37 @@
+{
+  "base_commit": "b963626abd5e340636e089645aac490d92cf9a54",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 262,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:29:28Z",
+  "files": [
+    "scripts/city_week_sources_hir492.py",
+    "scripts/miss_reasons_live.py",
+    "scripts/swe_skill_draft_hir397.py",
+    "tests/test_city_week_sources_hir492_script.py",
+    "tests/test_miss_reasons_live.py",
+    "tests/test_swe_skill_draft_hir397.py"
+  ],
+  "findings": [],
+  "id": "pr964-r1-reviewer-pass-132928",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 964,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
