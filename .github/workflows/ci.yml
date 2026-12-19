@@ -86,7 +86,8 @@ jobs:
   # The end-to-end test bench (HIR-1007): about 40 made-up postings with their right answers
   # written down go through the real daily collection into a fresh database, the site is
   # started on it behind its real web server config, and a browser checks that each job
-  # shows exactly its written-down answer, plus three safety probes. All on this runner:
+  # shows exactly its written-down answer, that every page and control shows what those
+  # jobs add up to (HIR-1010), plus three safety probes. All on this runner:
   # nothing reaches the live site, no model is called (recorded answers, testbench/), and
   # the job has no secrets. The robot visitor checks that the live pages load; this checks
   # that what they show is right. By hand: `cd web && npm run bench` (testbench/README.md).
