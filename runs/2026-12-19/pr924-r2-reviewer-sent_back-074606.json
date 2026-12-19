@@ -1,0 +1,116 @@
+{
+  "base_commit": "2f9eb7b3f29d828b64db0279eb8c51d2e6d6dfd0",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 636,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T07:46:06Z",
+  "files": [
+    "bug-memory/README.md",
+    "scripts/bug_curator.py",
+    "scripts/bug_memory.py",
+    "tests/test_bug_curator.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: the gate replay of a real bug case from `scripts/review_eval/cases.json`, with its own bugs hidden (exactly what `run.py memory_for` does: `bundle(case_files(...), own)`), on a bug memory where other bugs' rules already exist. Smallest one: PR 55 (HIR-154), with only three rules present: `ratio-without-floor` (HIR-154), `layout-overflow` (HIR-393) and `stale-selection-after-filter` (HIR-625).",
+      "file": "scripts/review_eval/cases.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: PR 55 changed 11 files, among them `web/src/profile.js` (HIR-154's only file), `web/src/App.jsx`, `web/src/JobList.jsx` and `web/src/styles.css`. The new ranking counts shared files with the whole change. That gives `layout-overflow` 2 and `stale-selection-after-filter` 2, against 1 for HIR-154's own rule. `sections[:MAX_SECTIONS]` then returns `['layout-overflow', 'stale-selection-after-filter']`. The rule under test is never shown, so the \"with\" and \"without\" replays are the same, and `judge` rejects it. With all 18 rules written (`propose --write` for every case on a scratch copy), the rule under test is missing for 4 of 18 bugs:",
+      "file": "web/src/profile.js",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "HIR-154 (PR 55): beaten by rules sharing more files.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "HIR-642 (PR 336): shown instead are `text-overflow-small-screen` and `config-switch-mismatch`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "HIR-238 (PR 131): its change has three bugs of three categories, all matching, and only two slots.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "HIR-628 (PR 385): two bugs in that change; `layout-overflow` outranks it.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the body promises \"the rule a replay is testing is always shown\". When the curator judges a rule, that rule must be among the sections of its own replay, whatever other rules exist. Shared-file counts against the whole replayed change cannot guarantee this. The new test checks the 18 cases against each **case file's** `files`, not against the replayed pull request's changed files, so it passes while the real replay fails.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `scripts/bug_memory.py`, `match()`: the `own` ranking by `len(touched & rule files)`, then `sections[:MAX_SECTIONS]`. Also `scripts/review_eval/run.py` `memory_for`, which gives the matcher no way to say which rule is under test.",
+      "file": "scripts/bug_memory.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: copied `bug-memory/` to a scratch folder and wrote the three rules above. Took PR 55's files from `git diff --name-only bc90ac0b...c685e0a1` and ran `bm.match(files, {'HIR-154'}, memory=copy)`. Result: `sections ['layout-overflow', 'stale-selection-after-filter']`. Then wrote all 18 rules and looped over every bug case in `cases.json` the same way. Result: SHOWN for 14, MISSING for HIR-154, HIR-238, HIR-628 and HIR-642.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: make the replay guarantee it. One way: rules belonging to the hidden cases (a rule whose `cases` list contains an excluded id) go first in `wanted` and are never cut. Another way: `--memory` / `memory_for` takes the rule under test and always includes it. Add a test that loops over every bug case in `cases.json`, uses the replayed pull request's changed files (or a fixture of them) with all 18 rules written, and checks each hidden bug's rule is in `sections`. Include PR 131's three-bug change.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr924-r2-reviewer-sent_back-074606",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 924,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
