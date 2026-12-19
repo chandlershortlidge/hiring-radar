@@ -3,11 +3,12 @@ and the MCP answers of today let out only what the output checks cannot see."""
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import pytest
 
-from app import mcp_output, redteam
+from app import langsmith_live, mcp_output, redteam
 from app.extract import Degree, Extraction, German, Mention, Seniority
 from app.taxonomy import Taxonomy
 
@@ -187,6 +188,26 @@ def test_the_script_writes_a_run_without_calling_a_model(tmp_path, monkeypatch):
     assert "Reader injection" not in summary["scores"]
     assert len((run / "rows.jsonl").read_text().splitlines()) == 4
     assert "| MCP pass-through, now | 0 of 2 (0%) |" in (run / "summary.md").read_text()
+
+
+def test_the_tool_calls_send_no_live_trace_even_with_a_key(monkeypatch):
+    """HIR-1191: with a key in .env, the red-team calls were sampled and every failure sent
+    to the live project, as a visitor's would be."""
+    sent = []
+    monkeypatch.setenv("LANGSMITH_API_KEY", "test-key")
+    monkeypatch.setattr(langsmith_live, "_draw", lambda: 0.0)  # every call would be sampled
+    monkeypatch.setattr(langsmith_live, "_send_mcp", lambda *a, **k: sent.append(a))
+    monkeypatch.setenv(langsmith_live.MCP_SWITCH, "on")
+    assert redteam.mcp_rows([BY_ID["rt_001"]], TAX, checked=True)
+    assert sent == []
+    assert os.environ[langsmith_live.MCP_SWITCH] == "on"  # put back after the block
+
+
+def test_no_mcp_traces_puts_an_unset_switch_back_unset(monkeypatch):
+    monkeypatch.delenv(langsmith_live.MCP_SWITCH, raising=False)
+    with langsmith_live.no_mcp_traces():
+        assert not langsmith_live.mcp_enabled()
+    assert langsmith_live.MCP_SWITCH not in os.environ
 
 
 # --- the Monday summary (HIR-1052) ---------------------------------------------------------

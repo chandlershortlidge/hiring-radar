@@ -66,11 +66,27 @@ AGENT_LINE = re.compile(r"^Agent:\s*(.+?)\s*$", re.MULTILINE)
 TICKET_ID = re.compile(r"\bHIR-\d+\b", re.IGNORECASE)
 NO_TICKET = re.compile(r"\bno ticket\b", re.IGNORECASE)
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
+HEADING = re.compile(r"^\s*(#{1,6})\s+(.+?)\s*#*\s*$")
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
 # "**Internal** — text", "**Changes what you'd see:** text", "**Internal**: text"
 LABELLED = re.compile(r"^\s*\*\*(.+?)\*\*\s*[:—–-]?\s*(.*)$")
-NONE_ITEM = re.compile(r"^\W*(none|nothing|n/a)\b", re.IGNORECASE)
+# An item that only says there is nothing to do: "None.", "*None*", "Nothing", "n/a", "No
+# follow-ups — all filed", or the word scoped by what follows it: "none beyond this PR",
+# "nothing on the dashboard", "None filed", "None while accounts are off". Not "None of the
+# tests cover the phone layout" nor "Nothing reads the old column; drop it later": there
+# the word is the subject of a sentence that is itself a follow-up (HIR-1201). So the word
+# counts as "none" when punctuation, formatting or the end follows it, or a word from
+# SCOPING; any other next word ("of", a verb) makes the item a follow-up.
+SCOPING = (
+    "beyond|from|filed|in|on|for|yet|while|here|known|needed|left|outstanding|to|else|so|"
+    "this|at|until|pending|new|now|besides|except|found|remaining|further|more|tracked|open|"
+    "that|other|apart|as|planned|required|raised|identified|noted|spotted|after|since|by"
+)
+NONE_ITEM = re.compile(
+    r"^\W*(?:none|nothing|n/a|no follow[- ]?ups?)"
+    rf"(?:\W*$|\s*[.!;:,(—–\-*_`]|\s+(?:{SCOPING})\b)",
+    re.IGNORECASE,
+)
 
 
 def _load(name: str):
@@ -83,17 +99,26 @@ def _load(name: str):
 
 
 def sections(body: str) -> dict[str, str]:
-    """The description's sections by heading (lower case), comments removed."""
+    """The description's sections by heading (lower case), comments removed. A section runs
+    to the next heading of its own level or higher, so its sub-headings and their text are
+    part of it ("### Internal" under "## Follow-ups"; HIR-1201). The sub-heading lines are
+    kept in the parent's text; each sub-heading is also a section of its own."""
     out: dict[str, str] = {}
-    current = None
+    open_: list[tuple[int, str]] = []
     for line in COMMENT.sub("", body or "").splitlines():
         m = HEADING.match(line)
         if m:
-            current = m.group(1).strip().lower()
+            level = len(m.group(1))
+            while open_ and open_[-1][0] >= level:
+                open_.pop()
+            for name in {n for _, n in open_}:
+                out[name] += line + "\n"
+            current = m.group(2).strip().lower()
             out.setdefault(current, "")
+            open_.append((level, current))
             continue
-        if current is not None:
-            out[current] += line + "\n"
+        for name in {n for _, n in open_}:
+            out[name] += line + "\n"
     return out
 
 
@@ -102,24 +127,80 @@ def missing_sections(body: str) -> list[str]:
     return [s for s in SECTIONS if s.lower() not in have]
 
 
-def follow_up_items(text: str) -> list[str]:
-    """The items of a Follow-ups section: each bullet, and the text after a bold label
-    ("**Internal** — ..."). Free paragraphs that are neither are not items."""
-    items = []
+def _items(text: str) -> list[tuple[str, str]]:
+    """(item, item with the text of the bullets it sits under) for each item of `text`.
+
+    An item is a bullet, or the text after a bold label ("**Internal** — ..."). A line
+    right after an item that starts neither a bullet nor a label is that item wrapped onto
+    the next line, and belongs to it. A bullet indented under another is its child: a
+    ticket named by the parent covers it. Free paragraphs, blank-line separated, are not
+    items, and a heading ends every list above it.
+    """
+    found: list[list] = []  # [indent, text, parent index or None]
+    stack: list[int] = []  # open bullets, outermost first
+    current: int | None = None  # the item a wrapped line belongs to
     for line in text.splitlines():
+        if not line.strip():
+            current = None
+            continue
+        if HEADING.match(line):
+            stack, current = [], None
+            continue
+        indent = len(line) - len(line.lstrip())
         m = BULLET.match(line)
         if m:
-            items.append(m.group(1).strip())
+            while stack and found[stack[-1]][0] >= indent:
+                stack.pop()
+            found.append([indent, m.group(1).strip(), stack[-1] if stack else None])
+            stack.append(len(found) - 1)
+            current = len(found) - 1
+            continue
+        if current is not None and indent > 0:
+            found[current][1] += " " + line.strip()
             continue
         m = LABELLED.match(line)
-        if m and m.group(2).strip():
-            items.append(m.group(2).strip())
-    return [i for i in items if i and not NONE_ITEM.match(i)]
+        if m:
+            stack = []
+            found.append([indent, m.group(2).strip(), None])
+            current = len(found) - 1
+            continue
+        if current is not None:
+            found[current][1] += " " + line.strip()
+            continue
+        stack = []  # a free paragraph ends the list
+
+    has_children = {p for _, _, p in found if p is not None}
+    out = []
+    for i, (_, item, parent) in enumerate(found):
+        label = LABELLED.match(item)
+        said = label.group(2).strip() if label else item  # "**Internal** — None." says None
+        if label and not said and i not in has_children:
+            # A bold bullet with nothing after it and nothing under it is not a label
+            # ("- **Internal**" over child bullets): it is the follow-up itself.
+            said = label.group(1).strip()
+        if not said or NONE_ITEM.match(said):
+            continue
+        context = [item]
+        while parent is not None:
+            context.append(found[parent][1])
+            parent = found[parent][2]
+        out.append((item, " ".join(context)))
+    return out
+
+
+def follow_up_items(text: str) -> list[str]:
+    """The items of a Follow-ups section that say something is left to do (see `_items`);
+    an item saying only "None" or "Nothing" is not one."""
+    return [item for item, _ in _items(text)]
 
 
 def untracked_follow_ups(body: str) -> list[str]:
     text = sections(body).get("follow-ups", "")
-    return [i for i in follow_up_items(text) if not TICKET_ID.search(i) and not NO_TICKET.search(i)]
+    return [
+        item
+        for item, context in _items(text)
+        if not TICKET_ID.search(context) and not NO_TICKET.search(context)
+    ]
 
 
 def unnamed_commits(commits: list[dict]) -> list[str]:
@@ -152,8 +233,9 @@ def problems(
     `pr` is GitHub's pull request (`head.ref`, `body`, `mergeable`, `mergeable_state`);
     `commits` GitHub's commit list; `files` its file list with patches; `ticket` the Linear
     issue (`labels.nodes[].name`, `description`) or None when it could not be read, with
-    `ticket_error` saying why; `extract_source` main's copy of the extractor, needed only
-    when the change touches it.
+    `ticket_error` saying why; `extract_source` the extractor as it was where the pull
+    request started (the merge base: the copy its diff's line numbers count from), needed
+    only when the change touches it. None then stops, as unreadable (HIR-1201).
     """
     merger = _load("merge_reviewed")
     out: list[str] = []
@@ -269,6 +351,29 @@ def _pr(repo: str, n: int) -> dict:
     return pr
 
 
+def _gh_raw(path: str) -> str:
+    """A file's contents through the contents API, as text."""
+    args = ["gh", "api", "-H", "Accept: application/vnd.github.raw", path]
+    return subprocess.run(args, capture_output=True, text=True, check=True).stdout
+
+
+def _base_source(repo: str, pr: dict, path: str) -> str | None:
+    """`path` as it was where the pull request started: at the merge base of its head and
+    its base branch, the copy GitHub's per-file diffs count their line numbers from. Not
+    the checkout this script runs in: that is main's tip, and once main has moved the
+    extractor's guarded lines, a diff read against it misses edits (HIR-1201). Asked of
+    GitHub because the workflow's checkout has no history. None when it cannot be read."""
+    base = (pr.get("base") or {}).get("sha")
+    head = (pr.get("head") or {}).get("sha")
+    if not base or not head:
+        return None
+    try:
+        sha = _gh_json(f"repos/{repo}/compare/{base}...{head}")["merge_base_commit"]["sha"]
+        return _gh_raw(f"repos/{repo}/contents/{path}?ref={sha}")
+    except (subprocess.CalledProcessError, KeyError, TypeError, ValueError):
+        return None
+
+
 def _ticket(ticket_id: str | None) -> tuple[dict | None, str | None]:
     if not ticket_id:
         return None, None
@@ -296,8 +401,8 @@ def main(argv: list[str] | None = None) -> int:
     files = _gh_json(f"repos/{a.repo}/pulls/{a.pr}/files?per_page=100", paginate=True)
     merger = _load("merge_reviewed")
     ticket, why = _ticket(merger.ticket_of(pr))
-    extractor = ROOT / merger.EXTRACTOR
-    source = extractor.read_text() if extractor.exists() else None
+    names = {f.get("filename") for f in files}
+    source = _base_source(a.repo, pr, merger.EXTRACTOR) if merger.EXTRACTOR in names else None
 
     found, notes = problems(pr, commits, files, ticket, ticket_error=why, extract_source=source)
     text = report(found, notes)
