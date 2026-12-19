@@ -75,7 +75,7 @@ function SkillChips({ ids, names, onRemove, joiner = null }) {
 export function FitLine({ place, profile, data, requirement, selected, names, onRemove }) {
   if (selected.length) {
     return (
-      <span className="fit-line"><span>Showing jobs {listVerb(requirement)}</span>{" "}
+      <span className="fit-line has-x"><span>Showing jobs {listVerb(requirement)}</span>{" "}
         <SkillChips ids={selected} names={names} onRemove={onRemove} joiner="+" />
       </span>
     );
