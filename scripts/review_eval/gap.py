@@ -19,8 +19,15 @@ scales them to the live mix of clean to buggy changes: six clean changes against
 buggy ones is not what a reviewer sees live.
 
 Repeats are compared per bug, pairing the two versions on the same bug: how many bugs one
-version caught more often than the other, each way, and an exact sign test on those. A
-difference the sign test cannot tell from chance is reported as noise.
+version caught more often than the other, each way, and an exact test on the catches
+themselves (HIR-1202). The test asks: if both versions had the same chance of catching each
+bug, how likely is a split of the catches this uneven? It shuffles each bug's runs between
+the two versions, keeping how many runs each side had and how many caught the bug, so five
+replays against one live review are judged fairly. With one run a side it is the exact
+sign test the report used before. A difference it cannot tell from chance is noise.
+
+The live column holds only changes a live review actually looked at (live.json's
+"reviewed"): a change labelled with no review comment is left out, not counted as a miss.
 
 Calls no model and changes nothing. Pure, apart from reading the results folders.
 """
@@ -30,6 +37,7 @@ from __future__ import annotations
 import json
 from math import comb
 from pathlib import Path
+from typing import NamedTuple
 
 from scripts.review_eval import run as ev
 
@@ -70,11 +78,12 @@ def read_run(run_dir: Path, cases: list[dict]) -> dict:
 
 
 def live_run(live: dict[int, dict], cases: list[dict]) -> dict:
-    """The live reviews in the shape of one run."""
+    """The live reviews in the shape of one run. A change no live review looked at
+    ("reviewed": false) is left out, as an ungraded replay is (HIR-1202)."""
     out: dict = {"bugs": {}, "controls": {}}
     for c in cases:
         lv = live.get(c["pr"])
-        if not lv:
+        if not lv or lv.get("reviewed") is False:
             continue
         v = lv.get("verdict")
         if c["kind"] == "control":
@@ -103,20 +112,68 @@ def sign_test(more: int, fewer: int) -> float:
     return min(1.0, 2 * sum(comb(n, i) for i in range(k + 1)) / 2**n)
 
 
-def catch_rates(runs: list[dict], tickets: list[str]) -> dict[str, float | None]:
-    """Per bug, the share of runs that caught it for the right reason (None: never graded)."""
-    rates = {}
+def catch_counts(runs: list[dict], tickets: list[str]) -> dict[str, tuple[int, int] | None]:
+    """Per bug, (runs that caught it for the right reason, runs that graded it); None when
+    no run graded it."""
+    out: dict[str, tuple[int, int] | None] = {}
     for t in tickets:
         seen = [r["bugs"][t] for r in runs if t in r["bugs"]]
-        rates[t] = sum(o == "caught" for o in seen) / len(seen) if seen else None
-    return rates
+        out[t] = (sum(o == "caught" for o in seen), len(seen)) if seen else None
+    return out
 
 
-def paired(a: dict, b: dict) -> tuple[int, int, float]:
-    """(bugs a caught more often, bugs b caught more often, sign-test p) on bugs both graded."""
-    more = sum(1 for t in a if a[t] is not None and b.get(t) is not None and a[t] > b[t])
-    fewer = sum(1 for t in a if a[t] is not None and b.get(t) is not None and a[t] < b[t])
-    return more, fewer, sign_test(more, fewer)
+def catch_rates(runs: list[dict], tickets: list[str]) -> dict[str, float | None]:
+    """Per bug, the share of runs that caught it for the right reason (None: never graded)."""
+    return {t: (c[0] / c[1] if c else None) for t, c in catch_counts(runs, tickets).items()}
+
+
+def _hypergeom(total: int, caught: int, draws: int) -> list[float]:
+    """P(x of the `caught` runs fall among `draws` runs picked from `total`), x = 0, 1, ..."""
+    return [
+        comb(caught, x) * comb(total - caught, draws - x) / comb(total, draws)
+        for x in range(min(caught, draws) + 1)
+    ]
+
+
+class Paired(NamedTuple):
+    more: int  # bugs a caught more often than b
+    fewer: int  # bugs b caught more often than a
+    p: float  # two-sided, exact: how likely a split this uneven is if neither is better
+    a_ahead: bool  # a caught more than its share of the catches
+    best_p: float  # the smallest p these bugs could give, had a caught every catch it could
+
+
+def paired(a: dict, b: dict) -> Paired:
+    """Two versions on the bugs both graded; `a` and `b` are `catch_counts`.
+
+    The exact test, conditional on each bug's runs and catches (HIR-1202): if a and b have
+    the same chance on a bug, its catches fall among its runs at random, so a's share of
+    them is hypergeometric; summed over the bugs, that gives the chance of a split as
+    uneven as the one seen. A bug every run caught, or none did, says nothing and drops
+    out, as ties do in a sign test, to which this is equal at one run a side."""
+    both = [t for t in a if a[t] is not None and b.get(t) is not None]
+    more = sum(a[t][0] * b[t][1] > b[t][0] * a[t][1] for t in both)
+    fewer = sum(a[t][0] * b[t][1] < b[t][0] * a[t][1] for t in both)
+    dist, seen, expected, top = [1.0], 0, 0.0, 0
+    for t in both:
+        (ka, na), (kb, nb) = a[t], b[t]
+        k, n = ka + kb, na + nb
+        if k in (0, n):
+            continue
+        # a's catches of this bug, 0 up to the most it could have; the impossible low
+        # counts come out as 0, so `dist` is indexed by a's catches over the bugs so far.
+        h = _hypergeom(n, k, na)
+        new = [0.0] * (len(dist) + len(h) - 1)
+        for i, pi in enumerate(dist):
+            for j, pj in enumerate(h):
+                new[i + j] += pi * pj
+        dist, seen, expected, top = new, seen + ka, expected + k * na / n, top + len(h) - 1
+    if len(dist) == 1:
+        return Paired(more, fewer, 1.0, False, 1.0)
+    lower, upper = sum(dist[: seen + 1]), sum(dist[seen:])
+    p = min(1.0, 2 * min(lower, upper))
+    best = min(1.0, 2 * dist[top])
+    return Paired(more, fewer, p, seen > expected + 1e-9, best)
 
 
 def _mean_range(xs: list[float]) -> str:
@@ -209,14 +266,30 @@ def report(
         f"| False send-backs per real catch at {ratio:.0f}:1 |",
         "| -- | -- | -- | -- | -- | -- | -- |",
     ]
+    live_bugs = len(table_runs["live"][0]["bugs"])
     for name, _, _ in data:
-        lines.append(_arm_row(name, table_runs[name], len(tickets), ratio, pr_of))
+        lines.append(
+            _arm_row(
+                name, table_runs[name], live_bugs if name == "live" else len(tickets), ratio, pr_of
+            )
+        )
     lines.append("\nWhere a version has several runs: the mean, then the lowest and highest.")
+    unreviewed = sorted(pr for pr, lv in live.items() if lv.get("reviewed") is False)
+    if unreviewed:
+        gone = [t for t in tickets if pr_of[t] in unreviewed]
+        lines.append(
+            "- live: only changes a live review looked at. Left out, with no review comment "
+            "or record of a review on them: "
+            + ", ".join(f"#{pr}" for pr in unreviewed)
+            + f" ({len(gone)} of {len(tickets)} bugs). The replays still count them, but no "
+            "comparison with live does."
+        )
     for name, _, src in data[1:]:
         lines.append(f"- {name}: {src}")
     lines += notes
 
     rates = {name: catch_rates(runs, tickets) for name, runs, _ in data}
+    counts = {name: catch_counts(runs, tickets) for name, runs, _ in data}
 
     def share(name: str, ts: list[str]) -> str:
         got = [rates[name][t] for t in ts if rates[name][t] is not None]
@@ -248,7 +321,8 @@ def report(
 
     # Paired: each replay version against live, and the replay versions against each other.
     lines += [
-        "\nPaired, bug by bug (how many bugs each side caught more often; exact sign test):\n",
+        "\nPaired, bug by bug (how many bugs each side caught more often; p from an exact test "
+        "that shuffles each bug's runs between the two sides, fair to unequal numbers of runs):\n",
         "| A | B | A more | B more | p | Reads as |",
         "| -- | -- | -- | -- | -- | -- |",
     ]
@@ -257,13 +331,13 @@ def report(
         (names[i], names[j]) for i in range(1, len(names)) for j in range(i + 1, len(names))
     ]
     for a, b in pairs:
-        more, fewer, p = paired(rates[a], rates[b])
+        more, fewer, p, _, _ = paired(counts[a], counts[b])
         lines.append(
             f"| {a} | {b} | {more} | {fewer} | {p:.2g} | {'a real difference' if p < 0.05 else 'noise'} |"
         )
 
     lines += ["\nThe six explanations for the gap (bug-memory plan):\n"] + explanations(
-        data, rates, tickets, cls, first, live, modes
+        data, rates, counts, tickets, cls, first, live, modes
     )
     return "\n".join(lines)
 
@@ -273,7 +347,7 @@ NO_HUNT = (
 )
 
 
-def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
+def explanations(data, rates, counts, tickets, cls, first, live, modes) -> list[str]:
     """What this table can say about each explanation. Plain rules, so the same data
     always gives the same words."""
     live_mode = [n for n, m in modes.items() if m == "live"]
@@ -287,12 +361,29 @@ def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
     # 1. Priming and base rate, and 6. harness differences: only a live-mode replay tests them.
     if live_mode and hunt:
         lm, hm = live_mode[0], hunt[0]
-        more, fewer, p = paired(rates[hm], rates[lm])
-        verdict = (
-            f"supported: the same changes, replayed as live, were caught less often ({fewer} vs {more} bugs, p {p:.2g})"
-            if p < 0.05 and more > fewer
-            else f"not supported: replayed as live, catches did not fall beyond noise (p {p:.2g})"
-        )
+        t = paired(counts[hm], counts[lm])
+        # "Not supported" only when the data could have shown it (HIR-1202): if even the
+        # hunt catching every catch it could would not get below 0.05, it is too little data.
+        if t.p < 0.05 and t.a_ahead:
+            verdict = (
+                "supported: the same changes, replayed as live, were caught less often "
+                f"({t.fewer} vs {t.more} bugs, p {t.p:.2g})"
+            )
+        elif t.p < 0.05:
+            verdict = (
+                "not supported: replayed as live, the same changes were caught more often "
+                f"({t.fewer} vs {t.more} bugs, p {t.p:.2g})"
+            )
+        elif t.best_p >= 0.05:
+            verdict = (
+                "not settled: too few graded bugs where the two replays differ to tell "
+                f"anything from chance (hunt ahead on {t.more} bugs, live mode on {t.fewer}, "
+                f"p {t.p:.2g}; even the clearest result these bugs allow would be p {t.best_p:.2g})"
+            )
+        else:
+            verdict = (
+                f"not supported: replayed as live, catches did not fall beyond noise (p {t.p:.2g})"
+            )
     elif live_mode:
         verdict = (
             "not tested yet: a live-mode replay is graded, but no bug-hunting replay is "
@@ -317,8 +408,8 @@ def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
     def settle(ts):
         """Replay against live on these bugs: ruled out only when the replay caught more on
         enough bugs that chance is unlikely (sign test below 0.05)."""
-        more, fewer, p = paired({t: rates[hunt[0]][t] for t in ts}, rates["live"])
-        if p < 0.05 and more > fewer:
+        more, fewer, p, ahead, _ = paired({t: counts[hunt[0]][t] for t in ts}, counts["live"])
+        if p < 0.05 and ahead:
             return "ruled out as the main cause"
         return f"not settled (replay ahead on {more} bugs, live on {fewer}: too few to tell from chance, p {p:.2g})"
 
@@ -329,11 +420,11 @@ def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
         )
     elif hunt and first:
         c, n = caught(hunt[0], first)
-        lc, _ = caught("live", first)
+        lc, ln = caught("live", first)
         head = settle(first)
         out.append(
             f"4. Round effects after a send-back: {head}: {len(first)} of {len(tickets)} bugs ended live in "
-            f"the first round, before any send-back; live caught {lc:g} of them, the replay {c:g} of {n}."
+            f"the first round, before any send-back; live caught {lc:g} of {ln}, the replay {c:g} of {n}."
         )
     elif not hunt:
         out.append(f"4. Round effects after a send-back: not tested yet: {NO_HUNT}.")
@@ -352,7 +443,7 @@ def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
         head = settle(yes)
         out.append(
             f"5. Bugs that need the running app: {head}: of the {len(yes)} bugs visible in the diff, live "
-            f"caught {lc:g} and the replay {c:g} of {n}; on the {nn} not visible in the diff the replay caught {cn:g}."
+            f"caught {lc:g} of {ln} and the replay {c:g} of {n}; on the {nn} not visible in the diff the replay caught {cn:g}."
         )
     elif not hunt:
         out.append(f"5. Bugs that need the running app: not tested yet: {NO_HUNT}.")

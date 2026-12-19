@@ -125,7 +125,7 @@ The {agent}'s instructions:
 # facts a live review reads from GitHub are stated instead, so it can do those checks too.
 LIVE_PREAMBLE = """\
 You are the {agent} agent whose instructions follow, reviewing pull request #{pr}
-("{title}"). This is round {round} of its review.
+("{title}"). This is round {round} of its review.{earlier}
 
 - Your working directory is a checkout of the pull request's head commit. main is {base};
   the pull request's change is `git diff {base}...HEAD`, and `git log {base}..HEAD` lists
@@ -306,9 +306,34 @@ def review_prompt(
         title=case["title"],
         base=case["base_sha"],
         round=(live or {}).get("round", 1),
+        earlier=earlier_rounds(live) if mode == "live" else "",
         body=body.strip() or "(empty)",
         instructions=instructions,
     ) + tail
+
+
+# A later round of a live review had the earlier send-back comments on the pull request
+# (HIR-1202): hand them over, or say they are missing rather than leave the round bare.
+EARLIER_ROUNDS = """ Earlier rounds sent it back with the comments below,
+which you would have read on the pull request; the commits after them are the author's
+answer.
+
+<earlier_review_comments>
+{text}
+</earlier_review_comments>"""
+EARLIER_MISSING = """ Earlier rounds sent it back, but their comments are not
+on record here; judge the pull request as it stands."""
+
+
+def earlier_rounds(live: dict | None) -> str:
+    """The earlier send-back comments for a live-mode prompt in a later round, or ""."""
+    live = live or {}
+    if live.get("round", 1) <= 1:
+        return ""
+    comments = live.get("sent_back_comments") or []
+    if not comments:
+        return EARLIER_MISSING
+    return EARLIER_ROUNDS.format(text="\n\n---\n\n".join(c.strip() for c in comments))
 
 
 BUG_MEMORY = ROOT / "bug-memory" / "cases"
@@ -380,10 +405,35 @@ def live_cases() -> dict[int, dict]:
     return {int(k): v for k, v in json.loads(LIVE.read_text())["cases"].items()}
 
 
-def instructions_spec(case: dict, spec: str | None, mode: str) -> str | None:
+def instructions_spec(
+    case: dict, spec: str | None, mode: str, agent: str = "reviewer"
+) -> str | None:
     """Live mode replays the instructions as they stood when the change merged, unless a
-    copy is named; hunt mode uses this checkout's, as on 17 Dec."""
-    return spec or (f"git:{case['base_sha']}" if mode == "live" else None)
+    copy is named; hunt mode uses this checkout's, as on 17 Dec. An agent that did not
+    exist yet when the change merged (the bug hunter, HIR-1202) has no copy of the day, so
+    live mode uses this checkout's."""
+    if spec or mode != "live":
+        return spec
+    day = f"git:{case['base_sha']}"
+
+    def has(obj: str) -> bool:
+        return (
+            subprocess.run(["git", "cat-file", "-e", obj], cwd=ROOT, capture_output=True).returncode
+            == 0
+        )
+
+    # A commit missing from a shallow copy is not proof the agent was missing that day:
+    # keep the copy of the day, so reading it fails loudly rather than replay today's.
+    if not has(f"{case['base_sha']}^{{commit}}"):
+        return day
+    return day if has(f"{case['base_sha']}:.claude/agents/{agent}.md") else None
+
+
+def replay_model(live: dict, spec: str | None, agent: str) -> str:
+    """The model a replay runs on: the live review's own, recorded in live.json, when the
+    reviewer is replayed; the agent's own otherwise (HIR-1202): the live record is the
+    reviewer's, and the bug hunter names its model in its own file."""
+    return (agent == "reviewer" and live.get("model")) or reviewer_model(spec, agent)
 
 
 def parse_json_reply(text: str) -> dict:
@@ -551,7 +601,7 @@ def review(
             print(f"#{c['pr']}: already reviewed")
             return
         body = (work / f"pr-{c['pr']}.body.md").read_text()
-        cspec = instructions_spec(c, spec, mode)
+        cspec = instructions_spec(c, spec, mode, agent)
         lv = live.get(c["pr"], {})
         try:
             res = claude(
@@ -564,7 +614,7 @@ def review(
                     lv,
                     memory_for(work, c) if memory else None,
                 ),
-                model=model or lv.get("model") or reviewer_model(cspec, agent),
+                model=model or replay_model(lv, cspec, agent),
                 cwd=case_dir(work, c),
                 tools=True,
             )
@@ -757,12 +807,12 @@ def write_prompts(
     written = []
     for c in cases:
         body = (work / f"pr-{c['pr']}.body.md").read_text()
-        cspec = instructions_spec(c, spec, mode)
+        cspec = instructions_spec(c, spec, mode, agent)
         lv = live.get(c["pr"], {})
         f = folder / f"{c['pr']}.prompt.md"
         f.write_text(
             f"Working directory: {case_dir(work, c)}\n"
-            f"Model: {lv.get('model') or reviewer_model(cspec, agent)}\n\n"
+            f"Model: {replay_model(lv, cspec, agent)}\n\n"
             + review_prompt(
                 c,
                 body,
@@ -794,6 +844,7 @@ def write_grade_prompts(run_id: str, work: Path, cases: list[dict]) -> list[Path
     return written
 
 
+SENT_BACK = "**Review: sent back**"
 LABEL_VERDICT = {"review-passed": "PASS", "needs-chandler": "CHANDLER", "sent-back": "SENT BACK"}
 REBUILT_INPUTS = [
     "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
@@ -820,22 +871,33 @@ def _recorded_runs(pr: int) -> list[dict]:
     ]
 
 
-def live_entry(case: dict, labels: list[str], sent_backs: int, records: list[dict]) -> dict:
+def live_entry(
+    case: dict, labels: list[str], review_comments: list[str], records: list[dict]
+) -> dict:
     """What the live review of one case was given and decided. A review the reviewer
     recorded itself (HIR-1037) gives its own model, effort and inputs; an older one is
     rebuilt: the instructions' model at the merge-day main, the round from the
-    send-back comments, the verdict from the final label."""
+    send-back comments, the verdict from the final label.
+
+    `review_comments` are the pull request's comments headed `**Review:`. A change with
+    none and no record of its own was not reviewed live (HIR-1202): a label alone can be
+    set in seconds by something that is not a review (#131 and #167 were labelled for
+    Chandler 6 and 12 s after opening, with "no reviewer agent could run"), so the gap
+    report leaves it out of the live column instead of counting it as a miss."""
     own = [r for r in records if r.get("source") == "reviewer"]
     last = own[-1] if own else {}
     verdict = next((LABEL_VERDICT[x] for x in labels if x in LABEL_VERDICT), None)
+    sent_back = [c for c in review_comments if c.startswith(SENT_BACK)]
     return {
         "kind": case["kind"],
+        "reviewed": bool(review_comments or own),
         "verdict": verdict,
-        "round": last.get("round") or sent_backs + 1,
+        "round": last.get("round") or len(sent_back) + 1,
         "model": last.get("model") or reviewer_model(f"git:{case['base_sha']}"),
         "effort": last.get("effort"),
         "inputs_seen": last.get("inputs_seen") or REBUILT_INPUTS,
         "source": "record" if own else "rebuilt",
+        "sent_back_comments": sent_back,
         # Every bug in the set was found after its merge, so no live review stopped it for
         # its own cause: a review that named it would have kept it from merging.
         "caught": False if case["kind"] == "bug" else None,
@@ -855,21 +917,30 @@ def live_record(cases: list[dict]) -> dict:
                 check=True,
             ).stdout
         )
-        sent = subprocess.run(
-            [
-                "gh",
-                "api",
-                f"repos/{REPO}/issues/{pr}/comments",
-                "--paginate",
-                "--jq",
-                '.[] | select(.body | startswith("**Review: sent back**")) | .id',
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
-        out[str(pr)] = live_entry(c, labels, len(sent), _recorded_runs(pr))
-        print(f"#{pr}: {out[str(pr)]['verdict']}, round {out[str(pr)]['round']}")
+        # One JSON string per line, oldest first: a comment body holds newlines of its own.
+        reviews = [
+            json.loads(line)
+            for line in subprocess.run(
+                [
+                    "gh",
+                    "api",
+                    f"repos/{REPO}/issues/{pr}/comments",
+                    "--paginate",
+                    "--jq",
+                    '.[] | select(.body | startswith("**Review:")) | .body | tojson',
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.splitlines()
+            if line
+        ]
+        out[str(pr)] = live_entry(c, labels, reviews, _recorded_runs(pr))
+        e = out[str(pr)]
+        print(
+            f"#{pr}: {e['verdict']}, round {e['round']}"
+            + ("" if e["reviewed"] else ", no live review on record")
+        )
     return out
 
 
