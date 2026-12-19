@@ -1,0 +1,58 @@
+{
+  "base_commit": "312379c44e774322ecfd574c81d50cb3d7596b7e",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 45,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:03:46Z",
+  "files": [
+    "scripts/bug_memory.py",
+    "tests/test_bug_memory_match.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Make `tests/test_bug_curator.py` pass whether or not `bug-memory/playbook/` already holds rules. One way: after `shutil.copytree(ROOT / \"bug-memory\", ...)`, empty the copy's `playbook/by-category/` and `playbook/by-area/` folders before calling `propose`. This affects `test_every_real_case_gives_a_rule_with_its_signal`, `test_with_a_rule_for_every_real_case_each_hidden_cases_rule_still_reaches_it`, `test_every_rule_under_test_is_shown_in_its_real_replay`, `test_a_hidden_rule_is_kept_even_when_other_rules_share_more_files` and `test_a_live_review_hides_nothing_and_keeps_the_two_section_limit`. Change only the test setup, not what the tests check.",
+      "file": "tests/test_bug_curator.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Re-run the ticket's check and put the counts in \"Testing\": in a scratch copy, run `scripts/bug_curator.py propose <case> --write` for all 18 case files, then run `uv run pytest -q`. It must show 0 failures. Also report the run on the branch as it stands.",
+      "file": "scripts/bug_curator.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Open PR #955 also edits the curator's area. Check whether it touches `tests/test_bug_curator.py`. If it does, say so under \"Risk\".",
+      "file": "tests/test_bug_curator.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr962-r1-reviewer-sent_back-130346",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 962,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
