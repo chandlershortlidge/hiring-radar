@@ -1,6 +1,8 @@
 """repair-companies (HIR-198): fill blank companies off the stored link, merge the
 duplicates that appear, leave what it cannot fix alone."""
 
+import sqlite3
+
 import pytest
 
 from app import db
@@ -524,9 +526,12 @@ def test_the_script_still_holds_back_the_wrong_folds_the_rules_cannot_tell_apart
 UNDO_TEXT = """Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
 WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
 job, its skill reading was dropped, and it is still marked as read, so no later run fills it
-in. To undo for real, restore the backup the repair workflow took just before applying (its
-time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
-says; whatever was stored after that backup is lost until the next poll finds it again."""
+in. To undo one fold, follow deploy/README.md "Undo one fold from the backup": it copies the
+copy's links, places and skill reading back out of the backup the repair workflow took just
+before applying (its time is in the workflow's comment on the ticket) and changes nothing
+else. Do not restore that whole backup to undo a fold: it also holds the accounts, so every
+sign-up, profile and saved job made since it was taken is lost for good, and accounts
+deleted since come back."""
 
 
 def test_the_one_line_undo_brings_the_copy_back_empty(conn):
@@ -580,3 +585,125 @@ def test_every_merge_undo_note_says_the_same():
     ]
     for path in notes:
         assert _flat(UNDO_TEXT) in _flat(path.read_text()), path.name
+
+
+# --- undoing one fold from the backup, without restoring the whole file (HIR-1194)
+
+
+def _undo_one_fold_sql():
+    """The block deploy/README.md tells a person to paste, as statements, comments dropped."""
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parent.parent / "deploy" / "README.md").read_text()
+    block = text.split("-- undo-one-fold: start\n", 1)[1].split("-- undo-one-fold: end", 1)[0]
+    return [s.strip() for s in block.split(";\n") if s.strip()]
+
+
+def _undo_one_fold(conn, backup, copy, keep):
+    for statement in _undo_one_fold_sql():
+        conn.execute(statement, {"backup": str(backup), "copy": copy, "keep": keep})
+
+
+def _fold_with_backup_before(conn, tmp_path):
+    """A kept job and a copy with links, places, skills and page facts; the backup taken just
+    before the fold, as the repair workflow does; then the fold."""
+    keep = add_blank_job(conn, "https://x/1", "2026-11-04T10:00:00Z", company="Acme")
+    copy = add_blank_job(conn, "https://x/2", "2026-11-01T10:00:00Z", company="Acme")
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, url, first_seen, last_seen)"
+        " VALUES (?, 'url', 'https://x/3', '2026-11-01', '2026-11-01')",
+        (copy,),
+    )
+    conn.execute("INSERT INTO job_place (job_id, place) VALUES (?, 'Munich')", (copy,))
+    add_mention(conn, keep, "python")
+    add_mention(conn, copy, "python")
+    add_mention(conn, copy, "rag")
+    conn.execute(
+        "INSERT INTO job_facts (job_id, facts_version, model, read_at, summary)"
+        " VALUES (?, 'f1', 'm', '2026-11-02T00:00:00Z', 'the copy''s facts')",
+        (copy,),
+    )
+    conn.execute(
+        "INSERT INTO job_facts (job_id, facts_version, model, read_at, summary)"
+        " VALUES (?, 'f1', 'm', '2026-11-05T00:00:00Z', 'the kept job''s facts')",
+        (keep,),
+    )
+    conn.execute("UPDATE job SET extracted_version='v1' WHERE id IN (?,?)", (keep, copy))
+    conn.commit()
+    backup = tmp_path / "backup.db"
+    with sqlite3.connect(backup) as b:
+        conn.backup(b)
+    b.close()
+    merge_jobs(conn, keep, copy, retire=True)
+    conn.commit()
+    return keep, copy, backup
+
+
+def _holding(conn, job_id):
+    return {
+        "links": sorted(
+            r[0] for r in conn.execute("SELECT url FROM job_source WHERE job_id=?", (job_id,))
+        ),
+        "places": sorted(
+            r[0] for r in conn.execute("SELECT place FROM job_place WHERE job_id=?", (job_id,))
+        ),
+        "skills": sorted(
+            r[0]
+            for r in conn.execute("SELECT skill_id FROM skill_mention WHERE job_id=?", (job_id,))
+        ),
+        "facts": [
+            r[0] for r in conn.execute("SELECT summary FROM job_facts WHERE job_id=?", (job_id,))
+        ],
+        "row": tuple(
+            conn.execute(
+                "SELECT duplicate_of, first_seen, extracted_version FROM job WHERE id=?", (job_id,)
+            ).fetchone()
+        ),
+    }
+
+
+def test_the_guide_puts_one_folded_copy_back_as_it_was_and_keeps_later_accounts(conn, tmp_path):
+    keep, copy, backup = _fold_with_backup_before(conn, tmp_path)
+    with sqlite3.connect(backup) as b:
+        b.row_factory = sqlite3.Row
+        before = {j: _holding(b, j) for j in (keep, copy)}
+    b.close()
+    assert _holding(conn, copy)["links"] == []  # the fold emptied it
+
+    # After the backup: a sign-up who saves the kept job, and a new job from the poll.
+    user = conn.execute(
+        "INSERT INTO user (email, created_at, last_seen_at)"
+        " VALUES ('a@b.de', '2026-11-06', '2026-11-06')"
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO user_saved_job (user_id, job_id, saved_at)"
+        " VALUES (?, ?, '2026-11-06T00:00:00Z')",
+        (user, keep),
+    )
+    later = add_blank_job(conn, "https://x/9", "2026-11-06T10:00:00Z", company="Beta")
+    conn.commit()
+
+    _undo_one_fold(conn, backup, copy, keep)
+
+    assert {j: _holding(conn, j) for j in (keep, copy)} == before
+    assert (
+        conn.execute("SELECT count(*) FROM user_saved_job WHERE user_id=?", (user,)).fetchone()[0]
+        == 1
+    )
+    assert conn.execute("SELECT id FROM job WHERE id=?", (later,)).fetchone()
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert "bk" not in {r[1] for r in conn.execute("PRAGMA database_list")}
+
+
+def test_the_guide_changes_nothing_when_the_ids_are_not_a_fold(conn, tmp_path):
+    keep, copy, backup = _fold_with_backup_before(conn, tmp_path)
+    _undo_one_fold(conn, backup, copy, keep)
+    after_once = {j: _holding(conn, j) for j in (keep, copy)}
+
+    for wrong in ((copy, keep), (keep, copy)):  # run twice, or the ids swapped
+        with pytest.raises(sqlite3.IntegrityError, match="folded = 1"):
+            _undo_one_fold(conn, backup, *wrong)
+        conn.rollback()
+        conn.execute("DETACH bk")
+
+    assert {j: _holding(conn, j) for j in (keep, copy)} == after_once
