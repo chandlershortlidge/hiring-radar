@@ -312,7 +312,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
 
       <div className="field">
         <span className="label" id="deg-label">5 · Degree{cvMarks.degree && <small className="cvmark">from CV</small>}</span>
-        <div className="grid2">
+        <div className="grid2 deg-row">
           <select id="deg" aria-label="Degree level" value={p.degree || (degreePicked ? "none" : "")}
             onChange={(e) => { setDegreePicked(true); onDegree({ degree: e.target.value === "none" ? "" : e.target.value }); }}>
             <option value="" disabled hidden>Level</option>

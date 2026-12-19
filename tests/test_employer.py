@@ -2853,3 +2853,203 @@ def test_a_maker_of_recruiting_software_keeps_its_name(text):
 def test_a_recruiter_that_specializes_in_recruiting_is_still_via():
     text = "At Enigma, we specialize in Generative AI recruitment."
     assert employer.employer_of("Enigma", text) == "via Enigma"
+
+
+# HIR-1172: half a name with initials, a product that "powers the", a job site named in the
+# text (with "'s" or ".com" on it, or Talent.com's "Talent"), a person before "total
+# compensation", and an opener before "Our … Company" each became the employer.
+_ACME = "Acme Analytics is hiring a Data Scientist in Berlin. "
+_TALENT_TEAM = "Acme Analytics is hiring a Data Scientist. Contact our Talent Acquisition team."
+
+
+@pytest.mark.parametrize(
+    "company, text, url, want",
+    [
+        (
+            "JoinStartup",
+            "J.P. Morgan is a leading bank. J.P. Morgan's AI team is hiring.",
+            None,
+            "J.P. Morgan",
+        ),
+        ("JoinStartup", "C.H. Robinson powers the supply chain.", None, "C.H. Robinson"),
+        ("JoinStartup", "Our AI Platform powers the next generation of care.", None, None),
+        ("JoinStartup", "Claude powers the assistant.", None, None),
+        (
+            "JoinStartup",
+            "Contoso Labs is hiring a Data Scientist. Our Platform powers the next generation "
+            "of care.",
+            None,
+            "Contoso Labs",
+        ),
+        (
+            "JoinStartup",
+            "Contoso Labs is hiring a Data Scientist. Acme Platform powers the next generation "
+            "of care.",
+            None,
+            "Contoso Labs",
+        ),
+        (
+            "Jobot",
+            _ACME + "Apply on Learn4Good.",
+            "https://www.learn4good.com/jobs/x/1",
+            "Acme Analytics",
+        ),
+        (
+            "Jobot",
+            _ACME + "Apply on Jobrapido.",
+            "https://de.jobrapido.com/jobpreview/1",
+            "Acme Analytics",
+        ),
+        ("Jobot", _ACME + "Apply on Trabajo.", "https://de.trabajo.org/job-1", "Acme Analytics"),
+        (
+            "Jobot",
+            _ACME + "Apply on Trabajo.org.",
+            "https://de.trabajo.org/job-1",
+            "Acme Analytics",
+        ),
+        ("Jobot", _ACME + "Apply on Adzuna.", "https://www.adzuna.de/details/1", "Acme Analytics"),
+        (
+            "Jobot",
+            _ACME + "Apply on CareerBuilder.",
+            "https://www.careerbuilder.com/job/1",
+            "Acme Analytics",
+        ),
+        ("Jobot", _ACME + "Apply on Lensa.", "https://lensa.com/job/1", "Acme Analytics"),
+        ("Talent.com", _TALENT_TEAM, "https://www.talent.com/view?id=1", "Acme Analytics"),
+        ("Jobot", _TALENT_TEAM, "https://de.talent.com/view?id=1", "Acme Analytics"),
+        ("Confidential", _TALENT_TEAM, "https://de.talent.com/view?id=1", "Acme Analytics"),
+        (
+            "Jobot",
+            _ACME + "Join Glassdoor's top-rated employers.",
+            "https://www.glassdoor.com/job/1",
+            "Acme Analytics",
+        ),
+        (
+            "Jobot",
+            "Acme Analytics is hiring. About Indeed.com: Indeed.com is the #1 job site.",
+            "https://www.indeed.com/viewjob?jk=1",
+            "Acme Analytics",
+        ),
+        *(
+            (
+                "Jobgether",
+                f"Acme Robotics is seeking an engineer. Part of the {who}'s total compensation.",
+                None,
+                "Acme Robotics",
+            )
+            for who in ("Applicant", "Associate", "Colleague", "Hire", "Individual")
+        ),
+        ("JoinStartup", "Why Our AI Platform Powers the Future of Care.", None, None),
+        ("JoinStartup", "Today Our AI Platform powers the clinics we serve.", None, None),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. Why Our AI Platform Powers the Future of Care.",
+            None,
+            "Contoso Health",
+        ),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. Today Our AI Platform powers the clinics we serve.",
+            None,
+            "Contoso Health",
+        ),
+        ("Confidential", "Why Our AI Platform Powers the Future of Care.", None, "UNNAMED"),
+        # Any heading word before "Our", or a product name too long for the name pattern
+        # (second review of the pull request, HIR-1172).
+        ("JoinStartup", "See How Our Platform Powers the Clinics. Apply today.", None, None),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. See How Our Platform Powers the Clinics. Apply today.",
+            None,
+            "Contoso Health",
+        ),
+        (
+            "JoinStartup",
+            "Learn How Our AI Platform Powers the Future of Care. Apply now.",
+            None,
+            None,
+        ),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. Learn How Our AI Platform Powers the Future of Care. Apply now.",
+            None,
+            "Contoso Health",
+        ),
+        ("JoinStartup", "Discover How Our AI Platform Powers the Future of Care.", None, None),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. Discover How Our AI Platform Powers the Future of Care.",
+            None,
+            "Contoso Health",
+        ),
+        ("JoinStartup", "Find Out How Our AI Platform Powers the Future of Care.", None, None),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. Find Out How Our AI Platform Powers the Future of Care.",
+            None,
+            "Contoso Health",
+        ),
+        ("JoinStartup", "Watch How Your Data Powers the Future.", None, None),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. Watch How Your Data Powers the Future.",
+            None,
+            "Contoso Health",
+        ),
+        (
+            "JoinStartup",
+            "Our Award Winning Clinical AI Platform powers the next generation of care.",
+            None,
+            None,
+        ),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. Our Award Winning Clinical AI Platform powers the next generation of care.",
+            None,
+            "Contoso Health",
+        ),
+        ("JoinStartup", "Meet our AI Platform. Our AI Platform powers the clinics.", None, None),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. Meet our AI Platform, which powers the clinics. Our Platform powers the clinics.",
+            None,
+            "Contoso Health",
+        ),
+        ("JoinStartup", "We think our AI Platform powers the clinics best.", None, None),
+        (
+            "JoinStartup",
+            "Contoso Health is hiring. We think our AI Platform powers the clinics best.",
+            None,
+            "Contoso Health",
+        ),
+        ("Confidential", "See How Our Platform Powers the Clinics.", None, "UNNAMED"),
+        ("Jobgether", "Part of the Applicant's total compensation.", None, None),
+        ("Jobgether", "Why Our Growing Company is hiring", None, None),
+        ("Jobgether", "Today Our Growing Company is hiring", None, None),
+    ],
+)
+def test_a_product_a_job_site_or_half_a_name_is_not_the_employer(company, text, url, want):
+    expected = employer.UNNAMED if want == "UNNAMED" else want or "via " + company
+    assert employer.employer_of(company, text, url) == expected
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        # A name that only "powers the" gives is still the employer (2185 above, HIR-654).
+        ("Plaid powers the tools millions of people rely on.", "Plaid"),
+        # A sentence's last word is no initial: "Engineer." stays out of the name.
+        ("Staff ML Engineer. Plaid powers the tools we use.", "Plaid"),
+        # A comma ends the heading words in front: "Our Core" is not Plaid's lead (HIR-1172).
+        ("At Our Core, Plaid powers the tools.", "Plaid"),
+        ("Join our team. Plaid powers the tools we use.", "Plaid"),
+        # "Associates" ends real firms' names.
+        ("Smith & Associates is hiring a Data Scientist.", "Smith & Associates"),
+    ],
+)
+def test_names_near_the_new_rules_are_kept(text, want):
+    assert employer.employer_of("JoinStartup", text) == want
+
+
+def test_the_opening_with_an_opener_before_our_company_names_nobody():
+    assert full_text.opening_employer("Why Our Growing Company is hiring an engineer.") is None
