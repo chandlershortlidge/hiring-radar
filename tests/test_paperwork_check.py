@@ -170,6 +170,27 @@ def test_an_unfinished_follow_up_hir_1201_fails(block, flagged):
     assert len(found) == 1 and "names no ticket" in found[0] and flagged in found[0]
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        "nothing on the dashboard.",
+        "none beyond this PR.",
+        "none from this PR.",
+        "nothing on the list.",
+        "None filed.",
+        "None while accounts are off.",
+        "*None*",
+        "`None`",
+    ],
+)
+@pytest.mark.parametrize("label", ["**Changes what you'd see** — ", "**Internal:** ", "- "])
+def test_none_scoped_or_formatted_still_means_nothing_to_do(label, said):
+    # How past descriptions word "nothing to do" (#924, #832, #786, #804): the review of
+    # PR #934 found the first fix of HIR-1201 failed them.
+    body = BODY.replace(OLD_INTERNAL, label + said)
+    assert run(pr(body))[0] == []
+
+
 def test_a_sub_heading_still_counts_as_its_own_section():
     # "### Testing" nested under Follow-ups is still the Testing section the template asks for.
     body = BODY.replace("## Testing", "### Testing")

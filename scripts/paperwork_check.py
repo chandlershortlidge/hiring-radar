@@ -70,12 +70,22 @@ HEADING = re.compile(r"^\s*(#{1,6})\s+(.+?)\s*#*\s*$")
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
 # "**Internal** — text", "**Changes what you'd see:** text", "**Internal**: text"
 LABELLED = re.compile(r"^\s*\*\*(.+?)\*\*\s*[:—–-]?\s*(.*)$")
-# An item that only says there is nothing to do: "None.", "Nothing", "n/a", "No follow-ups —
-# all filed". Not "None of the tests cover the phone layout" nor "Nothing reads the old
-# column; drop it later": there the word starts a sentence that is itself a follow-up
-# (HIR-1201).
+# An item that only says there is nothing to do: "None.", "*None*", "Nothing", "n/a", "No
+# follow-ups — all filed", or the word scoped by what follows it: "none beyond this PR",
+# "nothing on the dashboard", "None filed", "None while accounts are off". Not "None of the
+# tests cover the phone layout" nor "Nothing reads the old column; drop it later": there
+# the word is the subject of a sentence that is itself a follow-up (HIR-1201). So the word
+# counts as "none" when punctuation, formatting or the end follows it, or a word from
+# SCOPING; any other next word ("of", a verb) makes the item a follow-up.
+SCOPING = (
+    "beyond|from|filed|in|on|for|yet|while|here|known|needed|left|outstanding|to|else|so|"
+    "this|at|until|pending|new|now|besides|except|found|remaining|further|more|tracked|open|"
+    "that|other|apart|as|planned|required|raised|identified|noted|spotted|after|since|by"
+)
 NONE_ITEM = re.compile(
-    r"^\W*(?:none|nothing|n/a|no follow[- ]?ups?)\s*(?:$|[.!;:,(—–-])", re.IGNORECASE
+    r"^\W*(?:none|nothing|n/a|no follow[- ]?ups?)"
+    rf"(?:\W*$|\s*[.!;:,(—–\-*_`]|\s+(?:{SCOPING})\b)",
+    re.IGNORECASE,
 )
 
 
