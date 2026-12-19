@@ -70,9 +70,9 @@ skill list in brackets that ends in "& <skill>"; an employer's name cut off afte
 a place in front of a closing bracket (", UK (AI Connectivity)"), ", Hamburg location", and a
 place or "Remote" glued to a ":" phrase; ", Remote"; request numbers "- SAID 26-18540" and "/ 1708"; and
 "AI/ ML" for "AI/ML".
-HIR-1225 adds: "Location : <place>" at the end; "(PST Candidates Only)"; ", need locals only";
-"With ROPES ASSESSMENT REQUIRED"; a closing "gesucht"; one closing "*" that is the title's only
-star; and every control or unassigned character counts as a space, every format character goes.
+HIR-1225 adds: "Location : <place>" (what follows the place stays); "(PST Candidates Only)"; ", need locals only";
+"With ROPES ASSESSMENT REQUIRED"; a closing "(dringend) gesucht"; one closing "*" that is the title's only
+star; a garbled Windows apostrophe is put back; and every other control or unassigned character counts as a space, every format character goes.
 HIR-990 adds, in `stored_title` only, for a posting with a SmartRecruiters job link: the page
 headline's "| SmartRecruiters" and the employer in front, when that employer is the one the
 link names ("SAP IT Business Systeme Senior AI Scientist … | SmartRecruiters").
@@ -412,6 +412,8 @@ _EU_PLACES = (
     "Webster, Massachusetts",
     "Massachusetts",
     "The Netherlands",
+    # HIR-1225: "Location : Boston MA or Charlotte" (job 4579)
+    "Charlotte",
 )
 _PLACE_NAMES = re.compile(
     r"(?<![\w.])(?:"
@@ -788,6 +790,8 @@ def _visible(ch: str) -> str:
     """The character itself, "" for a format character (a direction mark), a space for a control,
     private-use or unassigned one (HIR-1225, job 4618: most likely a Windows
     dash the feed garbled, hidden between two spaces)."""
+    if ch == "\x92":  # Windows' apostrophe: "Women\\x92s Health"
+        return "’"
     category = unicodedata.category(ch)
     if category == "Cf":
         return ""
@@ -1277,21 +1281,36 @@ _ZONE_ONLY = re.compile(r"\s*\((?:[PECM][SD]?T|CES?T)\s+candidates\s+only\)", re
 _CONDITION_TAIL = re.compile(
     r"\s*,\s*(?:need\s+)?locals\s+only$"
     r"|\s+with\s+\w+\s+assessment\s+required$"
-    r"|(?<=[\w)])\s+gesucht\s*!?$",
+    r"|(?<=[\w)])\s+(?:dringend\s+)?gesucht\s*!?$",
     re.I,
 )
 # "Location : Boston MA or Charlotte" (job 4579). The label needs its colon: "Location
-# Intelligence" is a field.
-_LOCATION_LABEL = re.compile(r"\s*[,|–—-]?\s+location\s*:\s*\S.*$", re.I)
+# Intelligence" is a field. What follows the place, after a separator or in a bracket, stays.
+_LOCATION_LABEL = re.compile(r"\s*[,|–—-]?\s+location\s*:\s*(?=\S)", re.I)
+_PIECE_END = re.compile(_SEPARATOR.pattern + r"|\s*[(\[]")
+
+
+def _drop_labelled_place(t: str) -> str:
+    """ "Data Scientist Location: Berlin (m/w/d)" → "Data Scientist (m/w/d)". Only the label and
+    the piece right after it go, and only when that piece names a place and nothing but places
+    and work modes ("Location: Intelligence Platform" stays)."""
+    label = _LOCATION_LABEL.search(t)
+    if not label or not _HAS_JOB_NOUN.search(t[: label.start()]):
+        return t
+    end = _PIECE_END.search(t, label.end())
+    stop = end.start() if end else len(t)
+    if not _ends_in_place(t[label.end() : stop]):
+        return t
+    return t[: label.start()] + t[stop:]
 
 
 def _drop_hir1225(t: str, keep_places: bool) -> str:
     """Conditions for applying, "gesucht", and a labelled location after a job title."""
-    for tail in (_ZONE_ONLY, _CONDITION_TAIL, *(() if keep_places else (_LOCATION_LABEL,))):
+    for tail in (_ZONE_ONLY, _CONDITION_TAIL):
         m = tail.search(t)
         if m and _HAS_JOB_NOUN.search(t[: m.start()]):
             t = (t[: m.start()] + t[m.end() :]).strip()
-    return t
+    return t if keep_places else _drop_labelled_place(t)
 
 
 def _cut_at_employer(t: str, company: str | None) -> str:

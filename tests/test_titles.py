@@ -1746,6 +1746,46 @@ def test_hir1225_titles_come_out_clean(location, raw, want):
 
 
 @pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        (
+            "Software Engineer Location: Berlin | Machine Learning",
+            "Software Engineer | Machine Learning",
+        ),
+        (
+            "Software Engineer, Location: Berlin (Machine Learning)",
+            "Software Engineer (Machine Learning)",
+        ),
+        ("ML Engineer - Location: Berlin - Agentic AI", "ML Engineer - Agentic AI"),
+        ("Data Scientist Location: Berlin (m/w/d)", "Data Scientist (m/w/d)"),
+        # no place after the label, or more than a place: nothing goes
+        (
+            "Solution Engineer - Location: Intelligence Platform",
+            "Solution Engineer - Location: Intelligence Platform",
+        ),
+        (
+            "Software Engineer Location: Berlin, Machine Learning",
+            "Software Engineer Location: Berlin, Machine Learning",
+        ),
+    ],
+)
+def test_hir1225_only_the_place_after_the_location_label_goes(raw, want):
+    assert stored_title("Berlin", raw, "Python engineers wanted.") == want
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+def test_hir1225_a_specialty_after_a_labelled_place_keeps_its_track():
+    raw = "Software Engineer Location: Berlin | Machine Learning"
+    assert family_of(stored_title("Berlin", raw, "Python.")) == "ai-engineer"
+
+
+def test_hir1225_dringend_gesucht_and_a_windows_apostrophe():
+    assert clean_title("ML Engineer (m/w/d) dringend gesucht") == "ML Engineer (m/w/d)"
+    assert clean_title("AI Engineer - Women\x92s Health") == "AI Engineer - Women’s Health"
+
+
+@pytest.mark.parametrize(
     "hidden", ["\x96", "\x00", "\x7f", "\u200e", "\u202c", "\ue089", "\U000e0041"]
 )
 def test_hir1225_any_hidden_character_leaves_one_space(hidden):
