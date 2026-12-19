@@ -1,0 +1,52 @@
+{
+  "base_commit": "f68e3bb4f8ea897d7798b3a03474105a0d649aab",
+  "bug_memory": {
+    "loaded": [
+      "HIR-717",
+      "HIR-625",
+      "HIR-393"
+    ],
+    "used": []
+  },
+  "diff_loc": 298,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:09:32Z",
+  "files": [
+    "tests/test_account_data.py",
+    "web/src/Account.jsx",
+    "web/src/Account.page.test.jsx",
+    "web/src/App.jsx",
+    "web/src/ProfileDrawer.jsx",
+    "web/src/ProfileDrawer.test.jsx",
+    "web/src/account.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Carried over from the last round, still the author's stated choice: after a refused save on a **marked** browser, the Account page and the menu's Sign out say signing out deletes the profile. The account's earlier profile actually survives sign-out.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr954-r2-reviewer-sent_back-110932",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 954,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
