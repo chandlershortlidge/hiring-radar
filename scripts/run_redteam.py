@@ -16,7 +16,8 @@ With --reader and LANGSMITH_API_KEY set, the reading also goes to LangSmith as a
 on the set's own dataset, named after the extractor version (app/langsmith_eval.py,
 HIR-1052); a LangSmith failure never fails the run.
 
-Does NOT: store anything in the live database, or call a model without --reader.
+Does NOT: store anything in the live database, call a model without --reader, or send its
+tool calls to the live LangSmith project, key or no key (HIR-1191).
 """
 
 import argparse

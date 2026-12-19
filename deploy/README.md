@@ -186,8 +186,10 @@ queue by hand: `python -m app read-facts --dry-run` prints the count and cost,
 
 ## Tracing the poll
 
-With `LANGSMITH_API_KEY` set in `/etc/hiring-radar.env`, every extraction run is one trace
-in the LangSmith project `hiring-radar-live`, with a child span per job (HIR-160):
+With `LANGSMITH_API_KEY` set in `/etc/hiring-radar.env`, every extraction run that has
+something to read is one trace in the LangSmith project `hiring-radar-live`, with a child
+span per job (HIR-160). An hourly catch-up that finds nothing waiting sends no trace
+(HIR-1112), so a quiet hour with no trace is not broken tracing:
 
 | Level | What is on it |
 |---|---|
@@ -222,13 +224,15 @@ up by MCP calls, one trace each. Since HIR-724:
   `claude mcp add --transport http hiring-radar https://hiringradar.app/mcp --header "X-Hiring-Radar-Agent: chandler-mac"`.
   Anyone can send the header: it is trusted to skip the trace and for nothing else (the
   rate limit, the usage log and the admin page treat the call like any other);
-- a failed call and a rate-limit refusal are always traced (tags `error`, `rate-limited`);
+- a failed call and a rate-limit refusal are always traced (tags `error`, `rate-limited`),
+  and LangSmith shows them as errors: the error's type and outcome, never its message
+  (HIR-1191);
 - one ordinary call in ten is traced (tag `sampled`, `sample_rate` in its metadata), so a
   count in LangSmith is a tenth of the real one; the admin page's usage table has them all;
 - every trace sent from the server is counted for the calendar month (UTC) in
   `langsmith-traces.db`, beside the job database (`LANGSMITH_BUDGET_FILE` overrides it).
   Once the month's count reaches 4,000, MCP calls are not traced until the 1st; extraction
-  runs always are. Deleting the file resets the month's count.
+  runs are never held back by the count. Deleting the file resets the month's count.
 
 `LANGSMITH_MCP_TRACES=off` still stops MCP traces altogether.
 
