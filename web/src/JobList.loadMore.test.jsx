@@ -115,6 +115,36 @@ describe("Load more from the keyboard (HIR-1070)", () => {
     expect(new Set(rowIds()).size).toBe(60);
     expect(opened).toEqual([]);
   });
+
+  // HIR-1162: the last page removes the button, and focus fell to the page: the next Enter
+  // opened the job at the j/k cursor.
+  it("after the last page, moves focus to the first job it added", async () => {
+    held = held.slice(0, 25);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" onOpen={(id) => opened.push(id)} />));
+    await flush();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" })); });
+    loadButton().focus();
+    await pressEnter(loadButton());
+    await answerAll();
+    expect(loadButton()).toBeUndefined();
+    expect(document.activeElement.getAttribute("data-job")).toBe("21");
+  });
+
+  it("with nothing new to show, moves focus to the list's foot", async () => {
+    held = held.slice(0, 25);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" />));
+    await flush();
+    loadButton().focus();
+    held = held.slice(0, 20);   // the five left closed before the click
+    await pressEnter(loadButton());
+    await answerAll();
+    expect(loadButton()).toBeUndefined();
+    expect(document.activeElement).toBe(host.querySelector(".jobs-foot"));
+  });
 });
 
 describe("a job that arrives above the loaded rows before Load more (HIR-1162)", () => {

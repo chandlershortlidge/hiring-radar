@@ -393,10 +393,22 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     } while (need > 0 && r.jobs.length > 0 && offset < r.total);
     return { ...r, total: Math.max(0, r.total - repeats), offset, repeats, jobs: got };
   };
+  // Keyboard focus through "Load more" (HIR-1162): the last page removes the button, and
+  // focus fell to the page, where the next Enter opened the job at the j/k cursor. When the
+  // click came from the foot (the button, or the failure's "Try again"), focus goes, once the
+  // page is in, to the first job it added, else to the foot; with more to load, back to the
+  // button if it was lost. Focus the visitor moved elsewhere meanwhile is left alone.
+  const moreButton = useRef(null);
+  const foot = useRef(null);
+  const focusAfterMore = useRef(null);   // the row ids before the click, while focus is owed
+  const noteFocus = () => {
+    focusAfterMore.current = foot.current?.contains(document.activeElement) ? new Set(rows.map((j) => j.id)) : null;
+  };
   const more = byMatch
-    ? () => setShown((n) => n + PAGE)
+    ? () => { noteFocus(); setShown((n) => n + PAGE); }
     : () => {
       if (fetchingMore.current) return;
+      noteFocus();
       fetchingMore.current = true;
       setMoreBusy(true);
       setMoreFailed(false);
@@ -408,6 +420,18 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
         .then((r) => { if (r && generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); },
           () => { if (generation.current === asked) setMoreFailed(true); settle(); });
     };
+
+  useLayoutEffect(() => {
+    const before = focusAfterMore.current;
+    if (!before || (moreBusy && !byMatch)) return;
+    focusAfterMore.current = null;
+    const now = document.activeElement;
+    if (now && now !== document.body && document.contains(now)) return;
+    if (moreButton.current) { moreButton.current.focus(); return; }
+    const added = rows.find((j) => !before.has(j.id));
+    const el = added && body.current?.querySelector(`[data-job="${added.id}"]`);
+    (el || foot.current)?.focus();
+  });
 
   // A sort or filter change moves the pane to the first job of the new list (HIR-625): the
   // last click is forgotten and the address drops the job it named. City, family and
@@ -698,7 +722,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
                 under its own header, so "No jobs match" there would contradict the count. */}
             {!pinned && !loading && !failed && !ordered.length && !(left > 0) && <div className="empty">{emptyMessage(filters.text, emptyHints(ask, chips.length + (reqChip ? 1 : 0)))}</div>}
           </div>
-          <div className="jobs-foot">
+          <div className="jobs-foot" ref={foot} tabIndex={-1}>
             {!pinned && moreFailed && left > 0 && (
               <span role="alert">
                 Couldn&apos;t load more jobs.{" "}
@@ -708,7 +732,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {/* Busy is aria-disabled, not disabled (HIR-1070): a button that disables itself
                 drops keyboard focus to the page, and the next Enter then opens the job at the
                 j/k cursor. The one-request-at-a-time guard inside more() stops the double click. */}
-            {!pinned && left > 0 && <button type="button" className="btn" onClick={more} aria-disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
+            {!pinned && left > 0 && <button type="button" className="btn" ref={moreButton} onClick={more} aria-disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
             {/* No count for a list that is loading or failed to load (HIR-1162): the empty page
                 left behind read "Showing 0 of 0" under "Couldn't load the jobs". */}
             {pinned ? !pinFailed && <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
