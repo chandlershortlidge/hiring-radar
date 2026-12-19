@@ -146,6 +146,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // does not have (deleted by hand). Emptied each time a view opens, so it is fresh.
   const [pinJobs, setPinJobs] = useState(() => new Map());
   const pinAsked = useRef({ ids: new Set(), round: 0 });
+  // The view's request failed after its retries (HIR-1162): it says so, with "Try again"
+  // (bumps pinRetry). Before, the failed jobs were dropped and the view read "Nothing
+  // archived", though the kept ids were safe in this browser.
+  const [pinFailed, setPinFailed] = useState(false);
+  const [pinRetry, setPinRetry] = useState(0);
   // The archived jobs inside this list's filters, from the server: the count leaves them out.
   const [archivedIn, setArchivedIn] = useState([]);
   // The same, per compared city (HIR-766): each city's number beside the count leaves them out.
@@ -260,6 +265,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   useEffect(() => {
     pinAsked.current = { ids: new Set(), round: pinAsked.current.round + 1 };
     setPinJobs(new Map());
+    setPinFailed(false);
   }, [pinView, refreshKey]);
   useEffect(() => {
     if (!pinned) return;
@@ -274,9 +280,10 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     };
     withRetry(() => api.jobsByIds(missing)).then((r) => answer(r.jobs || []), () => {
       missing.forEach((id) => asked.ids.delete(id));
-      answer([]);
+      if (pinAsked.current === asked) setPinFailed(true);
     });
-  }, [pinned, pinIds, pinView, refreshKey]);
+  }, [pinned, pinIds, pinView, refreshKey, pinRetry]);
+  const retryPin = () => { setPinFailed(false); setPinRetry((n) => n + 1); };
   // Every kept id has its answer (a job, or null for one the server does not have).
   const pinReady = pinIds.every((id) => pinJobs.has(id));
 
@@ -430,7 +437,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // row as before (HIR-625) and the address is corrected to that job, in place, so the back
   // button does not return to the dead link. A failed request is treated the same way:
   // the pane never shows one job under another job's address.
-  const listAnswered = pinned ? pinReady : !loading && (page !== EMPTY_PAGE || failed);
+  const listAnswered = pinned ? pinReady || pinFailed : !loading && (page !== EMPTY_PAGE || failed);
   const offList = openId !== null && openId !== undefined && !rowIds.has(openId) && !(holding && holding.id === openId);
   const fromPage = offList ? page.jobs.find((j) => j.id === openId) || null : null;
   const wantId = offList && !fromPage && listAnswered ? openId : null;
@@ -672,7 +679,13 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
                 </div>
               );
             }) : rows.map(rowFor)}
-            {pinned && !pinReady && !rows.length && <div className="empty">{savedOn ? "Loading your saved jobs…" : "Loading your archived jobs…"}</div>}
+            {pinned && pinFailed && (
+              <div className="empty" role="alert">
+                {savedOn ? "Couldn't load your saved jobs." : "Couldn't load your archived jobs."}{" "}
+                <button type="button" className="link" onClick={retryPin}>Try again</button>
+              </div>
+            )}
+            {pinned && !pinFailed && !pinReady && !rows.length && <div className="empty">{savedOn ? "Loading your saved jobs…" : "Loading your archived jobs…"}</div>}
             {savedOn && !rows.length && pinReady && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
             {archivedOn && !rows.length && pinReady && <div className="empty">Nothing archived. Archive a job to clear it out of your list.</div>}
             {!pinned && failed && (
@@ -698,7 +711,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && left > 0 && <button type="button" className="btn" onClick={more} aria-disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
             {/* No count for a list that is loading or failed to load (HIR-1162): the empty page
                 left behind read "Showing 0 of 0" under "Couldn't load the jobs". */}
-            {pinned ? <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
+            {pinned ? !pinFailed && <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
               : !sectioned && !byMatch && !loading && !failed ? <span>{`Showing ${rows.length} of ${shownTotal}`}</span> : null}
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>

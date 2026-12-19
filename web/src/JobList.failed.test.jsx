@@ -26,6 +26,9 @@ vi.mock("./api.js", async (orig) => {
       jobs: () => (down
         ? Promise.reject(Object.assign(new Error("server error"), { status: 500 }))
         : Promise.resolve({ jobs: [job(1), job(2), job(3)], total: 3 })),
+      jobsByIds: (ids) => (down
+        ? Promise.reject(Object.assign(new Error("server error"), { status: 500 }))
+        : Promise.resolve({ jobs: ids.map(job) })),
       job: () => Promise.resolve(null),
       jobsMatching: () => Promise.resolve({ job_ids: [] }),
     },
@@ -93,5 +96,35 @@ describe.each(["oldest", "company"])("a failed load sorted by %s", (sort) => {
     await act(async () => retry.click());
     await flush();
     expect(foot()).toContain("Showing 3 of 3");
+  });
+});
+
+// HIR-1162: when the kept jobs could not be fetched, the Saved and Archived views read
+// "Nothing archived" / "Nothing saved yet", though the ids were safe in this browser.
+describe.each([
+  ["Saved", "hiring-radar.saved.v1", /Couldn.t load your saved jobs/, /Nothing saved/, "Showing all 2 saved"],
+  ["Archived", "hiring-radar.archived.v1", /Couldn.t load your archived jobs/, /Nothing archived/, "Showing all 2 archived"],
+])("the %s view when its jobs fail to load", (name, key, failedText, emptyText, countText) => {
+  const foot = () => host.querySelector(".jobs-foot").textContent;
+  const open = () => [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith(`${name} ·`));
+
+  it("says it failed, shows no count, and Try again lists the jobs", async () => {
+    localStorage.setItem(key, JSON.stringify([7, 8]));
+    down = false;
+    await act(async () => root.render(<Page />));
+    await flush();
+    down = true;
+    await act(async () => open().click());
+    await flush();
+    expect(alert()).toMatch(failedText);
+    expect(host.textContent).not.toMatch(emptyText);
+    expect(foot()).not.toMatch(/Showing/);
+    down = false;
+    const retry = [...host.querySelectorAll("button")].find((b) => b.textContent === "Try again");
+    await act(async () => retry.click());
+    await flush();
+    expect(alert()).toBeNull();
+    expect(host.querySelectorAll(".row[data-job]")).toHaveLength(2);
+    expect(foot()).toContain(countText);
   });
 });
