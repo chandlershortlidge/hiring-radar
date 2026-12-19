@@ -107,7 +107,7 @@ export function withoutArchived(split, cities, archivedIds, byCity, rows) {
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
   taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onRemoveFromProfile, onOpenProfile, market = null, cityHead = null,
-  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick, filtered = false }) {
+  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, onReplace = null, skillChips = true, sortPick = null, onSortPick, filtered = false }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
   // the visitor picked is kept; only the default follows the profile.
   const [sort, setSortState] = useState(() => sortPick || (profile ? MATCH : "newest"));
@@ -354,9 +354,42 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // A job held in the pane after its own Archive button stays there, out of the rows, until
   // it is restored (it is a row again) or another job is opened.
   const holding = held && !rows.some((j) => j.id === held.job.id) ? held.job : null;
-  const shownId = holding ? holding.id : paneJobId(rows, openId, picked);
   const rowIds = new Set(rows.map((j) => j.id));
-  const shownJob = holding || rows.find((j) => j.id === shownId) || null;
+  // An address names a job that is not among the rows (HIR-853): an older one, one past the
+  // first page, one this visitor archived, one outside their filters. A shared or bookmarked
+  // link must open that job, not the first row under its number, so the pane asks the
+  // server for it once the list has answered (a job already fetched but not on screen, in a
+  // folded Older or past Best match's first page, needs no request). While it comes the
+  // pane stays empty. When the server does not have it, the pane falls back to the first
+  // row as before (HIR-625) and the address is corrected to that job, in place, so the back
+  // button does not return to the dead link. A failed request is treated the same way:
+  // the pane never shows one job under another job's address.
+  const listAnswered = pinned ? pinReady : !loading && (page !== EMPTY_PAGE || failed);
+  const offList = openId !== null && openId !== undefined && !rowIds.has(openId) && !(holding && holding.id === openId);
+  const fromPage = offList ? page.jobs.find((j) => j.id === openId) || null : null;
+  const wantId = offList && !fromPage && listAnswered ? openId : null;
+  const [addressJob, setAddressJob] = useState(null);   // { id, job }; job null: the server has none
+  useEffect(() => {
+    if (wantId === null) return undefined;
+    let live = true;
+    const answer = (job) => { if (live) setAddressJob({ id: wantId, job }); };
+    withRetry(() => api.jobsByIds([wantId])).then((r) => answer((r.jobs || []).find((j) => j.id === wantId) || null), () => answer(null));
+    return () => { live = false; };
+  }, [wantId, refreshKey]);
+  const fetched = wantId !== null && addressJob?.id === wantId ? addressJob : null;
+  const addressHit = fromPage || fetched?.job || null;
+  const asking = wantId !== null && !fetched;
+  const notFound = Boolean(fetched && !fetched.job);
+  const shownId = holding ? holding.id : addressHit ? addressHit.id : asking ? null
+    : paneJobId(rows, notFound ? null : openId, picked);
+  const shownJob = holding || addressHit || rows.find((j) => j.id === shownId) || null;
+  // The address says what the pane shows: a job the server does not have is replaced by
+  // the one shown in its place (or by none, on an empty list).
+  useEffect(() => {
+    if (!notFound) return;
+    const replace = onReplace || ((id) => (id === null ? onClose?.() : onOpen?.(id)));
+    replace(shownId);
+  }, [notFound, shownId]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = (id) => { setHeld(null); setPicked(id); setCursor(id); onOpen?.(id); };
   // Archive a job, or restore one in the Archived view: it leaves the rows on screen, so
   // when it was the opened job the next row opens (the one before it at the end).
@@ -584,7 +617,10 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && !loading && !failed && !ordered.length && !(left > 0) && <div className="empty">{emptyMessage(filters.text, emptyHints(ask, chips.length + (reqChip ? 1 : 0)))}</div>}
           </div>
           <div className="jobs-foot">
-            {!pinned && left > 0 && <button type="button" className="btn" onClick={more} disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
+            {/* Busy is aria-disabled, not disabled (HIR-1070): a button that disables itself
+                drops keyboard focus to the page, and the next Enter then opens the job at the
+                j/k cursor. The one-request-at-a-time guard inside more() stops the double click. */}
+            {!pinned && left > 0 && <button type="button" className="btn" onClick={more} aria-disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
             {pinned ? <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
               : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${shownTotal}`}</span> : null}
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}

@@ -271,6 +271,10 @@ class Git:
         for path in listing.splitlines():
             if re.search(rf"/pr{pr}-r\d+-", path):
                 out.append(json.loads(self.run("show", f"{RUNS_REF}:{path}")))
+        # One verdict can have two records; the reviewer's own wins (review_runs.prefer_reviewer, HIR-1044).
+        key = lambda r: (r.get("round"), r.get("role"), r.get("verdict"))  # noqa: E731
+        own = {key(r) for r in out if r.get("source") == "reviewer"}
+        out = [r for r in out if r.get("source") == "reviewer" or key(r) not in own]
         return sorted(out, key=lambda r: r.get("ended_at") or "")
 
 

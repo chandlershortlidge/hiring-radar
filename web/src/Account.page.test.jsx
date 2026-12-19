@@ -9,6 +9,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import { useSaved } from "./saved.js";
+import { useProfile } from "./profile.js";
 import { SEARCH_WAIT, setSynced } from "./accountSync.js";
 import { sessionEndedNote } from "./account.js";
 
@@ -18,6 +19,7 @@ const PROFILE_KEY = "hiring-radar.profile.v2";
 const SEARCH_KEY = "hiring-radar.lastSearch.v1";
 const SAVED_KEY = "hiring-radar.saved.v1";
 const MARK = "hiring-radar.account.v1";
+const OWNER = "hiring-radar.account-owner.v1";
 const ARCHIVED_KEY = "hiring-radar.archived.v1";
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
 const ALL_WAYS = { email: true, google: true, github: true };
@@ -413,6 +415,65 @@ describe("signed in, a change the account has not taken yet", () => {
     await click(host.querySelector(".avatar"));
     await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
     expect(localStorage.getItem("hiring-radar.account-pending.v1")).toBeNull();
+  });
+});
+
+// HIR-1058: a profile the account refused is only in this browser, and signing out deletes it.
+describe("a profile the account refused", () => {
+  const refuse = (body) => (body.profile ? { __status: 422 } : { profile: null, profile_from: null, job_ids: body.saved, skipped: [], archived: [] });
+  const drawerSays = async () => {
+    await click(host.querySelector('[aria-label="Your profile"]'));
+    return host.querySelector(".drawer-head p").textContent;
+  };
+  beforeEach(() => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    server.importAnswer = refuse;
+  });
+
+  it("the Account page says the profile is only in this browser, and warns that signing out deletes it", async () => {
+    await mount("/account");
+    const page = host.querySelector(".account-page");
+    expect(page.textContent).toContain("Your profile could not be added to your account, so it is only in this browser.");
+    expect(page.textContent).not.toContain("Your profile and saved jobs are kept in your account");
+    expect(page.textContent).not.toContain("Your profile and saved jobs stay in your account");
+    expect(page.querySelector(".acct-warn").textContent).toContain("Your profile is only in this browser, so signing out, here or on all devices, deletes it.");
+  });
+
+  it("the menu's Sign out opens the Account page and its warning instead of signing out at once", async () => {
+    await mount("/berlin");
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    expect(writes().filter(([, p]) => p.startsWith("/api/auth/"))).toEqual([]);
+    expect(window.location.pathname).toBe("/account");
+    expect(stored(PROFILE_KEY)).toEqual(PROFILE);
+    expect(host.querySelector(".acct-warn")).toBeTruthy();
+  });
+
+  it("once a corrected profile is taken, the drawer says it is in the account without a reload", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, skills: ["sql"] }));
+    await settle();
+    expect(writes().at(-1)[0]).toBe("PUT");
+    expect(writes().at(-1)[1]).toBe("/api/me/profile");
+    expect(await drawerSays()).toBe("Saved in this browser and in your account.");
+  });
+
+  it("on a later visit the drawer says this browser only while the account loads, and if loading fails", async () => {
+    localStorage.setItem(OWNER, "ada@example.com");  // refused at an earlier sign-in: owned, not marked
+    server.importAnswer = () => ({ __status: 503 });
+    await mount("/berlin");
+    expect(await drawerSays()).toBe("Saved in this browser.");
+  });
+
+  it("the Account page with an accepted profile still says it stays in the account", async () => {
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: "browser", job_ids: body.saved, skipped: [], archived: [] });
+    await mount("/account");
+    const page = host.querySelector(".account-page");
+    expect(page.textContent).toContain("Your profile and saved jobs stay in your account and leave this browser.");
+    expect(page.querySelector(".acct-warn")).toBeNull();
   });
 });
 
