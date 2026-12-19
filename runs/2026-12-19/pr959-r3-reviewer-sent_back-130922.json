@@ -1,0 +1,91 @@
+{
+  "base_commit": "9d94d16a4e4dcc6a6d966492603854c075d32b28",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 890,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:09:22Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/SKILL.md",
+    ".claude/skills/work-issue/live-step.md",
+    ".github/workflows/live-step-owed.yml",
+    "scripts/live_step_owed.py",
+    "tests/test_live_step_owed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a reviewed pull request for a ticket whose \"Done when\" asks for a dry run on the live database. The ticket gets `review-passed` and \"Merge reviewed\" merges it (`scripts/merge_reviewed.py:888`, `gh pr merge` with `GH_TOKEN: secrets.GITHUB_TOKEN`).",
+      "file": "scripts/merge_reviewed.py",
+      "line": 888,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `live-step-owed.yml` never starts. GitHub starts no new workflow run for an event caused by the workflow's own token, except `workflow_dispatch` and `repository_dispatch`. A merge with that token therefore sends no `pull_request_target: closed`. The merger's own code already says so for `push` (`merge_reviewed.py:907`: \"A merge made with the workflow's token does not fire `push`\"), which is why it starts CI on main by hand. Linear closes the ticket as it does today, and nothing reopens it. This is the exact problem the pull request says it fixes.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: every merge into main runs the check. The pull request's own first line promises \"On every merge into main\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Evidence from this repository: `bug-trace.yml` has the same trigger (`pull_request_target: closed`, merged into main) and has been on main since 18 Dec 06:50. In that time about 40 pull requests merged, #912 to #951, and `github-actions[bot]` merged every one except #911. The workflow's run history (`gh api repos/:owner/:repo/actions/workflows/bug-trace.yml/runs`) has 6 runs in total. The only run for a merged pull request in that window is #911, which Chandler merged by hand. The bot's merges started none.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: the trigger in `.github/workflows/live-step-owed.yml` (`on: pull_request_target: types: [closed]`), combined with how `scripts/merge_reviewed.py` merges.",
+      "file": ".github/workflows/live-step-owed.yml",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: after a successful merge, make `scripts/merge_reviewed.py` start the check itself, the same way it already starts `ci.yml` (`gh workflow run live-step-owed.yml --ref main ...`). Its `actions: write` permission already allows that. Give the dispatch inputs that carry the pull request's number, title and branch, not only `ticket`. Then the comment names the PR, and the skip rules for undo and bug-memory merges still apply. Keep the `pull_request_target` trigger for merges made by a person. Add a test in the merger's tests: after a merge, the faked `gh` calls must include the `live-step-owed.yml` dispatch with that PR's number. A test on `live_step_owed.py` alone cannot catch this.",
+      "file": "scripts/merge_reviewed.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr959-r3-reviewer-sent_back-130922",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 959,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
