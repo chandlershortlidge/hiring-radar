@@ -539,3 +539,35 @@ def test_the_real_start_call_sorts_its_failures():
     with pytest.raises(Exception) as refused:
         sentry_hook.post_fire(f"http://127.0.0.1:{port}/fire", "tok", "x", timeout=0.5)
     assert not sentry_hook.may_have_started(refused.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://127.0.0.1:44x/fire", "http://127.0.0.1:1/a b/fire"],
+    ids=["port-not-a-number", "space-in-path"],
+)
+def test_a_start_address_that_cannot_be_sent_is_a_refusal(two_processes, url):
+    """A typo in the start address fails before anything is sent: it is retried, and the
+    log names the real error instead of a slow service."""
+    with pytest.raises(Exception) as bad:
+        sentry_hook.post_fire(url, "tok", "x", timeout=2)
+    assert not sentry_hook.may_have_started(bad.value)
+    a, _, _, now, _ = two_processes
+    a.fire = lambda *_: sentry_hook.post_fire(url, "tok", "x", timeout=2)
+    a.add(sentry_hook.describe(issue_post()))
+    now[0] += 20
+    assert a.flush() is None
+    assert "start failed" in a.log[-1] and "InvalidURL" in a.log[-1]
+    assert [i["id"] for i in a.pending] == ["101"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        sentry_hook.http.client.BadStatusLine("garbled"),
+        sentry_hook.http.client.IncompleteRead(b"par"),
+        sentry_hook.http.client.LineTooLong("header line"),
+    ],
+)
+def test_a_garbled_reply_may_have_started(error):
+    assert sentry_hook.may_have_started(error)

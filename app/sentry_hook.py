@@ -135,17 +135,31 @@ def may_have_started(error: BaseException) -> bool:
     """True when a failed start may still have started the run (HIR-1192), so its issues
     must not be started again.
 
-    urllib wraps every failure up to and including sending the request in a URLError: the
-    request never reached the service, so the run did not start. A failure while waiting
-    for the reply is raised as it is: a timeout, a dropped connection or a garbled reply
-    all come after the service had the request and may have accepted it. So does a 504,
-    a gateway saying the service did not answer it in time. Any other HTTP answer is the
-    service refusing."""
+    urllib wraps a network failure while connecting or sending in a URLError: the request
+    never reached the service, so the run did not start. A failure while waiting for the
+    reply is raised as it is: a timeout, a dropped connection or a garbled reply all come
+    after the service had the request and may have accepted it. So does a 504, a gateway
+    saying the service did not answer it in time. Any other HTTP answer is the service
+    refusing, and any other error is a refusal too: a start address urllib cannot even
+    send to (a port that is not a number, a space in the path) raises InvalidURL, which
+    urllib does not wrap, before anything leaves the process."""
     if isinstance(error, urllib.error.HTTPError):
         return error.code == 504
     if isinstance(error, urllib.error.URLError):
         return False
-    return isinstance(error, (TimeoutError, ConnectionError, http.client.HTTPException))
+    return isinstance(error, _AFTER_SENDING)
+
+
+# The only errors that can follow a sent request (HIR-1192): the reply did not come in
+# time, the connection dropped, or the reply was garbled. RemoteDisconnected is a
+# ConnectionError already.
+_AFTER_SENDING = (
+    TimeoutError,
+    ConnectionError,
+    http.client.BadStatusLine,
+    http.client.IncompleteRead,
+    http.client.LineTooLong,
+)
 
 
 @dataclass
