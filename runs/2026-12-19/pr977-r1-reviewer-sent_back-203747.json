@@ -1,0 +1,128 @@
+{
+  "base_commit": "f9bbc166997dde8218894e05e90e11e2bad22984",
+  "bug_memory": {
+    "loaded": [
+      "HIR-485",
+      "HIR-484"
+    ],
+    "used": []
+  },
+  "diff_loc": 175,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T20:37:47Z",
+  "files": [
+    "app/accounts.py",
+    "app/mcp_server.py",
+    "tests/test_accounts.py",
+    "tests/test_mcp_server.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** Shared SQLite rate-limit file already created in WAL mode, then either held under a write lock (`BEGIN IMMEDIATE`) or made read-only (`chmod 0444`) across more than `_SHARED_RETRY_S` (10 s). A client opens one session `s1` during fallback, then sends two more requests with that same `Mcp-Session-Id` (`s1`) 10 s apart (`new_burst=2, new_rate=0.001`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "On every retry after `_SHARED_RETRY_S`, `RateLimit.allow` runs `if session in self.sessions:` (`app/mcp_server.py:1418`), which calls `Buckets.__contains__` \u2192 `self.shared.has(...)` (`app/mcp_server.py:1304-1314`). In WAL mode (and on a read-only file), `SELECT` succeeds even while writes fail. `__contains__` then calls `self.shared.note_success()`, which clears `_logged_fallback = False` and `_failed_at = None`. The immediately following `take()` fails on `BEGIN IMMEDIATE` / `INSERT` with `OperationalError` and calls `note_failure()`, printing `[mcp limit] shared counts unusable...` to stderr again on every 10 s cycle (3 lines in 3 requests) instead of logging once.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Because `s1` was created during fallback, it exists only in `self.sessions.buckets`, not in the locked/read-only SQLite file. `self.shared.has(\"connection\", s1)` succeeds and returns `False`, and `Buckets.__contains__` returns `False` immediately without checking `self.buckets`. `RateLimit.allow` treats `s1` as a new connection, charges `self.new_sessions` again, and refuses request 3 on the same session with `429` (`new_connections`, `wait=980.0`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** While the shared file remains unwritable, the fallback message is logged once on stderr (not repeated every 10 s), and requests carrying a session created during fallback are recognized as existing connections rather than charged against `new_connections`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/mcp_server.py` (`Buckets.__contains__`, lines 1304\u20131315).",
+      "file": "app/mcp_server.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction run:** With `SharedCounts(path, timeout=0.05)` and `RateLimit(..., new_burst=2, new_rate=0.001)` under both a held `BEGIN IMMEDIATE` lock and `chmod 0444` files:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Req 1 (`session=\"\"`): `(0.0, s1, None)`, stderr lines = 1",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Req 2 (`t += 10`, `session=s1`): `(0.0, None, None)`, stderr lines = 2",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Req 3 (`t += 10`, `session=s1`): `(980.0, None, \"new_connections\")`, stderr lines = 3",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix & test:** Do not call `self.shared.note_success()` from `Buckets.__contains__` \u2014 only a successful write in `Buckets.take` proves the shared file is writable and should clear `_failed_at` and `_logged_fallback`. While `self.shared` is in fallback (before a write succeeds), have `Buckets.__contains__` check `self.buckets` (instead of probing `shared.has` and returning `False` for fallback sessions) so `take()` is the probe that recovers the shared file. Add a regression test in `tests/test_mcp_server.py` holding a write lock (or using a read-only DB) across multiple `_SHARED_RETRY_S` intervals with an existing fallback session, asserting stderr logs only once and the session is not refused as `new_connections`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr977-r1-reviewer-sent_back-203747",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 977,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
