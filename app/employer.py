@@ -75,6 +75,9 @@ Does: `employer_of(company, text, url)` gives the name to store.
   working with a modern tech stack and are looking for", "… to join us"); and the Employment
   Agency sentence counts only when it is said by a name that starts like the poster's,
   never by "any agency that" or "no third party" (_SAYS_IT_IS_THE_AGENCY).
+  HIR-1224 added "Client: To Be Discussed Later", "Engineer sought by a … company", an opening
+  "Top-Tier … Firm … is seeking", and "Für unseren Kunden suchen wir" beside "Übernahmechancen
+  bei unserem Kunden".
 
 Does NOT: call a model, fetch anything, or touch the database. Nor does it decide whether a
 posting is stored: the agency screen in app/ingest.py does that, on the name as the
@@ -243,6 +246,16 @@ REPOSTERS = frozenset(
         # A London law firm").
         "Raag Solutions",
         "Picture More",
+        # The data-quality audit of 2026-12-19 (HIR-1224), each checked against its stored job:
+        # a job board on "Aristocrat is seeking" (4576), and recruiters on postings for a client
+        # they do not name (4557 "A leading global investment firm is seeking", which a board's
+        # summary of a direct employer's job says too; 4579; 4582 "Comments for Suppliers"; 4591
+        # "to join our client's technology engineering team").
+        "GamblingCareers.com",
+        "Selby Jennings",
+        "E-Solutions, Inc.",
+        "Business Needs Inc",
+        "Tech Junction Ltd",
     )
 )
 
@@ -558,6 +571,20 @@ _CLIENT_CUES = tuple(
         r"(?i:\bsuchen\s+(?:wir\s+)?für\s+ein\s+(?:[\w-]+\s+){0,3}?[\w-]*(?:start-?up|unternehmen)"
         rf"\s+eine[nr]?\s+{_THE_JOB})",
         r"(?i:\bals\s+Personalvermittlung\s+auf\s+der\s+Suche\b)",
+        # The data-quality audit of 2026-12-19 (HIR-1224), each from a stored job.
+        # "Client: To Be Discussed Later" (4594, 1572, 2898), also with a line break after the
+        # label.
+        r"(?i:\bclient:\s*to\s+be\s+discussed\s+later\b)",
+        # "Senior Machine Learning Engineer sought by a climate tech company" (4644).
+        rf"(?i:\b{_A_JOB}\s+sought\s+by\s+an?\s+(?:[\w-]+\s+){{0,5}}?{_A_COMPANY}\b)",
+        # "Top-Tier Investment Management Firm in Midtown, Manhattan is seeking an Associate, AI
+        # Engineer" (4556): only as the posting's first words, and with no name after "Firm".
+        rf"\A\s*(?i:top-tier\s+(?:[\w&-]+\s+){{0,5}}?{_A_COMPANY}(?:\s+in\s+[^.\n]{{1,50}}?)?"
+        rf"\s+is\s+seeking\s+{_THE_JOB})",
+        # German: "Für unseren Kunden suchen wir", and the hire may move to that customer, "Sehr
+        # gute Übernahmechancen bei unserem Kunden" (4618). The first alone is also a
+        # consultancy's wording.
+        r"(?is:\bfür\s+unseren\s+Kunden\s+suchen\s+wir\b.*\bÜbernahme\w*\s+bei\s+unserem\s+Kunden\b)",
     )
 )
 # The sentence UK law has a recruiter write (HIR-936): "Oscar Associates (UK) Limited is acting
@@ -644,6 +671,29 @@ DISPLAY_ALIASES = {
     "tiktok": "TikTok",
     "internationalbusinessmachines": "IBM",
     "thealleninstitute": "Allen Institute for AI",
+    # The data-quality audit of 2026-12-19 (HIR-1224): one employer under two names, each the
+    # whole second name as stored. Not "PwC Fintech Engineering" (2109), a company of its own.
+    "visatechnologyandoperations": "Visa",  # 2573, 1777
+    "visau": "Visa",  # 1937, "Visa U.S.A. Inc."
+    "pricewaterhousecooperswpg": "PwC",  # 2230
+    "akamaitechnologies": "Akamai",  # 3148
+    "chimefinancial": "Chime",  # 2759
+    "crowellp": "Crowe",  # 4219
+    "generalmotorsgm": "General Motors",  # 4383, 4129
+    "generalmotorscompany": "General Motors",  # 2891
+    "hyatthotels": "Hyatt",  # 1667
+    "imctrading": "IMC",  # 3545, 3119, 2994
+    dedup.company_key("KPMG AG Wirtschaftsprüfungsgesellschaft"): "KPMG",  # 3701
+    "lululemonathletica": "Lululemon",  # 1867, 1530
+    "pinterestengineering": "Pinterest",  # 1953
+    "signalidunagruppe": "SIGNAL IDUNA",  # 4104
+    "signalidunakrankenversicherungag": "SIGNAL IDUNA",  # 1114, 830
+    "smartlyiosolutions": "Smartly.io",  # 110
+    "tsmctaiwansemiconductormanufacturingcompany": "TSMC",  # 3020
+    "amazonwebservicesaws": "Amazon Web Services",  # 3827, 2805
+    "slalomconsulting": "Slalom",  # 2703
+    "andurilindustries": "Anduril",  # 1853
+    "wovenbytoyota": "Woven by Toyota",  # 3197, 3198
 }
 
 # A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
@@ -676,6 +726,10 @@ PRODUCT_OF = {
     "looslitechsolutions": "SERGENTA AI",
     "tenex": "TENEX.AI",
     "alleninstitute": "Allen Institute for AI",
+    # The data-quality audit of 2026-12-19 (HIR-1224): a club's name a board put on a Vinted job
+    # ("op Vinted Marketplace", 1206), and a short name ("United Airlines is seeking", 1737).
+    "ecommerceaiclub": "Vinted",
+    "united": "United Airlines",
 }
 
 # Names a job board put on another employer's posting (HIR-1128), as dedup.company_key gives
@@ -697,6 +751,7 @@ BORROWED_NAMES = frozenset(
         "Software",  # 2118, BetterHelp
         "EducationPals",  # 2100, DexCare
         "Latitude",  # 1922, Fairphone
+        "CDFAM - Computational Design Symposium",  # 4592, Divergent (HIR-1224)
     )
 )
 
@@ -882,6 +937,10 @@ _NOT_NAMES = frozenset(
         "work",
         # The field, not a company: "a company where physics AI is the product" (4377, HIR-997).
         "ai",
+        # "Client: TBD", and "Client: To be discussed" cut at its first capital (HIR-1224).
+        "to",
+        "tbd",
+        "tba",
     )
 )
 # AI products that "power" things in postings but never hire (HIR-1172): "Claude powers the
@@ -1142,6 +1201,21 @@ def posts_for_many(name: str | None) -> bool:
     )
 
 
+@lru_cache(maxsize=65536)
+def is_other_spelling(name: str, stored: str) -> bool:
+    """Whether `name` is another name of the employer stored as `stored`: one the rules above
+    turn into it ("Slalom Consulting" for "Slalom", "United" for "United Airlines"), or the
+    recruiter behind a "via" mark ("E-Solutions" for "via E-Solutions"). app/titles.py asks
+    it, as a title can end in the name the feed gave (HIR-1224). Not "Applied" for Applied
+    Intuition: in a title that is a word of the job ("Research Scientist - Applied"). Pure."""
+    key = dedup.company_key(name)
+    if is_via(stored):
+        stored = stored[len(VIA) :]
+        if key and key == dedup.company_key(stored):
+            return True
+    return stored in (DISPLAY_ALIASES.get(key), PRODUCT_OF.get(key)) and key != "applied"
+
+
 def _looks_like_slug(name: str) -> bool:
     return (
         bool(name) and " " not in name and name.isalnum() and (name.islower() or name[1:].islower())
@@ -1320,6 +1394,8 @@ def employer_in_text(
             key = dedup.company_key(name)
             if name.lower() in _NOT_NAMES or key in skip | {""} or key in _not_employers():
                 continue
+            if name.lower().startswith("to be "):
+                continue  # "Client: To Be Discussed Later" names nobody (HIR-1224)
             if _names_job_site(name):
                 continue  # "one of Built In Boston's Best Places to Work" (HIR-845)
             if _names_reposter(name, skip) or is_confidential(name):
