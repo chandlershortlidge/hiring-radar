@@ -1,0 +1,19 @@
+About Riverbend Robotics
+Riverbend Robotics builds picking arms for fruit packing houses. Our arms pack forty tonnes of apples a day without bruising one.
+
+The role
+You will work on the grasp-planning models and on the tooling that lets a packing-house technician retrain them for a new fruit in an afternoon.
+
+What you'll do
+- Train grasp-planning models from camera data
+- Build the retraining tool technicians use on site
+- Visit packing houses to see failures first hand
+
+What we're looking for
+- PyTorch
+- Python
+
+Nice to have
+- Docker
+
+We read every application ourselves and answer within ten days.

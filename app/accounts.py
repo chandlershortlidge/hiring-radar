@@ -709,11 +709,21 @@ def add_routes(
     @r.post("/api/auth/logout-everywhere", dependencies=[Depends(same_site)])
     def logout_everywhere(request: Request, conn=Depends(conn_dep)):
         """Sign out on all devices (HIR-1031): every session of the signed-in account ends,
-        this one included, so a lost phone or a shared computer is signed out too."""
+        this one included, so a lost phone or a shared computer is signed out too.
+        With no live session here (signed out in another tab, expired) it cannot know whose
+        devices to end, so it ends none and answers 401, never a 200 that reads as done
+        (HIR-1168): someone signing out a lost phone must not believe it worked."""
         user = session_user(conn, request.cookies.get(SESSION_COOKIE), now())
-        if user is not None:
-            end_all_sessions(conn, user["id"])
-            conn.commit()
+        if user is None:
+            resp = JSONResponse(
+                {"detail": "not signed in"}, status_code=401, headers={"Cache-Control": "no-store"}
+            )
+            resp.delete_cookie(
+                SESSION_COOKIE, path="/", secure=secure, httponly=True, samesite="lax"
+            )
+            return resp
+        end_all_sessions(conn, user["id"])
+        conn.commit()
         return signed_out()
 
     @r.get("/api/auth/state")
