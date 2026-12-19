@@ -1,0 +1,44 @@
+{
+  "base_commit": "94a8a82675f330b4f018ede907816dda385658cb",
+  "bug_memory": {
+    "loaded": [
+      "HIR-238",
+      "HIR-236",
+      "HIR-233"
+    ],
+    "used": [
+      "HIR-233",
+      "HIR-238"
+    ]
+  },
+  "diff_loc": 132,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:28:31Z",
+  "files": [
+    "app/langsmith_live.py",
+    "app/redteam.py",
+    "deploy/README.md",
+    "scripts/run_redteam.py",
+    "tests/test_mcp_usage.py",
+    "tests/test_redteam.py"
+  ],
+  "findings": [],
+  "id": "pr933-r1-reviewer-pass-082831",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 933,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
