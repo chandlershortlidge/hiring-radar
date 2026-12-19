@@ -243,7 +243,8 @@ def report_lines(r: Report) -> list[str]:
 # the HIR-132 ticket; none of it is this module's judgment to re-tune.
 
 MIN_ROLES_TO_ADD = 5  # "add every board with 5 or more roles that pass the filters"
-MAX_LAUNCH_COST_EUR = 10.0  # stop and report rather than add, above this
+from app.constants import MAX_LAUNCH_COST_EUR  # noqa: E402,F401
+
 MAX_DAILY_POSTINGS = 5000  # ...or above this many postings added to the daily download
 
 # What one reading costs. Since HIR-225 the launch prices a reading from what readings have

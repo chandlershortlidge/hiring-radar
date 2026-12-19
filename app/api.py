@@ -40,7 +40,6 @@ from pydantic import BaseModel
 from app import (
     account_data,
     accounts,
-    admin,
     body_limit,
     busy,
     db,
@@ -51,12 +50,10 @@ from app import (
     robot_sign_in,
 )
 from app import sentry_hook
+from app.constants import ADMIN_MCP_PAGE, now_iso
 from app.response_cache import ResponseCache, data_version
-from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
-from app.ingest import now_iso
 from app.skill_tree import skill_tree
 from app.taxonomy import Taxonomy, load_added
-from app.targeted_reread import record_snapshot
 
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get("HIRING_RADAR_DB", ROOT / "data" / "hiring-radar.db"))
@@ -142,6 +139,9 @@ def _record_snapshot(db_path: Path, tax: Taxonomy) -> None:
     the next poll can re-read only the postings the added skills could change. Never stops
     the dashboard from starting: without a record the next change simply re-reads in full."""
     try:
+        from app.extract import DEFAULT_MODEL as EXTRACT_MODEL
+        from app.targeted_reread import record_snapshot
+
         c = db.connect(db_path)
         try:
             record_snapshot(c, tax, EXTRACT_MODEL)
@@ -559,6 +559,9 @@ def create_app(
 
     @app.get("/admin", include_in_schema=False, response_class=HTMLResponse)
     def get_admin(conn=Depends(conn_dep)):
+        from app import admin
+        from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
+
         now = now_iso()
         rows = admin.overview(conn, now, extractor_version(tax, EXTRACT_MODEL))
         return HTMLResponse(
@@ -574,8 +577,10 @@ def create_app(
 
     # The MCP calls section on its own page (HIR-762), behind the same password: the web
     # server asks for it on /admin and everything under it (deploy/Caddyfile).
-    @app.get(admin.MCP_PAGE, include_in_schema=False, response_class=HTMLResponse)
+    @app.get(ADMIN_MCP_PAGE, include_in_schema=False, response_class=HTMLResponse)
     def get_admin_mcp(conn=Depends(conn_dep), days: int = 7):
+        from app import admin
+
         now = now_iso()
         log = mcp.usage_log
         return HTMLResponse(

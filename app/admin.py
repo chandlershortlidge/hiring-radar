@@ -34,13 +34,16 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
-from app import caretaker, mcp_telemetry as tel, mcp_usage, poll, run_cost, scope
-from app.ingest import family_of
-from app.launch_read import MAX_LAUNCH_COST_EUR
-from app.pipeline import pending_count
+from app import mcp_telemetry as tel, mcp_usage, run_cost, scope
+from app.constants import (
+    ADMIN_MCP_PAGE,
+    DAILY_CAP_EUR,
+    JSEARCH_MONTHLY_CAP,
+    MAX_LAUNCH_COST_EUR,
+    SEARCH_EUR,
+)
 from app.queries import open_clause
 from app.reread_cost import USAGE_KEYS, Tokens, price_eur
-from app.sources import jsearch
 
 ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "evals"
@@ -105,6 +108,8 @@ def _belongs(kind: str, name: str, pick: dict) -> bool:
     rule that sorted the job when it was stored."""
     if kind == PLACE:
         return pick.get("place") == name
+    from app.ingest import family_of
+
     return family_of(pick.get("title") or "") == name
 
 
@@ -165,6 +170,8 @@ def _row(
     open_now = conn.execute(
         f"SELECT count(*) FROM job j WHERE {member} AND {open_sql}", [name, *open_params]
     ).fetchone()[0]
+    from app.pipeline import pending_count
+
     where = {"place": name} if kind == PLACE else {"family": name}
     waiting = pending_count(conn, version, include_held=True, now=now, **where)
     sources = conn.execute(
@@ -389,6 +396,8 @@ def spend(conn: sqlite3.Connection, month: str) -> list[Spend]:
                 " and could not be priced."
             )
     note += " Eval runs are not included."
+    from app import poll
+
     searches = search_spend(conn, month)
     return [
         Spend(
@@ -400,13 +409,13 @@ def spend(conn: sqlite3.Connection, month: str) -> list[Spend]:
         Spend(
             "Google for Jobs searches (JSearch)",
             f"{_n(poll.jsearch_requests(conn, month), 'request')}",
-            f"{jsearch.MONTHLY_CAP:,} requests a month",
+            f"{JSEARCH_MONTHLY_CAP:,} requests a month",
             "At the limit those searches stop until the month turns.",
         ),
         Spend(
             "Board searches (Brave)",
-            f"€{searches:.2f} (about {_n(round(searches / caretaker.SEARCH_EUR), 'search', 'searches')})",
-            f"€{caretaker.DAILY_CAP_EUR:.2f} a day",
+            f"€{searches:.2f} (about {_n(round(searches / SEARCH_EUR), 'search', 'searches')})",
+            f"€{DAILY_CAP_EUR:.2f} a day",
             "The morning caretaker's searches for boards that moved. The searches a city launch runs are not counted anywhere.",
         ),
     ]
@@ -1144,7 +1153,7 @@ _FLAGGER_SCRIPT = (
 )
 
 
-MCP_PAGE = "/admin/mcp"  # the MCP calls section's own page (HIR-762)
+MCP_PAGE = ADMIN_MCP_PAGE  # the MCP calls section's own page (HIR-762)
 
 
 def mcp_page(t: McpTelemetry | None, now: str) -> str:

@@ -40,12 +40,21 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
 from app import scope
+from app.constants import (
+    BLOCKED_EMPLOYERS,
+    BLOCKED_SITES,
+    CITIES,
+    COLLECTING_SINCE,
+    COMPLETE_SOURCES as FEED_SOURCES,
+    MANUAL_SOURCES as MANUAL_SOURCES,
+    REMOTE_EU,
+    SALES_TEXT_PHRASES,
+    SALES_TITLE_PHRASES,
+    SEARCH_SOURCES as SEARCH_SOURCES,
+)
 from app.extract import SENIORITY_LEVELS
-from app.geo import CITIES, COLLECTING_SINCE, REMOTE_EU
 from app.html_text import clean_posting_text
-from app.ingest import BLOCKED_EMPLOYERS, BLOCKED_SITES, SALES_TEXT_PHRASES, SALES_TITLE_PHRASES
 from app.rising import skill_change_calculation
-from app.sources import registry
 
 # Complete feeds list every live posting on every poll, so not seeing a job for
 # FEED_OPEN_DAYS means it closed. Search sources are queried with a published-since limit
@@ -60,10 +69,7 @@ from app.sources import registry
 # daily, so one missed poll does not close a live job, and a taken-down posting leaves the
 # list a day sooner. Either way a job whose posting link the daily check found dead is
 # closed until a source lists it again (`posting_check`, app/posting_check.py).
-# Which source is which kind is declared once, in the source registry (HIR-202).
-FEED_SOURCES = registry.COMPLETE_SOURCES
-SEARCH_SOURCES = registry.SEARCH_SOURCES
-MANUAL_SOURCES = registry.MANUAL_SOURCES
+# Which source is which kind is declared once, in the source registry (HIR-202, app/constants.py).
 FEED_OPEN_DAYS = 2
 MANUAL_OPEN_DAYS = 30
 WINDOWS = ("open", "30d", "90d", "all")

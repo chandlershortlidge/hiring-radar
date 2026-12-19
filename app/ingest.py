@@ -63,7 +63,7 @@ import sqlite3
 import urllib.parse
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime
 
 from app import dedup, employer, scope, titles
 from app.geo import active_place, place_of, places_of
@@ -87,15 +87,19 @@ DOMAIN_PATTERN = re.compile(
 ROLE_PATTERN = re.compile(r"\b(engineer\w*|developer|scientist|researcher|architect|mlops)\b", re.I)
 
 
+from app.constants import (
+    BLOCKED_EMPLOYERS,
+    BLOCKED_SITES,
+    SALES_TEXT_PHRASES,
+    SALES_TITLE_PHRASES,
+    now_iso,
+)
+
 # Board feeds return a company's whole board on every fetch, so an id missing from the
 # fetch was taken down. Everything else returns a sample (search sources, capped or
 # windowed aggregators) or isn't a feed (manual adds), so absence there proves nothing
 # and never makes a repost. DECISIONS 2026-10-19 "Reposts".
 REPOST_SOURCES = registry.BOARD_SOURCES
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 # Every timestamp this project stores has exactly this shape: UTC, to the second, ending in
@@ -138,8 +142,7 @@ def check_timestamp(when: str) -> str:
 # the charts, and SQLite has LIKE but no regex: one list, two readers. `sales` counts only
 # directly before a role word, so "ML Engineer, Sales Forecasting" (builds for a sales
 # team) stays in; `presales` in any spelling counts anywhere. ASCII only, and no `%`, `_`
-# or quote characters: they go into LIKE patterns verbatim.
-SALES_TITLE_PHRASES = ("presales", "pre-sales", "pre sales", "sales engineer", "sales architect")
+# or quote characters: they go into LIKE patterns verbatim. (Defined in app/constants.py.)
 
 
 def sales_title(title: str | None) -> bool:
@@ -154,8 +157,7 @@ def sales_title(title: str | None) -> bool:
 # silently drops a real engineering job, so pay boilerplate ("OTE", "commission"), "sales
 # cycle", "pre-sales" and a bare "quota" are left out. Same rules as SALES_TITLE_PHRASES:
 # plain lowercase substrings, read here and by app/queries.py's SQL, ASCII only, no `%`,
-# `_` or quote characters.
-SALES_TEXT_PHRASES = ("quota-carrying", "quota carrying", "carry a quota", "carry a revenue quota")
+# `_` or quote characters. (Defined in app/constants.py.)
 
 
 def sales_text(text: str | None) -> bool:
@@ -258,8 +260,7 @@ def agency_name_word(*parts: str | None) -> str | None:
 # Plain lowercase names, matched as substrings, so a subdomain or a path makes no
 # difference; app/queries.py hides already-stored jobs by this same tuple, on their link.
 # Add a name only from a posting actually seen, never from a guess at a whole class of
-# sites: a false positive silently drops a real employer.
-BLOCKED_SITES = ("kerjainti.web.id", "infolokerupdate.web.id")
+# sites: a false positive silently drops a real employer. (Defined in app/constants.py.)
 
 
 def blocked_site(url: str | None, text: str | None = None) -> str | None:
@@ -276,8 +277,7 @@ def blocked_site(url: str | None, text: str | None = None) -> str | None:
 # actually seen, never a guess at a class ("interview coaching" is a real job).
 # BLOCKED_EMPLOYERS is matched on the whole name squashed to letters and digits
 # (squashed_name), so spacing and case make no difference; app/queries.py hides
-# already-stored jobs by it.
-BLOCKED_EMPLOYERS = ("skillstandin",)
+# already-stored jobs by it. (Defined in app/constants.py.)
 STAND_IN_WORDING = re.compile(
     r"skill\s*stand[\s-]*in\b"
     r"|represent(?:s|ing)? a candidate in (?:a|an|the|their) [\w\s-]{0,30}?interview",

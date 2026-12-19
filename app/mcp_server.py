@@ -58,7 +58,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from app import db, fit, langsmith_live, mcp_output, mcp_usage, queries as q, scope
-from app.geo import CITIES, REMOTE_EU
+from app.constants import CITIES, REMOTE_EU
 from app.response_cache import ResponseCache, data_version
 from app.taxonomy import Taxonomy, load_added
 

@@ -55,7 +55,7 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from app.invariants import LOGIN_LINK_MINUTES, SESSION_DAYS
+from app.constants import LOGIN_LINK_MINUTES, SESSION_DAYS
 
 SESSION_COOKIE = "hr_session"
 OAUTH_COOKIE = "hr_google"  # the Google sign-in in progress: state, PKCE verifier, next page

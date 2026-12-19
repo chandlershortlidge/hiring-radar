@@ -46,8 +46,7 @@ LIVE_DIR = Path("/var/lib/hiring-radar")
 EXAMPLES = 5
 
 # Account limits (HIR-559): a session lasts 30 days, an emailed sign-in link 15 minutes.
-SESSION_DAYS = 30
-LOGIN_LINK_MINUTES = 15
+from app.constants import LOGIN_LINK_MINUTES, SESSION_DAYS  # noqa: E402,F401
 
 # Guard groups (HIR-495 step 3): how each rule should be kept from now on.
 CONSTRAINT = "database constraint"

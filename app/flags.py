@@ -31,9 +31,8 @@ import re
 import sqlite3
 from dataclasses import dataclass
 
-from app import geo, queries
-from app.ingest import DOMAIN_PATTERN, agency_name_word, family_of, in_scope_title
-from app.sources import registry
+from app import queries
+from app.constants import MANUAL_SOURCES
 
 NOTE_MAX = 200  # "an optional one-line note"
 VIEW_MAX_BYTES = 20_000  # a dashboard state is a few hundred bytes; this only stops junk
@@ -252,6 +251,8 @@ def _fam(key: str | None) -> str:
 
 
 def _check_families(value, job, text, filters) -> Check:
+    from app.ingest import DOMAIN_PATTERN, family_of
+
     stored, title = job.get("family"), job.get("title") or ""
     view, kept = " or ".join(_fam(f) for f in value), f"job family: {_fam(stored)}"
     if stored not in value:
@@ -302,6 +303,8 @@ def _check_seniorities(value, job, text, filters) -> Check:
 
 
 def _check_cities(value, job, text, filters) -> Check:
+    from app import geo
+
     places = job.get("places") or ([job["city"]] if job.get("city") else [])
     raw = job.get("location_raw")
     view, kept = " or ".join(value), f"city: {', '.join(places) or 'none'}"
@@ -451,8 +454,10 @@ def diagnose(view: dict, job: dict, text: str | None) -> list[Check]:
                 found = check(value, job, text, filters)
                 checks += found if isinstance(found, list) else [found]
 
+    from app.ingest import agency_name_word, in_scope_title
+
     title, company = job.get("title") or "", job.get("company") or ""
-    by_hand = any(s.get("source") in registry.MANUAL_SOURCES for s in job.get("sources") or [])
+    by_hand = any(s.get("source") in MANUAL_SOURCES for s in job.get("sources") or [])
     if not by_hand and not in_scope_title(title):
         checks.append(
             Check(

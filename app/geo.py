@@ -105,86 +105,19 @@ import re
 import urllib.parse
 
 from app import scope
-
-# "new york" already covers "New York City" and "New York, NY" (whole-word match inside a
-# longer string), so only the spellings it does not cover are listed. Bare "ny" is
-# deliberately absent: it would tag the whole state, so "Rochester, NY" would read as NYC.
-CITIES: dict[str, tuple[str, ...]] = {
-    "Berlin": ("berlin",),
-    "San Francisco": ("san francisco", "sf bay area", "bay area", "south san francisco"),
-    "New York": ("new york", "nyc", "manhattan", "brooklyn"),
-    "Hamburg": ("hamburg",),
-    "Frankfurt": ("frankfurt",),
-    "Munich": ("munich", "münchen", "muenchen"),
-    "Austin": ("austin",),
-    "Boston": ("boston", "cambridge, ma", "cambridge, massachusetts"),
-    "London": ("london",),
-    "Amsterdam": ("amsterdam",),
-    # HIR-302. Bellevue and Redmond only with their state: both names exist elsewhere in
-    # the US. Never a bare "LA": "LA" alone is also Louisiana's code and a word in Spanish
-    # and French. San Jose holds the South Bay towns; "Bay Area" alone stays San Francisco.
-    "Seattle": (
-        "seattle",
-        "bellevue, wa",
-        "bellevue, washington",
-        "redmond, wa",
-        "redmond, washington",
-    ),
-    "Los Angeles": ("los angeles", "la, ca", "santa monica"),
-    "Chicago": ("chicago",),
-    "San Jose": ("san jose", "santa clara", "sunnyvale", "mountain view", "palo alto", "cupertino"),
-}
-
-REMOTE_EU = "Remote (EU)"
+from app.constants import (
+    CITIES,
+    COLLECTING_SINCE as COLLECTING_SINCE,
+    EUROPE,
+    REGION_OF,
+    REGIONS as REGIONS,
+    REMOTE_EU,
+    US,
+)
 
 # Every collected place, live or incubating (HIR-395). The list and each place's state are
 # app/scope.py's; a city is switched on, in either state, there.
 ACTIVE_CITIES: tuple[str, ...] = scope.places()
-
-# The day each active place started being collected (HIR-232). A place's first weeks hold
-# every posting that was already open on that day, all "first seen" at once, so nothing
-# that compares two periods may use a period that starts before this date. A newly launched
-# city gets its launch day here; tests/test_geo.py fails while an active place has none.
-COLLECTING_SINCE: dict[str, str] = {
-    "Berlin": "2026-10-18",  # the first live polls
-    REMOTE_EU: "2026-10-26",  # DECISIONS 2026-10-26
-    "San Francisco": "2026-11-03",  # HIR-12
-    "New York": "2026-11-03",  # HIR-132
-    "Hamburg": "2026-11-08",  # HIR-165
-    "Frankfurt": "2026-11-08",
-    "Munich": "2026-11-08",
-    "Austin": "2026-11-19",  # HIR-252
-    "Boston": "2026-11-19",
-    "London": "2026-11-19",
-    "Amsterdam": "2026-11-19",
-    "Seattle": "2026-11-19",  # HIR-302
-    "Los Angeles": "2026-11-19",
-    "Chicago": "2026-11-19",
-    "San Jose": "2026-11-19",
-}
-
-# The region whose daily collection covers each active place (HIR-369): Europe's runs at
-# 07:00 Berlin, the US's at 07:00 New York. A newly launched city gets its region here;
-# tests/test_geo.py fails while an active place has none.
-EUROPE, US = "europe", "us"
-REGIONS: tuple[str, ...] = (EUROPE, US)
-REGION_OF: dict[str, str] = {
-    "Berlin": EUROPE,
-    REMOTE_EU: EUROPE,
-    "Hamburg": EUROPE,
-    "Frankfurt": EUROPE,
-    "Munich": EUROPE,
-    "London": EUROPE,
-    "Amsterdam": EUROPE,
-    "San Francisco": US,
-    "New York": US,
-    "Austin": US,
-    "Boston": US,
-    "Seattle": US,
-    "Los Angeles": US,
-    "Chicago": US,
-    "San Jose": US,
-}
 
 
 def region_places(region: str) -> list[str]:

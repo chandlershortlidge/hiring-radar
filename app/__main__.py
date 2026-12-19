@@ -74,6 +74,7 @@ import os
 import sys
 import urllib.parse
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -82,25 +83,83 @@ from app.env import load_env, main_checkout_env  # noqa: E402,F401  (main_checko
 # Earlier wins: the real environment, then this checkout's .env, then the main checkout's.
 load_env(ROOT)
 
-from app import add, db, geo, langsmith_live, run_cost, send_checks  # noqa: E402
-from app.check import (
-    assumed_city,
-    check_url,
-    checked_coverage,
-    job_coverage,
-    log_check,  # noqa: E402
-    reach_breakdown,
-)
-from app.extract import make_client  # noqa: E402
-from app.ingest import Screenshot, job_id_for_screenshot, now_iso  # noqa: E402
-from app.labels import import_answers  # noqa: E402
-from app.pipeline import extract_pending, held_line, unlogged_extractions  # noqa: E402
-from app.poll import FEEDS_PATH, load_feeds, poll_feeds, region_line, select_feeds, select_region  # noqa: E402
-from app.sources import Posting  # noqa: E402
-from app.taxonomy import Taxonomy  # noqa: E402
-from app.transcribe import DEFAULT_MODEL as VISION_MODEL, transcribe  # noqa: E402
+from app import db, scope  # noqa: E402
+from app.constants import REGION_OF, REGIONS, now_iso  # noqa: E402
 
+if TYPE_CHECKING:
+    from app import add, geo, langsmith_live, run_cost, send_checks
+    from app.check import (
+        assumed_city,
+        check_url,
+        checked_coverage,
+        job_coverage,
+        log_check,
+        reach_breakdown,
+    )
+    from app.extract import make_client
+    from app.ingest import Screenshot, job_id_for_screenshot
+    from app.labels import import_answers
+    from app.pipeline import extract_pending, held_line, unlogged_extractions
+    from app.poll import load_feeds, poll_feeds, region_line, select_feeds, select_region
+    from app.sources import Posting
+    from app.taxonomy import Taxonomy
+    from app.transcribe import DEFAULT_MODEL as VISION_MODEL, transcribe
+
+FEEDS_PATH = ROOT / "config" / "feeds.json"
 DB_PATH = Path(os.environ.get("HIRING_RADAR_DB", ROOT / "data" / "hiring-radar.db"))
+
+# Heavy CLI subcommand modules are loaded lazily so `python -m app serve` (the idle uvicorn
+# parent arbiter) and short commands do not load all 40+ offline modules at startup.
+_LAZY: dict[str, tuple[str, str | None]] = {
+    "add": ("app.add", None),
+    "geo": ("app.geo", None),
+    "langsmith_live": ("app.langsmith_live", None),
+    "run_cost": ("app.run_cost", None),
+    "send_checks": ("app.send_checks", None),
+    "assumed_city": ("app.check", "assumed_city"),
+    "check_url": ("app.check", "check_url"),
+    "checked_coverage": ("app.check", "checked_coverage"),
+    "job_coverage": ("app.check", "job_coverage"),
+    "log_check": ("app.check", "log_check"),
+    "reach_breakdown": ("app.check", "reach_breakdown"),
+    "make_client": ("app.extract", "make_client"),
+    "Screenshot": ("app.ingest", "Screenshot"),
+    "job_id_for_screenshot": ("app.ingest", "job_id_for_screenshot"),
+    "import_answers": ("app.labels", "import_answers"),
+    "extract_pending": ("app.pipeline", "extract_pending"),
+    "held_line": ("app.pipeline", "held_line"),
+    "unlogged_extractions": ("app.pipeline", "unlogged_extractions"),
+    "load_feeds": ("app.poll", "load_feeds"),
+    "poll_feeds": ("app.poll", "poll_feeds"),
+    "region_line": ("app.poll", "region_line"),
+    "select_feeds": ("app.poll", "select_feeds"),
+    "select_region": ("app.poll", "select_region"),
+    "Posting": ("app.sources", "Posting"),
+    "Taxonomy": ("app.taxonomy", "Taxonomy"),
+    "VISION_MODEL": ("app.transcribe", "DEFAULT_MODEL"),
+    "transcribe": ("app.transcribe", "transcribe"),
+}
+
+
+def __getattr__(name: str):
+    spec = _LAZY.get(name)
+    if spec is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    mod_name, attr = spec
+    import importlib
+
+    mod = importlib.import_module(mod_name)
+    val = mod if attr is None else getattr(mod, attr)
+    globals()[name] = val
+    return val
+
+
+def _bind(*names: str) -> None:
+    """Bind lazy module symbols in globals on first use without overwriting monkeypatches."""
+    g = globals()
+    for name in names:
+        if name not in g:
+            __getattr__(name)
 
 
 def open_db():
@@ -124,9 +183,9 @@ def run_extraction(
     conn,
     limit=None,
     job_ids=None,
-    run_kind=langsmith_live.REREAD,
+    run_kind=None,
     batch=False,
-    cost_kind=run_cost.REREAD,
+    cost_kind=None,
     first_reads_only=False,
     wait_open_batches=True,
     trace_idle=True,
@@ -139,6 +198,11 @@ def run_extraction(
     full re-read pass it; the add commands never do, since a person is waiting for that job.
     `cost_kind` is what the run is recorded as, with its cost, for the admin page, the
     over-cost alert and the Monday summary (app/run_cost.py, HIR-449)."""
+    _bind("Taxonomy", "extract_pending", "langsmith_live", "run_cost", "unlogged_extractions")
+    if run_kind is None:
+        run_kind = langsmith_live.REREAD
+    if cost_kind is None:
+        cost_kind = run_cost.REREAD
     require_anthropic_key()
     tax = Taxonomy.load()
     started = now_iso()
@@ -203,6 +267,7 @@ def cmd_read_facts(args):
 
 
 def current_version() -> str:
+    _bind("Taxonomy")
     from app.extract import DEFAULT_MODEL, extractor_version
 
     return extractor_version(Taxonomy.load(), DEFAULT_MODEL)
@@ -211,6 +276,7 @@ def current_version() -> str:
 def print_held(conn):
     """One line for the jobs stored unread on purpose, kept apart from anything that
     failed to read; nothing when no place or track is set to read later (HIR-396)."""
+    _bind("held_line")
     if line := held_line(conn, current_version()):
         print(line)
 
@@ -218,10 +284,21 @@ def print_held(conn):
 def cmd_import_labels(args):
     """Load each labeller's own answer from the run folders, so the panel's disagreement is
     data in the database and not only files on someone's disk (HIR-170)."""
+    _bind("import_answers")
     print(import_answers(open_db()).line())
 
 
 def cmd_poll(args):
+    _bind(
+        "geo",
+        "langsmith_live",
+        "load_feeds",
+        "poll_feeds",
+        "region_line",
+        "run_cost",
+        "select_feeds",
+        "select_region",
+    )
     if not args.no_extract:
         require_anthropic_key()  # before the fetch, so no job is stored that cannot then be read
     try:
@@ -295,6 +372,7 @@ def fill_full_texts(conn):
 def read_new_jobs(conn, wait_open_batches=True, trace_idle=True):
     """Read every stored job that has never been read, and nothing else. `trace_idle=False`
     (the hourly catch-up) sends no LangSmith trace when there is nothing to read (HIR-1112)."""
+    _bind("langsmith_live", "run_cost")
     return run_extraction(
         conn,
         run_kind=langsmith_live.POLL,
@@ -368,6 +446,7 @@ def cmd_catch_up(args):
 
 
 def launch_first_reading(conn, new_job_ids, city):
+    _bind("Taxonomy", "langsmith_live", "run_cost")
     from app import launch_read
     from app.extract import DEFAULT_MODEL, extractor_version
 
@@ -390,6 +469,7 @@ def launch_first_reading(conn, new_job_ids, city):
 
 
 def cmd_extract(args):
+    _bind("langsmith_live", "run_cost")
     conn = open_db()
     print_held(conn)
     run_extraction(
@@ -401,6 +481,7 @@ def cmd_read_pending(args):
     """The one bulk read of a place's or track's waiting jobs (HIR-396). The plan, its
     count and its cost come from app/read_pending.py; this prints it, stops on --dry-run or
     above the cap, and otherwise reads exactly those jobs as one batch."""
+    _bind("langsmith_live", "run_cost")
     from app import read_pending
 
     if not args.dry_run:
@@ -474,6 +555,7 @@ def cmd_sample(args):
 
 
 def cmd_add_text(args):
+    _bind("Posting", "add", "langsmith_live", "run_cost")
     text = sys.stdin.read().strip()
     if not text:
         sys.exit("no text on stdin")
@@ -496,6 +578,17 @@ def cmd_add_text(args):
 
 
 def cmd_add_screenshot(args):
+    _bind(
+        "Posting",
+        "Screenshot",
+        "VISION_MODEL",
+        "add",
+        "job_id_for_screenshot",
+        "langsmith_live",
+        "make_client",
+        "run_cost",
+        "transcribe",
+    )
     data = Path(args.path).read_bytes()
     require_anthropic_key()  # the transcription below is a model call too
     conn = open_db()
@@ -537,6 +630,7 @@ def check_urls_from(args) -> list[str]:
 
 
 def cmd_check(args):
+    _bind("load_feeds", "send_checks")
     urls = check_urls_from(args)
     if not urls:
         sys.exit("no URLs given")
@@ -555,6 +649,7 @@ def cmd_check(args):
 
 
 def cmd_receive_checks(args):
+    _bind("send_checks")
     try:
         records = json.loads(sys.stdin.read())["checks"]
         added, held = send_checks.receive(open_db(), records)
@@ -565,6 +660,7 @@ def cmd_receive_checks(args):
 
 def cmd_record_inbox(args):
     """The inbox scan's save step (HIR-509): one check per job from the alert emails."""
+    _bind("send_checks")
     from app import inbox
 
     try:
@@ -579,6 +675,7 @@ def cmd_record_inbox(args):
 
 
 def check_one(conn, url, feeds, args):
+    _bind("add", "assumed_city", "check_url", "langsmith_live", "log_check", "run_cost")
     r = check_url(conn, url, feeds, args.company, args.title, args.location)
     log_check(
         conn,
@@ -621,6 +718,7 @@ def check_one(conn, url, feeds, args):
 
 
 def cmd_stats(args):
+    _bind("checked_coverage", "job_coverage", "load_feeds", "reach_breakdown")
     conn = open_db()
     print("jobs by city:")
     for r in conn.execute(
@@ -708,7 +806,7 @@ def cmd_discover_boards(args):
 
     if args.launch not in ACTIVE_CITIES:
         sys.exit(f"{args.launch!r} is not collected; add it to geo.ACTIVE_CITIES first")
-    if args.launch not in geo.REGION_OF:
+    if args.launch not in REGION_OF:
         sys.exit(
             f"{args.launch!r} has no region, so neither daily poll covers it; add it to geo.REGION_OF first"
         )
@@ -1091,7 +1189,7 @@ def main(argv=None):
     )
     p.add_argument(
         "--region",
-        choices=geo.REGIONS,
+        choices=REGIONS,
         default=None,
         help="poll only this region's feeds (the VM's two daily runs); default all feeds",
     )
@@ -1182,7 +1280,7 @@ def main(argv=None):
     p.add_argument(
         "--city",
         default="Berlin",
-        choices=geo.ACTIVE_CITIES,
+        choices=scope.places(),
         help="the city these links were collected for: recorded for a link whose page "
         "gives no location (default: Berlin). Unlike --location it describes the "
         "whole batch and never changes the verdict",
@@ -1357,12 +1455,15 @@ def main(argv=None):
     args = ap.parse_args(argv)
     # A command that crashes on the server (a poll, the catch-up) reports itself to Sentry,
     # which files the ticket. On 8 Dec a crashed poll was noticed only on the dashboard.
-    from app import error_reports
+    # `serve` skips starting Sentry in the idle uvicorn parent arbiter because each worker
+    # starts Sentry in `app.api:factory`.
+    if args.cmd != "serve":
+        from app import error_reports
 
-    reporting = error_reports.start()
-    error_reports.install_hooks()  # errors outside a request reach Sentry too (HIR-750)
-    if args.cmd in ("poll", "catch-up", "test-alarm"):
-        print(f"error reports: {'on' if reporting else 'off (no SENTRY_DSN)'}")
+        reporting = error_reports.start()
+        error_reports.install_hooks()  # errors outside a request reach Sentry too (HIR-750)
+        if args.cmd in ("poll", "catch-up", "test-alarm"):
+            print(f"error reports: {'on' if reporting else 'off (no SENTRY_DSN)'}")
     args.fn(args)
 
 

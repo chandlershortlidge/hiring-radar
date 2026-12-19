@@ -52,8 +52,8 @@ CITY_MIN_JOBS = 20  # ...from at least this many; small cities wobble
 # The backup runs at 03:30 Berlin and this check at 10:00: a healthy morning sees a backup
 # about 6.5 hours old, one missed night about 30.5 (HIR-114).
 BACKUP_STALE_HOURS = 26
-DAILY_CAP_EUR = 0.50  # model calls plus searches, per day (HIR-257)
-SEARCH_EUR = 0.005  # one Brave search: $5 per 1,000 (app/sources/brave.py), rounded up
+from app.constants import DAILY_CAP_EUR, SEARCH_EUR  # noqa: E402,F401
+
 MAX_CANDIDATES = 5  # boards fetched per moved-board search
 # Where a moved board is looked for: one search per hosted board service, at the main
 # address the one list of sources gives it. Also the list of what `apply` may pause or move.

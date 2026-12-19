@@ -157,9 +157,11 @@ def of_kind(*kinds: str) -> tuple[str, ...]:
     return tuple(s.name for s in SOURCES if s.kind in kinds)
 
 
+from app import constants as _constants
+
 # One company's own job board: what discovery adds, what the link check fetches by token,
 # and the only sources whose vanished id means a repost rather than a concurrent duplicate.
-BOARD_SOURCES: tuple[str, ...] = of_kind("board")
+BOARD_SOURCES: tuple[str, ...] = _constants.BOARD_SOURCES
 _BOARDS = tuple(s for s in SOURCES if s.kind == "board")
 # Board system -> its web domain: the systems the link check counts as "one we read".
 BOARD_DOMAINS: dict[str, str] = {s.name: s.domain for s in _BOARDS}
@@ -169,11 +171,15 @@ BOARD_MAIN_SITE: dict[str, str] = {s.name: s.search_sites[0] for s in _BOARDS}
 BOARD_SEARCH_SITES: tuple[str, ...] = tuple(site for s in _BOARDS for site in s.search_sites)
 # Complete sources: they list every live posting on every poll, so not seeing a job for
 # FEED_OPEN_DAYS means it closed (the dashboard's open rule, app/queries.py).
-COMPLETE_SOURCES: tuple[str, ...] = of_kind("board", "feed")
+COMPLETE_SOURCES: tuple[str, ...] = _constants.COMPLETE_SOURCES
 # A sample, so absence proves nothing.
-SEARCH_SOURCES: tuple[str, ...] = of_kind("search")
+SEARCH_SOURCES: tuple[str, ...] = _constants.SEARCH_SOURCES
 # A person added this sighting by hand.
-MANUAL_SOURCES: tuple[str, ...] = of_kind("manual")
+MANUAL_SOURCES: tuple[str, ...] = _constants.MANUAL_SOURCES
+assert BOARD_SOURCES == of_kind("board")
+assert COMPLETE_SOURCES == of_kind("board", "feed")
+assert SEARCH_SOURCES == of_kind("search")
+assert MANUAL_SOURCES == of_kind("manual")
 
 
 def fetch(feed: dict) -> list[Posting]:

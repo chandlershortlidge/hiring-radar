@@ -30,7 +30,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.accounts import SESSION_COOKIE, Settings, site_check, start_session, user_for
-from app.invariants import SESSION_DAYS
+from app.constants import SESSION_DAYS
 
 ROBOT_EMAIL = "robot@hiringradar.app"
 MIN_SECRET = 32

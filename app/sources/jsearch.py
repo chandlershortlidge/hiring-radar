@@ -275,7 +275,8 @@ def request(
     return f"{base}?{urllib.parse.urlencode(params)}", {key_header: key, **extra}
 
 
-MONTHLY_CAP = 5000  # our ceiling, well under the plan's 10,000 (HIR-352)
+from app.constants import JSEARCH_MONTHLY_CAP as MONTHLY_CAP  # noqa: E402,F401
+
 MIN_INTERVAL_S = 0.25  # the plan allows 5 requests a second; stay under it
 _last_call = 0.0
 _pace_lock = threading.Lock()
