@@ -759,3 +759,156 @@ def test_the_panel_cap_is_twenty_euros_in_the_workflow_and_the_script():
     assert "€15" not in yml
     src = Path(rate.__file__).read_text()
     assert 'ap.add_argument("--cap-eur", type=float, default=20.0)' in src
+
+
+# ---------------------------------------------------------------- HIR-1195: a refused
+# scoring keeps the run, each model's own group size, a cut theme list, no dead link
+
+
+def _shots(tmp_path):
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    meta = {}
+    for c in json.loads((panel.HERE / "concepts.json").read_text(encoding="utf-8")):
+        (shots / f"{c['key']}-1.png").write_bytes(b"png")
+        meta[c["key"]] = {
+            "url": "u",
+            "height": 1,
+            "shown": 1,
+            "cut": False,
+            "files": [f"{c['key']}-1.png"],
+        }
+    (shots / "shots.json").write_text(json.dumps(meta))
+    return shots
+
+
+class _QuotaEmbedder:
+    def __init__(self, spend):
+        pass
+
+    def embed(self, texts):
+        raise RuntimeError("Error code: 429 - insufficient_quota")
+
+
+def test_a_refused_scoring_still_writes_the_answers_and_a_summary_to_post(tmp_path, monkeypatch):
+    class Model(FakeModel):
+        refused, model_ids = {}, set()
+
+        def __init__(self, spend, name):
+            super().__init__(name, spend)
+            self.settings = {}
+
+        def text(self, prompt, max_tokens):
+            raise AssertionError("no themes without scores")
+
+    monkeypatch.setattr(rate, "Claude", lambda spend: Model(spend, CLAUDE))
+    monkeypatch.setattr(rate, "Gemini", lambda spend: Model(spend, GEMINI))
+    monkeypatch.setattr(rate, "Embedder", _QuotaEmbedder)
+    monkeypatch.setattr(rate, "estimate", lambda *a: {"total_eur": 1.0})
+    out = tmp_path / "out"
+    code = rate.main(["--shots", str(_shots(tmp_path)), "--out", str(out), "--respondents", "4"])
+    assert code == 1  # red, but nothing lost
+    s = json.loads((out / "summary.json").read_text())
+    assert "429" in s["scoring_error"] and s["pages_result"] is None
+    answers = (out / "answers.jsonl").read_text().splitlines()
+    assert len(answers) == 2 * 2 * 4 * 3  # pages × models × people × (2 free + 1 direct)
+    body = report.build(s, evidence="https://e.example/run")
+    assert "No scores: the scoring failed (RuntimeError: Error code: 429" in body
+    assert "rescore mode" in body
+    assert "[answers.jsonl](https://e.example/run/answers.jsonl)" in body
+
+
+def test_a_refused_rescore_says_why_and_fails(tmp_path, monkeypatch):
+    people = panel.draw()[:4]
+    answers = tmp_path / "answers.jsonl"
+    answers.write_text("".join(json.dumps(r) + "\n" for r in _partial_records(people)))
+    old = _summary(people)
+    del old["pages_result"]
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps(old))
+    monkeypatch.setattr(rate, "Embedder", _QuotaEmbedder)
+    out = tmp_path / "out"
+    args = ["--mode", "rescore", "--answers", str(answers), "--from-summary", str(summary)]
+    assert rate.main(args + ["--from-run", "1", "--out", str(out)]) == 1
+    s = json.loads((out / "summary.json").read_text())
+    assert "429" in s["scoring_error"]
+
+
+def test_each_model_shows_its_own_group_size():
+    # Gemini answered only half the people: its n must not be Claude's.
+    people = panel.draw()[:20]
+    recs = _partial_records(people)
+    _Embedder.made.clear()
+    pages, error = rate.results(recs, people, [CONCEPT], _Embedder(Spend(1)), [["a"] * 5] * 6)
+    assert error is None
+    models = pages["home"]["models"]
+    lines = report.groups_block(models, [CLAUDE, GEMINI])
+    assert "| Claude Sonnet 5.5 | n | Gemini 4 Hydrogen | n |" in lines[2]
+    for v, g in models[CLAUDE]["segments"]["lives_in"].items():
+        gem = models[GEMINI]["segments"]["lives_in"].get(v, {}).get("n", 0)
+        row = next(r for r in lines if r.startswith(f"| Lives in | {v} |"))
+        cells = [c.strip() for c in row.strip("|").split("|")]
+        assert cells[3] == str(g["n"]) and cells[5] == str(gem)
+    claude_total = sum(g["n"] for g in models[CLAUDE]["segments"]["lives_in"].values())
+    gemini_total = sum(g["n"] for g in models[GEMINI]["segments"]["lives_in"].values())
+    assert (claude_total, gemini_total) == (20, 10)
+
+
+def test_a_group_only_one_model_scored_still_has_a_row():
+    models = {
+        CLAUDE: {"segments": {"role": {"a": {"n": 3, "mean": 3.0, "direct_mean": 3}}}},
+        GEMINI: {"segments": {"role": {"b": {"n": 2, "mean": 2.0, "direct_mean": 2}}}},
+    }
+    lines = report.groups_block(models, [CLAUDE, GEMINI])
+    assert "| Role | a | 3.00 (3.0) | 3 | – (–) | 0 |" in lines
+    assert "| Role | b | – (–) | 0 | 2.00 (2.0) | 2 |" in lines
+
+
+def _theme(i):
+    return {
+        "kind": "like",
+        "theme": f"theme {i}",
+        "respondents": ["r001"],
+        "quotes": [{"id": "r001", "text": "The German filter is great"}],
+    }
+
+
+def test_a_cut_theme_list_keeps_the_complete_themes_and_says_so():
+    people = {p["id"]: p for p in panel.draw()}
+    by_resp = {"r001": ["The German filter is great, I would use it weekly."]}
+    whole = json.dumps([_theme(i) for i in range(10)])
+    assert rate.theme_items(whole) == (json.loads(whole), False)
+    cut = whole[: int(len(whole) * 0.8)]
+    items, was_cut = rate.theme_items("Here:\n" + cut)
+    assert was_cut and 6 <= len(items) < 10
+    assert items == json.loads(whole)[: len(items)]
+    assert len(rate.check_themes(items, by_resp, people)) == len(items)
+
+    class Reader:
+        def text(self, prompt, max_tokens):
+            return cut
+
+    rec = {"page": "home", "model": CLAUDE, "respondent": "r001", "kind": "free"}
+    t = rate.themes(Reader(), [{**rec, "text": by_resp["r001"][0]}], list(people.values()), CONCEPT)
+    assert t["cut"] is True and len(t["themes"]) == len(items)
+    body = "\n".join(report.themes_block(t, 1))
+    assert f"cut off: only the {len(items)} themes it finished are shown" in body
+    assert "theme 0" in body
+
+
+def test_a_theme_list_cut_before_its_first_theme_says_so():
+    items, was_cut = rate.theme_items('[{"kind": "like", "theme": "half')
+    assert items == [] and was_cut
+    body = report.themes_block({"themes": [], "error": None, "cut": True}, 5)
+    assert "cut off before its first complete theme" in body[0]
+
+
+@pytest.mark.parametrize("status", ["probe-failed", "over-cap"])
+def test_a_run_that_asked_nobody_links_no_answers_file(status):
+    s = _summary(panel.draw()[:5], status=status)
+    del s["pages_result"]
+    body = report.build(s, evidence="https://e.example/run")
+    assert "answers.jsonl" not in body
+    assert "answers.jsonl" in report.build(
+        _summary(panel.draw()[:5]), evidence="https://e.example/run"
+    )

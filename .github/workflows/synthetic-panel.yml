@@ -208,7 +208,11 @@ jobs:
       - name: Red when the panel did not finish
         if: steps.rate.outputs.rc != '0'
         run: |
-          echo "::error::The panel did not finish (see 'Ask the panel'; the comment on $TICKET says why)."
+          if [ -f out/summary.json ]; then
+            echo "::error::The panel did not finish (see 'Ask the panel'; the comment on $TICKET says why)."
+          else
+            echo "::error::The panel stopped without a summary, so nothing was posted on $TICKET (see 'Ask the panel'; any answers are in the panel-out artifact)."
+          fi
           exit 1
 
   rescore:
