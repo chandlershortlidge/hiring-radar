@@ -27,8 +27,9 @@ does.
    not argue with its verdict.
 3. Its reply starts with the verdict:
    - **`MERGED` / `MERGING`** — done. It labels the PR `review-passed`, merges it when the
-     checks are already green, and otherwise brings the branch up to date so GitHub merges
-     it when the checks on the updated branch pass (HIR-157, HIR-262). "Merging" is a
+     checks are already green, and otherwise leaves it to GitHub's merger, which brings
+     the branch up to date in its turn and merges it when the checks pass (HIR-157,
+     HIR-262, HIR-1100). "Merging" is a
      normal end state to report. If it says "merge refused by the session's safety check;
      setup step missing", the PR still merges through GitHub; pass that sentence on
      verbatim in your reply, once.

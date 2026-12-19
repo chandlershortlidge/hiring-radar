@@ -184,9 +184,9 @@ with the metric named and the two runs compared.
 
 **There is no merge queue** — GitHub offers one only on organization-owned repositories
 and this one is personal (HIR-136). The reviewer merges a PR whose checks are already green
-outright; on any other PR it labels it `review-passed` and brings the branch up to date, and
-that one is not merged the moment the reviewer passes it — it merges when the checks on the
-updated branch go green (HIR-157). Treat both "merged" and "set to merge" as done for
+outright; on any other PR it labels it `review-passed`, and that one is not merged the
+moment the reviewer passes it — GitHub's merger brings it up to date in its turn and merges
+it when its checks go green (HIR-157, HIR-1100). Treat both "merged" and "set to merge" as done for
 reporting, and check back once on the second. A PR with a real conflict comes back `SENT
 BACK`, like any other finding: the author resolves it.
 

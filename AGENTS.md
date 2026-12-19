@@ -1414,11 +1414,12 @@ or adding `needs-chandler` stops it. **Only the reviewer adds `review-passed`** 
 labelling its own PR is merging its own PR. **A push after the pass takes the label off**
 (HIR-1017, `.github/workflows/drop-stale-pass.yml`): any new commit, from anyone, drops it
 with a PR comment, so the PR needs a fresh review. The one push that keeps it is a clean
-update of the branch from main (the reviewer's `update-branch` or the merger's own) with
-nothing else in it. The workflow cannot bring a branch up to date
-(a push made with a workflow's token starts no checks), so that stays the reviewer's job,
-below; and because a merge made with that token fires no `push`, the script starts the CI
-workflow on main itself, which is what deploys. A PR that changes the agents' own
+update of the branch from main (the merger's own) with
+nothing else in it. **The merger alone brings a reviewed branch up to date** (HIR-1032,
+HIR-1100): one PR at a time, in order, with a person's token so its checks start; the
+reviewer never does, because an update from outside that line restarts the checks of the
+PR already in it. Because a merge made with the workflow's token fires no `push`, the
+script starts the CI workflow on main itself, which is what deploys. A PR that changes the agents' own
 rules merges this way too since HIR-610 (the rules gate above). At most one PR that
 re-reads every job (taxonomy, prompt, model) merges per day. PRs for `attended` issues always wait for
 a person.
@@ -1428,8 +1429,9 @@ a person.
 `clean` PR — required checks already green, branch level with main — is **merged directly**,
 `gh api -X PUT repos/:owner/:repo/pulls/<n>/merge -f merge_method=merge`, and the reviewer
 usually arrives after CI has finished. Any other state gets no merge command: the
-`review-passed` label is already on, the reviewer brings the branch up to date, and
-GitHub's merger (above) merges the PR the moment its required checks are green. Neither is
+`review-passed` label is already on, and GitHub's merger (above) brings the branch up to
+date in its turn if it is behind and merges the PR the moment its required checks are
+green. Neither is
 a human merge, and neither can get round the checks: the ruleset requires all three, so a
 merge command on a PR whose checks are not green is refused by GitHub. Any other error from
 the merge command is `needs-chandler` with no retry.
@@ -1458,9 +1460,9 @@ its checks re-run first. After each merge it also merges the waiting PRs that sh
 nothing. Main's own checks and the robot visitor still run after every merge, which is
 what catches the rare break between two PRs that touch different files.
 `scripts/merge_pace.py` counts merges per hour and the re-checks skipped, for the lead
-agent's log. While the live setting is still on, or cannot be read, the merger and the
-reviewer keep the old way: every PR behind main is brought up to date, and a branch behind
-main reports `behind`, never `clean`. A
+agent's log. While the live setting is still on, or cannot be read, the merger keeps the
+old way: every PR behind main is brought up to date in the line, and a branch behind main
+reports `behind`, never `clean`. A
 **worker still never merges main into its branch** — doing that during review is what
 produced the duplicate edits of 3 Nov; the point is that it happens once, at the end, and
 not by the author. A real conflict drops the PR back to its author, which is the one case
