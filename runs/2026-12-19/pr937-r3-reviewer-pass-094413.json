@@ -1,0 +1,43 @@
+{
+  "base_commit": "7c7f4609dd9db184f27233ae0a126aa829afd596",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 561,
+  "duration_s": 44,
+  "effort": null,
+  "ended_at": "2026-12-19T09:44:13Z",
+  "files": [
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/gap.py",
+    "scripts/review_eval/live.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval_gap.py"
+  ],
+  "findings": [],
+  "id": "pr937-r3-reviewer-pass-094413",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "pr_comments",
+    "bug_hunt",
+    "diff_files",
+    "diff_latest_commit",
+    "checks"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 937,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-19T09:43:29Z",
+  "tokens": null,
+  "verdict": "pass"
+}
