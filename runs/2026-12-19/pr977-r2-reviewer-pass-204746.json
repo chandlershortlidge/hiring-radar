@@ -1,0 +1,51 @@
+{
+  "base_commit": "f9bbc166997dde8218894e05e90e11e2bad22984",
+  "bug_memory": {
+    "loaded": [
+      "HIR-485",
+      "HIR-484"
+    ],
+    "used": []
+  },
+  "diff_loc": 207,
+  "duration_s": 130,
+  "effort": null,
+  "ended_at": "2026-12-19T20:47:46Z",
+  "files": [
+    "app/accounts.py",
+    "app/mcp_server.py",
+    "tests/test_accounts.py",
+    "tests/test_mcp_server.py"
+  ],
+  "findings": [],
+  "id": "pr977-r2-reviewer-pass-204746",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 977,
+  "previous_findings": [
+    {
+      "claim": "Persistent write lock or read-only shared DB spams stderr and mischarges existing sessions as new_connections",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-19T20:45:36Z",
+  "tokens": null,
+  "verdict": "pass"
+}
