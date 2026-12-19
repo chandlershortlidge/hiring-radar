@@ -1,0 +1,41 @@
+{
+  "base_commit": "9130084dfda62946313b0416ba232ce6e456a61e",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-659"
+    ],
+    "used": []
+  },
+  "diff_loc": 74,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T10:46:24Z",
+  "files": [
+    "web/src/MarketTab.jsx",
+    "web/src/MarketTab.test.jsx",
+    "web/src/QueryFilters.jsx",
+    "web/src/queryFilters.test.jsx",
+    "web/src/styles.css",
+    "web/src/tapTargets.test.js"
+  ],
+  "findings": [],
+  "id": "pr950-r1-reviewer-pass-104624",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 950,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
