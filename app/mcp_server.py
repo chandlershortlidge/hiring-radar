@@ -1202,6 +1202,10 @@ class SharedCounts:
                 pass
             self._conn = None
 
+    @property
+    def in_fallback(self) -> bool:
+        return self._failed_at is not None
+
     def ready(self, now: float) -> bool:
         """True when the shared file should be tried; False during the cooldown after an error."""
         if self._failed_at is None:
@@ -1302,16 +1306,13 @@ class Buckets:
         self.buckets: dict[str, tuple[float, float]] = {}  # name -> (tokens, last time)
 
     def __contains__(self, who: str) -> bool:
-        if self.shared is not None:
-            now = self.clock()
-            if self.shared.ready(now):
-                try:
-                    found = self.shared.has(self.kind, who)
-                except sqlite3.Error as e:
-                    self.shared.note_failure(e, self.clock())
-                else:
-                    self.shared.note_success()
-                    return found
+        # While in fallback, read from local memory so sessions created during fallback are
+        # still recognized and only a successful write in `take()` clears fallback (HIR-1170).
+        if self.shared is not None and not self.shared.in_fallback:
+            try:
+                return self.shared.has(self.kind, who)
+            except sqlite3.Error as e:
+                self.shared.note_failure(e, self.clock())
         return who in self.buckets
 
     def take(self, who: str) -> float:
