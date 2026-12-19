@@ -1,0 +1,54 @@
+{
+  "base_commit": "a79fd1bc86f7f73bfea7ebdb0ef7e4b2c1aa8b6c",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-628"
+    ],
+    "used": []
+  },
+  "diff_loc": 347,
+  "duration_s": 317,
+  "effort": null,
+  "ended_at": "2026-12-19T15:19:45Z",
+  "files": [
+    "testbench/README.md",
+    "testbench/build.py",
+    "testbench/cases.py",
+    "testbench/cases/job-that-closes/case.json",
+    "testbench/cases/job-that-closes/model.json",
+    "testbench/cases/job-that-closes/posting.txt",
+    "testbench/fake_board.py",
+    "tests/test_testbench.py",
+    "web/e2e/bench/pages.spec.js",
+    "web/e2e/bench/truth.js",
+    "web/src/benchTruth.test.js"
+  ],
+  "findings": [],
+  "id": "pr971-r1-reviewer-pass-151945",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "related_ticket_HIR-788",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "fixes_only_mode"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 971,
+  "previous_findings": [],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T15:14:28Z",
+  "tokens": null,
+  "verdict": "pass"
+}
