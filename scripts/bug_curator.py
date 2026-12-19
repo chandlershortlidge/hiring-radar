@@ -81,6 +81,9 @@ COUNTERS = ("fired", "accepted", "escaped")
 # are left to a person, so the first run does not open 18 pull requests at once.
 AUTO_SINCE = "2026-12-19"
 BRANCH = "bug-memory/curate-"
+# At most this many pull requests a run: a batch of case files (HIR-1221 adds about 50 at
+# once) arrives as a few a run, not as a wall of pull requests in one minute.
+MAX_PER_RUN = 5
 MIN_REPEATS = 3
 MIN_CATCH_SHARE = 2 / 3
 
@@ -396,7 +399,9 @@ def added_cases(root: Path = ROOT, since: str = AUTO_SINCE, ref: str = "HEAD") -
     return paths
 
 
-def plan(cases: list[Path], prs: list[dict], memory: Path = MEMORY) -> list[dict]:
+def plan(
+    cases: list[Path], prs: list[dict], memory: Path = MEMORY, limit: int = MAX_PER_RUN
+) -> list[dict]:
     """For each case: {"case", "branch", "open": bool, "why"}. `prs` are the curator's
     pull requests in every state, as {"number", "branch", "state", "title"}.
 
@@ -404,7 +409,7 @@ def plan(cases: list[Path], prs: list[dict], memory: Path = MEMORY) -> list[dict
     branch, open, merged or closed (a closed one is a rejected rule, and stays rejected).
     Nor when its case is already in its rule. Nor while another open curator pull request
     changes the same rule file: both would write it, and the second would collide; it is
-    opened on the first run after that one merges or closes."""
+    opened on the first run after that one merges or closes. Nor past `limit` in one run."""
     by_branch = {p["branch"]: p for p in prs}
     busy = {}
     for p in prs:
@@ -426,6 +431,8 @@ def plan(cases: list[Path], prs: list[dict], memory: Path = MEMORY) -> list[dict
                 f"waits for #{busy[case['category']]}, which changes the same rule "
                 f"({case['category']})"
             )
+        elif sum(r["open"] for r in out) >= limit:
+            row["why"] = f"next run (at most {limit} a run)"
         else:
             row["open"] = True
             row["why"] = "to open"

@@ -575,3 +575,11 @@ def test_a_new_replayed_change_brings_its_changed_files_for_the_tests(tmp_path):
     text = bc.changed_files_change(entry, tmp_path, fixture)
     assert json.loads(text) == {"55": ["x.py"], "700": ["a.py", "b.py"]}
     assert bc.changed_files_change({**entry, "pr": 55}, tmp_path, fixture) is None
+
+
+def test_a_batch_of_new_cases_opens_a_few_a_run(tmp_path):
+    m = tmp_path / "m"
+    paths = [full_case(m, f"2026-12-20-hir-{n}-a.md", f"HIR-{n}", f"kind-{n}") for n in range(9)]
+    rows = bc.plan(paths, [], m, limit=3)
+    assert [r["open"] for r in rows] == [True] * 3 + [False] * 6
+    assert rows[3]["why"] == "next run (at most 3 a run)"

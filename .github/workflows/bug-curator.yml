@@ -15,6 +15,8 @@ name: Bug curator
 #   Chandler's yes. Opened with UNDO_PR_TOKEN, as the bug trace does: a pull request opened
 #   with the workflow's own token gets no checks (drill of 3 Dec 2026).
 #
+# At most five pull requests a run (MAX_PER_RUN); the rest wait for the next run.
+#
 # Why a timer as well as a push: nearly every merge is made by the merger with the
 # workflow's token, and GitHub starts no workflow for what that token does (HIR-1199), so
 # a case file merged that way fires no push event. The timer finds it within two hours.
