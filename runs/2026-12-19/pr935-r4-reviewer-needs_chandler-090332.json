@@ -1,0 +1,41 @@
+{
+  "base_commit": "c49112ac02a8178e0ce658426dca9d8f465f7082",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 153,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T09:03:32Z",
+  "files": [
+    ".github/workflows/bug-trace.yml",
+    "bug-memory/README.md",
+    "scripts/bug_trace.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_bug_trace.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [],
+  "id": "pr935-r4-reviewer-needs_chandler-090332",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 935,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
