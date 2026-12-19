@@ -422,9 +422,34 @@ was never put to him, one for a ticket that had already merged. Since HIR-1020 s
 ticket no longer holds its part of the code (step 4's `worker` and `open_pr`), but its
 own wait still has to end.
 
-For every ticket In Progress or In Review with no worker on it and no open pull request
-(the two fields below, both false), read its status line and newest comments, and by
-what it waits for:
+**First, the merged tickets whose live step is owed** (HIR-1093). On 17 and 18 December
+twenty tickets closed on their merge, seconds after it, though their "Done when" still
+asked for a repair run on the live database, a dry run or a posted report; nobody ran
+them. Since HIR-1093 a merge whose ticket still owes such a step puts it back In
+Progress with the label `live-step-owed` and a comment headed **Live step owed** that
+names the items (`.github/workflows/live-step-owed.yml`). Every round, list every open
+ticket with that label: `list_issues` with `label: "live-step-owed"`, any state but Done
+or Canceled. Each goes on the log's "Owed" line (step 7), and is handled before any other
+waiting ticket below, by what the comment names:
+
+- **A repair or a read-only report script on main** (the ticket or its pull request
+  names a file in `scripts/`) and no comment starting
+  `**Repair run (dry run): \`scripts/<that script>\`**` on the ticket since the merge →
+  start its dry run now, exactly as the first bullet below. Its comment is the report,
+  for a script that only reads.
+- **That dry run's comment is on the ticket**, or the owed item is anything else (a
+  check on the live site, a comment or report to post, a replay) → comment "Lead agent:
+  live step owed; returned to Todo for it" and set it to Todo. Step 4 picks it like any
+  other ticket; its worker does the owed step, not new code (`/work-issue`, "A ticket
+  whose live step is owed").
+- It has a worker on it now or an open pull request → leave it; it is still listed.
+
+A `live-step-owed` ticket that is Done again without its label removed is not yours to
+reopen: list it under "Needs you" as "HIR-n was closed with its live step still owed".
+
+Then, for every other ticket In Progress or In Review with no worker on it and no open
+pull request (the two fields below, both false), read its status line and newest
+comments, and by what it waits for:
 
 - **A dry run of a repair script on the server** (the script is on main and deployed,
   AGENTS.md "Repairing stored jobs, step by step") and no comment starting
@@ -915,6 +940,7 @@ Edits (UTC): <HH:MM of the post that created it> <HH:MM of each edit since, in o
 - repair #<n> (HIR-n) | <the script's reason> | result: <result> | spend: €0.00
 - check-fix #<n> (HIR-n) | <the script's reason> | result: <result> | spend: €0.00
 
+Owed: <every open ticket labelled `live-step-owed` (step 3a), each as "HIR-n (<what is owed, in a few words>: <dry run started | returned to Todo | being worked>)"; or "nothing">
 Needs you: <the script's `idle` sentence first when it has one; then one plain sentence per item, or "nothing">
 <the script's `held.line`, unchanged, every round: "Parts of the code held: …">
 Held: <tickets held because 10 decisions are already waiting for Chandler to think about, or "nothing">
@@ -958,6 +984,10 @@ it prints "Tokens this round: not measured (…)", which goes in the log as it i
   is not `failed`, because no review took place to fail, and the next run's step 3
   reviews it.
 - `running` — only while the run is alive (step 4). A finished run leaves none.
+
+A ticket picked for its owed live step (step 3a, HIR-1093) opens no pull request: its
+result is `merged` when its worker met every owed item and closed it, `waiting` when an
+item still waits (a dry run, Chandler, a later date), `failed` when the step went wrong.
 
 A repair line (`- repair #<n> (HIR-n) | …`, one per pull request the script let you
 repair, HIR-305) takes the same words: `merged` or `merging` when the reviewer passed the

@@ -33,6 +33,8 @@ it — but read `.claude/skills/work-issue/SKILL.md` and `AGENTS.md` from `origi
   available, stop and ask the person to paste the issue text; don't guess the scope.
 - If it is **blocked by** an open issue, say so and stop. If it is **In Progress** with a
   status note at the top, continue from where the note says it stopped.
+- Labelled `live-step-owed`: its code is merged and only a live step is left. Read
+  `live-step.md` in this folder and follow it instead of steps 2 to 5 (HIR-1093).
 - Read its comments too (`list_comments`). A comment headed **Answered** is Chandler's
   answer to the ticket's question, as the lead agent recorded it (HIR-277): follow it,
   write it into the decisions log in this PR (a new file in `decisions/`, step 3) where
@@ -323,7 +325,9 @@ The steps are in `fix-check.md` in this folder (HIR-1138). Read it when started 
 
 - Linear: a comment with the PR link and the same "Needs Chandler" lines as the PR, with
   an @mention if there are any. Status
-  stays In Progress until the PR merges (the GitHub integration closes it).
+  stays In Progress until the PR merges (the GitHub integration closes it). A step left
+  for after the merge (a dry run, a live check, a posted report) stays an unticked "Done
+  when" item: the merge then reopens the ticket as `live-step-owed` (HIR-1093).
 - Reply to the person with: the PR link, the test count, whether the PR is set to merge on
   its own or is waiting and why, and open questions — nothing else. No recap of the steps.
 

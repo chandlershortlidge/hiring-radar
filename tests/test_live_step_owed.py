@@ -341,3 +341,19 @@ def test_wait_for_done_stops_after_the_time_limit():
     issue = t.wait_for_done("HIR-1", seconds=30, every=10)
     assert issue["state"]["name"] == "In Review"
     assert len(reads) == 4 and sum(slept) == 30
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_the_agents_who_act_on_the_label_are_told_of_it():
+    """The label is only useful if the lead agent lists and starts these tickets, and the
+    worker it starts knows the job is the live step, not new code."""
+    lead = " ".join((ROOT / ".claude/skills/lead-agent/SKILL.md").read_text().split())
+    assert f'label: "{lso.LABEL}"' in lead
+    assert "Owed: <every open ticket labelled `live-step-owed`" in lead
+    work = (ROOT / ".claude/skills/work-issue/SKILL.md").read_text()
+    assert "`live-step-owed`" in work and "`live-step.md`" in work
+    step = (ROOT / ".claude/skills/work-issue/live-step.md").read_text()
+    assert f'removeLabels: ["{lso.LABEL}"]' in step
+    assert "**Live step owed**" in step and lso.comment(["x"], 1).startswith("**Live step owed.**")
