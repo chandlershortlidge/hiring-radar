@@ -1,0 +1,85 @@
+{
+  "base_commit": "142eafb83def509c4c3d11a5a7cd708424cd9f4d",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 364,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T10:50:52Z",
+  "files": [
+    "app/check.py",
+    "app/html_text.py",
+    "app/sources/lever.py",
+    "scripts/hidden_text_sample.py",
+    "tests/test_html_text_hidden.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a careers page with no JSON-LD whose body is an empty app root plus one hidden block, e.g. `<head><title>Data Engineer - Acme</title><meta name=\"description\" content=\"Acme is hiring a Data Engineer in Berlin. You will build pipelines in Python and SQL on Snowflake and dbt.\"></head><body><div id=\"root\"></div><div style=\"display:none\" id=\"cookie-tpl\"><p>We use cookies to improve your experience ... cookie policy.</p></div></body>`, through `posting_from_html(\"https://jobs.gem.com/acme/abc\", page)`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: on this branch `how` is `page-text` and the posting text is the hidden cookie notice. On main `how` is `meta-description` and the text is the job's description.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the hidden block is dropped, the page text is empty, and the meta description wins, as on main. The function's own docstring names this case: \"A JavaScript-rendered page (jobs.gem.com) has almost no body text; when its meta description is longer, that is the description.\"",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `app/check.py` `posting_from_html`, `body_text = html_to_text(markup)` (and the JSON-LD branch's `text or html_to_text(markup)`), which use the floor's default `keep_if_all_hidden=True`. The floor turns \"nothing visible\" into \"all hidden text\", so the length comparison with the meta description then compares against the hidden text. The same input with a planted instruction in the hidden block instead of a cookie notice puts that instruction in the stored posting, where main drops it. `body_text` also feeds `location_from_text`, so a hidden \"Location:\" line now sets the job's location.",
+      "file": "app/check.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: scratch script calling `app.check.posting_from_html` with the page above, on this branch and on a main worktree. Output quoted above.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: turn the floor off for `posting_from_html`'s page-text call (it has its own fallback: the meta description and the page data), or apply the floor only after that fallback has had its turn. Add a test: a page with an empty visible body, a hidden block longer than its meta description, and a meta description must give `how == \"meta-description\"` and must not contain the hidden text.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr948-r2-reviewer-sent_back-105052",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 948,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
