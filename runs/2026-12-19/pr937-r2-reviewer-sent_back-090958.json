@@ -1,0 +1,52 @@
+{
+  "base_commit": "c49112ac02a8178e0ce658426dca9d8f465f7082",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 549,
+  "duration_s": 669,
+  "effort": null,
+  "ended_at": "2026-12-19T09:09:58Z",
+  "files": [
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/gap.py",
+    "scripts/review_eval/live.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval_gap.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Python tests fail on CI's shallow checkout: the bug-hunter live-mode test assumes #55's merge-day commit is present; stub the git lookup and add a missing-commit assertion",
+      "file": "tests/test_review_eval_gap.py",
+      "line": 231,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr937-r2-reviewer-sent_back-090958",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "pr_comments",
+    "local_tests"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 937,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-19T08:58:49Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
