@@ -50,7 +50,8 @@
 //   An address the site does not have                  "an unknown address …"
 //   A job number that is not there, a hidden job       "a job that is not there …"
 //   Server down, slow server                           "the server is down …", "a slow server …"
-//   An old link to a closed job                        none yet: the bench has no closed job
+//   An old link to a closed job (/jobs/38,             "an old link to a closed job …"
+//     /chicago/jobs/38), its row, Saved view's Closed
 //   Profile drawer, Sign in                            accounts and profile suite
 //   Phone width                                        "at phone width: …"
 //   Keyboard only                                      "keyboard only: …"
@@ -59,7 +60,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FAMILIES, FAMILY_LABELS, PLACES } from "../../src/format.js";
 import { bench, expect, jobOf, test } from "./bench.js";
-import { listOf, loadTruth, SORT_ORDER, skillCounts, sure, unsureIn } from "./truth.js";
+import { listOf, loadTruth, openOnly, SORT_ORDER, skillCounts, sure, unsureIn } from "./truth.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const CASES = join(ROOT, "testbench", "cases");
@@ -301,7 +302,8 @@ test.describe("the filter menus keep exactly the jobs they name", () => {
   });
 
   test("time window", async ({ page, problems }) => {
-    // Every bench job came in today, so each window keeps all of them.
+    // Every bench job came in three days ago (testbench/build.py), so each window keeps all
+    // of them; San Francisco has no closed job.
     await page.goto("/san-francisco");
     await readList(page);
     const want = listOf(jobs, { cities: ["San Francisco"] });
@@ -372,7 +374,8 @@ test("the Skill demand chart counts each skill's jobs, and its bars lead to thos
   const unsure = unsureIn(jobs, "listed", "skills");
   let checked = 0;
   for (const p of placesWithJobs) {
-    const want = listOf(jobs, { cities: [p.name] });
+    // The chart counts open jobs only: a closed job is in the list, not on the chart.
+    const want = openOnly(listOf(jobs, { cities: [p.name] }));
     if (want.some((j) => unsure.has(j.id))) continue;
     await page.goto(`/${p.slug}/market`);
     await expect(page.locator(".chart")).toContainText(`Share of the ${want.length} currently open jobs in ${p.name}`);
@@ -384,7 +387,7 @@ test("the Skill demand chart counts each skill's jobs, and its bars lead to thos
   // Every mention, not only required: the nice-to-have skills join the bars.
   await page.goto("/london/market");
   await page.getByRole("button", { name: "Required only" }).click();
-  const london = listOf(jobs, { cities: ["London"] });
+  const london = openOnly(listOf(jobs, { cities: ["London"] }));
   const mentions = {};
   for (const j of london) for (const s of new Set(j.mentioned)) if (SKILL_NAMES[s]) mentions[SKILL_NAMES[s]] = (mentions[SKILL_NAMES[s]] || 0) + 1;
   await expect.poll(() => readBars(page), "London's bars, every mention").toEqual(mentions);
@@ -454,6 +457,48 @@ test("a job opened in a city page, its own page, and the original posting", asyn
   await expect(page).toHaveTitle(`${j.company} · ${j.title} · Hiring Radar`);
   await expect(page.locator("a.btn.apply").first()).toHaveAttribute("href", `https://boards.greenhouse.io/${token}/jobs/${caseId}`);
   await expect(page.locator(".posting")).toContainText(posting(j).split("\n").find((l) => l.trim().length > 40).trim().slice(0, 40));
+});
+
+// The bench's one closed job (testbench/cases/job-that-closes): its board listed it at the
+// first collection and not at the second, three days later, so the site's open rule counts
+// it closed. What a visitor with an old link reads today: the job itself, as it was; the job
+// still in its city's list, with no word that it closed (HIR-788, Chandler 13 Dec: "I'd
+// rather let the user discover that the job is no longer open than hide it"); and "Closed"
+// on its row once saved. Neither the job's own page nor its list row says it closed today.
+test("an old link to a closed job still opens the job, and Saved says it closed", async ({ page, problems }) => {
+  const caseId = "job-that-closes";
+  const id = jobOf(caseId);
+  expect(id, "the closing posting was stored").not.toBeNull();
+  const j = byId.get(id);
+  expect(j.closed, "the bench marks it closed").toBe(true);
+  // Closed by the site's own rule, not only by the bench's say-so.
+  const detail = await (await page.request.get(`/api/jobs/${id}`)).json();
+  expect(detail.status, "the site's verdict on the job").toBe("closed");
+
+  // The old link to the job's own page: the job, not "There is no job" or a blank page.
+  await page.goto(`/jobs/${id}`);
+  await expect(page.locator("#job-title")).toHaveText("AI Engineer");
+  await expect(page).toHaveTitle("Lantern Works · AI Engineer · Hiring Radar");
+  await expect(page.locator(".pane-lede")).toContainText("Lantern Works · Chicago");
+  await expect(page.locator(".sec.skills")).toContainText("Python");
+  await expect(page.locator(".sec.skills")).toContainText("RAG");
+  await expect(page.locator(".posting")).toContainText("Our shift assistant answers workers' questions");
+  await expect(page.locator("a.btn.apply").first()).toHaveAttribute("href", `https://boards.greenhouse.io/lanternjobs/jobs/${caseId}`);
+  await expect(page.locator("main")).not.toContainText(`There is no job #${id}`);
+
+  // The old link inside a city page: the same job, and the list beside it still holds it.
+  await page.goto(`/chicago/jobs/${id}`);
+  await expect(page.locator("#job-title")).toHaveText("AI Engineer");
+  const row = page.locator(`.jobs .row[data-job="${id}"]`);
+  await expect(row).toBeVisible();
+  await expect(row.locator(".by-rest")).not.toContainText("Closed");
+  await expectList(page, listOf(jobs, { cities: ["Chicago"] }), "Chicago, with the closed job in it");
+
+  // Saved: the one view that names a closed job as closed.
+  await page.locator(".pane-head").getByRole("button", { name: /^Save/ }).click();
+  await page.getByRole("button", { name: /^Saved · 1/ }).click();
+  await expectRows(page, [id], "the Saved view with the closed job");
+  await expect(row.locator(".by-rest")).toContainText("Closed");
 });
 
 test("Save and Archive: the Saved and Archived views hold the job, the list loses it", async ({ page, problems }) => {
@@ -527,7 +572,7 @@ test("the admin pages work behind the password: each track's open jobs", async (
   const openAt = head.findIndex((h) => h.trim() === "Open now");
   let checked = 0;
   for (const track of FAMILIES) {
-    const want = listOf(jobs, { track });
+    const want = openOnly(listOf(jobs, { track }));
     if (!countable(want)) continue;
     const row = tracks.find((r) => r[0] === track);
     expect(Number(row?.[openAt]), `admin: ${track} open now`).toBe(want.length);
