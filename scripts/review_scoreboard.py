@@ -559,7 +559,9 @@ def main(argv=None):
         "--diff-merges=first-parent",
         "--numstat",
         "--format=@@%H%x00%s%x00%cI",
-        f"--since={since.isoformat()}",
+        # A bare date means that date at the current time of day, so ask from midnight UTC
+        # a day early; the week filter below makes the exact cut (HIR-1204).
+        f"--since={(since - timedelta(days=1)).isoformat()}T00:00:00Z",
         a.ref,
     )
     changes = [c for c in parse_log(log) if monday(c["merged"]) >= since]

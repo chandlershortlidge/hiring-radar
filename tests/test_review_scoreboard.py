@@ -1,6 +1,8 @@
 """The weekly review scoreboard (HIR-1042). Pure functions on made-up records; no model,
 no network, no Linear."""
 
+import os
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -239,3 +241,30 @@ def test_area_and_kind_are_split_by_the_version_in_force():
         "| v2 | bug fix | 1 | 1000 | 0 | 0.0 | 0.0 |",
         "| v1 | bug fix | 1 | 500 | 1 | 100.0 | 2.0 |",
     ]
+
+
+def test_a_change_merged_early_on_the_oldest_monday_is_counted(tmp_path, monkeypatch, capsys):
+    # Git reads a bare --since date at the current time of day: a merge at 05:00 UTC on the
+    # oldest Monday must still count, whenever the script runs.
+    def commit(subject, when):
+        env = os.environ | {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}
+        subprocess.run(
+            ["git", "-C", str(tmp_path), "commit", "-q", "--allow-empty", "-m", subject],
+            env=env,
+            check=True,
+        )
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for k, v in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false")):
+        subprocess.run(["git", "-C", str(tmp_path), "config", k, v], check=True)
+    commit("Start", "2026-10-01T10:00:00+00:00")
+    commit("Early Monday change (#501)", "2026-10-12T05:00:00+00:00")
+    commit("Later Monday change (#502)", "2026-10-12T23:00:00+00:00")
+    commit("A Sunday before the window (#500)", "2026-10-11T23:30:00+00:00")
+    monkeypatch.setattr(sb, "ROOT", tmp_path)
+    monkeypatch.setattr(sb, "replay_runs", lambda: ([], {}, []))
+    monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    assert sb.main(["--print", "--today", "2026-12-21", "--ref", "HEAD"]) == 0
+    out = capsys.readouterr().out
+    assert "| 12 Oct 2026 | 2 |" in out
+    assert "2 merged changes since 2026-10-12" in out
