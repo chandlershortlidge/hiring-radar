@@ -1,0 +1,45 @@
+{
+  "base_commit": "c49112ac02a8178e0ce658426dca9d8f465f7082",
+  "bug_memory": {
+    "loaded": [
+      "HIR-238",
+      "HIR-236",
+      "HIR-233"
+    ],
+    "used": [
+      "HIR-233"
+    ]
+  },
+  "diff_loc": 198,
+  "duration_s": 706,
+  "effort": null,
+  "ended_at": "2026-12-19T08:37:56Z",
+  "files": [
+    "app/sentry_hook.py",
+    "tests/test_sentry_hook.py"
+  ],
+  "findings": [],
+  "id": "pr930-r2-reviewer-pass-083756",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "tests_run_locally"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 930,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-19T08:26:10Z",
+  "tokens": null,
+  "verdict": "pass"
+}
