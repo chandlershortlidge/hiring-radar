@@ -1,0 +1,64 @@
+{
+  "base_commit": "4c1caa3498e2843b16d8d8eef278cb4d5f4f8ab7",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-628"
+    ],
+    "used": []
+  },
+  "diff_loc": 829,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:06:46Z",
+  "files": [
+    "testbench/README.md",
+    "web/e2e/bench/pages.spec.js",
+    "web/e2e/bench/truth.js",
+    "web/src/benchTruth.test.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Load more.** The header says \"every city page\" covers it, but no bench list is longer than one page (at most 11 jobs; a page holds 20), so the button is never pressed in any run. Do one of these: add a test that reaches a list long enough to show \"Load N more\", presses it, and checks the extra jobs and the count; or change the header line for Load more to \"none yet: no bench list is longer than one page\", and file a follow-up ticket for a bench with a longer list. Put its id on that line and under Follow-ups in the description.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Production experience.** The only option the test picks is \"Required\". No bench job requires production experience, so the test only checks that the list goes empty, and a filter that hides every job would pass too. Also pick \"Not required\" (or \"Not mentioned at all\") on the same city page. Check that the number beside it and the jobs listed are the city's jobs that do not require production experience, per the bench's files.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Time window.** The only option the test picks is \"All\", so a broken shorter window would not be caught. Every bench job came in today, so also pick each shorter window the menu offers (for example the last 30 days). Check that the number beside it and the list are all of that city's jobs.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr961-r1-reviewer-sent_back-130646",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 961,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
