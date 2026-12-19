@@ -185,6 +185,15 @@ class SearchStopped(RuntimeError):
     """The daily budget ran out before every search for a moved board ran (HIR-1088)."""
 
 
+class NoSearchKey(RuntimeError):
+    """There is no search key, so no search for a moved board can run (HIR-1188). Raised
+    in place of a search result, so the board is reported as not searched, never paused."""
+
+
+def no_search():
+    raise NoSearchKey("there is no search key on the server")
+
+
 @dataclass
 class Move:
     board: tuple[str, str]

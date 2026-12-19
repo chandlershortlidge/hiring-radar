@@ -430,6 +430,16 @@ def test_without_a_search_key_it_says_so_and_does_not_search(conn):
     assert not any(f.action == "switch" for f in found)
 
 
+def test_without_a_search_key_a_quiet_board_is_reported_not_paused(conn):
+    """HIR-1188: the board the run with a search pauses (the test above) is only reported
+    when nothing was searched: "no new board was found" would be untrue."""
+    poll_today(conn, feeds_doc()["feeds"])
+    found = morning(conn, search=None)
+    pipedrive = [(f.finding, f.action) for f in found if f.subject == "lever:pipedrive"]
+    assert pipedrive == [("search_failed", "report")]
+    assert not any(f.action == "pause" for f in found)
+
+
 def test_one_failed_search_is_logged_and_the_rest_of_the_morning_goes_on(conn):
     """HIR-859: a search that raises (a 429 from Brave) used to crash the whole morning,
     so nothing was logged and no note, summary, ticket or re-run followed."""
