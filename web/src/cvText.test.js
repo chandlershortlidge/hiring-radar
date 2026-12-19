@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CvReadError, MAX_BYTES, MIN_CHARS, readCvFile } from "./cvText.js";
+import { CvReadError, MAX_BYTES, MIN_CHARS, pageText, readCvFile } from "./cvText.js";
 
 // The PDF and .docx readers need real binaries and a browser worker, so they are exercised
 // by hand (see the PR). What is tested here is every guard that decides whether text is
@@ -45,4 +45,21 @@ describe("readCvFile", () => {
   it("refuses nothing at all", async () => {
     await expect(readCvFile(null)).rejects.toThrow(CvReadError);
   });
+});
+
+// HIR-1165: pdf.js marks the end of every visual line; only a heading's line keeps its break.
+describe("pageText", () => {
+  const eol = (...lines) => lines.flatMap((l) => l.split("|").map((str, k, a) => ({ str, hasEOL: k === a.length - 1 })));
+  it("puts a line break after a heading line, a space after every other line", () => {
+    expect(pageText(eol("Jane|Doe", "EXPERIENCE", "Data Scientist, Acme|2021-2024")))
+      .toBe("Jane Doe EXPERIENCE\nData Scientist, Acme 2021-2024");
+    expect(pageText(eol("Jane Doe", "Work Experience:", "Acme"))).toBe("Jane Doe Work Experience:\nAcme");
+  });
+  it("joins a sentence wrapped over two lines with a space", () => {
+    expect(pageText(eol("currently pursuing a", "Master's in Data Science"))).toBe("currently pursuing a Master's in Data Science");
+  });
+  it("joins with spaces when no piece is marked", () => {
+    expect(pageText([{ str: "Jane" }, { str: "Doe" }])).toBe("Jane Doe");
+  });
+  it("reads nothing as nothing", () => expect(pageText(undefined)).toBe(""));
 });
