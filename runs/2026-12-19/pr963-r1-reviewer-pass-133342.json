@@ -1,0 +1,38 @@
+{
+  "base_commit": "b963626abd5e340636e089645aac490d92cf9a54",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 368,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T13:33:42Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    "AGENTS.md",
+    "scripts/lead_pick.py",
+    "scripts/lead_round.py",
+    "tests/test_lead_pick.py"
+  ],
+  "findings": [],
+  "id": "pr963-r1-reviewer-pass-133342",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 963,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
