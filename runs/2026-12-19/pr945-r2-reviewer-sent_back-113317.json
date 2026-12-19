@@ -1,0 +1,82 @@
+{
+  "base_commit": "7c7f4609dd9db184f27233ae0a126aa829afd596",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 387,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T11:33:17Z",
+  "files": [
+    "app/employer.py",
+    "app/titles.py",
+    "tests/test_employer.py",
+    "tests/test_fix_employer_names.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: company `Jobot`, text `Adaptive Solutions is seeking an AI Engineer to build LLM products in Python. \u2026`. The same with company `Confidential`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: main stores \"Adaptive Solutions\". This branch stores **\"via Jobot\"**, and **\"Unnamed client\"** for `Confidential`. Same result for Creative Solutions Inc, Enterprise Solutions, Executive Solutions, Precise Solutions, Cognitive Solutions, Software Solutions, Blue Solutions and Acme Solutions. \"Insight Solutions\" (no \"e\" before \"Solutions\") is still read correctly.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the employer the posting names, as on main.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `_names_reposter` in `app/employer.py` treats a name as a reposter when its key ends with any reposter's key of five letters or more. The new `REPOSTERS` entry \"E-Solutions, Inc.\" has the key `esolutions`, and `adaptivesolutions` ends with it. The new \"Business Needs Inc\" does the same to a name ending in \"Business Needs\".",
+      "file": "app/employer.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: a listed recruiter's name must not match the end of another company's ordinary name. The ending check is there for a heading glued onto the name (\"PrivacyPragmatike\"), so require that glue in the original spelling, or keep these names out of that check. Add a test with `Jobot` and `Confidential` on \"Adaptive Solutions is seeking \u2026\" (want \"Adaptive Solutions\"), and keep the \"PrivacyPragmatike\" test passing.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr945-r2-reviewer-sent_back-113317",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 945,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
