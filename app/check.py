@@ -366,6 +366,94 @@ def _job_postings(obj) -> list[dict]:
     return _job_postings(obj.get("@graph", []))
 
 
+# schema.org JobPosting fields that some pages fill with the half of the posting their
+# "description" leaves out (HIR-1124: Exxeta puts the requirements in "responsibilities").
+JOBPOSTING_TEXT_FIELDS = (
+    "responsibilities",
+    "qualifications",
+    "skills",
+    "experienceRequirements",
+    "educationRequirements",
+)
+
+
+# A field whose every line or comma-separated piece has fewer words than this (words in
+# brackets not counted) is a list of tags, not the employer's prose (HIR-1124: get-in-it.de
+# fills "skills" with its board's tag cloud, half of it absent from the posting).
+PROSE_MIN_WORDS = 4
+_PIECE_SPLIT_RE = re.compile(r"[\n,;|•]+")
+_BRACKETED_RE = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+
+
+def _is_prose(text: str) -> bool:
+    """True when some line or comma-separated piece of `text` has PROSE_MIN_WORDS words."""
+    return any(
+        len(_BRACKETED_RE.sub(" ", piece).strip(" -*").split()) >= PROSE_MIN_WORDS
+        for piece in _PIECE_SPLIT_RE.split(text)
+    )
+
+
+def _ld_field_text(value) -> str:
+    """One JobPosting text field as plain text: a string, a list of them, or a node's
+    description or name. Numbers and nodes with neither (monthsOfExperience) give ""."""
+    if isinstance(value, str):
+        return html_to_text(value)
+    if isinstance(value, list):
+        return "\n".join(t for v in value if (t := _ld_field_text(v)))
+    if isinstance(value, dict):
+        for key in ("description", "name"):
+            if isinstance(value.get(key), str):
+                return html_to_text(value[key])
+    return ""
+
+
+_LIST_MARKER_RE = re.compile(r"^[-•*\s]+")
+
+
+def _squashed(text: str) -> str:
+    """`text` for comparing: one line, single spaces, no case, and no list marker at the
+    start of a line (html_to_text writes "- " before an <li>; the same item in a JSON
+    list or after a <br> has none)."""
+    return " ".join(
+        " ".join(_LIST_MARKER_RE.sub("", line).split()) for line in text.splitlines()
+    ).casefold()
+
+
+def _lines_not_in(extra: str, text: str) -> str:
+    """The lines of `extra` that `text` does not already hold (`_squashed` on both sides).
+    A field that is in `text` as one run comes back empty whatever its line breaks; one
+    with no line there comes back unchanged."""
+    have = _squashed(text)
+    if _squashed(extra) in have:
+        return ""
+    lines = [line for line in extra.splitlines() if _squashed(line)]
+    kept = [line for line in lines if _squashed(line) not in have]
+    return extra if len(kept) == len(lines) else "\n".join(kept)
+
+
+def jobposting_text(jp: dict) -> tuple[str, list[str]]:
+    """The posting's text out of a JobPosting node, and the fields added to its description.
+
+    The description comes first, unchanged. Each of JOBPOSTING_TEXT_FIELDS follows it,
+    after a blank line, only when it is prose rather than a list of tags (`_is_prose`:
+    a board's tags are not the employer's words, and reading them in would invent
+    requirements), and only its lines that are not already there (spacing, case and list
+    markers aside), so a page that writes the whole posting into "description" reads
+    exactly as before, also when a field repeats the description's bullets as a list.
+    A node with no description gives "" and no fields: the caller then reads the page.
+    """
+    text = html_to_text(jp.get("description") or "")
+    added: list[str] = []
+    if not text:
+        return "", added
+    for name in JOBPOSTING_TEXT_FIELDS:
+        extra = _ld_field_text(jp.get(name))
+        if extra and _is_prose(extra) and (extra := _lines_not_in(extra, text)):
+            text = f"{text}\n\n{extra}"
+            added.append(name)
+    return text, added
+
+
 def _address_text(addr) -> str | None:
     if isinstance(addr, str):
         return addr.strip() or None
@@ -553,7 +641,8 @@ def posting_from_html(
 ) -> tuple[Posting, str]:
     """Build a Posting from a careers page. Returns (posting, how), how ∈ {'json-ld', 'page-text', 'meta-description', 'page-data'}.
 
-    JSON-LD JobPosting wins when present: its description is the posting alone. Otherwise
+    JSON-LD JobPosting wins when present: its description is the posting alone, plus any
+    requirements a page keeps in other JobPosting fields (`jobposting_text`). Otherwise
     the whole page's text is the description and the caller's --company/--title fill in
     what the page cannot say for itself. A JavaScript-rendered page (jobs.gem.com) has
     almost no body text; when its meta description is longer, that is the description.
@@ -590,7 +679,9 @@ def posting_from_html(
                 if isinstance(org, dict)
                 else (org if isinstance(org, str) else None)
             )
-            text = html_to_text(jp.get("description") or "")
+            text, added = jobposting_text(jp)
+            if added and notes is not None:
+                notes.append(f"posting text also read from the page's {', '.join(added)}")
             ld_location = _location_of(jp)
             if personio and not location:
                 ld_location = _with_personio_offices(ld_location, markup)
