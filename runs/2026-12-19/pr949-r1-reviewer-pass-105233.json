@@ -1,0 +1,45 @@
+{
+  "base_commit": "9130084dfda62946313b0416ba232ce6e456a61e",
+  "bug_memory": {
+    "loaded": [
+      "HIR-625",
+      "HIR-628",
+      "HIR-783"
+    ],
+    "used": [
+      "HIR-625"
+    ]
+  },
+  "diff_loc": 96,
+  "duration_s": 416,
+  "effort": null,
+  "ended_at": "2026-12-19T10:52:33Z",
+  "files": [
+    "web/src/JobList.jsx",
+    "web/src/JobList.phoneScroll.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr949-r1-reviewer-pass-105233",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "check_logs"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 949,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T10:45:37Z",
+  "tokens": null,
+  "verdict": "pass"
+}
