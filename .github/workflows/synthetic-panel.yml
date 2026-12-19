@@ -141,17 +141,8 @@ jobs:
             git init -q store && git -C store checkout -q --orphan pr-evidence
             git -C store remote add origin "$url"
           fi
-          # The newest earlier run that finished; none on the first run.
-          python3 - <<'PY'
-          import json, pathlib, shutil
-          runs = sorted(pathlib.Path("store/synthetic-panel").glob("*/summary.json"),
-                        key=lambda p: int(p.parent.name) if p.parent.name.isdigit() else 0, reverse=True)
-          for p in runs:
-              if json.loads(p.read_text()).get("status") == "complete":
-                  shutil.copy(p, "previous.json"); print(f"previous run: {p.parent.name}"); break
-          else:
-              print("no earlier finished run")
-          PY
+          # The newest earlier run that finished with scores; none on the first run.
+          uv run python -m evals.synthetic_panel.previous --store store/synthetic-panel --out previous.json
 
       - name: Ask the panel
         id: rate
@@ -208,7 +199,11 @@ jobs:
       - name: Red when the panel did not finish
         if: steps.rate.outputs.rc != '0'
         run: |
-          echo "::error::The panel did not finish (see 'Ask the panel'; the comment on $TICKET says why)."
+          if [ -f out/summary.json ]; then
+            echo "::error::The panel did not finish (see 'Ask the panel'; the comment on $TICKET says why)."
+          else
+            echo "::error::The panel stopped without a summary, so nothing was posted on $TICKET (see 'Ask the panel'; any answers are in the panel-out artifact)."
+          fi
           exit 1
 
   rescore:
@@ -257,19 +252,9 @@ jobs:
             echo "::error::Run $FROM has no answers.jsonl and summary.json on pr-evidence under synthetic-panel/$FROM."
             exit 1
           fi
-          # The newest finished run older than that one; none if it was the first.
-          python3 - <<'PY'
-          import json, os, pathlib, shutil
-          before = int(os.environ["FROM"])
-          runs = sorted((p for p in pathlib.Path("store/synthetic-panel").glob("*/summary.json")
-                         if p.parent.name.isdigit() and int(p.parent.name) < before),
-                        key=lambda p: int(p.parent.name), reverse=True)
-          for p in runs:
-              if json.loads(p.read_text()).get("status") == "complete":
-                  shutil.copy(p, "previous.json"); print(f"previous run: {p.parent.name}"); break
-          else:
-              print("no earlier finished run")
-          PY
+          # The newest run with scores older than that one; none if it was the first.
+          uv run python -m evals.synthetic_panel.previous --store store/synthetic-panel \
+            --before "$FROM" --out previous.json
 
       - name: Score the answers
         id: rate
