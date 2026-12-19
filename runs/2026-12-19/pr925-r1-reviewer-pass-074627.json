@@ -1,0 +1,43 @@
+{
+  "base_commit": "5bbad394382435c74d861922728ffa12e05acb32",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 98,
+  "duration_s": 767,
+  "effort": null,
+  "ended_at": "2026-12-19T07:46:27Z",
+  "files": [
+    "app/launch_blockers.py",
+    "app/lead_log_week.py",
+    "scripts/lead_pick.py",
+    "tests/test_launch_blockers.py",
+    "tests/test_lead_log_week.py"
+  ],
+  "findings": [],
+  "id": "pr925-r1-reviewer-pass-074627",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 925,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-19T07:33:40Z",
+  "tokens": null,
+  "verdict": "pass"
+}
