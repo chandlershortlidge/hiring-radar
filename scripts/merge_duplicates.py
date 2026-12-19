@@ -45,27 +45,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import db
 from app.ingest import now_iso
-from app.repair import merge_open_duplicates
+from app.repair import LEAVE_ALONE, merge_open_duplicates
 
-# Jobs the dry runs of 12 and 14 Dec would fold into a different role (HIR-591). Holding one back
-# costs at most a duplicate that stays listed; folding a real role hides it. Only the pairs the
-# duplicate rules cannot tell apart stay here: since HIR-776 the rules themselves refuse a pair
-# whose titles differ in level, kind of role, or an added specialism, team or place (OpenAI's
-# eight life-science specialisms, DoorDash, Celonis, Roku, Hudson River Trading, Cohere).
-LEAVE_ALONE = frozenset(
-    {
-        # Dry run of 14 Dec: folds into a different role (HIR-591 comment)
-        1246,  # Distyl London office posting -> the US (SF/NY) posting
-        1247,  # Figma "The Code Area", design to code (London) -> AI Research team (US)
-        1353,  # Mistral Europe Applied AI, customer-facing -> US Applied AI Engineering
-        1680,  # Celonis AI & Cloud Integrations (remote) -> AI & SAP Integrations (Berlin etc.)
-        2033,  # OpenAI FDE Life Sciences, New York requisition -> the London requisition
-        2075,  # Applied London defence/government -> Munich automotive team
-        2742,  # KPN call-centre routing team -> TDO team (thin text on 1703; held to be safe)
-        # Dry run of 18 Dec (HIR-1090): folds into a different role
-        4361,  # BJAK iOS Developer -> Android Developer - AI Finance Agent
-    }
-)
+# The jobs held back on purpose live in app/repair.py since HIR-1177, so the hand-run
+# `python -m app merge-duplicates` holds them back too.
 
 
 def main(argv: list[str] | None = None) -> int:
