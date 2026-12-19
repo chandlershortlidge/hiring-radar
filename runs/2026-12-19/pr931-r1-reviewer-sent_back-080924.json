@@ -1,0 +1,86 @@
+{
+  "base_commit": "e8e556cb874791039a08634641aba490b2b81cac",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 281,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-19T08:09:24Z",
+  "files": [
+    ".github/workflows/synthetic-panel.yml",
+    "evals/synthetic_panel/rate.py",
+    "evals/synthetic_panel/report.py",
+    "tests/test_synthetic_panel.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: run A is scored normally. Run B gets all its answers, then the scoring service refuses it (for example a 429 quota error). Then run C runs normally.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: B's summary is saved on pr-evidence with `status: \"complete\"` and no `pages_result`. The \"Find the previous run\" step in `.github/workflows/synthetic-panel.yml` takes the newest summary with `status == \"complete\"`, which is B. So C's comment says \"**Before/after:** the earlier run did not rate this page.\" for every page. The same finder in the rescore job does the same, so rescoring any run after B also loses its before/after.",
+      "file": ".github/workflows/synthetic-panel.yml",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: C compares against A, the newest run that has scores.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `main()` in `evals/synthetic_panel/rate.py` keeps `status = \"complete\"` when `scoring_error` is set. Both previous-run finders in the workflow check only `status`. Before this change, a quota error crashed the run before any summary was written, so this could only happen when the scoring went over its budget. Now it happens on any scoring error.",
+      "file": "evals/synthetic_panel/rate.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction (scratch script outside the repo): `rate.results(...)` with an embedder that raises `RuntimeError(\"429 insufficient_quota\")` returns `(None, \"the scoring failed (...)\")`. I wrote summaries for run 100 (scored) and run 200 (`status: complete`, `scoring_error` set), ran the workflow's finder logic on them, and it picked 200. `report.before_after(\"home\", now, prev, ...)` then returned \"the earlier run did not rate this page.\"",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: a summary without scores must never be picked as the previous run. In both finders, also require `pages_result` (or no `scoring_error`). Add a test where the newest complete summary has `scoring_error` and an older one has scores, and check that the older one is picked. You may need to pull the finder into a small function so it can be tested.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr931-r1-reviewer-sent_back-080924",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 931,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
