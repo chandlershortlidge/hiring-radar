@@ -1,0 +1,34 @@
+{
+  "base_commit": "ca0dac8c5505bcd5f0f0f63c0ff5522d6049dfd1",
+  "bug_memory": null,
+  "diff_loc": 412,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T06:30:32Z",
+  "files": [
+    "web/src/JobList.failed.test.jsx",
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMore.test.jsx",
+    "web/src/JobList.loadMoreArchived.test.jsx",
+    "web/src/JobList.loadMoreRace.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr968-r4-reviewer-pass-063032",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 968,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
