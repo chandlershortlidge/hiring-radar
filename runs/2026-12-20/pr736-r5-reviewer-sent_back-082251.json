@@ -1,0 +1,60 @@
+{
+  "base_commit": "b272aac9c28b9579086ca2f5ba4ffeb11cdcede9",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 492,
+  "duration_s": 313,
+  "effort": null,
+  "ended_at": "2026-12-20T08:22:51Z",
+  "files": [
+    "app/titles.py",
+    "scripts/retrack_cut_ai_titles_hir927.py",
+    "testbench/cases/ai-words-in-a-title-keyword-list/case.json",
+    "testbench/cases/ai-words-in-a-title-slogan/case.json",
+    "testbench/cases/team-name-help-center-ai/case.json",
+    "testbench/cases/team-name-help-desk-automation/case.json",
+    "tests/test_retrack_cut_ai_titles_hir927.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Test bench (known jobs) failed e2e/bench/pages.spec.js:249 (New York Senior count Expected 1, Received 2) because model.json has seniority null while app/seniority.py classifies Staff Software Engineer as senior; set seniority to senior, seniority_basis to stated, seniority_signal to Staff Software Engineer.",
+      "file": "testbench/cases/ai-words-in-a-title-keyword-list/model.json",
+      "line": 23,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr736-r5-reviewer-sent_back-082251",
+  "inputs_seen": [
+    "ticket",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 736,
+  "previous_findings": [
+    {
+      "claim": "Test bench (known jobs) CI failure \u2014 stale expected_to_fail / wrong_today in 4 testbench cases",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 4
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 5,
+  "source": "reviewer",
+  "started_at": "2026-12-20T08:17:38Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
