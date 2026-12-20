@@ -201,7 +201,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
 
   // The search the list was last given, by this box or from outside it.
   const queryWas = useRef(filters.query);
-  useEffect(() => { const t = setTimeout(() => { queryWas.current = q; setFilters((f) => (f.query === q ? f : { ...f, query: q })); }, 250); return () => clearTimeout(t); }, [q, setFilters]);
+  useEffect(() => { const t = setTimeout(() => { queryWas.current = q; setFilters((f) => (f.query === q ? f : { ...f, query: q })); }, 250); return () => clearTimeout(t); }, [q, setFilters]); // guardrail: allow HR003: search input debounce timer
   // The search changed from outside the box (an ended sign-in cleared it, HIR-1056; "Clear
   // search"): the box shows what the list is searching for, never words it ignores. The
   // box's own search coming back is skipped, so typing on is never undone.
@@ -308,7 +308,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   }, [ask, archivedIds, refreshKey]);
   useEffect(() => {
     if (!undo) return undefined;
-    const t = setTimeout(() => setUndo(null), UNDO_MS);
+    const t = setTimeout(() => setUndo(null), UNDO_MS); // guardrail: allow HR003: undo toast dismiss timer
     return () => clearTimeout(t);
   }, [undo]);
 
@@ -624,7 +624,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const copyButton = (
     <button type="button" className="btn" disabled={!rows.length}
       title="Puts one “company — title — link” line per saved job on the clipboard"
-      onClick={() => navigator.clipboard.writeText(copyLines(rows)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>
+      onClick={() => navigator.clipboard.writeText(copyLines(rows)).then(() => { setCopied(true); /* guardrail: allow HR003: clipboard copied flash timer */ setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>
       {copied ? "Copied" : "Copy as list"}
     </button>
   );

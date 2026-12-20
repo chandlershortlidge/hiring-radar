@@ -81,7 +81,7 @@ function PostingText({ text = "", set, resets = 0 }) {
   latest.current = { draft, text: text || "", set };
   useEffect(() => { setDraft(text || ""); }, [text, resets]);
   useEffect(() => {
-    const t = setTimeout(() => { if (draft !== (text || "")) set({ text: draft }); }, 250);
+    const t = setTimeout(() => { if (draft !== (text || "")) set({ text: draft }); }, 250); // guardrail: allow HR003: search input debounce timer
     return () => clearTimeout(t);
   }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => {

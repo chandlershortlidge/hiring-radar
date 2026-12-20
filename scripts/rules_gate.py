@@ -69,6 +69,8 @@ RULE_FILES = (
     "scripts/merge_reviewed.py",
     "scripts/eval_gate.py",
     "scripts/eval_table.py",
+    "scripts/guardrail_lint.py",
+    "tests/test_guardrail_lint.py",
 )
 
 # The block's fixed wording (kept from when rule files needed it too, so the reviewer's
