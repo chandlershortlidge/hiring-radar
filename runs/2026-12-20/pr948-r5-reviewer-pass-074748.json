@@ -1,0 +1,50 @@
+{
+  "base_commit": "142eafb83def509c4c3d11a5a7cd708424cd9f4d",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 609,
+  "duration_s": 126,
+  "effort": null,
+  "ended_at": "2026-12-20T07:47:48Z",
+  "files": [
+    "app/check.py",
+    "app/html_text.py",
+    "app/sources/lever.py",
+    "scripts/hidden_text_sample.py",
+    "tests/test_check.py",
+    "tests/test_html_text_hidden.py"
+  ],
+  "findings": [],
+  "id": "pr948-r5-reviewer-pass-074748",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 948,
+  "previous_findings": [
+    {
+      "claim": "Update both in scripts/hidden_text_sample.py to accept keep_if_all_hidden: bool = True and forward it to new.html_to_text_counted(markup, keep_if_all_hidden=keep_if_all_hidden), and add a unit test with a mocked Lever feed.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 4
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 5,
+  "source": "reviewer",
+  "started_at": "2026-12-20T07:45:42Z",
+  "tokens": null,
+  "verdict": "pass"
+}
