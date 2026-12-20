@@ -1,0 +1,73 @@
+{
+  "base_commit": "b272aac9c28b9579086ca2f5ba4ffeb11cdcede9",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 492,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T08:22:40Z",
+  "files": [
+    "app/titles.py",
+    "scripts/retrack_cut_ai_titles_hir927.py",
+    "testbench/cases/ai-words-in-a-title-keyword-list/case.json",
+    "testbench/cases/ai-words-in-a-title-slogan/case.json",
+    "testbench/cases/team-name-help-center-ai/case.json",
+    "testbench/cases/team-name-help-desk-automation/case.json",
+    "tests/test_retrack_cut_ai_titles_hir927.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**`Test bench (known jobs)` failure in `e2e/bench/pages.spec.js:249` (`the number beside Senior: Expected 1, Received 2`):**",
+      "file": "e2e/bench/pages.spec.js",
+      "line": 249,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`testbench/cases/ai-words-in-a-title-keyword-list/model.json` has `\"seniority\": null`, `\"seniority_basis\": null`, `\"seniority_signal\": null`.",
+      "file": "testbench/cases/ai-words-in-a-title-keyword-list/model.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Now that `Staff Software Engineer (PyTorch, MLOps, Kubernetes)` is listed in New York, `app/seniority.py` classifies it as `\"senior\"` (so the site shows `Senior (2)` in New York), while `web/e2e/bench/truth.js:69` reads `model.json` and treats it as `\"unstated\"` (`want.length === 1`).",
+      "file": "app/seniority.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** Update `testbench/cases/ai-words-in-a-title-keyword-list/model.json` lines 23\u201325 to `\"seniority\": \"senior\"`, `\"seniority_basis\": \"stated\"`, `\"seniority_signal\": \"Staff Software Engineer\"` (matching `salary-stated-range-us/model.json` and `title-slogan-is-cut/model.json`).",
+      "file": "testbench/cases/ai-words-in-a-title-keyword-list/model.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr736-r5-reviewer-sent_back-082240",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 736,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 5,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
