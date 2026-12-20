@@ -1,0 +1,34 @@
+{
+  "base_commit": "a2ad0609539f308033debe12cdd5a907a9387fbe",
+  "bug_memory": null,
+  "diff_loc": 375,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T06:41:15Z",
+  "files": [
+    "app/pay_text.py",
+    "testbench/cases/on-call-pay-is-not-salary/case.json",
+    "testbench/cases/overtime-pay-is-not-salary/case.json",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [],
+  "id": "pr885-r5-reviewer-pass-064115",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 885,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 5,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
