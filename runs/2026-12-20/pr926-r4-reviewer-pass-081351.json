@@ -1,0 +1,42 @@
+{
+  "base_commit": "5bbad394382435c74d861922728ffa12e05acb32",
+  "bug_memory": null,
+  "diff_loc": 87,
+  "duration_s": 84,
+  "effort": null,
+  "ended_at": "2026-12-20T08:13:51Z",
+  "files": [
+    "app/full_text.py",
+    "tests/test_full_text.py"
+  ],
+  "findings": [],
+  "id": "pr926-r4-reviewer-pass-081351",
+  "inputs_seen": [
+    "linear:HIR-1183",
+    "pr:926",
+    "diff:e7197d2a9663332466ee79a74f4ad762b1a528ae",
+    "bug-hunt:7883163053",
+    "ci:e7197d2a9663332466ee79a74f4ad762b1a528ae"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "989b91c1ecf9",
+  "pr": 926,
+  "previous_findings": [
+    {
+      "claim": "a Remote (EU) job refuses an ad whose own text says it is remote and open to Europe, when the ad is filed under a US city",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 3
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 4,
+  "source": "reviewer",
+  "started_at": "2026-12-20T08:12:27Z",
+  "tokens": null,
+  "verdict": "pass"
+}
