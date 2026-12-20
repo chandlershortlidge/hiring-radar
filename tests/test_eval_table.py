@@ -643,6 +643,12 @@ def _git(cwd, *args):
 
 
 @pytest.fixture
+def workdir(tmp_path_factory):
+    """Where choose_baseline writes main's copy of a run; the caller owns it (HIR-1108)."""
+    return tmp_path_factory.mktemp("baseline")
+
+
+@pytest.fixture
 def pr_repo(tmp_path):
     """Main holds one dev run; a pull request's branch holds its own first run on top."""
     _git(tmp_path, "init", "-q", "-b", "main")
@@ -664,18 +670,22 @@ def pr_repo(tmp_path):
     return tmp_path
 
 
-def test_a_second_run_on_a_pull_request_is_compared_with_mains_newest_run(pr_repo):
+def test_a_second_run_on_a_pull_request_is_compared_with_mains_newest_run(pr_repo, workdir):
     """PR 641: the second run was compared with the same PR's first run and read "nothing
     fell" although it was still worse than main. Two runs stored for one PR; the baseline
     must be main's."""
     path, source = eval_table.choose_baseline(
-        pr_repo, exclude_run_id="20261217T090000Z_dev_x2-pr", ref="main"
+        pr_repo,
+        exclude_run_id="20261217T090000Z_dev_x2-pr",
+        ref="main",
+        before="20261217T090000Z_dev_x2-pr",
+        workdir=workdir,
     )
     assert source == "main"
     assert json.loads(path.read_text())["meta"]["run_id"] == "20261215T090000Z_dev_x2-main"
 
 
-def test_mains_copy_is_used_even_when_the_branch_lacks_the_run(pr_repo):
+def test_mains_copy_is_used_even_when_the_branch_lacks_the_run(pr_repo, workdir):
     """A branch cut before main's newest run still gets main's run as baseline."""
     _git(pr_repo, "switch", "-q", "main")
     d = pr_repo / "evals/results/20261217T080000Z_dev_x2-newer"
@@ -687,19 +697,19 @@ def test_mains_copy_is_used_even_when_the_branch_lacks_the_run(pr_repo):
     _git(pr_repo, "switch", "-q", "pr")
     assert not d.exists()
 
-    path, source = eval_table.choose_baseline(pr_repo, ref="main")
+    path, source = eval_table.choose_baseline(pr_repo, ref="main", workdir=workdir)
     assert source == "main"
     assert path.parent.name == "20261217T080000Z_dev_x2-newer"
     assert (path.parent / "predictions.jsonl").is_file()
 
 
-def test_without_main_the_branchs_newest_run_stands_in_and_says_so(repo):
-    path, source = eval_table.choose_baseline(repo, ref="origin/main")
+def test_without_main_the_branchs_newest_run_stands_in_and_says_so(repo, workdir):
+    path, source = eval_table.choose_baseline(repo, ref="origin/main", workdir=workdir)
     assert source == "branch"
     assert path.parent.name == "20261101T100707Z_dev_x2-latest"
 
 
-def test_main_with_no_dev_run_gives_no_baseline(tmp_path):
+def test_main_with_no_dev_run_gives_no_baseline(tmp_path, workdir):
     _git(tmp_path, "init", "-q", "-b", "main")
     _git(
         tmp_path,
@@ -713,14 +723,17 @@ def test_main_with_no_dev_run_gives_no_baseline(tmp_path):
         "-m",
         "empty",
     )
-    assert eval_table.choose_baseline(tmp_path, ref="main") == (None, "main")
+    assert eval_table.choose_baseline(tmp_path, ref="main", workdir=workdir) == (
+        None,
+        "main",
+    )
 
 
 def test_the_table_says_in_words_whether_the_baseline_is_mains():
     cur, base = summary(f1=0.9), summary(run_id="20261215T090000Z_dev_x2-main", f1=0.9)
     rows = eval_table.compare(cur, base)
     on_main = eval_table.render(rows, cur, base, baseline_source="main")
-    assert "the newest score run on main" in on_main
+    assert "main's newest score run made before this one" in on_main
     assert "20261215T090000Z_dev_x2-main" in on_main
     stand_in = eval_table.render(rows, cur, base, baseline_source="branch")
     assert "Main could not be read" in stand_in
@@ -740,7 +753,71 @@ def test_the_cli_compares_with_main_not_the_prs_first_run(pr_repo, monkeypatch, 
     assert eval_table.main([str(second)]) == 1
     out = capsys.readouterr().out
     assert "20261215T090000Z_dev_x2-main" in out
-    assert "the newest score run on main" in out
+    assert "main's newest score run made before this one" in out
+
+
+# ---------------------------------------------------------------- never a later run (HIR-1108)
+
+
+def _main_gains(repo, run_id, **kw):
+    """Commit a dev run on main, after the pull request's branch was cut."""
+    _git(repo, "switch", "-q", "main")
+    d = repo / "evals/results" / run_id
+    d.mkdir(parents=True)
+    (d / "summary.json").write_text(json.dumps(summary(run_id=run_id, **kw)))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "a later run on main")
+    _git(repo, "switch", "-q", "pr")
+
+
+def test_a_run_main_gained_after_this_one_is_never_its_baseline(pr_repo, workdir):
+    """The 17 Dec finding: main 1 Dec 0.90, the branch's run 2 Dec 0.91, then main gains
+    3 Dec 0.94 from another change. The branch's run must still be measured against 1 Dec,
+    the newest main run made before it, not against the later one."""
+    _main_gains(pr_repo, "20261217T080000Z_dev_x2-other", f1=0.95)
+    path, source = eval_table.choose_baseline(
+        pr_repo,
+        exclude_run_id="20261216T090000Z_dev_x2-pr",
+        ref="main",
+        before="20261216T090000Z_dev_x2-pr",
+        workdir=workdir,
+    )
+    assert source == "main"
+    assert path.parent.name == "20261215T090000Z_dev_x2-main"
+
+
+def test_the_branch_stand_in_also_skips_later_runs(repo, workdir):
+    """Without main, the stand-in from the branch obeys the same rule."""
+    path, source = eval_table.choose_baseline(
+        repo,
+        ref="origin/main",
+        before="20261101T100707Z_dev_x2-latest",
+        workdir=workdir,
+    )
+    assert source == "branch"
+    assert path.parent.name != "20261101T100707Z_dev_x2-latest"
+    assert path.parent.name < "20261101T100707Z_dev_x2-latest"
+
+
+def test_the_cli_ignores_a_later_main_run_and_leaves_no_folder(
+    pr_repo, monkeypatch, capsys, tmp_path_factory
+):
+    """End to end, and the scratch copy of main's run is gone afterwards."""
+    tmp = tmp_path_factory.mktemp("tmpdir")
+    monkeypatch.setenv("TMPDIR", str(tmp))
+    monkeypatch.setattr(eval_table.tempfile, "tempdir", None)
+    monkeypatch.setattr(eval_table, "ROOT", pr_repo)
+    monkeypatch.setattr(eval_table, "MAIN_REF", "main")
+    _main_gains(pr_repo, "20261217T080000Z_dev_x2-other", f1=0.95)
+    run = pr_repo / "evals/results/20261216T090000Z_dev_x2-pr"
+    (run / "summary.json").write_text(
+        json.dumps(summary(run_id=run.name, extractor="x2-pr", f1=0.93))
+    )
+    assert eval_table.main([str(run)]) == 0
+    out = capsys.readouterr().out
+    assert "20261215T090000Z_dev_x2-main" in out
+    assert "20261217T080000Z_dev_x2-other" not in out
+    assert list(tmp.iterdir()) == []
 
 
 # ---------------------------------------------------------------- a second run confirms a stop (HIR-1034)
@@ -895,3 +972,65 @@ def test_the_cli_stops_when_the_second_run_repeats_the_drop(pr_repo, monkeypatch
     out = capsys.readouterr().out
     assert "- `f1`: **confirmed**" in out
     assert "**On the stop list, do not merge:** f1" in out
+
+
+def test_both_runs_of_a_confirmation_use_the_main_run_made_before_the_first(
+    pr_repo, monkeypatch, capsys
+):
+    """HIR-1108: a main run made between the two runs is after the first one, so neither
+    table is measured against it; both use the same baseline."""
+    monkeypatch.setattr(eval_table, "ROOT", pr_repo)
+    monkeypatch.setattr(eval_table, "MAIN_REF", "main")
+    _main_gains(pr_repo, "20261216T120000Z_dev_x2-other", f1=0.99)
+    second = _write_run(pr_repo, "20261217T100000Z_dev_x2-pr", f1=0.92)
+    eval_table.main([second.name, "--confirms", "20261216T090000Z_dev_x2-pr"])
+    out = capsys.readouterr().out
+    assert out.count("20261215T090000Z_dev_x2-main") >= 2
+    assert "20261216T120000Z_dev_x2-other" not in out
+
+
+def test_each_confirmation_table_says_its_baseline_was_made_before_the_first_run(
+    pr_repo, monkeypatch, capsys
+):
+    """Review of HIR-1108: main gains a run between the two runs, so "made before this one"
+    would be false for the second run. Each table names the first run as the cut-off."""
+    monkeypatch.setattr(eval_table, "ROOT", pr_repo)
+    monkeypatch.setattr(eval_table, "MAIN_REF", "main")
+    _main_gains(pr_repo, "20261216T120000Z_dev_x2-other", f1=0.99)
+    second = _write_run(pr_repo, "20261217T100000Z_dev_x2-pr", f1=0.92)
+    eval_table.main([second.name, "--confirms", "20261216T090000Z_dev_x2-pr"])
+    out = capsys.readouterr().out
+    first_part, second_part = out.split("### Second run:")
+    first_table = first_part.split("### First run:")[1]
+    for table in (first_table, second_part):
+        assert "made before this one" not in table
+        assert (
+            "`20261215T090000Z_dev_x2-main`, main's newest score run made before the first "
+            "of the two runs (a later run on main is not used)" in table
+        )
+
+
+def test_the_table_says_its_baseline_was_made_before_the_run_not_mains_newest(
+    pr_repo, monkeypatch, capsys
+):
+    """Review of HIR-1108: main has runs on 1, 2 and 3 Dec and the reported run is from
+    2 Dec 12:00. The table compares with 2 Dec and must not call it main's newest run."""
+    monkeypatch.setattr(eval_table, "ROOT", pr_repo)
+    monkeypatch.setattr(eval_table, "MAIN_REF", "main")
+    _main_gains(pr_repo, "20261201T090000Z_dev_x2-one", f1=0.90)
+    _main_gains(pr_repo, "20261202T090000Z_dev_x2-two", f1=0.90)
+    _main_gains(pr_repo, "20261203T090000Z_dev_x2-three", f1=0.90)
+    run = _write_run(pr_repo, "20261202T120000Z_dev_x2-pr2", f1=0.90)
+    first = _write_run(pr_repo, "20261202T110000Z_dev_x2-pr1", f1=0.90)
+
+    eval_table.main([str(run)])
+    out = capsys.readouterr().out
+    assert "`20261202T090000Z_dev_x2-two`" in out
+    assert "the newest score run on main" not in out
+    assert "main's newest score run made before this one" in out
+    assert "a later run on main is not used" in out
+
+    eval_table.main([run.name, "--confirms", first.name])
+    out = capsys.readouterr().out
+    assert "compared with main's newest run made before the first of the two" in out
+    assert "Both runs are compared with main's newest run." not in out
