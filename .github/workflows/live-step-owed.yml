@@ -26,13 +26,26 @@ on:
     inputs:
       ticket:
         description: "The ticket to check, HIR-n"
-        required: true
+        required: false
+        default: ""
+      pr:
+        description: "Pull request number"
+        required: false
+        default: ""
+      title:
+        description: "Pull request title"
+        required: false
+        default: ""
+      branch:
+        description: "Pull request head branch"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: live-step-owed-${{ github.event.pull_request.number || inputs.ticket }}
+  group: live-step-owed-${{ github.event.pull_request.number || inputs.pr || inputs.ticket || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -51,10 +64,10 @@ jobs:
       - name: Check the ticket
         env:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
           TICKET: ${{ inputs.ticket }}
-          TITLE: ${{ github.event.pull_request.title }}
-          BRANCH: ${{ github.event.pull_request.head.ref }}
+          TITLE: ${{ github.event.pull_request.title || inputs.title }}
+          BRANCH: ${{ github.event.pull_request.head.ref || inputs.branch }}
         run: |
           args=(--title "$TITLE" --branch "$BRANCH")
           [ -n "$PR" ] && args+=(--pr "$PR")

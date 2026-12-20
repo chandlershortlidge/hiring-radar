@@ -405,3 +405,16 @@ def test_a_ticket_its_worker_left_waiting_is_not_sent_a_worker_every_round():
     assert block.index("**Its worker left it waiting**") < block.index("**Otherwise**")
     step = " ".join((ROOT / ".claude/skills/work-issue/live-step.md").read_text().split())
     assert "post one comment starting `**Live step waits:**`" in step
+
+
+def test_workflow_accepts_dispatch_from_merger_and_human_merges():
+    """Review of #959: automatic merges dispatch live-step-owed.yml with pr, title and
+    branch, while human merges still fire pull_request_target: closed."""
+    wf = (ROOT / ".github/workflows/live-step-owed.yml").read_text()
+    assert "pull_request_target:" in wf and "types: [closed]" in wf
+    assert "workflow_dispatch:" in wf
+    for name in ("ticket:", "pr:", "title:", "branch:"):
+        assert name in wf
+    assert "PR: ${{ github.event.pull_request.number || inputs.pr }}" in wf
+    assert "TITLE: ${{ github.event.pull_request.title || inputs.title }}" in wf
+    assert "BRANCH: ${{ github.event.pull_request.head.ref || inputs.branch }}" in wf
