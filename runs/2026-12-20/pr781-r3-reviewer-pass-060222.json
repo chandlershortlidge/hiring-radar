@@ -1,0 +1,46 @@
+{
+  "base_commit": "0fc84d720bca9f2b5deae733e66fa28d135adf84",
+  "bug_memory": null,
+  "diff_loc": 267,
+  "duration_s": 148,
+  "effort": null,
+  "ended_at": "2026-12-20T06:02:22Z",
+  "files": [
+    ".github/workflows/site-watch.yml",
+    "scripts/rollback_target.py",
+    "scripts/site_watch_ticket.py",
+    "tests/test_rollback_target.py",
+    "tests/test_site_watch_ticket.py"
+  ],
+  "findings": [],
+  "id": "pr781-r3-reviewer-pass-060222",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 781,
+  "previous_findings": [
+    {
+      "claim": "Commit(s) c2588b4 were made by an agent that did not say who it was (their 'Agent:' line reads 'unnamed-claude-session'). Fix: set HR_AGENT (for a worker, `export HR_AGENT=worker/HIR-1033`), reword those commits so the commit hook writes the name (`git commit --amend --no-edit` for the newest), and force-push.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-20T05:59:54Z",
+  "tokens": null,
+  "verdict": "pass"
+}
