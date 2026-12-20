@@ -422,8 +422,11 @@ FOUND_BY = (
     (
         "audit",
         re.compile(
-            # "Found by the 17 December audit": up to three words before "audit" (HIR-1199).
-            r"\b(found|caught|spotted|flagged|seen) (in|by|during) (the |a )?([\w-]+ ){0,3}audit\b"
+            # "Found by the 17 December audit": up to three words before "audit" (HIR-1199),
+            # none of them another finder or a time/conjunction word ("Found by Chandler before
+            # the audit ran" credits Chandler, not the audit).
+            r"\b(found|caught|spotted|flagged|seen) (in|by|during) (the |a )?"
+            r"((?!(?:before|after|until|than|not|and|or|chandler|review)\b)[\w-]+ ){0,3}audit\b"
             # "The audit of 18 Dec found", "The audit of 2026-12-05 (HIR-646) found": a date of
             # up to three words, then the audit's ticket in brackets, both optional (HIR-1199).
             r"|\baudit\b( (of|on) [\w-]+( [\w-]+){0,2})?( \([^)]{1,20}\))?,? "

@@ -325,6 +325,10 @@ def test_a_ticket_that_is_not_a_bug_is_left_alone(repo):
         ("Found by the 18 Dec data-quality audit.", "audit"),
         ("The daily data-quality audit of 2026-12-05 (HIR-646) found about 30 roles", "audit"),
         ("The audit (HIR-646) found two openings listed twice", "audit"),
+        # Another finder before the audit must keep the credit (HIR-1199 review).
+        ("Found by Chandler before the audit ran.", "Chandler"),
+        ("Found in review before the audit.", "later review"),
+        ("Seen by Chandler before the audit.", "Chandler"),
     ],
 )
 def test_found_by_comes_from_the_ticket(text, want):
