@@ -17,12 +17,13 @@ vi.mock("./api.js", async (orig) => {
     api: {
       ...real.api,
       jobs: () => Promise.resolve({ jobs: JOBS, total: JOBS.length }),
-      job: () => new Promise(() => {}),
+      job: vi.fn(() => new Promise(() => {})),
     },
   };
 });
 
 const { default: JobList, PHONE } = await import("./JobList.jsx");
+const { api } = await import("./api.js");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -77,6 +78,26 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); delete window.matchMedia; });
 
 describe("on a phone, a tapped job is what is on screen", () => {
+  it("only requests detail while the pane is visible, including across resizes", async () => {
+    api.job.mockClear();
+    const media = new EventTarget();
+    media.matches = true;
+    window.matchMedia = () => media;
+    await land();
+    expect(api.job).not.toHaveBeenCalled();
+    const resize = (phone) => act(() => {
+      media.matches = phone;
+      media.dispatchEvent(new Event("change"));
+    });
+    resize(false);
+    expect(api.job.mock.calls).toEqual([[3]]);
+    resize(true);
+    await tap("Job 1");
+    await back();
+    await act(async () => page.goCity("Munich"));
+    expect(api.job.mock.calls).toEqual([[3], [1]]);
+  });
+
   it("scrolls the opened job's top to the top of the screen, from far down the list", async () => {
     await land();
     scrollTo(2400);                          // the visitor scrolled down the list to tap

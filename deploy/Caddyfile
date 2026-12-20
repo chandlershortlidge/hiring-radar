@@ -46,6 +46,7 @@ hiringradar.app {
 		path /api/jobs/matching /api/jobs/by-ids
 	}
 	handle @archived_check {
+		encode gzip
 		request_body {
 			max_size 256KB
 		}
@@ -61,6 +62,22 @@ hiringradar.app {
 		not path /admin /admin/*
 	}
 	handle @public {
+		encode gzip
+		# A deploy swaps the whole build. Revalidate the page that names its
+		# assets and only keep successful responses for Vite's hashed files.
+		header {
+			Cache-Control "no-cache"
+			match {
+				header Content-Type text/html*
+			}
+		}
+		@hashed path_regexp ^/assets/[^/]+-[A-Za-z0-9_-]{8}\.(css|js|mjs|woff2?)$
+		header @hashed {
+			Cache-Control "public, max-age=31536000, immutable"
+			match {
+				status 200
+			}
+		}
 		reverse_proxy 127.0.0.1:8000 {
 			# While the app restarts on a deploy (a few seconds) the port refuses
 			# connections. Wait for it instead of answering a visitor with a 502.

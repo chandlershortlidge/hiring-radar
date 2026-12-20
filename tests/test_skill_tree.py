@@ -406,6 +406,18 @@ def test_fetch_jobs_counts_the_filtered_set_and_splits_required_from_mentioned(w
     assert berlin == 12
 
 
+def test_tree_counts_unmentioned_jobs_but_only_looks_up_mentions_for_selected_jobs(wide):
+    add(wide, "Empty", "AI Engineer", "Berlin", "lever", NOW, [])
+    statements = []
+    wide.set_trace_callback(statements.append)
+    total, jobs = fetch_jobs(wide, q.Filters(), NOW)
+    wide.set_trace_callback(None)
+    assert total == len(RELATED_JOBS) + 1 and len(jobs) == len(RELATED_JOBS)
+    mentions = next(sql for sql in statements if "skill_mention" in sql)
+    plan = [r[3] for r in wide.execute("EXPLAIN QUERY PLAN " + mentions)]
+    assert any(step.startswith("SEARCH m ") and "job_id=?" in step for step in plan), plan
+
+
 def test_skill_tree_ignores_the_requirement_and_skill_filters(wide):
     f = q.Filters(window="all")
     base = skill_tree(wide, f, NOW)

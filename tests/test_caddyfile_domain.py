@@ -48,3 +48,19 @@ def test_the_old_address_still_serves_the_mcp_rather_than_redirecting_it():
 def test_the_old_address_appears_nowhere_but_its_own_block():
     assert [s for s in sites() if "sslip" in s] == ["34-159-223-190.sslip.io"]
     assert "sslip" not in "\n".join(v for k, v in sites().items())
+
+
+def test_compression_and_immutable_assets_are_confined_to_public_reads():
+    site = sites()["hiringradar.app"]
+    public = site.split("handle @public {", 1)[1].split("reverse_proxy", 1)[0]
+    archived = site.split("handle @archived_check {", 1)[1].split("reverse_proxy", 1)[0]
+    assert site.count("encode ") == 2
+    assert public.count("encode gzip") == archived.count("encode gzip") == 1
+    assert site.count("immutable") == public.count("immutable") == 1
+    assert 'Cache-Control "no-cache"' in public and "header Content-Type text/html*" in public
+    pattern = public.split("@hashed path_regexp ", 1)[1].splitlines()[0]
+    assert "status 200" in public.split("header @hashed {", 1)[1]
+    for path in ("/assets/index-Bc_12-a3.js", "/assets/index-ABcd1234.css"):
+        assert re.fullmatch(pattern, path)
+    for path in ("/assets/index.js", "/assets/index-ABcd1234.html", "/other-Bc_12-a3.js"):
+        assert not re.fullmatch(pattern, path)

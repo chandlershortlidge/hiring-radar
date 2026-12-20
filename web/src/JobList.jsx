@@ -160,6 +160,15 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // The job the pane shows when the address names none: the row the visitor last clicked
   // in this view, else the first row. Only an address (openId) is "open" on a phone.
   const [picked, setPicked] = useState(null);
+  const [phone, setPhone] = useState(onPhone);
+  useEffect(() => {
+    const media = window.matchMedia?.(PHONE);
+    if (!media) return;
+    const resize = () => setPhone(media.matches);
+    resize();
+    media.addEventListener?.("change", resize);
+    return () => media.removeEventListener?.("change", resize);
+  }, []);
   const [cursor, setCursor] = useState(null);   // the row j / k has reached, by job id
   // On a phone the opened job replaces the list (HIR-798). Tapping a row far down the list
   // left the page scrolled to where that row was, so the visitor landed under the filters
@@ -678,7 +687,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>
         </div>
-        <JobPane job={shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
+        <JobPane job={phone && !openId ? null : shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
           saved={shownJob ? savedIds.includes(shownJob.id) : false} onSave={() => shownJob && toggleSaved(shownJob.id)}
           archived={paneArchived} onArchive={shownJob ? () => paneArchive(shownJob) : null}
           onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
@@ -730,7 +739,7 @@ export function emptyMessage(text = "", { window = false, skills = false, query 
 // The phone layout, where the opened job replaces the list: the same width as the
 // stylesheet's "two screens" rule (styles.css, max-width 720px).
 export const PHONE = "(max-width: 720px)";
-const onPhone = () => Boolean(window.matchMedia?.(PHONE).matches);
+const onPhone = () => Boolean(globalThis.window?.matchMedia?.(PHONE).matches);
 
 export function paneJobId(rows, openId, picked) {
   const inRows = (id) => id !== null && id !== undefined && rows.some((j) => j.id === id);

@@ -1027,23 +1027,20 @@ def build_server(
             # Every open job, newest first as the dashboard's Best match asks for them, page
             # by page; no age limit, as the site has none since HIR-604 (HIR-1066). Unlike
             # the dashboard it never stops at 200.
-            jobs, offset = [], 0
+            jobs = []
             while True:
-                page = q.list_jobs(conn, f, at, "newest", FIT_PAGE, offset)["jobs"]
-                jobs += page
-                if len(page) < FIT_PAGE:
+                page = q.list_jobs(conn, f, at, "newest", FIT_PAGE, len(jobs), since=day)
+                jobs.extend(page["jobs"])
+                if not page["jobs"] or len(jobs) >= page["total"]:
                     break
-                offset += FIT_PAGE
-        if day is not None:
-            jobs = [j for j in jobs if j["first_seen"][:10] >= day]
         # A posting not read yet has no skills or hard asks to score: ranked, it would look
         # like a fit with nothing to fail (HIR-484). Left out, and counted.
         not_read = sum(not j["read"] for j in jobs)
-        ranked = fit.rank_jobs(profile, [j for j in jobs if j["read"]], demand)
+        ranked = fit.ranked_fits(profile, (j for j in jobs if j["read"]), demand)
         return {
             "ranked": len(ranked),
             "not_read_yet": not_read,
-            "jobs": [_match(j, fit.fit(profile, j, demand), profile) for j in ranked[:limit]],
+            "jobs": [_match(j, score, profile) for j, score in ranked[:limit]],
         }
 
     # --- resources ------------------------------------------------------------------

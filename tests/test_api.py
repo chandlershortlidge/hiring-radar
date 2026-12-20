@@ -136,6 +136,27 @@ def test_jobs_matching_names_the_given_jobs_the_list_holds(api):
     assert ask({}, list(range(1, 5_002))).status_code == 422  # one account's cap at most
 
 
+def test_compare_returns_only_the_same_requirements_without_changing_list_cache(api, tmp_path):
+    c = db.connect(tmp_path / "t.db")
+    add(c, "Both", "AI Engineer", "Berlin; Munich", "lever", NOW, [])
+    c.execute("UPDATE job SET extracted_version=NULL WHERE company='Both'")
+    c.execute("UPDATE skill_mention SET alternative_group=1 WHERE requirement='required'")
+    c.commit()
+    c.close()
+    for offset in range(3):
+        params = {"city": "Berlin", "limit": 1, "offset": offset}
+        full = api.get("/api/jobs", params=params).json()
+        small = api.get("/api/jobs", params={**params, "requirements_only": True}).json()
+        assert small == {
+            **full,
+            "jobs": [
+                {k: j[k] for k in ("required_skills", "required_groups")} for j in full["jobs"]
+            ],
+        }
+        assert full["total"] == 2
+        assert api.get("/api/jobs", params=params).json() == full
+
+
 def test_jobs_by_ids_gives_the_kept_jobs_in_the_lists_short_form(api):
     """HIR-869: the Saved and Archived views load every kept job in one request, each in
     the same form as a row of the main list, whatever the filters or the window."""
@@ -204,6 +225,23 @@ def test_jobs_text_search(api):
     # Sent together they narrow together: no job is Gamma's and mentions Acme.
     assert client.get("/api/jobs", params={"q": "gamma", "text": "acme"}).json()["total"] == 0
     assert client.get("/api/jobs", params={"q": "acme", "text": "acme"}).json()["total"] == 1
+
+
+def test_taxonomy_revalidation_tracks_the_complete_response(api, tmp_path):
+    first = api.get("/api/taxonomy")
+    tag = first.headers["etag"]
+    assert first.headers["cache-control"] == "no-cache"
+    headers = {"If-None-Match": f'"old", {tag}'}
+    same = api.get("/api/taxonomy", headers=headers)
+    assert same.status_code == 304 and same.content == b"" and same.headers["etag"] == tag
+    for field, value in [("display", "New"), ("parents", []), ("aliases", []), ("version", 4)]:
+        body = first.json()
+        target = body if field == "version" else next(s for s in body["skills"] if s["id"] == "rag")
+        target[field] = value
+        client = TestClient(create_app(tmp_path / "t.db", Taxonomy(body)))
+        changed = client.get("/api/taxonomy", headers=headers)
+        assert changed.status_code == 200 and changed.json() == body
+        assert changed.headers["etag"] != tag
 
 
 def test_taxonomy_endpoint(api):
@@ -505,9 +543,9 @@ def test_the_drawers_skill_counts_are_worked_out_at_startup_not_per_visit(api, m
 
     real, calls = queries.skill_frequency, []
 
-    def counted(conn, f, now):
+    def counted(conn, f, now, **kwargs):
         calls.append(f)
-        return real(conn, f, now)
+        return real(conn, f, now, **kwargs)
 
     monkeypatch.setattr(queries, "skill_frequency", counted)
     with api as client:  # startup runs, as it does on a deploy
@@ -571,9 +609,9 @@ def test_the_compare_charts_skill_counts_are_worked_out_at_startup_not_per_visit
 
     real, calls = queries.skill_frequency, []
 
-    def counted(conn, f, now):
+    def counted(conn, f, now, **kwargs):
         calls.append(f)
-        return real(conn, f, now)
+        return real(conn, f, now, **kwargs)
 
     monkeypatch.setattr(queries, "skill_frequency", counted)
     with api as client:  # startup runs, as it does on a deploy

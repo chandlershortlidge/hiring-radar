@@ -25,14 +25,15 @@ otherwise; DB connections are per request; the API boots without model credentia
 """
 
 import asyncio
+import hashlib
 import json
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import BoundedSemaphore
 from typing import Literal
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -86,8 +87,8 @@ ANSWERS_MAX_BYTES = int(os.environ.get("HIRING_RADAR_ANSWERS_MB", "32")) * 1024 
 
 
 def _json_bytes(body) -> bytes:
-    """The bytes FastAPI would send for `body` returned from a route, worked out once."""
-    return JSONResponse(jsonable_encoder(body)).body
+    """Cached readers already return JSON values. Serialize once without copying the tree."""
+    return JSONResponse(body).body
 
 
 def _json(body: bytes) -> Response:
@@ -153,9 +154,8 @@ def create_app(
         return answer(("skills", f, ()))
 
     def skills_response(conn, f: q.Filters) -> dict:
-        r = q.skill_frequency(conn, f, now_iso())
+        r = q.skill_frequency(conn, f, now_iso(), with_city_totals=True)
         r["skills"] = with_display(r["skills"])
-        r["city_totals"] = q.city_totals(conn, f, now_iso())
         return r
 
     def related_response(conn, f: q.Filters) -> dict:
@@ -176,8 +176,18 @@ def create_app(
     def stats_response(conn, _f) -> dict:
         return q.stats(conn, now_iso(), skills_tracked=len(tax.skills))
 
-    def jobs_response(conn, f: q.Filters, sort: str, limit: int, offset: int) -> dict:
+    def jobs_response(
+        conn, f: q.Filters, sort: str, limit: int, offset: int, requirements_only: bool
+    ) -> dict:
         r = q.list_jobs(conn, f, now_iso(), sort, limit, offset)
+        if requirements_only:
+            # Compare counts matches in the browser over the same pages as the list.
+            # Keep even jobs with no requirements in the denominator.
+            r["jobs"] = [
+                {"required_skills": j["required_skills"], "required_groups": j["required_groups"]}
+                for j in r["jobs"]
+            ]
+            return r
         # Several cities (compare): how the list splits over them, so its count can say how
         # many jobs are listed in more than one and the numbers add up (HIR-663).
         if len(f.cities) > 1:
@@ -213,10 +223,21 @@ def create_app(
         finally:
             c.close()
 
+    # Many distinct cold queries competing for SQLite and Python time slow down even
+    # short reads. Limit only the work after same-key requests have been coalesced.
+    # Hits, startup warming and background refreshes never wait for these slots.
+    fill_slots = BoundedSemaphore(2)
+
+    def filtered_answer(key) -> bytes:
+        with fill_slots:
+            return answer(key)
+
     # Moves only when the job data changes (migration 047), not on every write to the file.
     fingerprint = lambda: data_version(db_path)  # noqa: E731
     kept = ResponseCache(skills_answer, fingerprint)
-    answers = ResponseCache(answer, fingerprint, stale_ok=False, max_bytes=ANSWERS_MAX_BYTES)
+    answers = ResponseCache(
+        filtered_answer, fingerprint, stale_ok=False, max_bytes=ANSWERS_MAX_BYTES
+    )
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -349,10 +370,11 @@ def create_app(
         sort: str = "newest",
         limit: int = Query(20, ge=1, le=200),
         offset: int = Query(0, ge=0),
+        requirements_only: bool = False,
     ):
         if sort not in q.SORTS:
             raise HTTPException(422, f"bad sort {sort!r}")
-        return _json(answers.get(("jobs", f, (sort, limit, offset))))
+        return _json(answers.get(("jobs", f, (sort, limit, offset, requirements_only))))
 
     @app.post("/api/jobs/matching")
     def post_jobs_matching(
@@ -384,7 +406,7 @@ def create_app(
         flagged = flags.flagged_job_ids(conn, [j["id"] for j in jobs])  # as jobs_response
         for j in jobs:
             j["flagged"] = j["id"] in flagged
-        return {"jobs": jobs}
+        return JSONResponse({"jobs": jobs})
 
     @app.get("/api/jobs/counts")
     def get_job_counts(f: q.Filters = Depends(filters)):
@@ -445,9 +467,10 @@ def create_app(
             raise HTTPException(404, "no such open flag")
         return {"flag_id": flag_id, "note": flags.clean_note(body.note)}
 
-    @app.get("/api/taxonomy")
-    def get_taxonomy():
-        return {
+    # One taxonomy per app. Validate the actual representation, including changes
+    # that keep the version number. The proxy may serve it with different encodings.
+    taxonomy_bytes = _json_bytes(
+        {
             "version": tax.version,
             "skills": [
                 {
@@ -459,6 +482,16 @@ def create_app(
                 for s in sorted(tax.skills.values(), key=lambda s: s.id)
             ],
         }
+    )
+    tag = f'"{hashlib.sha256(taxonomy_bytes).hexdigest()}"'
+    taxonomy_headers = {"ETag": f"W/{tag}", "Cache-Control": "no-cache"}
+
+    @app.get("/api/taxonomy")
+    async def get_taxonomy(request: Request):
+        validators = request.headers.get("if-none-match", "").split(",")
+        if any(value.strip().removeprefix("W/") in ("*", tag) for value in validators):
+            return Response(status_code=304, headers=taxonomy_headers)
+        return Response(taxonomy_bytes, media_type="application/json", headers=taxonomy_headers)
 
     @app.get("/api/proposed")
     def get_proposed(status: str = "pending", conn=Depends(conn_dep)):

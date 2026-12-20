@@ -264,6 +264,10 @@ _LINK_NOT_DEAD = (
 )
 
 
+def _open_cutoffs(now: str) -> tuple[str, str]:
+    return _days_ago(now, FEED_OPEN_DAYS), _days_ago(now, MANUAL_OPEN_DAYS)
+
+
 def open_clause(now: str) -> tuple[str, list]:
     """SQL (over alias j) that is true when the job counts as open (rule above FEED_SOURCES).
     A retired copy (`duplicate_of` set) is never open, nor is a job whose link was found
@@ -275,8 +279,7 @@ def open_clause(now: str) -> tuple[str, list]:
         # rule for one that asks nothing (tests/test_bench_counts.py), and takes no value.
         [
             *([now] * _LINK_NOT_DEAD.count("?")),
-            _days_ago(now, FEED_OPEN_DAYS),
-            _days_ago(now, MANUAL_OPEN_DAYS),
+            *_open_cutoffs(now),
         ],
     )
 
@@ -505,85 +508,64 @@ def _register_words(conn: sqlite3.Connection) -> None:
 def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
     """The header's counts. Every one is over the jobs the public may see (HIR-395): an
     incubating place or track adds to none of them, and is no key of the two breakdowns."""
-    # The public rule rides inside the open clause and stands alone for the all-time counts.
-    # Every per-city count below is `job CROSS JOIN job_place`, jobs first, as in
-    # city_totals (HIR-712): joined the other way SQLite fetches each job's row by id, and
-    # a row holds the posting text.
     public_rule, public_params = public_clause()
     open_rule, open_params = open_clause(now)
-    open_rule, open_params = f"{public_rule} AND {open_rule}", public_params + open_params
     place_clause, place_params = _public_place("jpl.place")
-    total = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {public_rule}", public_params
-    ).fetchone()[0]
-    open_total = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {open_rule}", open_params
-    ).fetchone()[0]
-    by_city = {
-        row["place"]: row["n"]
-        for row in conn.execute(
-            f"SELECT jpl.place, count(*) n FROM job j CROSS JOIN job_place jpl ON jpl.job_id = j.id"
-            f" WHERE {open_rule} AND {place_clause} GROUP BY jpl.place",
-            open_params + place_params,
+    # Evaluate visibility and status once per job. Only the two city breakdowns
+    # expand a multi-place posting, so it still counts once in every global total.
+    row = conn.execute(
+        f"""
+        WITH eligible AS MATERIALIZED (
+            SELECT j.id, j.family, lower(j.company) company, j.last_seen,
+                   ({open_rule}) is_open, j.extracted_version = ? legacy,
+                   ({_NOT_LEGACY} AND NOT {_LONG_ENOUGH}) too_short,
+                   ({GERMAN_FILTERS["required"]}) german,
+                   ({DEGREE_FILTERS["required"]}) degree,
+                   ({PRODUCTION_FILTERS["required"]}) production
+            FROM job j WHERE {public_rule}
+        ), places AS MATERIALIZED (
+            SELECT e.family, jpl.place FROM eligible e
+            CROSS JOIN job_place jpl ON jpl.job_id = e.id
+            WHERE e.is_open AND {place_clause}
         )
-    }
-    by_family = {
-        row["family"]: row["n"]
-        for row in conn.execute(
-            f"SELECT j.family, count(*) n FROM job j WHERE {open_rule} AND j.family IS NOT NULL GROUP BY j.family",
-            open_params,
-        )
-    }
-    # Open jobs per city within each family (HIR-663): the city picker's counts follow the
-    # family on screen, so the number beside a city is the number of jobs its list opens on.
+        SELECT count(*) jobs, count(*) FILTER (WHERE is_open) opened,
+               count(DISTINCT company) companies, max(last_seen) last_updated,
+               count(*) FILTER (WHERE legacy) legacy, count(*) FILTER (WHERE too_short) too_short,
+               count(*) FILTER (WHERE is_open AND german) german,
+               count(*) FILTER (WHERE is_open AND degree) degree,
+               count(*) FILTER (WHERE is_open AND production) production,
+               (SELECT json_group_object(place, n) FROM (
+                   SELECT place, count(*) n FROM places GROUP BY place
+               )) by_city,
+               (SELECT json_group_object(family, n) FROM (
+                   SELECT family, count(*) n FROM eligible
+                   WHERE is_open AND family IS NOT NULL GROUP BY family
+               )) by_family,
+               (SELECT json_group_array(json_array(family, place, n)) FROM (
+                   SELECT family, place, count(*) n FROM places
+                   WHERE family IS NOT NULL GROUP BY family, place
+               )) by_family_city
+        FROM eligible
+        """,
+        open_params + [LEGACY_VERSION] + public_params + place_params,
+    ).fetchone()
     by_family_city: dict[str, dict[str, int]] = {}
-    for row in conn.execute(
-        f"SELECT j.family, jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
-        f" WHERE {open_rule} AND {place_clause} AND j.family IS NOT NULL GROUP BY j.family, jpl.place",
-        open_params + place_params,
-    ):
-        by_family_city.setdefault(row["family"], {})[row["place"]] = row["n"]
-    companies = conn.execute(
-        f"SELECT count(DISTINCT lower(j.company)) FROM job j WHERE j.company IS NOT NULL AND {public_rule}",
-        public_params,
-    ).fetchone()[0]
-    last = conn.execute(
-        f"SELECT max(j.last_seen) FROM job j WHERE {public_rule}", public_params
-    ).fetchone()[0]
-    legacy = conn.execute(
-        f"SELECT count(*) FROM job j WHERE j.extracted_version = ? AND {public_rule}",
-        [LEGACY_VERSION] + public_params,
-    ).fetchone()[0]
-    too_short = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {_NOT_LEGACY} AND NOT {_LONG_ENOUGH} AND {public_rule}",
-        public_params,
-    ).fetchone()[0]
-    open_german = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {open_rule} AND {GERMAN_FILTERS['required']}",
-        open_params,
-    ).fetchone()[0]
-    open_degree = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {open_rule} AND {DEGREE_FILTERS['required']}",
-        open_params,
-    ).fetchone()[0]
-    open_production = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {open_rule} AND {PRODUCTION_FILTERS['required']}",
-        open_params,
-    ).fetchone()[0]
+    for family, place, n in json.loads(row["by_family_city"]):
+        by_family_city.setdefault(family, {})[place] = n
     return {
-        "jobs": total,
-        "open": open_total,
-        "open_by_city": by_city,
-        "open_by_family": by_family,
+        "jobs": row["jobs"],
+        "open": row["opened"],
+        "open_by_city": json.loads(row["by_city"]),
+        "open_by_family": json.loads(row["by_family"]),
         "open_by_family_city": by_family_city,
-        "companies": companies,
+        "companies": row["companies"],
         "skills_tracked": skills_tracked,
-        "last_updated": last,
-        "legacy": legacy,
-        "too_short": too_short,
-        "open_german_required": open_german,
-        "open_degree_required": open_degree,
-        "open_production_required": open_production,
+        "last_updated": row["last_updated"],
+        "legacy": row["legacy"],
+        "too_short": row["too_short"],
+        "open_german_required": row["german"],
+        "open_degree_required": row["degree"],
+        "open_production_required": row["production"],
         "open_rule": {"feed_days": FEED_OPEN_DAYS, "manual_days": MANUAL_OPEN_DAYS},
     }
 
@@ -656,7 +638,9 @@ def _counts(jobs_by_skill: dict[str, int]) -> dict[str, int]:
     return {skill_id: jobs.bit_count() for skill_id, jobs in jobs_by_skill.items()}
 
 
-def skill_frequency(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+def skill_frequency(
+    conn: sqlite3.Connection, filters: Filters, now: str, *, with_city_totals: bool = False
+) -> dict:
     """{'total': n_jobs, 'skills': [{skill_id, count, pct, by_city: {city: count}}...]} sorted by count desc."""
     total, jobs, places = _jobs_by_skill(conn, filters, now, with_places=True)
     skills = _skill_rows(_counts(jobs), total)
@@ -666,7 +650,11 @@ def skill_frequency(conn: sqlite3.Connection, filters: Filters, now: str) -> dic
         skill["by_city"] = {
             place: n for place, there in places.items() if (n := (listing & there).bit_count())
         }
-    return {"total": total, "skills": skills}
+    result = {"total": total, "skills": skills}
+    if with_city_totals:
+        # The place sets include eligible jobs even when they have no matching mentions.
+        result["city_totals"] = _counts(places)
+    return result
 
 
 def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
@@ -1030,7 +1018,13 @@ def _salary(row) -> dict | None:
     }
 
 
-def _status(row, now: str, sources: list[dict], dead_at: str | None = None) -> str:
+def _status(
+    row,
+    now: str,
+    sources: list[dict],
+    dead_at: str | None = None,
+    cutoffs: tuple[str, str] | None = None,
+) -> str:
     """Python twin of open_clause, over a job row and its job_source rows (need last_seen)
     and the time its posting link was last found dead (`posting_check.dead_at`), if ever.
     A retired copy never reaches here: the reads that call it leave those out."""
@@ -1038,8 +1032,10 @@ def _status(row, now: str, sources: list[dict], dead_at: str | None = None) -> s
         return "closed"
     feed_seen = [source["last_seen"] for source in sources if source["source"] in FEED_SOURCES]
     if feed_seen:
-        return "open" if max(feed_seen) >= _days_ago(now, FEED_OPEN_DAYS) else "closed"
-    return "open" if row["last_seen"] >= _days_ago(now, MANUAL_OPEN_DAYS) else "closed"
+        feed_cutoff = cutoffs[0] if cutoffs else _days_ago(now, FEED_OPEN_DAYS)
+        return "open" if max(feed_seen) >= feed_cutoff else "closed"
+    manual_cutoff = cutoffs[1] if cutoffs else _days_ago(now, MANUAL_OPEN_DAYS)
+    return "open" if row["last_seen"] >= manual_cutoff else "closed"
 
 
 def apply_url(sources: list[dict]) -> str | None:
@@ -1290,6 +1286,7 @@ def list_jobs(
     offset: int = 0,
     include_incubating: bool = False,
     min_salary: int | None = None,
+    since: str | None = None,
 ) -> dict:
     """Find the jobs that match a set of filters, one page at a time.
 
@@ -1312,6 +1309,7 @@ def list_jobs(
         include_incubating: also return jobs from incubating places and tracks. Off for
             everything public; only tools behind the site turn it on (HIR-395).
         min_salary: only jobs whose stated salary max is at least this (`_job_list_clause`).
+        since: only jobs first seen on or after this ISO day (match_profile).
 
     Returns:
         A dict with:
@@ -1331,8 +1329,12 @@ def list_jobs(
             limit, offset: as passed in.
         When nothing matches, total is 0 and jobs is an empty list.
     """
-    _register_words(conn)
+    if filters.query.strip():
+        _register_words(conn)
     where_sql, params = _job_list_clause(filters, now, include_incubating, min_salary)
+    if since is not None:
+        where_sql += " AND j.first_seen >= ?"
+        params.append(since)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     order = SORTS.get(sort, SORTS["newest"])
     rows = conn.execute(
@@ -1419,6 +1421,7 @@ def _list_rows(
                     mention["skill_id"]
                 )
     places = _places(conn, job_ids, include_incubating)
+    cutoffs = _open_cutoffs(now) if rows else None
     jobs = []
     for row in rows:
         job = dict(row)
@@ -1434,7 +1437,7 @@ def _list_rows(
         job["too_short"] = not job["legacy"] and job.pop("text_len") < MIN_TEXT_CHARS
         job["degree_or_equivalent"] = bool(job["degree_or_equivalent"])
         job["sources"] = sources_by_job[row["id"]]
-        job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))
+        job["status"] = _status(row, now, job["sources"], job.pop("dead_at"), cutoffs)
         job["apply_url"] = apply_url(job["sources"])
         job["skill_counts"] = skill_counts[row["id"]]
         # Ids only, both lists. The browser-side profile match scores a job on the required

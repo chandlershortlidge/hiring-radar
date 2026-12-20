@@ -321,14 +321,23 @@ def rank_jobs(profile, jobs, demand=None):
     if not profile:
         return jobs
 
-    def key(j):
-        f = fit(profile, j, demand) if j.get("read") is not False else None
+    return [job for job, _ in ranked_fits(profile, jobs, demand)]
+
+
+def ranked_fits(profile, jobs, demand=None):
+    """Keep the fit alongside each job so match_profile can return it without scoring twice."""
+
+    def key(pair):
+        j, f = pair
         pill = (
             _pill_number(f["covered"] / f["total"]) if f and f["total"] and f["covered"] else None
         )
         return (1 if pill is None else 0, -(pill or 0), -_seen_ms(j))
 
-    return sorted(jobs, key=key)
+    return sorted(
+        ((j, fit(profile, j, demand) if j.get("read") is not False else None) for j in jobs),
+        key=key,
+    )
 
 
 def _instant(iso):

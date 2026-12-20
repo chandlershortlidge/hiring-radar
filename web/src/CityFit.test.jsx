@@ -1,6 +1,6 @@
 // HIR-16: the per-city match count over the city comparison. The counting rule, the
 // paging that feeds it and the line it prints, each on its pure part; no DOM, no network.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import CityFit, { CityFitLine, cityFilters, cityFitRows, fetchCityJobs } from "./CityFit.jsx";
 import { JOBS_MAX, allJobs } from "./api.js";
@@ -48,6 +48,26 @@ describe("isMatch", () => {
 });
 
 describe("allJobs", () => {
+  it("requests only requirements on every page and counts parent skills and alternatives locally", async () => {
+    const urls = [];
+    const profile = { ...me(["aws", "go", "b"]), parents: { aws: ["cloud"] } };
+    const rows = [
+      ...Array.from({ length: 200 }, () => ({ required_skills: [], required_groups: [] })),
+      { required_skills: ["cloud", "python", "go", "b", "c"], required_groups: [["python", "go"]] },
+      { required_skills: ["cloud", "go", "b"], required_groups: [] },
+    ];
+    vi.stubGlobal("fetch", async (url) => {
+      urls.push(url);
+      const offset = Number(new URL(url, "http://local").searchParams.get("offset"));
+      return { ok: true, json: async () => ({ total: rows.length, jobs: rows.slice(offset, offset + 200) }) };
+    });
+    try {
+      const data = await fetchCityJobs({}, ["Berlin"]);
+      expect(cityFitRows(profile, data)).toEqual([{ city: "Berlin", matched: 1, total: 202 }]);
+      expect(urls).toEqual([0, 200].map((n) => `/api/jobs?city=Berlin&sort=newest&limit=200&offset=${n}&requirements_only=true`));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   // A server holding `n` jobs that serves them as /api/jobs does.
   const server = (n, calls = []) => (filters, { sort, limit, offset }) => {
     calls.push({ sort, limit, offset });

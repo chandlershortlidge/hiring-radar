@@ -119,9 +119,10 @@ def fetch_jobs(conn: sqlite3.Connection, f: Filters, now: str) -> tuple[int, lis
     job_clause, job_params = job_set_clause(f, now)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {job_clause}", job_params).fetchone()[0]
     per: dict[int, tuple[set, set]] = {}
+    # As in queries._jobs_by_skill, filter each job once before looking up its mentions.
     for r in conn.execute(
-        f"SELECT m.job_id, m.skill_id, m.requirement FROM skill_mention m"
-        f" JOIN job j ON j.id = m.job_id WHERE {job_clause}",
+        f"SELECT m.job_id, m.skill_id, m.requirement FROM job j"
+        f" CROSS JOIN skill_mention m ON m.job_id = j.id WHERE {job_clause}",
         job_params,
     ):
         mentioned, required = per.setdefault(r["job_id"], (set(), set()))

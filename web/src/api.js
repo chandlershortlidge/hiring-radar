@@ -96,8 +96,8 @@ export const api = {
   // The city picker's numbers (HIR-833): the list's count in each place under these filters,
   // and `total` for the cities sent together, each job once ("All of Germany").
   placeCounts: (f) => call(`/api/jobs/places${listQuery(f)}`),
-  jobs: (f, { sort, limit, offset }) =>
-    call(`/api/jobs${qs({ ...filterParams(f), skill: f.skillIds, q: f.query, text: f.text, sort, limit, offset })}`),
+  jobs: (f, { sort, limit, offset, requirementsOnly }) =>
+    call(`/api/jobs${qs({ ...filterParams(f), skill: f.skillIds, q: f.query, text: f.text, sort, limit, offset, requirements_only: requirementsOnly })}`),
   job: (id) => call(`/api/jobs/${id}`),
   // Which of these jobs (the visitor's archived ones, HIR-788) the list holds under these
   // filters, so its count can leave them out. Sent in the body: the list can be long.
@@ -133,7 +133,7 @@ export async function allJobs(filters, get = api.jobs) {
   const jobs = [];
   let total = 0;
   do {
-    const r = await get(filters, { sort: "newest", limit: JOBS_MAX, offset: jobs.length });
+    const r = await get(filters, { sort: "newest", limit: JOBS_MAX, offset: jobs.length, requirementsOnly: true });
     total = r.total;
     if (!r.jobs.length) break;
     jobs.push(...r.jobs);

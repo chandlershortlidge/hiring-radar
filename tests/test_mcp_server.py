@@ -1297,6 +1297,26 @@ def test_match_profile_since_and_filters_narrow_what_is_ranked(match_server):
     assert len(match(match_server, **MID, limit=2)["jobs"]) == 2
 
 
+def test_match_profile_only_prepares_recent_rows_and_scores_each_once(match_server, monkeypatch):
+    rows, scored = [], []
+    prepare, score = mcp_server.q._list_rows, mcp_server.fit.fit
+
+    def record_rows(conn, page, *args):
+        rows.extend(j["id"] for j in page)
+        return prepare(conn, page, *args)
+
+    def record_fit(profile, job, demand):
+        scored.append(job["id"])
+        return score(profile, job, demand)
+
+    monkeypatch.setattr(mcp_server.q, "_list_rows", record_rows)
+    monkeypatch.setattr(mcp_server.fit, "fit", record_fit)
+    monkeypatch.setattr(mcp_server, "FIT_PAGE", 1)
+    result = match(match_server, **MID, since=ts(2)[:10])
+    assert companies_of(result) == ["German", "Alpha"]
+    assert sorted(rows) == sorted(scored) == sorted(j["id"] for j in result["jobs"])
+
+
 def test_match_profile_reads_past_one_page_of_jobs(match_server, monkeypatch):
     whole = match(match_server, **MID)
     monkeypatch.setattr(mcp_server, "FIT_PAGE", 2)
