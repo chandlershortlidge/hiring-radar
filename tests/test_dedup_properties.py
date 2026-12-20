@@ -222,3 +222,19 @@ def test_the_duplicate_check_gives_the_same_answer_both_ways(a, b):
     assert (ab is None) == (ba is None)
     if ab is not None:
         assert ab.similarity == ba.similarity
+
+
+@given(name, titles, blank, posting)
+def test_a_retired_candidate_never_matches_without_text(company, title, blank_body, other):
+    """HIR-1178: a retired copy cannot match on title alone, so a posting with no text never
+    matches a retired candidate, even when the company and title are identical."""
+    other_title, other_body = other
+    assert (
+        dedup.find_match(
+            company,
+            title,
+            blank_body,
+            [dedup.Candidate(1, company, other_title, other_body, retired=True)],
+        )
+        is None
+    )

@@ -231,3 +231,50 @@ def test_report_runs_on_the_two_committed_runs_of_one_reader(capsys):
     out = capsys.readouterr().out
     assert "How much identical readings differ" in out
     assert "| degree |" in out
+
+
+# ---------------------------------------------------------------- answer keys (HIR-1246)
+
+
+def _committed_run() -> Path:
+    runs = sorted((ROOT / "evals/results").glob("*_dev_x2-8975b33d10/summary.json"))
+    assert runs, "a committed run scored against today's answer keys is this test's input"
+    return runs[0].parent
+
+
+def test_a_run_scored_against_todays_answer_keys_is_accepted():
+    d = _committed_run()
+    s = json.loads((d / "summary.json").read_text())
+    goldens = eval_noise.eval_table.load_goldens()
+    per_run = eval_noise.scored_against_todays_keys([d], [s], goldens)
+    assert len(per_run) == 1 and per_run[0]["seniority_accuracy"]
+
+
+def test_a_relabelled_posting_refuses_the_run():
+    # A posting relabelled after the run was scored: its stored seniority score no longer
+    # comes back, and the posting would otherwise read as the reader disagreeing with itself.
+    d = _committed_run()
+    s = json.loads((d / "summary.json").read_text())
+    goldens = eval_noise.eval_table.load_goldens()
+    gid = next(iter(eval_noise.eval_table.per_golden_hits(d, goldens)["seniority_accuracy"]))
+    old = goldens[gid]["seniority"]
+    goldens[gid] = {**goldens[gid], "seniority": "lead" if old != "lead" else "junior"}
+    with pytest.raises(SystemExit, match="older answer keys"):
+        eval_noise.scored_against_todays_keys([d], [s], goldens)
+
+
+def test_a_run_with_no_per_posting_readings_is_refused(tmp_path):
+    s = summary([{"f1": 0.9, "degree_accuracy": 1.0}])
+    a = _write_run(tmp_path, "a", s)
+    with pytest.raises(SystemExit, match="no per-posting readings"):
+        eval_noise.scored_against_todays_keys([a], [s], eval_noise.eval_table.load_goldens())
+
+
+def test_report_refuses_an_old_run_scored_before_a_relabel():
+    # October's runs predate attributes added to the answer keys since.
+    old = sorted(
+        p.parent.name for p in (ROOT / "evals/results").glob("20261016T*_dev_*/summary.json")
+    )
+    assert old, "an October run is this test's input"
+    with pytest.raises(SystemExit, match="older answer keys"):
+        eval_noise.main(old[:1])

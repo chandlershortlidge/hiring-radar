@@ -179,8 +179,8 @@ section before it can merge** (AGENTS.md "The eval gate"). The reviewer checks t
 and you do not overrule it. When a batch produces two or more of them, note in your report
 that each committed its own baseline run, and that the reviewer merges at most one
 re-reads-every-job PR per calendar day — the rest wait, which is not a failure to report
-as one. A flagged metric (down more than 0.02) goes under "Needs you" in Chandler's words,
-with the metric named and the two runs compared.
+as one. A confirmed metric past its stop line (HIR-164, HIR-135, HIR-1034) is `SENT BACK` to the
+author with the table, never routed to Chandler (HIR-610).
 
 **There is no merge queue** — GitHub offers one only on organization-owned repositories
 and this one is personal (HIR-136). The reviewer merges a PR whose checks are already green

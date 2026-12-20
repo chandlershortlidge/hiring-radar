@@ -37,6 +37,10 @@ extractor (same instructions, skill list and model), under the same output cap, 
 test postings; mixing two would charge a real change to noise, so the script refuses.
 
 Does NOT: call the model, write anything, change a stop line, or read held-out runs.
+
+Each run's stored yes/no scores must also come back when its readings are rescored against
+today's answer keys, or a relabelled posting would be counted as the reader disagreeing
+with itself; a run that fails that is refused too.
 """
 
 import argparse
@@ -275,15 +279,44 @@ def render(rows: list[dict], meta: dict, k: int) -> str:
 
 
 def merged_hits(
-    run_dirs: list[Path], goldens: dict[str, dict]
+    per_run: list[dict[str, dict[str, list[bool | None]]]],
 ) -> dict[str, dict[str, list[bool | None]]]:
     """Every run's per-reading hits, concatenated: {metric: {golden_id: [hit per reading]}}."""
     out: dict[str, dict[str, list[bool | None]]] = {}
-    for d in run_dirs:
-        for metric, by_golden in eval_table.per_golden_hits(d, goldens).items():
+    for run_hits in per_run:
+        for metric, by_golden in run_hits.items():
             for gid, hs in by_golden.items():
                 out.setdefault(metric, {}).setdefault(gid, []).extend(hs)
     return out
+
+
+def scored_against_todays_keys(
+    run_dirs: list[Path], summaries: list[dict], goldens: dict[str, dict]
+) -> list[dict[str, dict[str, list[bool | None]]]]:
+    """Each run's per-reading hits, rescored against today's answer keys (HIR-1246).
+
+    A test posting relabelled since a run was scored would show up as that reader
+    disagreeing with itself. So each run's stored yes/no scores must come back exactly when
+    its readings are rescored today (`eval_table.reproduces_stored`, the check the score
+    check uses before it counts flips); a run that fails, or kept no per-posting readings to
+    rescore, is refused.
+    """
+    per_run = []
+    for d, s in zip(run_dirs, summaries):
+        hits = eval_table.per_golden_hits(d, goldens)
+        if not any(hits.values()):
+            raise SystemExit(
+                f"run {d.name} kept no per-posting readings, so it cannot be checked against "
+                "today's answer keys; a relabelled posting would be counted as noise"
+            )
+        if not eval_table.reproduces_stored(s, hits):
+            raise SystemExit(
+                f"run {d.name} was scored against older answer keys: rescored today its "
+                "yes/no scores come out different, so a relabelled posting would be counted "
+                "as noise"
+            )
+        per_run.append(hits)
+    return per_run
 
 
 def load(args_runs: list[str]) -> tuple[list[Path], list[dict]]:
@@ -348,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
 
     run_dirs, summaries = load(args.runs)
     goldens = eval_table.load_goldens()
-    hits = merged_hits(run_dirs, goldens)
+    hits = merged_hits(scored_against_todays_keys(run_dirs, summaries, goldens))
     first = summaries[0]["meta"]
     meta = {
         "extractor_version": first.get("extractor_version"),

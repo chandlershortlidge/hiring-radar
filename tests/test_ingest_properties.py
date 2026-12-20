@@ -132,7 +132,13 @@ def test_hardware_data_centre_shop_and_application_security_titles_are_not_ai(
         assert ingest.family_of(title) == "software-engineer", title
     for title in (
         f"{level}AI Application Security Engineer{sep}{team}{gender}",
+        f"{level}ML Application Security Engineer{sep}{team}{gender}",
+        f"{level}Machine Learning Application Security Engineer{sep}{team}{gender}",
         f"{level}Application Security Engineer{sep}{team} LLM Agents{gender}",
+        f"{level}Application Security Engineer{sep}AI Security {team}{gender}",
+        f"{level}Application Security Engineer{sep}Applied AI {team}{gender}",
+        f"{level}Application Security Engineer{sep}AI/ML Model Security {team}{gender}",
+        f"{level}Application Security Engineer{sep}AI & Product Security {team}{gender}",
         f"{level}AI Memory Systems Engineer{sep}{team}{gender}",
         f"{level}AI Factory Infra Engineer{sep}{team}{gender}",
         f"{level}ML Hardware Architect{sep}{team}{gender}",
