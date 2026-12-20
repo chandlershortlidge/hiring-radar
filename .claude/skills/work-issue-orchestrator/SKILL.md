@@ -80,6 +80,11 @@ running at once is fine; they measure independently. When one of them merges fir
 other does not re-run its eval (HIR-184): one run per change. What you must not do is
 wave a missing score table through because the batch is slow.
 
+**An issue labelled `live-step-owed`** (HIR-1093) has its code merged already: its
+worker only does the owed step on the live site or a ticket
+(`.claude/skills/work-issue/live-step.md`) and opens no pull request. Nothing to review;
+report it under "Live step".
+
 **Never replace a ticket description** (HIR-124). Anything you put on a Linear issue is a
 comment, or an append through `save_issue`'s `patch`. Two agents overwrote one ticket's
 description on 3 Nov by each sending a whole new `description`; with several orchestrators
@@ -214,6 +219,8 @@ One message at the end, written for Chandler:
 - **Not reviewed:** a PR no reviewer could open the ticket for, even with the ticket
   handed over (step 3, `NO TICKET`). PR, issue, and that the next lead-agent run reviews
   it. It is not a failed review and not Chandler's.
+- **Live step:** issue, what was run or posted, and whether the ticket is now Done or
+  still owes a step (and why), from its worker.
 - **Stopped:** issue, the question the decider couldn't answer (already on Linear with an
   @mention).
 - **Re-extract:** whether a merge today has the model re-read the open jobs, yes or no —
