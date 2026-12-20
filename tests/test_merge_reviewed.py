@@ -745,6 +745,57 @@ def test_run_starts_live_step_owed_check_with_pr_title_and_branch(monkeypatch):
     assert "branch=chandlershortlidge/hir-964-repair" in call
 
 
+def _ticketed_pr():
+    p = pr()
+    p["head"]["ref"] = "chandlershortlidge/hir-1117-add-skill-menu-heading"
+    return p
+
+
+def test_run_starts_the_bug_trace_after_the_deploy(monkeypatch):
+    # HIR-1199: the merger's own merge fires no `pull_request_target`, so the "Bug trace"
+    # workflow never ran for it. The merger now starts it, naming the ticket and the PR.
+    gh = FakeGh([_ticketed_pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    merge, deploy, live_step, trace = gh.acts
+    assert deploy[:3] == ("workflow", "run", "ci.yml")
+    assert live_step[:3] == ("workflow", "run", "live-step-owed.yml")
+    assert trace[:3] == ("workflow", "run", "bug-trace.yml")
+    assert "main" in trace and "ticket=HIR-1117" in trace and "pr=7" in trace
+
+
+def test_run_starts_no_bug_trace_for_a_pr_without_a_ticket(monkeypatch):
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert not any("bug-trace.yml" in a for a in gh.acts)
+
+
+def test_a_refused_bug_trace_start_leaves_the_merge_standing(monkeypatch, capsys):
+    gh = FakeGh([_ticketed_pr()])
+
+    def refusing(*args):
+        if "bug-trace.yml" in args:
+            raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 403")
+        return gh(*args)
+
+    monkeypatch.setattr(mr, "_gh", refusing)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert [a[:3] for a in gh.acts] == [
+        ("pr", "merge", "7"),
+        ("workflow", "run", "ci.yml"),
+        ("workflow", "run", "live-step-owed.yml"),
+    ]
+    assert "could not start the bug trace for HIR-1117" in capsys.readouterr().out
+
+
+def test_the_bug_trace_workflow_can_be_started_with_the_inputs_the_merger_sends():
+    wf = (ROOT / ".github" / "workflows" / "bug-trace.yml").read_text()
+    assert "workflow_dispatch:" in wf and "ticket:" in wf and "pr:" in wf
+    merger = (ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text()
+    assert "actions: write" in merger
+
+
 def test_run_asks_again_while_github_is_still_computing(monkeypatch):
     gh = FakeGh([pr(mergeable_state="unknown"), pr(mergeable_state="unknown"), pr()])
     monkeypatch.setattr(mr, "_gh", gh)

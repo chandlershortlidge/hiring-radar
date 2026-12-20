@@ -927,6 +927,7 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
         f"branch={(pr.get('head') or {}).get('ref') or ''}",
     )
     print(f"Started live-step-owed check for PR #{n}.")
+    _start_bug_trace(repo, pr, n)
     if nested:
         return True
     # Main has moved, so every other reviewed PR is now behind it. Those that share no file
@@ -936,6 +937,26 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     # the line on.
     _advance_line(repo, frozen, exclude=n, strict=strict, nudge=True, sleep=sleep)
     return True
+
+
+def _start_bug_trace(repo, pr, n):
+    """Start the "Bug trace" workflow for the PR just merged (HIR-1199). That workflow listens
+    for a merged PR, but a merge made with the workflow's token fires no event, and this
+    script makes nearly every merge. Started for every PR with a ticket in its branch: the
+    trace itself ends in seconds unless the ticket is labelled `Bug`. A refusal here is
+    printed and never undoes or fails the merge; the trace can be started by hand."""
+    ticket = ticket_of(pr)
+    if not ticket:
+        return
+    try:
+        _gh(
+            "workflow", "run", "bug-trace.yml", "--repo", repo, "--ref", "main",
+            "-f", f"ticket={ticket}", "-f", f"pr={n}",
+        )  # fmt: skip
+    except subprocess.CalledProcessError as e:
+        print(f"::warning::could not start the bug trace for {ticket} (#{n}): {e.stderr or e}")
+        return
+    print(f"Started the bug trace for {ticket} (#{n}); it stops at once unless {ticket} is a Bug.")
 
 
 def _reviewed_open_prs(repo, full=False):
