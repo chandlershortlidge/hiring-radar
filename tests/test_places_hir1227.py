@@ -240,11 +240,32 @@ def test_two_company_offices_under_another_search_town_never_loop():
         ("Du arbeitest vollständig remote.", [geo.REMOTE_EU]),
         ("Arbeitsort: Remote", [geo.REMOTE_EU]),
         ("Die Stelle ist nicht komplett remote.", []),
+        ("Arbeitsort: Remote (USA)", []),
+        ("Arbeitsort: Remote (UK)", []),
+        ("Arbeitsort: Remote (Switzerland)", []),
+        ("Arbeitsort: Remote (Schweiz)", []),
+        ("Einsatzort: Remote (Spanien)", []),
+        ("Standort: Remote (nicht möglich)", []),
+        ("Location: Remote (Spain)", []),
         ("Homeoffice möglich, 2 Tage pro Woche.", []),  # a perk, not a remote job
     ],
 )
 def test_a_job_whose_text_says_remote_is_not_lost(words, places, url):
     assert geo.places_of("Berlin", VISION[0], f"{words}\n{TEXT}", url) == places
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "Berlin; Remote (Spain)",
+        "Berlin; Remote (France)",
+        "Berlin; Hybrid (2 days remote)",
+        "Berlin; Temporarily remote",
+        "Berlin (Remote US)",
+    ],
+)
+def test_restricted_remote_location_beside_search_town_stays_excluded(location):
+    assert geo.places_of(location, VISION[0], TEXT, VISION[2]) == []
 
 
 @pytest.mark.parametrize(

@@ -1758,13 +1758,35 @@ _NOT_REMOTE = re.compile(
 
 
 # German wording that says the job itself is remote ("Die Stelle ist komplett remote.",
-# "Du arbeitest vollständig remote.", "Arbeitsort: Remote", HIR-1227). Not "Homeoffice
-# möglich, 2 Tage pro Woche", which is a hybrid perk.
-_GERMAN_REMOTE_JOB = re.compile(
-    r"\b(?:arbeitsort|einsatzort|standort|ort)\s*:\s*(?:(?:100\s?%|komplett|vollständig|fully)\s+)?remote\b"
-    r"|(?<!\bnicht\s)\b(?:komplett|vollständig|rein)\s+remote\b",
+# "Du arbeitest vollständig remote.", "Arbeitsort: Remote", HIR-1227). A label line with a
+# qualifier ("Arbeitsort: Remote (USA)", "Standort: Remote (nicht möglich)") is checked with
+# `_segment_remote` so non-EU, single-country, or negated qualifiers are rejected.
+_GERMAN_REMOTE_LABEL = re.compile(
+    r"\b(?:arbeitsort|einsatzort|standort|ort)\s*:[ \t]*([^\n]{1,100})",
     re.I,
 )
+_GERMAN_REMOTE_PHRASE = re.compile(
+    r"(?<!\bnicht\s)\b(?:komplett|vollständig|rein)\s+remote\b",
+    re.I,
+)
+_GERMAN_REMOTE_FILLER = frozenset({"komplett", "vollständig", "rein"})
+_GERMAN_LABEL_NEGATION = re.compile(r"\b(?:nicht|kein\w*|not|no)\b", re.I)
+
+
+def _german_remote_job(text: str) -> bool:
+    """Does German wording say the job itself is remote (HIR-1227)?"""
+    if _GERMAN_REMOTE_PHRASE.search(text):
+        return True
+    for m in _GERMAN_REMOTE_LABEL.finditer(text):
+        value = m.group(1).strip()
+        if not _REMOTE.search(value) or _GERMAN_LABEL_NEGATION.search(value):
+            continue
+        cleaned = " ".join(
+            w for w in re.findall(r"[a-zäöüß0-9]+", value.lower()) if w not in _GERMAN_REMOTE_FILLER
+        )
+        if _segment_remote(cleaned) is not None:
+            return True
+    return False
 
 
 def says_remote_job(title: str | None, text: str | None) -> bool:
@@ -1774,7 +1796,7 @@ def says_remote_job(title: str | None, text: str | None) -> bool:
         _STRONG_REMOTE_TEXT.search(text)
         or _WORLDWIDE_REMOTE.search(text)
         or _REMOTE_LOCATION_WORDS.search(text)
-        or _GERMAN_REMOTE_JOB.search(text)
+        or _german_remote_job(text)
         or _REMOTE.search(title or "")
     )
     return bool(
@@ -2133,15 +2155,23 @@ def places_of(
         rest = _without_cities(location_raw, cities)
         if _cities_in(rest):
             rest = None  # a name that could not be taken out: never read it again
-        places = work_cities(text) + pay_line_cities(text)
         stated = own_location(cities, title, text)
-        if (
-            _REMOTE.search(f"{location_raw}\n{stated or ''}")
-            or remote_open_to_europe(text)
-            or says_remote_job(title, text)
-        ):
-            rest = "; ".join(filter(None, [rest, "Remote"]))  # "Berlin (Remote)"
-        else:  # for a remote job the steps below read these themselves
+        if stated:
+            rest = "; ".join(filter(None, [rest, stated]))
+        if not _REMOTE.search(rest or ""):
+            stripped = location_raw or ""
+            for city in cities:
+                stripped = _PATTERNS[city].sub("", stripped)
+            if (
+                _segment_remote(stripped) is not None
+                or remote_open_to_europe(text)
+                or says_remote_job(title, text)
+            ):
+                rest = "; ".join(filter(None, [rest, "Remote"]))  # "Berlin (Remote)"
+        elif remote_open_to_europe(text):
+            rest = "; ".join(filter(None, [rest, "Remote"]))
+        places = work_cities(text) + pay_line_cities(text)
+        if not _REMOTE.search(rest or ""):  # for a remote job the steps below read these themselves
             places += _cities_in(title) + named_cities(title, text, url) + own_office_cities(text)
         kept = [c for c in CITIES if c in places and c not in cities]
         return places_of(
