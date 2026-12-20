@@ -266,3 +266,129 @@ def test_a_null_skill_name_is_dropped_not_called_none():
         '{"skills": [{"name": null, "group": "languages"}, {"name": "Go", "group": "languages"}]}'
     )
     assert script.proposals(text) == [("Go", "languages")]
+
+
+# --- HIR-1186: a long merge answer and many rare skills ------------------------------
+
+
+def test_a_merge_answer_cut_at_the_length_limit_keeps_the_merges_written_before_the_cut():
+    whole = json.dumps(
+        {
+            "skills": [
+                {"name": "Go", "group": "languages", "members": [0, 1]},
+                {"name": "PostgreSQL", "group": "data", "members": [2, 3]},
+                {"name": "Kubernetes", "group": "infra", "members": [4, 5]},
+            ]
+        }
+    )
+    cut_text = whole[: whole.index('"Kubernetes"') + 20]  # mid-way through the third
+    answer, note = script.merge_answer(cut_text, cut=True)
+    assert [c["members"] for c in answer["skills"]] == [[0, 1], [2, 3]]
+    assert "cut off at the length limit" in note and "2 merges" in note
+    terms = [{"name": f"t{i}", "group": "other"} for i in range(6)]
+    assert [c["members"] for c in script.clusters(answer, terms)] == [[0, 1], [2, 3], [4], [5]]
+
+
+def test_an_uncut_merge_answer_is_read_whole():
+    answer, note = script.merge_answer('{"skills": []}', cut=False)
+    assert answer == {"skills": []} and note == "done"
+
+
+class CutClient(FakeClient):
+    """As FakeClient, but the merge answer stops mid-way at the length limit."""
+
+    def create(self, model, max_tokens, system, messages):
+        r = super().create(model, max_tokens, system, messages)
+        if "merge a list of skill names" in system[0]["text"]:
+            text = r.content[0].text
+            r.content[0].text = text[: text.index("Docker")]
+            r.stop_reason = "max_tokens"
+        return r
+
+
+def test_main_keeps_the_merges_before_a_cut_and_says_the_answer_was_cut(two_jobs, capsys):
+    a, b = script.LABELLERS["A"], script.LABELLERS["B"]
+    by_title = {
+        "Backend Engineer (Go)": {
+            a: answer(("Go", "languages"), ("Docker", "infra")),
+            b: answer(("Golang", "languages")),
+        },
+        "Full-Stack Developer": {
+            a: answer(("Go", "languages"), ("Docker", "infra")),
+            b: answer(("Docker Engine", "infra")),
+        },
+    }
+    client = CutClient(by_title)
+    real_tally = script.tally
+
+    def tally_and_plan(labels, postings):
+        terms = real_tally(labels, postings)
+        idx = {t["name"]: i for i, t in enumerate(terms)}
+        client.cluster = {
+            "skills": [
+                {"name": "Go", "group": "languages", "members": [idx["Go"], idx["Golang"]]},
+                {
+                    "name": "Docker",
+                    "group": "infra",
+                    "members": [idx["Docker"], idx["Docker Engine"]],
+                },
+            ]
+        }
+        return terms
+
+    script.tally = tally_and_plan
+    try:
+        assert script.main([], client=client) == 0
+    finally:
+        script.tally = real_tally
+    out = capsys.readouterr().out
+    assert "answer cut off at the length limit; the 1 merges" in out
+    assert "  2 (1/1) |  1 | Go | NEW | Golang" in out  # the merge before the cut survived
+    assert "Docker Engine" in out.split("named by one posting only")[1]
+
+
+def test_a_labeller_answer_cut_at_the_length_limit_is_named_as_such(two_jobs, capsys):
+    a, b = script.LABELLERS["A"], script.LABELLERS["B"]
+
+    class LabellerCut(FakeClient):
+        def create(self, model, max_tokens, system, messages):
+            r = super().create(model, max_tokens, system, messages)
+            if model == a and "Go)" in messages[0]["content"].splitlines()[0]:
+                r.stop_reason = "max_tokens"
+            return r
+
+    client = LabellerCut(
+        {
+            "Backend Engineer (Go)": {
+                a: answer(("Go", "languages")),
+                b: answer(("Go", "languages")),
+            },
+            "Full-Stack Developer": {
+                a: answer(("Go", "languages")),
+                b: answer(("Go", "languages")),
+            },
+        }
+    )
+    assert script.main([], client=client) == 0
+    out = capsys.readouterr().out
+    assert "labeller A: answer cut off at the length limit" in out
+
+
+def test_every_rare_skill_is_named_however_many_there_are():
+    rows = [
+        {
+            "name": f"skill{i:03d}",
+            "group": "other",
+            "postings": 1,
+            "by_city": {c: 0 for c in script.CITIES},
+            "both": 0,
+            "spellings": [],
+            "existing": [],
+        }
+        for i in range(720)
+    ]
+    lines = script.report([], {}, rows, [], script.Spend(), TAX, "done")
+    tail = lines[lines.index("-- named by one posting only (720) --") + 1 :]
+    named = [n.strip() for line in tail for n in line.split(",") if n.strip()]
+    assert named == [f"skill{i:03d}" for i in range(720)]
+    assert all(len(line) <= script.RARE_LINE_CHARS for line in tail)

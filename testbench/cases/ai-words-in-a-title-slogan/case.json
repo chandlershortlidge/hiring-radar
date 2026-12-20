@@ -4,10 +4,6 @@
   "title": "Software Engineer — Build AI That Ships",
   "location": "Berlin, Germany",
   "bug": "HIR-927",
-  "expected_to_fail": "HIR-927",
-  "wrong_today": [
-    "listed"
-  ],
   "visitor_sees": "A job at Tessellate in Berlin whose title is \"Software Engineer — Build AI That Ships\". It is an AI job, so it is in Berlin's AI Engineer list. It must not vanish because the AI words sit in the slogan part of the title.",
   "expect": {
     "listed": true,

@@ -1,6 +1,8 @@
 """repair-companies (HIR-198): fill blank companies off the stored link, merge the
 duplicates that appear, leave what it cannot fix alone."""
 
+import sqlite3
+
 import pytest
 
 from app import db
@@ -502,6 +504,29 @@ def test_a_job_left_alone_is_neither_folded_nor_folded_into(conn):
     assert marks == {kept: None, held: None, later: kept}
 
 
+def test_the_hand_run_command_holds_back_the_same_jobs_as_the_script(conn, monkeypatch, capsys):
+    """HIR-1177: `python -m app merge-duplicates --apply` called the clean-up with no hold-back
+    list, so it folded the jobs the script holds back on purpose."""
+    import argparse
+
+    import app.__main__ as cli
+    from app import repair
+    from scripts.merge_duplicates import LEAVE_ALONE
+
+    assert LEAVE_ALONE is repair.LEAVE_ALONE
+    kept = add_job(conn, "statworx GmbH", "AI Engineer", "2026-11-20T10:00:00Z")
+    held = add_job(conn, "STATWORX", "AI Engineer", "2026-11-21T10:00:00Z")
+    conn.commit()
+    monkeypatch.setattr(repair, "LEAVE_ALONE", frozenset({held}))
+    monkeypatch.setattr(cli, "open_db", lambda: conn)
+
+    cli.cmd_merge_duplicates(argparse.Namespace(apply=True))
+
+    assert "0 duplicate job(s)" in capsys.readouterr().out
+    marks = {r["id"]: r["duplicate_of"] for r in conn.execute("SELECT id, duplicate_of FROM job")}
+    assert marks == {kept: None, held: None}
+
+
 def test_the_wrong_folds_the_duplicate_rules_now_refuse_are_off_the_hold_back_list():
     """HIR-776: the title check refuses these pairs itself (tests/test_dedup.py, "titles that
     name different roles"), so the clean-up no longer has to hold them back by number."""
@@ -524,9 +549,12 @@ def test_the_script_still_holds_back_the_wrong_folds_the_rules_cannot_tell_apart
 UNDO_TEXT = """Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
 WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
 job, its skill reading was dropped, and it is still marked as read, so no later run fills it
-in. To undo for real, restore the backup the repair workflow took just before applying (its
-time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
-says; whatever was stored after that backup is lost until the next poll finds it again."""
+in. To undo one fold, follow deploy/README.md "Undo one fold from the backup": it copies the
+copy's links, places and skill reading back out of the backup the repair workflow took just
+before applying (its time is in the workflow's comment on the ticket) and changes nothing
+else. Do not restore that whole backup to undo a fold: it also holds the accounts, so every
+sign-up, profile and saved job made since it was taken is lost for good, and accounts
+deleted since come back."""
 
 
 def test_the_one_line_undo_brings_the_copy_back_empty(conn):
@@ -580,3 +608,200 @@ def test_every_merge_undo_note_says_the_same():
     ]
     for path in notes:
         assert _flat(UNDO_TEXT) in _flat(path.read_text()), path.name
+
+
+# --- undoing one fold from the backup, without restoring the whole file (HIR-1194)
+
+
+def _undo_one_fold_sql():
+    """The block deploy/README.md tells a person to paste, as statements, comments dropped."""
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parent.parent / "deploy" / "README.md").read_text()
+    block = text.split("-- undo-one-fold: start\n", 1)[1].split("-- undo-one-fold: end", 1)[0]
+    return [s.strip() for s in block.split(";\n") if s.strip()]
+
+
+def _undo_one_fold(conn, backup, copy, keep):
+    for statement in _undo_one_fold_sql():
+        conn.execute(statement, {"backup": str(backup), "copy": copy, "keep": keep})
+
+
+def _fold_with_backup_before(conn, tmp_path, kept_has_facts=True):
+    """A kept job and a copy with links, places, skills, page facts, full text, a screenshot
+    and a dead-link check; the backup taken just before the fold, as the repair workflow does;
+    then the fold. With kept_has_facts=False the kept job has no page facts of its own, so the
+    fold moves the copy's onto it (HIR-1194 review)."""
+    keep = add_blank_job(conn, "https://x/1", "2026-11-04T10:00:00Z", company="Acme")
+    copy = add_blank_job(conn, "https://x/2", "2026-11-01T10:00:00Z", company="Acme")
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, url, first_seen, last_seen)"
+        " VALUES (?, 'url', 'https://x/3', '2026-11-01T10:00:00Z', '2026-11-01T10:00:00Z')",
+        (copy,),
+    )
+    conn.execute("INSERT INTO job_place (job_id, place) VALUES (?, 'Munich')", (copy,))
+    # A place a repair took off each, on purpose; the copy's must come back to the copy.
+    conn.execute(
+        "INSERT INTO job_place_removed (job_id, place, removed_at, reason)"
+        " VALUES (?, 'Remote (EU)', '2026-11-02T00:00:00Z', 'non-EU remote')",
+        (copy,),
+    )
+    conn.execute(
+        "INSERT INTO job_place_removed (job_id, place, removed_at, reason)"
+        " VALUES (?, 'Hamburg', '2026-11-02T00:00:00Z', 'wrong city')",
+        (keep,),
+    )
+    # The copy was seen later than the kept job: the fold stretches the kept job's date.
+    conn.execute("UPDATE job SET last_seen = '2026-12-10T00:00:00Z' WHERE id = ?", (copy,))
+    conn.execute(
+        "UPDATE job_source SET last_seen = '2026-12-10T00:00:00Z' WHERE job_id = ?", (copy,)
+    )
+    add_mention(conn, keep, "python")
+    add_mention(conn, copy, "python")
+    add_mention(conn, copy, "rag")
+    conn.execute(
+        "INSERT INTO job_facts (job_id, facts_version, model, read_at, summary)"
+        " VALUES (?, 'f1', 'm', '2026-11-02T00:00:00Z', 'the copy''s facts')",
+        (copy,),
+    )
+    if kept_has_facts:
+        conn.execute(
+            "INSERT INTO job_facts (job_id, facts_version, model, read_at, summary)"
+            " VALUES (?, 'f1', 'm', '2026-11-05T00:00:00Z', 'the kept job''s facts')",
+            (keep,),
+        )
+    # Rows the kept job has none of, one per job: the fold moves the copy's onto it.
+    conn.execute(
+        "INSERT INTO full_text (job_id, summary, source, evidence, replaced_at)"
+        " VALUES (?, 'the copy''s full text', 's', 'e', '2026-11-02T00:00:00Z')",
+        (copy,),
+    )
+    conn.execute(
+        "INSERT INTO screenshot (job_id, sha256, media_type, bytes)"
+        " VALUES (?, 'copysha', 'image/png', x'00')",
+        (copy,),
+    )
+    # The copy's link was found dead after it was last seen: it closes the copy, not the kept job.
+    conn.execute(
+        "INSERT INTO posting_check (job_id, url, checked_at, outcome, dead_at)"
+        " VALUES (?, 'https://x/2', '2026-12-12T00:00:00Z', 'gone', '2026-12-12T00:00:00Z')",
+        (copy,),
+    )
+    conn.execute("UPDATE job SET extracted_version='v1' WHERE id IN (?,?)", (keep, copy))
+    conn.commit()
+    backup = tmp_path / "backup.db"
+    with sqlite3.connect(backup) as b:
+        conn.backup(b)
+    b.close()
+    merge_jobs(conn, keep, copy, retire=True)
+    conn.commit()
+    return keep, copy, backup
+
+
+def _holding(conn, job_id):
+    return {
+        "links": sorted(
+            r[0] for r in conn.execute("SELECT url FROM job_source WHERE job_id=?", (job_id,))
+        ),
+        "places": sorted(
+            r[0] for r in conn.execute("SELECT place FROM job_place WHERE job_id=?", (job_id,))
+        ),
+        "skills": sorted(
+            r[0]
+            for r in conn.execute("SELECT skill_id FROM skill_mention WHERE job_id=?", (job_id,))
+        ),
+        "removed places": sorted(
+            r[0]
+            for r in conn.execute("SELECT place FROM job_place_removed WHERE job_id=?", (job_id,))
+        ),
+        "facts": [
+            r[0] for r in conn.execute("SELECT summary FROM job_facts WHERE job_id=?", (job_id,))
+        ],
+        "full text": [
+            r[0] for r in conn.execute("SELECT summary FROM full_text WHERE job_id=?", (job_id,))
+        ],
+        "screenshot": [
+            r[0] for r in conn.execute("SELECT sha256 FROM screenshot WHERE job_id=?", (job_id,))
+        ],
+        "link check": [
+            tuple(r)
+            for r in conn.execute(
+                "SELECT url, outcome, dead_at FROM posting_check WHERE job_id=?", (job_id,)
+            )
+        ],
+        "row": tuple(
+            conn.execute(
+                "SELECT duplicate_of, first_seen, last_seen, extracted_version FROM job WHERE id=?",
+                (job_id,),
+            ).fetchone()
+        ),
+    }
+
+
+@pytest.mark.parametrize("kept_has_facts", [True, False])
+def test_the_guide_puts_one_folded_copy_back_as_it_was_and_keeps_later_accounts(
+    conn, tmp_path, kept_has_facts
+):
+    keep, copy, backup = _fold_with_backup_before(conn, tmp_path, kept_has_facts)
+    with sqlite3.connect(backup) as b:
+        b.row_factory = sqlite3.Row
+        before = {j: _holding(b, j) for j in (keep, copy)}
+    b.close()
+    assert _holding(conn, copy)["links"] == []  # the fold emptied it
+    assert _holding(conn, keep)["row"][2] == "2026-12-10T00:00:00Z"  # and stretched the kept job
+    assert _holding(conn, keep)["link check"]  # and moved the copy's dead-link check onto it
+
+    # After the backup: a sign-up who saves the kept job, a new job from the poll, and a
+    # fresh sighting on one of the copy's links (after the copy's 2026-12-12 dead-link check).
+    user = conn.execute(
+        "INSERT INTO user (email, created_at, last_seen_at)"
+        " VALUES ('a@b.de', '2026-11-06', '2026-11-06')"
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO user_saved_job (user_id, job_id, saved_at)"
+        " VALUES (?, ?, '2026-11-06T00:00:00Z')",
+        (user, keep),
+    )
+    later = add_blank_job(conn, "https://x/9", "2026-11-06T10:00:00Z", company="Beta")
+    resighted = "2026-12-15T00:00:00Z"
+    conn.execute("UPDATE job_source SET last_seen = ? WHERE url = 'https://x/2'", (resighted,))
+    conn.execute("UPDATE job SET last_seen = max(last_seen, ?) WHERE id = ?", (resighted, keep))
+    conn.commit()
+
+    _undo_one_fold(conn, backup, copy, keep)
+
+    expected_copy = dict(before[copy])
+    dup, first, _, ev = expected_copy["row"]
+    expected_copy["row"] = (dup, first, resighted, ev)
+    assert _holding(conn, keep) == before[keep]
+    assert _holding(conn, copy) == expected_copy
+
+    from app.invariants import window_misses_sightings
+    from app.queries import open_clause
+
+    clause, params = open_clause("2026-12-19T00:00:00Z")
+    open_ids = {r[0] for r in conn.execute(f"SELECT j.id FROM job j WHERE {clause}", params)}
+    assert copy in open_ids
+    assert window_misses_sightings(conn) == []
+
+    assert (
+        conn.execute("SELECT count(*) FROM user_saved_job WHERE user_id=?", (user,)).fetchone()[0]
+        == 1
+    )
+    assert conn.execute("SELECT id FROM job WHERE id=?", (later,)).fetchone()
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert "bk" not in {r[1] for r in conn.execute("PRAGMA database_list")}
+
+
+def test_the_guide_changes_nothing_when_the_ids_are_not_a_fold(conn, tmp_path):
+    keep, copy, backup = _fold_with_backup_before(conn, tmp_path)
+    _undo_one_fold(conn, backup, copy, keep)
+    after_once = {j: _holding(conn, j) for j in (keep, copy)}
+
+    for wrong in ((copy, keep), (keep, copy)):  # run twice, or the ids swapped
+        with pytest.raises(sqlite3.IntegrityError, match="folded = 1"):
+            _undo_one_fold(conn, backup, *wrong)
+        conn.rollback()
+        conn.execute("DETACH bk")
+
+    assert {j: _holding(conn, j) for j in (keep, copy)} == after_once

@@ -90,6 +90,12 @@ BRANCH = "bug-memory/curate-"
 # At most this many pull requests a run: a batch of case files (HIR-1221 adds about 50 at
 # once) arrives as a few a run, not as a wall of pull requests in one minute.
 MAX_PER_RUN = 5
+# Layer 4 (HIR-1260): wait for a recurring pattern before promoting a bug note to a
+# guardrail PR, unless the note explicitly marks itself `structural: yes` / `true`.
+MIN_PATTERN_COUNT = 2
+# Layer 4 (HIR-1260): every curator PR carries both labels so the factory can propose
+# guardrails but never quietly rewrite or weaken its own rulebook unattended.
+CURATOR_PR_LABELS = ("rule-change", "needs-chandler")
 MIN_REPEATS = 3
 MIN_CATCH_SHARE = 2 / 3
 
@@ -125,6 +131,10 @@ def _section(body: list[str], name: str) -> str:
     return " ".join(m.group(1).split()) if m else ""
 
 
+def _bool(value: str) -> bool:
+    return value.strip().strip("'\"").lower() in {"yes", "true", "1"}
+
+
 def read_case(path: Path) -> dict:
     front, body = _split(path.read_text())
     f = _fields(front)
@@ -135,6 +145,7 @@ def read_case(path: Path) -> dict:
         "files": _list(f.get("files", "")),
         "date": path.name[:10],  # case files are named <merge-date>-<id>-<slug>.md
         "introduced_in": f.get("introduced_in", "").strip("'\""),
+        "structural": _bool(f.get("structural", "")),
         "signal": _section(body, "Signal"),
         "not_for": _section(body, "Does not apply to"),
         "what": _section(body, "What happened"),
@@ -440,33 +451,68 @@ def added_cases(root: Path = ROOT, since: str = AUTO_SINCE, ref: str = "HEAD") -
     return paths
 
 
+def pattern_counts(memory: Path = MEMORY, extra_cases: list[Path] | None = None) -> dict[str, int]:
+    """Count distinct confirmed bug notes per category in `memory/cases/` (and any
+    `extra_cases` passed in). Used by the Layer 4 pattern-threshold gate (HIR-1260)."""
+    seen_ids: dict[str, set[str]] = {}
+    case_dir = memory / "cases"
+    paths: list[Path] = sorted(case_dir.glob("*.md")) if case_dir.exists() else []
+    if extra_cases:
+        paths.extend(extra_cases)
+    for path in paths:
+        if not path.exists():
+            continue
+        try:
+            c = read_case(path)
+        except (ValueError, KeyError):
+            continue
+        seen_ids.setdefault(c["category"], set()).add(c["id"])
+    return {cat: len(ids) for cat, ids in seen_ids.items()}
+
+
 def plan(
-    cases: list[Path], prs: list[dict], memory: Path = MEMORY, limit: int = MAX_PER_RUN
+    cases: list[Path],
+    prs: list[dict],
+    memory: Path = MEMORY,
+    limit: int = MAX_PER_RUN,
+    min_pattern_count: int = MIN_PATTERN_COUNT,
 ) -> list[dict]:
     """For each case: {"case", "branch", "open": bool, "why"}. `prs` are the curator's
     pull requests in every state, as {"number", "branch", "state", "title"}.
 
     A case gets one pull request in its life: none is opened when one exists for its
     branch, open, merged or closed (a closed one is a rejected rule, and stays rejected).
-    Nor when its case is already in its rule. Nor while another open curator pull request
-    changes the same rule file: both would write it, and the second would collide; it is
-    opened on the first run after that one merges or closes. Nor past `limit` in one run."""
+    Nor when its case is already in its rule. Nor when its category has fewer than
+    `min_pattern_count` confirmed notes in `memory/cases/` and the note lacks a
+    `structural: yes` / `true` marker (HIR-1260 Layer 4 anti-linter-bloat gate). Nor while
+    another open curator pull request changes the same rule file: both would write it, and
+    the second would collide; it is opened on the first run after that one merges or
+    closes. Nor past `limit` in one run."""
     by_branch = {p["branch"]: p for p in prs}
     busy = {}
     for p in prs:
         m = TITLE_RULE.search(p.get("title", ""))
         if p["state"] == "open" and m:
             busy.setdefault(m.group(1), p["number"])
+    counts = pattern_counts(memory, extra_cases=cases)
     out = []
     for path in cases:
         case = read_case(path)
         branch = branch_for(case)
         row = {"case": path, "branch": branch, "open": False}
+        count = counts.get(case["category"], 0)
         if branch in by_branch:
             p = by_branch[branch]
             row["why"] = f"has pull request #{p['number']} ({p['state']})"
         elif propose(path, memory)["kind"] == "none":
             row["why"] = f"already in the rule {case['category']}"
+        elif not case.get("structural") and count < min_pattern_count:
+            if count <= 1:
+                row["why"] = "skipped: single occurrence, waiting for pattern"
+            else:
+                row["why"] = (
+                    f"skipped: {count} of {min_pattern_count} occurrences, waiting for pattern"
+                )
         elif case["category"] in busy:
             row["why"] = (
                 f"waits for #{busy[case['category']]}, which changes the same rule "
@@ -480,6 +526,151 @@ def plan(
             busy[case["category"]] = "this run"
         out.append(row)
     return out
+
+
+# --- Layer 4 guardrails (HIR-1260) ---------------------------------------------------
+
+_LINT_RE = re.compile(
+    r"\b(?:"
+    r"regex|re\.compile|re\.i|re\.ignorecase|case-insensitive|"
+    r"import|circular|module[- ]boundary|missing-dependency|dependency|"
+    r"transaction|begin immediate|sqlite|atomic|check-then-write|rate[_ -]limit|"
+    r"contention|waits-on-itself|settimeout|not-registered|structural|static[- ]check|lint"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_PROPERTY_FILE_TARGETS: tuple[tuple[str, str], ...] = (
+    ("app/geo.py", "tests/test_geo_properties.py"),
+    ("app/titles.py", "tests/test_titles_properties.py"),
+    ("app/pay_text.py", "tests/test_pay_text_properties.py"),
+    ("app/dedup.py", "tests/test_dedup_properties.py"),
+    ("app/employer.py", "tests/test_employer_properties.py"),
+    ("app/extract.py", "tests/test_extract_properties.py"),
+    ("app/html_text.py", "tests/test_html_text_properties.py"),
+    ("app/ingest.py", "tests/test_ingest_properties.py"),
+    ("app/full_text.py", "tests/test_full_text_properties.py"),
+    ("web/src/JobList", "web/src/JobList.property.test.js"),
+    ("web/src/Profile", "web/src/profile.property.test.js"),
+    ("web/src/profile", "web/src/profile.property.test.js"),
+    ("web/src/cvSkills", "web/src/cvSkills.property.test.js"),
+)
+
+_PROPERTY_KEYWORD_TARGETS: tuple[tuple[re.Pattern[str], str, str], ...] = (
+    (
+        re.compile(r"\b(?:geo|location|place|city|country)\b", re.IGNORECASE),
+        "tests/test_geo_properties.py",
+        "geo/location parsing edge case",
+    ),
+    (
+        re.compile(r"\b(?:title|titles|role|keyword-misclassification)\b", re.IGNORECASE),
+        "tests/test_titles_properties.py",
+        "title classification edge case",
+    ),
+    (
+        re.compile(r"\b(?:pay|salary|compensation)\b", re.IGNORECASE),
+        "tests/test_pay_text_properties.py",
+        "pay/salary parsing edge case",
+    ),
+    (
+        re.compile(r"\b(?:dedup|duplicate|merge-pair)\b", re.IGNORECASE),
+        "tests/test_dedup_properties.py",
+        "deduplication invariant edge case",
+    ),
+    (
+        re.compile(r"\b(?:parser|parse|extract|html)\b", re.IGNORECASE),
+        "tests/test_extract_properties.py",
+        "parser/extraction edge case",
+    ),
+    (
+        re.compile(
+            r"\b(?:state-machine|state machine|stale-selection|state-carried|empty-state)\b",
+            re.IGNORECASE,
+        ),
+        "web/src/guardrailState.property.test.js",
+        "UI/state-machine invariant edge case",
+    ),
+)
+
+
+def recommend_guardrail_kind(case: dict) -> dict:
+    """Classify a bug case onto the Inverse Trust Pyramid (HIR-1260 Layer 4).
+
+    Deterministic, model-free classification:
+    1. `guardrail_lint` (`scripts/guardrail_lint.py`) for structural/static/regex/import/
+       transaction bug classes.
+    2. `property_invariant` (`tests/test_*_properties.py` or `web/src/*.property.test.js`)
+       for parser/geo/title/pay/dedup/state-machine edge-case classes.
+    3. `prose_rule` (`AGENTS.md` / reviewer rule) ONLY as a last resort for genuine
+       judgment calls.
+    """
+    text = " ".join(
+        str(case.get(k, "") or "") for k in ("category", "area", "signal", "cause", "what")
+    )
+    files = list(case.get("files") or [])
+
+    lint_match = _LINT_RE.search(text)
+    if lint_match:
+        return {
+            "kind": "guardrail_lint",
+            "target": "scripts/guardrail_lint.py",
+            "reason": (
+                f"Structural/static failure class ({lint_match.group(0).lower()}); "
+                "enforce deterministically in `scripts/guardrail_lint.py` before adding prose."
+            ),
+        }
+
+    for prefix, target in _PROPERTY_FILE_TARGETS:
+        if any(f.startswith(prefix) for f in files):
+            return {
+                "kind": "property_invariant",
+                "target": target,
+                "reason": (
+                    f"Touches `{prefix}` domain logic; encode as a property/invariant test in "
+                    f"`{target}` rather than a prose rule."
+                ),
+            }
+
+    for pattern, target, label in _PROPERTY_KEYWORD_TARGETS:
+        if pattern.search(text):
+            return {
+                "kind": "property_invariant",
+                "target": target,
+                "reason": (
+                    f"Looks like a {label}; encode as a property/invariant test in `{target}` "
+                    "rather than a prose rule."
+                ),
+            }
+
+    if case.get("structural"):
+        return {
+            "kind": "guardrail_lint",
+            "target": "scripts/guardrail_lint.py",
+            "reason": (
+                "Marked `structural: yes`; prefer a deterministic check in "
+                "`scripts/guardrail_lint.py`."
+            ),
+        }
+
+    category = case.get("category", "unknown")
+    return {
+        "kind": "prose_rule",
+        "target": f"AGENTS.md / bug-memory/playbook/by-category/{category}.md",
+        "reason": (
+            "No deterministic lint or property-test class matched; use a prose rule only as "
+            "a last resort for a genuine judgment call."
+        ),
+    }
+
+
+def apply_curator_labels(repo: str, pr_number: int) -> None:
+    """Ensure every curator PR carries both `rule-change` and `needs-chandler` labels
+    (HIR-1260 Layer 4) so the factory can propose guardrails without rewriting its own
+    rulebook unattended."""
+    cmd = ["gh", "api", "-X", "POST", f"repos/{repo}/issues/{pr_number}/labels"]
+    for label in CURATOR_PR_LABELS:
+        cmd.extend(["-f", f"labels[]={label}"])
+    subprocess.run(cmd, capture_output=True, text=True, check=True)
 
 
 def curator_prs(repo: str) -> list[dict]:
@@ -548,6 +739,7 @@ def pr_body(case: dict, change: dict, replay: dict) -> str:
     """The curator pull request's description, with every section the paperwork check asks."""
     tid = case["id"]
     pr = introduced_pr(case)
+    rec = recommend_guardrail_kind(case)
     if replay["kind"] == "cannot":
         replay_line = (
             f"The replay set is unchanged: {replay['summary']}. Until the bug is in it, this "
@@ -564,12 +756,14 @@ def pr_body(case: dict, change: dict, replay: dict) -> str:
         if pr
         else f"`uv run python scripts/bug_curator.py judge {tid} ...` once the bug is in the replay set"
     )
-    return f"""The bug-memory curator's change for {tid}, opened by the "Bug curator" workflow when its case file reached main (HIR-1216, HIR-1043).
+    labels_str = ", ".join(f"`{lbl}`" for lbl in CURATOR_PR_LABELS)
+    return f"""The bug-memory curator's change for {tid}, opened by the "Bug curator" workflow when its case file reached main (HIR-1216, HIR-1043, HIR-1260).
 
 **The rule:** {change["summary"]} (`{change["path"].relative_to(ROOT)}`).
+**Recommended guardrail (Inverse Trust Pyramid):** `{rec["kind"]}` -> `{rec["target"]}`. {rec["reason"]}
 {replay_line}
 
-**This pull request is a draft on purpose.** A rule is kept only if a replay shows it helps: the bug caught for the right reason in at least two of three repeats, and no more false alarms on the clean changes than without it. Replays are paid model runs and need Chandler's yes, so nothing here runs them. To judge it: {judge}. Kept: mark it ready for review and it goes through review like any other. Rejected: close it with the reasons on {tid}; the workflow never opens a second one for the same case.
+**This pull request is a draft on purpose and strictly gated ({labels_str}).** A rule is kept only if a replay shows it helps: the bug caught for the right reason in at least two of three repeats, and no more false alarms on the clean changes than without it. Prefer promoting recurring classes into `scripts/guardrail_lint.py` or property tests (`tests/test_*_properties.py` / `web/src/*.property.test.js`) instead of prose rules whenever possible. Replays are paid model runs and need Chandler's yes, so nothing here runs them. To judge it: {judge}. Kept: mark it ready for review and it goes through review like any other. Rejected: close it with the reasons on {tid}; the workflow never opens a second one for the same case.
 
 No model was called.
 
@@ -589,7 +783,7 @@ None.
 None.
 
 ## Needs Chandler
-None to open it. Judging it needs a paid replay, above.
+Labeled {labels_str} so the curator never modifies the rulebook unattended. Judging it needs a paid replay, above.
 
 ## Escalations
 None.
@@ -759,6 +953,12 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--repo", required=True)
     n.add_argument("--case", type=Path, help="this case only, whenever it was added")
     n.add_argument(
+        "--min-pattern-count",
+        type=int,
+        default=MIN_PATTERN_COUNT,
+        help="minimum confirmed notes in a category before opening a PR (default: 2)",
+    )
+    n.add_argument(
         "--out",
         type=Path,
         required=True,
@@ -775,11 +975,17 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--repo", required=True)
     c.add_argument("--body-out", type=Path, required=True)
     c.add_argument("--title-out", type=Path, required=True)
+    lp = sub.add_parser(
+        "label-pr",
+        help="apply the required rule-change and needs-chandler labels to a curator PR",
+    )
+    lp.add_argument("--repo", required=True)
+    lp.add_argument("--pr", type=int, required=True)
     a = ap.parse_args(argv)
     if a.cmd == "pending":
         cases = [a.case.resolve()] if a.case else added_cases()
         prs = curator_prs(a.repo)
-        rows = plan(cases, prs)
+        rows = plan(cases, prs, MEMORY, min_pattern_count=a.min_pattern_count)
         for r in rows:
             print(f"{r['case'].name}: {r['why']}")
         if not rows:
@@ -791,6 +997,9 @@ def main(argv: list[str] | None = None) -> int:
         a.rebuild_out.write_text(
             "".join(f"{r['case']}\t{r['branch']}\t{r['number']}\n" for r in rebuild)
         )
+        return 0
+    if a.cmd == "label-pr":
+        apply_curator_labels(a.repo, a.pr)
         return 0
     if a.cmd == "curate":
         # Every path passed as it is now, not as a default bound when the module loaded.

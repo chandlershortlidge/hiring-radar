@@ -46,7 +46,7 @@ export function ConnectPill({ onOpen }) {
 function CopyAddress() {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
-    try { await navigator.clipboard.writeText(MCP_URL); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    try { await navigator.clipboard.writeText(MCP_URL); setCopied(true); setTimeout(() => setCopied(false), 2000); } // guardrail: allow HR003: clipboard copied flash timer
     catch { setCopied(false); }
   };
   return (

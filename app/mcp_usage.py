@@ -412,6 +412,7 @@ ERROR_CODES = (
     "unknown_job",
     "missing_skills",
     "missing_text",
+    "text_too_long",
     "limit_range",
     "offset_range",
     "salary_range",

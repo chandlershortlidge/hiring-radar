@@ -70,7 +70,7 @@ jobs:
           REPO: ${{ github.repository }}
           CASE: ${{ inputs.case }}
         run: |
-          args=(--repo "$REPO" --out "$RUNNER_TEMP/open.tsv" --rebuild-out "$RUNNER_TEMP/rebuild.tsv")
+          args=(--repo "$REPO" --min-pattern-count 2 --out "$RUNNER_TEMP/open.tsv" --rebuild-out "$RUNNER_TEMP/rebuild.tsv")
           [ -n "$CASE" ] && args+=(--case "$CASE")
           python3 scripts/bug_curator.py pending "${args[@]}"
       - name: Rebuild colliding pull requests, then open one per new case
@@ -103,12 +103,18 @@ jobs:
               commit -qm "$(cat "$RUNNER_TEMP/title.txt")" -m "Written by scripts/bug_curator.py curate from $1 (HIR-1216)." || return 1
             git push -q -f origin "$2" || return 1
           }
+          # Layer 4 (HIR-1260): every curator PR MUST carry both rule-change and needs-chandler.
+          label_pr() {
+            GH_TOKEN="$TOKEN" gh api -X POST "repos/$REPO/issues/$1/labels" \
+              -f 'labels[]=rule-change' -f 'labels[]=needs-chandler' >/dev/null
+          }
           # Every curator pull request adds to the same lines of the replay set, so once one
           # merges the others collide; rebuilt from main, each merges cleanly again.
           while IFS=$'\t' read -r case branch number; do
             [ -z "$case" ] && continue
             if build "$case" "$branch" && GH_TOKEN="$TOKEN" gh api -X PATCH "repos/$REPO/pulls/$number" \
-                -f title="$(cat "$RUNNER_TEMP/title.txt")" -F body=@"$RUNNER_TEMP/body.md" --jq .html_url; then
+                -f title="$(cat "$RUNNER_TEMP/title.txt")" -F body=@"$RUNNER_TEMP/body.md" --jq .html_url && \
+                label_pr "$number"; then
               echo "rebuilt #$number from main"
             else
               echo "::warning::could not rebuild #$number ($case)"; failed=1
@@ -118,10 +124,14 @@ jobs:
             [ -z "$case" ] && continue
             # A branch left by a run that pushed but could not open its pull request is
             # simply written again and opened now.
-            if build "$case" "$branch" && GH_TOKEN="$TOKEN" gh api -X POST "repos/$REPO/pulls" -f base=main \
+            if build "$case" "$branch" && pr_json="$(GH_TOKEN="$TOKEN" gh api -X POST "repos/$REPO/pulls" -f base=main \
                 -f head="$branch" -f title="$(cat "$RUNNER_TEMP/title.txt")" -F body=@"$RUNNER_TEMP/body.md" \
-                -F draft=true --jq .html_url; then
-              :
+                -F draft=true)"; then
+              pr_number="$(printf '%s' "$pr_json" | jq -r .number)"
+              printf '%s\n' "$pr_json" | jq -r .html_url
+              if ! label_pr "$pr_number"; then
+                echo "::warning::could not label #$pr_number with rule-change and needs-chandler"; failed=1
+              fi
             else
               echo "::warning::could not open the pull request for $case"; failed=1
             fi

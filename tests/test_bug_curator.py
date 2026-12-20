@@ -29,14 +29,16 @@ def case(folder: Path, name: str, id_: str, category: str, signal: str, area="se
     return p
 
 
-def real_memory_without_rules(dest: Path) -> None:
-    """A copy of the real bug memory with an empty playbook, as it was before the first rule:
-    these tests write a rule for every real case themselves. Once the curator's pull
-    requests merge rules into the real playbook (HIR-1216), a copy that kept them would
-    find each case already in its rule."""
+def real_memory(dest: Path) -> Path:
+    """A copy of the real bug-memory folder with its playbook emptied (HIR-1237), so the
+    tests that write a rule for each real note run the same before and after real rules
+    are merged."""
     shutil.copytree(ROOT / "bug-memory", dest)
-    for rule in (dest / "playbook").glob("*/*.md"):
-        rule.unlink()
+    for sub in ("by-category", "by-area"):
+        folder = dest / "playbook" / sub
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+    return dest
 
 
 def write(change: dict) -> None:
@@ -46,7 +48,7 @@ def write(change: dict) -> None:
 
 @pytest.mark.parametrize("path", REAL_CASES, ids=lambda p: p.name)
 def test_every_real_case_gives_a_rule_with_its_signal(path, tmp_path):
-    real_memory_without_rules(tmp_path / "m")
+    real_memory(tmp_path / "m")
     change = bc.propose(tmp_path / "m" / "cases" / path.name, tmp_path / "m")
     assert change["kind"] == "new"
     rule = change["text"]
@@ -155,7 +157,7 @@ def test_a_hidden_cases_rule_is_named_ahead_of_rules_from_other_cases_in_its_are
 def test_with_a_rule_for_every_real_case_each_hidden_cases_rule_still_reaches_it(tmp_path):
     """The reviewer's reproduction, on the 18 real cases: every rule reaches the replay of
     its own case, with that case hidden."""
-    real_memory_without_rules(tmp_path / "m")
+    real_memory(tmp_path / "m")
     m = tmp_path / "m"
     paths = sorted((m / "cases").glob("*.md"))
     for p in paths:
@@ -198,7 +200,7 @@ def test_every_rule_under_test_is_shown_in_its_real_replay(replay, tmp_path):
     replayed pull request's changed files, not the case file's own `files`; PR 131 has
     three bugs of three kinds, more than the two-section limit."""
     c, files = replay
-    real_memory_without_rules(tmp_path / "m")
+    real_memory(tmp_path / "m")
     m = tmp_path / "m"
     for p in sorted((m / "cases").glob("*.md")):
         write(bc.propose(p, m))
@@ -212,7 +214,7 @@ def test_every_rule_under_test_is_shown_in_its_real_replay(replay, tmp_path):
 
 def test_a_hidden_rule_is_kept_even_when_other_rules_share_more_files(tmp_path):
     """The reviewer's smallest reproduction: PR 55's files, only three rules written."""
-    real_memory_without_rules(tmp_path / "m")
+    real_memory(tmp_path / "m")
     m = tmp_path / "m"
     for name in ("hir-154", "hir-393", "hir-625"):
         write(bc.propose(next((m / "cases").glob(f"*-{name}-*.md")), m))
@@ -224,7 +226,7 @@ def test_a_hidden_rule_is_kept_even_when_other_rules_share_more_files(tmp_path):
 
 
 def test_a_live_review_hides_nothing_and_keeps_the_two_section_limit(tmp_path):
-    real_memory_without_rules(tmp_path / "m")
+    real_memory(tmp_path / "m")
     m = tmp_path / "m"
     for p in sorted((m / "cases").glob("*.md")):
         write(bc.propose(p, m))
@@ -423,7 +425,7 @@ def test_the_plan_opens_one_pull_request_per_new_case_and_never_a_second(tmp_pat
         {"number": 5, "branch": "bug-memory/curate-hir-10", "state": "closed", "title": "x"},
         {"number": 6, "branch": "bug-memory/curate-hir-11", "state": "open", "title": "x"},
     ]
-    rows = bc.plan([a, b, c], prs, m)
+    rows = bc.plan([a, b, c], prs, m, min_pattern_count=1)
     assert [(r["branch"], r["open"]) for r in rows] == [
         ("bug-memory/curate-hir-9", True),
         ("bug-memory/curate-hir-10", False),
@@ -436,7 +438,7 @@ def test_the_plan_skips_a_case_already_in_its_rule(tmp_path):
     m = tmp_path / "m"
     a = full_case(m, "2026-12-20-hir-9-a.md", "HIR-9", "two-paths")
     write(bc.propose(a, m))
-    (row,) = bc.plan([a], [], m)
+    (row,) = bc.plan([a], [], m, min_pattern_count=1)
     assert not row["open"] and row["why"] == "already in the rule two-paths"
 
 
@@ -581,7 +583,7 @@ def test_a_new_replayed_change_brings_its_changed_files_for_the_tests(tmp_path):
 def test_a_batch_of_new_cases_opens_a_few_a_run(tmp_path):
     m = tmp_path / "m"
     paths = [full_case(m, f"2026-12-20-hir-{n}-a.md", f"HIR-{n}", f"kind-{n}") for n in range(9)]
-    rows = bc.plan(paths, [], m, limit=3)
+    rows = bc.plan(paths, [], m, limit=3, min_pattern_count=1)
     assert [r["open"] for r in rows] == [True] * 3 + [False] * 6
     assert rows[3]["why"] == "next run (at most 3 a run)"
 
@@ -736,7 +738,7 @@ def test_what_curate_writes_leaves_the_replay_tests_green(tmp_path, monkeypatch,
     changed = tmp_path / "changed.json"
     shutil.copy(bc.CHANGED, changed)
     memory = tmp_path / "bug-memory"
-    real_memory_without_rules(memory)
+    real_memory(memory)
     c = full_case(
         memory, "2026-12-20-hir-9001-fake.md", "HIR-9001", "fake-cat-a", intro=f'"{intro}"'
     )
@@ -748,16 +750,25 @@ def test_what_curate_writes_leaves_the_replay_tests_green(tmp_path, monkeypatch,
     ):
         for k, v in attrs.items():
             monkeypatch.setattr(mod, k, v)
-    # A real change's commits, so the changed-files fixture is read from git as in the run.
+    # Stub git-backed changed-files lookup so this test passes in a --depth 1 shallow clone.
     first = ev.load_cases([55])[0]
     facts = {k: first[k] for k in ("title", "merged_at", "merge_sha", "base_sha", "head_sha")}
     monkeypatch.setattr(bc, "github_pr", lambda n, repo: facts)
+
+    def _stub_changed_files(entry, root=bc.ROOT, fixture=bc.CHANGED):
+        data = json.loads(fixture.read_text())
+        if str(entry["pr"]) in data:
+            return None
+        data[str(entry["pr"])] = ["app/queries.py"]
+        return json.dumps(data, indent=1, ensure_ascii=False) + "\n"
+
+    monkeypatch.setattr(bc, "changed_files_change", _stub_changed_files)
     old_mix = json.loads(ev.LIVE.read_text())["mix"]
     monkeypatch.setattr(
         bc,
         "_replay_tools",
         lambda: (
-            lambda case: ev.live_entry(case, ["review-passed"], 0, []),
+            lambda case: ev.live_entry(case, ["review-passed"], ["**Review: passed**"], []),
             lambda cases: {**old_mix, "buggy": sum(x["kind"] == "bug" for x in cases)},
         ),
     )
@@ -777,3 +788,144 @@ def test_what_curate_writes_leaves_the_replay_tests_green(tmp_path, monkeypatch,
     failed = _green_after_curate(test_review_eval_gap, tmp_path / "gap", monkeypatch)
     failed += _green_after_curate(test_review_eval, tmp_path / "eval", monkeypatch)
     assert failed == []
+
+
+# --- HIR-1260 Layer 4 guardrails ---------------------------------------------------------
+
+
+def test_layer4_pattern_threshold_skips_one_offs_and_promotes_recurring_or_structural(tmp_path):
+    """Guardrail A: wait for a recurring pattern (>= 2 confirmed notes) before promoting
+    a bug note to a guardrail PR, unless explicitly marked `structural: yes` / `true`."""
+    m = tmp_path / "m"
+    one_off = full_case(m, "2026-12-20-hir-101-a.md", "HIR-101", "freak-edge-case")
+    # Recurring category with 2 confirmed notes in memory/cases/
+    full_case(m, "2026-12-10-hir-102-a.md", "HIR-102", "recurring-cat")
+    recurring = full_case(m, "2026-12-20-hir-103-b.md", "HIR-103", "recurring-cat")
+    # Structural single occurrence
+    structural = full_case(m, "2026-12-20-hir-104-c.md", "HIR-104", "structural-cat")
+    structural.write_text(
+        structural.read_text().replace("area: search\n", "area: search\nstructural: yes\n")
+    )
+
+    assert bc.MIN_PATTERN_COUNT == 2
+    rows = bc.plan([one_off, recurring, structural], [], m)
+    by_name = {r["case"].name: r for r in rows}
+
+    assert not by_name[one_off.name]["open"]
+    assert by_name[one_off.name]["why"] == "skipped: single occurrence, waiting for pattern"
+
+    assert by_name[recurring.name]["open"]
+    assert by_name[recurring.name]["why"] == "to open"
+
+    assert by_name[structural.name]["open"]
+    assert by_name[structural.name]["why"] == "to open"
+
+
+def test_layer4_recommend_guardrail_kind_follows_inverse_trust_pyramid(tmp_path):
+    """Guardrail B: deterministic classifier prefers guardrail_lint -> property_invariant ->
+    prose_rule (last resort), and pr_body surfaces the classification and target file."""
+    lint_case = {
+        "id": "HIR-201",
+        "category": "case-insensitive-regex-country",
+        "area": "geo",
+        "files": ["app/geo.py"],
+        "signal": "re.compile with re.I matching short US token",
+        "cause": "Regex matched lowercase 'us' in prose.",
+        "what": "False US geo matches.",
+        "structural": False,
+    }
+    rec_lint = bc.recommend_guardrail_kind(lint_case)
+    assert rec_lint["kind"] == "guardrail_lint"
+    assert rec_lint["target"] == "scripts/guardrail_lint.py"
+
+    tx_case = {
+        "id": "HIR-202",
+        "category": "rate-limit-race",
+        "area": "accounts",
+        "files": ["app/accounts.py"],
+        "signal": "SQLite check-then-write without BEGIN IMMEDIATE transaction",
+        "cause": "Two concurrent requests passed the limit check.",
+        "what": "Rate limit bypassed.",
+        "structural": False,
+    }
+    assert bc.recommend_guardrail_kind(tx_case)["kind"] == "guardrail_lint"
+
+    prop_geo = {
+        "id": "HIR-203",
+        "category": "city-place-mismatch",
+        "area": "geo",
+        "files": ["app/geo.py"],
+        "signal": "Office city dropped when country also listed",
+        "cause": "Place parser discarded office city.",
+        "what": "Wrong location shown.",
+        "structural": False,
+    }
+    rec_geo = bc.recommend_guardrail_kind(prop_geo)
+    assert rec_geo["kind"] == "property_invariant"
+    assert rec_geo["target"] == "tests/test_geo_properties.py"
+
+    prop_ui = {
+        "id": "HIR-204",
+        "category": "stale-selection-after-filter",
+        "area": "web-ui",
+        "files": ["web/src/App.jsx"],
+        "signal": "Filter change kept stale selected job id",
+        "cause": "State machine did not reset selection.",
+        "what": "Drawer showed filtered-out job.",
+        "structural": False,
+    }
+    rec_ui = bc.recommend_guardrail_kind(prop_ui)
+    assert rec_ui["kind"] == "property_invariant"
+    assert rec_ui["target"] == "web/src/guardrailState.property.test.js"
+
+    prose_case = {
+        "id": "HIR-205",
+        "category": "copy-tone-judgment",
+        "area": "docs",
+        "files": ["README.md"],
+        "signal": "Tone was overly technical for job seekers",
+        "cause": "Editorial judgment call.",
+        "what": "Confusing copy.",
+        "structural": False,
+    }
+    rec_prose = bc.recommend_guardrail_kind(prose_case)
+    assert rec_prose["kind"] == "prose_rule"
+    assert "AGENTS.md" in rec_prose["target"]
+
+    # pr_body includes the classification and concrete target file
+    m = tmp_path / "m"
+    c = full_case(m, "2026-12-20-hir-203-a.md", "HIR-203", "city-place-mismatch")
+    c.write_text(c.read_text().replace("files: [app/queries.py]", "files: [app/geo.py]"))
+    change = bc.propose(c, m)
+    change["path"] = bc.ROOT / "bug-memory" / "playbook" / "by-category" / "city-place-mismatch.md"
+    replay = {"kind": "case", "summary": "#700 added", "text": "{}"}
+    body = bc.pr_body(bc.read_case(c), change, replay)
+    assert "`property_invariant`" in body
+    assert "`tests/test_geo_properties.py`" in body
+    assert "`rule-change`" in body and "`needs-chandler`" in body
+
+
+def test_layer4_curator_prs_always_apply_rule_change_and_needs_chandler_labels(monkeypatch):
+    """Guardrail C: both scripts/bug_curator.py and .github/workflows/bug-curator.yml
+    enforce that every curator PR carries `rule-change` AND `needs-chandler` labels."""
+    assert set(bc.CURATOR_PR_LABELS) == {"rule-change", "needs-chandler"}
+
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(bc.subprocess, "run", fake_run)
+    assert bc.main(["label-pr", "--repo", "o/r", "--pr", "955"]) == 0
+    assert len(calls) == 1
+    cmd = calls[0]
+    assert "repos/o/r/issues/955/labels" in cmd
+    assert "labels[]=rule-change" in cmd
+    assert "labels[]=needs-chandler" in cmd
+
+    wf = (ROOT / ".github" / "workflows" / "bug-curator.yml").read_text()
+    assert "--min-pattern-count 2" in wf
+    assert "labels[]=rule-change" in wf
+    assert "labels[]=needs-chandler" in wf
+    assert "label_pr" in wf

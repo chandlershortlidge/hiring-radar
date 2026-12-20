@@ -44,6 +44,9 @@ jobs:
       - name: Lint, real errors only (ruff check)
         if: ${{ !cancelled() }}
         run: uv run ruff check .
+      - name: Guardrail lint
+        if: ${{ !cancelled() }}
+        run: python3 scripts/guardrail_lint.py
 
   build-web:
     name: Frontend build

@@ -85,6 +85,15 @@ esac
 # still catches it.
 
 cd "$root" || exit 1
+
+# --- deterministic guardrail lint (HIR-1260) --------------------------------------------
+# Blocking when scripts/guardrail_lint.py is present; skipped only when missing.
+if [ -f "$root/scripts/guardrail_lint.py" ]; then
+	if command -v python3 >/dev/null 2>&1; then
+		python3 "$root/scripts/guardrail_lint.py" || exit 1
+	fi
+fi
+
 staged=$(git diff --cached --name-only --diff-filter=ACMR -- '*.py')
 [ -z "$staged" ] && exit 0
 

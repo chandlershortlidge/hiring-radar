@@ -75,6 +75,9 @@ names" above still holds. Both conditions must be met:
    qualifications, nice-to-have, or a tech-stack section. The same words under
    responsibilities or in the company description still don't count.
 2. **The phrase clearly means that skill.** If it is only loosely related, leave it out.
+   A word spelled like a skill that means something else in the posting does not name it,
+   and neither does an abbreviation that stands for something else in the posting's field
+   (HIR-541).
 
 Chandler, 20 Nov 2026: "Count them. Where a posting describes a skill in other words instead
 of naming it, add that phrase as another spelling of the skill, so 'label what the text
@@ -91,15 +94,24 @@ Four rules, in order of precedence:
    "Nice to have", "Bonus", "Strongly Preferred", "Preferred qualifications" — makes every
    item under it `nice_to_have`, until the next heading. A heading that marks its section
    as requirements, or no heading at all, defaults to `required`.
+
+   **A part scoped to a more senior level counts as optional** (HIR-541, 2026-12-19). A
+   heading, line or clause that asks something only of a level above the lowest level the
+   posting invites ("Senior level:", "for senior candidates") makes its skills
+   `nice_to_have`: a candidate at the lower level can be hired without them. A skill also
+   asked for without that scope keeps that ask's label. Example (golden_006, "AI Engineer
+   (all levels)"): the bullet that opens "Senior Level:" names RAG, fine-tuning and
+   evaluation, so `rag`, `fine-tuning` and `evaluation` are `nice_to_have`.
 2. **An inline marker on the item overrides the heading**, in either direction. The markers
    are: preferred, plus, bonus, nice to have, ideally, is an advantage.
 3. **Wanting a skill is not having it.** Wording that asks only for *appetite* toward the
    skill makes it `nice_to_have`, whatever the heading says. The appetite words are: eager
    to, eagerness to, interest in, interested in, keen to, curious about, excited by, hungry
-   to, willing to learn — and in German: Interesse an, Lust auf. This also covers a posting
-   that accepts appetite *instead of* experience ("initial experience **or** a very strong
-   interest in X", "X is no foreign word to you **or** you are keen to learn it"): the
-   candidate can qualify without X, so X is not a requirement.
+   to, willing to learn, ready to learn, readiness to learn — and in German: Interesse an,
+   Lust auf. This also covers a posting that accepts appetite *instead of* experience
+   ("initial experience **or** a very strong interest in X", "X is no foreign word to you
+   **or** you are keen to learn it", "knowledge of X **or** the readiness to learn it"):
+   the candidate can qualify without X, so X is not a requirement.
 
    Three limits, all of them real cases in the answer key:
 

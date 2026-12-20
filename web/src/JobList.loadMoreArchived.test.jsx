@@ -26,7 +26,7 @@ vi.mock("./api.js", async (orig) => {
       ...real.api,
       jobs: (_f, { limit, offset }) => {
         calls.push([offset, limit]);
-        return Promise.resolve({ jobs: held.slice(offset, offset + limit), total: held.length });
+        return Promise.resolve({ jobs: held.slice(offset, offset + limit), total: held.length, limit, offset });
       },
       job: () => new Promise(() => {}),
       jobsMatching: () => Promise.resolve({ job_ids: archived, by_city: {} }),

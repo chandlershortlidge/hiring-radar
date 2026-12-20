@@ -89,15 +89,20 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
     other reference, widen the seen window, delete the duplicate row.
 
     With retire=True the duplicate row is kept instead, marked `duplicate_of = keep`
-    (HIR-591): it has no sources, places or skills left, and every open, public and dedup
-    read skips it, so it is gone from the site without a job being deleted.
+    (HIR-591): it has no sources, places or skills left, and every open and public read
+    skips it, so it is gone from the site without a job being deleted. Ingest still reads
+    its text on behalf of `keep` so a relisted copy with matching text joins `keep`
+    (HIR-1068), never on title alone (HIR-1178).
 
     Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
     WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
     job, its skill reading was dropped, and it is still marked as read, so no later run fills it
-    in. To undo for real, restore the backup the repair workflow took just before applying (its
-    time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
-    says; whatever was stored after that backup is lost until the next poll finds it again. (HIR-899)
+    in. To undo one fold, follow deploy/README.md "Undo one fold from the backup": it copies
+    the copy's links, places and skill reading back out of the backup the repair workflow
+    took just before applying (its time is in the workflow's comment on the ticket) and
+    changes nothing else. Do not restore that whole backup to undo a fold: it also holds the
+    accounts, so every sign-up, profile and saved job made since it was taken is lost for
+    good, and accounts deleted since come back. (HIR-899)
 
     The kept row keeps its own reading whole and the duplicate's is dropped. Unioning the
     two left the job carrying skills from both while stamped as read once, so the chart
@@ -277,6 +282,27 @@ class DuplicateLine:
 
     def line(self) -> str:
         return f"#{self.drop} {self.drop_label} → merged into #{self.keep} {self.keep_label}"
+
+
+# Jobs the dry runs of 12 and 14 Dec would fold into a different role (HIR-591). Holding one back
+# costs at most a duplicate that stays listed; folding a real role hides it. Only the pairs the
+# duplicate rules cannot tell apart stay here: since HIR-776 the rules themselves refuse a pair
+# whose titles differ in level, kind of role, or an added specialism, team or place (OpenAI's
+# eight life-science specialisms, DoorDash, Celonis, Roku, Hudson River Trading, Cohere).
+LEAVE_ALONE = frozenset(
+    {
+        # Dry run of 14 Dec: folds into a different role (HIR-591 comment)
+        1246,  # Distyl London office posting -> the US (SF/NY) posting
+        1247,  # Figma "The Code Area", design to code (London) -> AI Research team (US)
+        1353,  # Mistral Europe Applied AI, customer-facing -> US Applied AI Engineering
+        1680,  # Celonis AI & Cloud Integrations (remote) -> AI & SAP Integrations (Berlin etc.)
+        2033,  # OpenAI FDE Life Sciences, New York requisition -> the London requisition
+        2075,  # Applied London defence/government -> Munich automotive team
+        2742,  # KPN call-centre routing team -> TDO team (thin text on 1703; held to be safe)
+        # Dry run of 18 Dec (HIR-1090): folds into a different role
+        4361,  # BJAK iOS Developer -> Android Developer - AI Finance Agent
+    }
+)
 
 
 def merge_open_duplicates(

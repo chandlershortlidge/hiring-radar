@@ -14,62 +14,10 @@
 // Language box instead, so for them the salary is read from the same answer the page was
 // sent (it is what the salary sort, the filters and a connected AI assistant use), worded
 // by the site's own function.
-import { FAMILY_LABELS, PLACES } from "../../src/format.js";
-import { salaryBox } from "../../src/jobFacts.js";
+import { FAMILY_LABELS } from "../../src/format.js";
 import { bench, cases, expect, test } from "./bench.js";
 import { compare, verdict } from "./compare.js";
-
-const slugOf = (city) => PLACES.find((p) => p.name === city)?.slug;
-const isUS = (city) => PLACES.find((p) => p.name === city)?.group === "United States";
-const boxWords = (box) => (box.value === "Not specified" ? null : [box.value, box.sub].filter(Boolean).join(" "));
-
-// What the job's own page shows.
-async function readJobPage(page, id) {
-  const answer = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/jobs/${id}`);
-  await page.goto(`/jobs/${id}`);
-  const sent = await answer;
-  if (sent.status() === 404) {
-    await expect(page.locator(".empty")).toContainText(`There is no job #${id}`);
-    return { state: "gone" };
-  }
-  const data = await sent.json();
-  await expect(page.locator("#job-title")).toBeVisible();
-  const seen = await page.evaluate(() => {
-    const text = (el) => (el ? el.textContent.trim() : null);
-    const lede = document.querySelector(".pane-lede");
-    // The employer is the lede's first text, after the "New" tag when there is one.
-    const company = [...lede.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("").split(" · ")[0].trim();
-    const facts = {};
-    for (const f of document.querySelectorAll(".facts .fact")) {
-      facts[text(f.querySelector(".k"))] = { value: text(f.querySelector(".v")), sub: text(f.querySelector(".s")) };
-    }
-    const chips = {};
-    for (const h of document.querySelectorAll(".sec.skills h4")) {
-      const next = h.nextElementSibling;
-      chips[text(h)] = next ? [...next.querySelectorAll(".chip")].map((c) => text(c)) : [];
-    }
-    return {
-      title: text(document.querySelector("#job-title")),
-      company,
-      cities: (lede.querySelector("span[title]:not(.new-tag)")?.getAttribute("title") || "").split(", ").filter(Boolean),
-      facts,
-      chips,
-      unread: Boolean(document.querySelector(".cover.unread")),
-    };
-  });
-  const box = seen.facts.Salary || salaryBox(data);
-  return {
-    state: seen.unread ? "unread" : "shown",
-    title: seen.title,
-    company: seen.company,
-    cities: seen.cities,
-    salary: boxWords(box),
-    seniority: seen.facts.Seniority?.value ?? null,
-    language: seen.facts.Language?.value ?? null,
-    required: seen.chips.Required || [],
-    nice_to_have: (seen.chips["Nice to have"] || []).filter((c) => c !== "German a plus"),
-  };
-}
+import { isUS, readJobPage, slugOf } from "./jobPage.js";
 
 // Whether the job's row is in one city's list for its track, and the pay on that row.
 async function readListRow(page, id, city, track) {
