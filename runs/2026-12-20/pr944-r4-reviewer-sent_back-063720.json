@@ -1,0 +1,116 @@
+{
+  "base_commit": "cc7d7eeb2566ff3b079f95be191802760177ce27",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 634,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T06:37:20Z",
+  "files": [
+    "app/geo.py",
+    "scripts/fix_places_hir1227.py",
+    "tests/test_places_hir1227.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Repro (HIR-1227 beBee/XING Windhagen posting, `location_raw=\"Berlin\"`, `TEXT` from `tests/test_places_hir1227.py`):",
+      "file": "tests/test_places_hir1227.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`geo.places_of(\"Berlin\", VISION[0], \"Arbeitsort: Windhagen, Deutschland (Homeoffice m\u00f6glich)\\n\" + TEXT, VISION[2])` \u2192 `[\"Remote (EU)\"]` (expected `[]`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`geo.places_of(\"Berlin\", VISION[0], \"Arbeitsort: Windhagen, Deutschland (2 Tage Homeoffice pro Woche)\\n\" + TEXT, VISION[2])` \u2192 `[\"Remote (EU)\"]` (expected `[]`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`geo.places_of(\"Berlin\", VISION[0], \"Standort: 53578 Windhagen, Deutschland - Homeoffice nach Absprache\\n\" + TEXT, VISION[2])` \u2192 `[\"Remote (EU)\"]` (expected `[]`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`geo.places_of(\"Berlin\", VISION[0], \"Arbeitsort: Windhagen, Deutschland (1 Tag Remote)\\n\" + TEXT, VISION[2])` \u2192 `[\"Remote (EU)\"]` (expected `[]`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Repro (regression on normal non-repost German posting vs `origin/main`):",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`geo.places_of(\"Berlin\", \"ML Engineer\", \"Arbeitsort: Berlin, Deutschland (Homeoffice m\u00f6glich)\\nKandidaten sollten ihren Wohnsitz in Deutschland haben.\", \"https://company.de/jobs/1\")` \u2192 `[\"Berlin\", \"Hamburg\", \"Frankfurt\", \"Munich\"]` (on `main`: `[\"Berlin\"]`, because `says_remote_job` now returns `True` and triggers `germany_only_remote(..., strong=True)`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `_german_remote_job` in `app/geo.py` (lines 1764\u20131789) passes the entire captured label value to `_segment_remote(cleaned)`. Because `_segment_remote` short-circuits on `if _EU_WIDE.search(segment): return \"eu\"` before checking for leftover non-filler tokens, any town + `Deutschland`/`Germany`/`EU`/`DACH` + `Homeoffice`/`Remote` (even with `m\u00f6glich`, `nach Absprache`, `2 Tage pro Woche`, `1 Tag`, or `Windhagen`) returns `\"eu\"`.",
+      "file": "app/geo.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: In `_german_remote_job`, instead of relying on `_segment_remote`'s early `_EU_WIDE` return, require every token in `re.findall(r\"[a-z\u00e4\u00f6\u00fc\u00df0-9]+\", value.lower())` to be in `_FILLER | _GERMAN_REMOTE_FILLER` or an exact `_EU_WIDE.fullmatch(w)` (while still requiring `_REMOTE.search(value)` and rejecting `_GERMAN_LABEL_NEGATION.search(value)`). That keeps `\"Arbeitsort: Remote\"`, `\"Arbeitsort: 100% Remote\"`, `\"Arbeitsort: Remote (EU)\"`, `\"Arbeitsort: Remote (Deutschland)\"`, `\"Arbeitsort: Komplett remote\"` returning `True`, while rejecting town+perk lines (`\"Arbeitsort: Windhagen, Deutschland (Homeoffice m\u00f6glich)\"`) and mixed-country lines (`\"Arbeitsort: Remote (Deutschland / Schweiz)\"`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Test: Add cases to `tests/test_places_hir1227.py` asserting `[]` for `\"Arbeitsort: Windhagen, Deutschland (Homeoffice m\u00f6glich)\"`, `\"Arbeitsort: Windhagen, Deutschland (2 Tage Homeoffice pro Woche)\"`, and `\"Standort: 53578 Windhagen, Deutschland - Homeoffice nach Absprache\"` on beBee/XING, plus `[\"Berlin\"]` for a non-repost Berlin posting with `\"Arbeitsort: Berlin, Deutschland (Homeoffice m\u00f6glich)\\nKandidaten sollten ihren Wohnsitz in Deutschland haben.\"`.",
+      "file": "tests/test_places_hir1227.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr944-r4-reviewer-sent_back-063720",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 944,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
