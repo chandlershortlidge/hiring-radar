@@ -1,0 +1,45 @@
+{
+  "base_commit": "0fc84d720bca9f2b5deae733e66fa28d135adf84",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 232,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T06:04:14Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    ".github/workflows/eval-noise.yml",
+    ".github/workflows/eval-run.yml",
+    "AGENTS.md",
+    "app/redteam.py",
+    "scripts/run_redteam.py",
+    "tests/test_eval_noise.py",
+    "tests/test_eval_pr.py",
+    "tests/test_redteam.py"
+  ],
+  "findings": [],
+  "id": "pr970-r1-reviewer-pass-060414",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 970,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
