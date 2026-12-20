@@ -288,6 +288,19 @@ def test_a_town_abroad_still_fits_when_the_summary_names_it():
     assert v.reason != "another place"
 
 
+def test_a_us_city_ad_open_to_europe_still_fits_a_remote_eu_job():
+    """HIR-1183 review: an ad filed under a US city whose own text says it is fully remote
+    and open to Europe gets Remote (EU) from its text, not the no-country fallback, so a
+    Remote (EU) job still accepts it."""
+    job = _remote_job(4197, geo.REMOTE_EU, "de")
+    text = posting("self").description_text + (
+        "\nThis role is fully remote. We hire candidates based in the UK or Europe."
+    )
+    ad = _remote_ad("self", job_location="New York, NY", job_is_remote=False, job_description=text)
+    (v,) = ft.verdicts_on(job, [ad], RARITY)
+    assert v.reason != "another place"
+
+
 def test_another_summary_or_a_cut_off_text_is_no_full_text():
     full = posting("self")
     short = replace(full, description_text=thin(4197).text)

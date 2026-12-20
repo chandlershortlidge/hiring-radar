@@ -402,9 +402,12 @@ def _place_fits(job: Thin, p: Posting) -> bool:
     raw = re.sub(r"\s*•.*", "", p.location_raw or "")
     shared = found & set(job.places)
     # Remote (EU) is what a remote ad naming no country reads as, whatever town it names
-    # (HIR-1183): it is a match only when that town is no town outside Europe. Else the
-    # checks below decide, as for any other remote ad.
-    if shared - {geo.REMOTE_EU} or (shared and not _town_outside_europe(raw)):
+    # (HIR-1183): it is a match only when the ad's own text opens it to Europe or its
+    # location names no town outside Europe. Else the checks below decide, as for any
+    # other remote ad.
+    if shared - {geo.REMOTE_EU} or (
+        shared and (geo.remote_open_to_europe(p.description_text) or not _town_outside_europe(raw))
+    ):
         return True
     # A place the summary itself names ("based in Tokyo", "Scottsdale; Boston").
     # The word "remote" is no place: "Remote, India" does not fit a summary saying "Remote."
