@@ -55,7 +55,9 @@ pull request left exactly as it was (a reviewer whose label was refused, one tha
 not open the ticket): the picker would list it again at once, and a run must not spin
 on it. A repair that `failed` does not count either: its next try belongs to the next
 hourly start, not to a round minutes later, because two failed repairs park a pull
-request until Monday.
+request until Monday. scripts/lead_pick.py keeps that promise when other work did move
+(HIR-982): it never repairs a pull request again in the run its repair failed in, nor
+tries a failed fix for a red main again in that run.
 `stop` is scripts/lead_pick.py's `stop` for the round. `results` must be a list of the
 result words a finished round can hold (merged, merging, failed, waiting, held,
 not-started), and the other three lists may also hold `repaired` and `unchanged`;

@@ -2,7 +2,7 @@
 // per stored job from the known postings, the lists and orders a page must show, and the
 // rule that a field a known open bug gets wrong is left out of the comparison.
 import { describe, expect, it } from "vitest";
-import { jobsFrom, listOf, salaryMax, skillCounts, SORT_ORDER, sure, unsureIn } from "../e2e/bench/truth.js";
+import { jobsFrom, listOf, openOnly, salaryMax, skillCounts, SORT_ORDER, sure, unsureIn } from "../e2e/bench/truth.js";
 
 const model = (over = {}) => ({
   record_skills: {
@@ -31,6 +31,7 @@ describe("jobsFrom", () => {
     turned: { job_ids: [3], expect: { listed: false } },
     hidden: kase([4], { track: "ai-engineer", cities: ["Berlin"], company: "Tessellate" }, { expected_to_fail: "HIR-927", wrong_today: ["listed"] }),
     pay: kase([9], { track: "ai-engineer", cities: ["Berlin"], salary: "€70k–90k per year" }, { expected_to_fail: "HIR-925", wrong_today: ["salary"] }),
+    closes: kase([38], { track: "ai-engineer", cities: ["Chicago"] }, { closes: true }),
   };
   const models = Object.fromEntries(Object.keys(cases).map((k) => [k, model(k === "pay" ? { seniority: "senior", german: "required" } : {})]));
   const postings = { munich: { company: "Riverbend" }, pay: { company: "Spreewald" } };
@@ -38,7 +39,7 @@ describe("jobsFrom", () => {
   const one = (id) => jobs.find((j) => j.id === id);
 
   it("makes one job of a posting and its copies, in all their cities", () => {
-    expect(jobs.map((j) => j.id).sort()).toEqual([17, 4, 9].sort());
+    expect(jobs.map((j) => j.id).sort()).toEqual([17, 4, 9, 38].sort());
     expect(one(17)).toMatchObject({ cities: ["Berlin", "Munich"], track: "ml-engineer", company: "Riverbend", title: "ML Engineer" });
   });
 
@@ -61,6 +62,14 @@ describe("jobsFrom", () => {
     expect([...one(17).unsure]).toEqual([]);
     expect(unsureIn(jobs, "listed")).toEqual(new Set([4]));
     expect(sure([9, 4, 17], unsureIn(jobs, "listed"))).toEqual([9, 17]);
+  });
+
+  it("keeps a closed job in its city's list and out of every count of open jobs", () => {
+    expect(one(38).closed).toBe(true);
+    expect(one(17).closed).toBe(false);
+    expect(listOf(jobs, { cities: ["Chicago"] }).map((j) => j.id)).toEqual([38]);
+    expect(openOnly(listOf(jobs, { cities: ["Chicago"] }))).toEqual([]);
+    expect(openOnly(listOf(jobs, { cities: ["Berlin"] })).map((j) => j.id).sort()).toEqual([17, 4, 9].sort());
   });
 
   it("lists a city's jobs, one track's, or the ones a filter keeps", () => {
