@@ -613,7 +613,7 @@ def _fold_with_backup_before(conn, tmp_path, kept_has_facts=True):
     copy = add_blank_job(conn, "https://x/2", "2026-11-01T10:00:00Z", company="Acme")
     conn.execute(
         "INSERT INTO job_source (job_id, source, url, first_seen, last_seen)"
-        " VALUES (?, 'url', 'https://x/3', '2026-11-01', '2026-11-01')",
+        " VALUES (?, 'url', 'https://x/3', '2026-11-01T10:00:00Z', '2026-11-01T10:00:00Z')",
         (copy,),
     )
     conn.execute("INSERT INTO job_place (job_id, place) VALUES (?, 'Munich')", (copy,))
@@ -728,7 +728,8 @@ def test_the_guide_puts_one_folded_copy_back_as_it_was_and_keeps_later_accounts(
     assert _holding(conn, keep)["row"][2] == "2026-12-10T00:00:00Z"  # and stretched the kept job
     assert _holding(conn, keep)["link check"]  # and moved the copy's dead-link check onto it
 
-    # After the backup: a sign-up who saves the kept job, and a new job from the poll.
+    # After the backup: a sign-up who saves the kept job, a new job from the poll, and a
+    # fresh sighting on one of the copy's links (after the copy's 2026-12-12 dead-link check).
     user = conn.execute(
         "INSERT INTO user (email, created_at, last_seen_at)"
         " VALUES ('a@b.de', '2026-11-06', '2026-11-06')"
@@ -739,11 +740,27 @@ def test_the_guide_puts_one_folded_copy_back_as_it_was_and_keeps_later_accounts(
         (user, keep),
     )
     later = add_blank_job(conn, "https://x/9", "2026-11-06T10:00:00Z", company="Beta")
+    resighted = "2026-12-15T00:00:00Z"
+    conn.execute("UPDATE job_source SET last_seen = ? WHERE url = 'https://x/2'", (resighted,))
+    conn.execute("UPDATE job SET last_seen = max(last_seen, ?) WHERE id = ?", (resighted, keep))
     conn.commit()
 
     _undo_one_fold(conn, backup, copy, keep)
 
-    assert {j: _holding(conn, j) for j in (keep, copy)} == before
+    expected_copy = dict(before[copy])
+    dup, first, _, ev = expected_copy["row"]
+    expected_copy["row"] = (dup, first, resighted, ev)
+    assert _holding(conn, keep) == before[keep]
+    assert _holding(conn, copy) == expected_copy
+
+    from app.invariants import window_misses_sightings
+    from app.queries import open_clause
+
+    clause, params = open_clause("2026-12-19T00:00:00Z")
+    open_ids = {r[0] for r in conn.execute(f"SELECT j.id FROM job j WHERE {clause}", params)}
+    assert copy in open_ids
+    assert window_misses_sightings(conn) == []
+
     assert (
         conn.execute("SELECT count(*) FROM user_saved_job WHERE user_id=?", (user,)).fetchone()[0]
         == 1

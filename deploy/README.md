@@ -643,8 +643,9 @@ deleted since come back.
 Puts one folded copy back as it was in the backup and changes nothing else (HIR-1194). The
 copy gets back its links, its places and the places a repair took off it, its skill
 reading, its page facts, full text, screenshot and its last link check (the check that
-decides whether a dead link closes it). The kept job loses the places and removed places
-only the copy had; its page facts, full text, screenshot and last link check go back to
+decides whether a dead link closes it), and its last-seen date moves forward to the later of
+its own in the backup and its own links' since. The kept job loses the places and removed
+places only the copy had; its page facts, full text, screenshot and last link check go back to
 what the backup holds for it (none, if it had none), so a fresh reading or check of the
 kept job since the backup is undone too and comes again on the next run; its first-seen
 date goes back to its own, and its last-seen date to the later of its own in the backup and
@@ -667,11 +668,12 @@ ids filled in,
 .parameter set :keep <kept id>
 ```
 
-then the whole block below, unchanged. Run it from the file, never by pasting it into an
-open `sqlite3` prompt: at a prompt the tool carries on after an error, so the check below
-would not stop it.
+then the whole block below, unchanged. Make the unzipped backup readable by `hiring-radar`,
+then run the block from the file, never by pasting it into an open `sqlite3` prompt: at a
+prompt the tool carries on after an error, so the check below would not stop it.
 
 ```
+chmod a+r "/tmp/${BK%.gz}"
 sudo -u hiring-radar sqlite3 -bail /var/lib/hiring-radar/hiring-radar.db < /tmp/undo-fold.sql
 ```
 
@@ -715,6 +717,9 @@ UPDATE job SET first_seen = (SELECT first_seen FROM bk.job WHERE id = :keep),
   last_seen = max((SELECT last_seen FROM bk.job WHERE id = :keep),
                   coalesce((SELECT max(last_seen) FROM job_source WHERE job_id = :keep), ''))
   WHERE id = :keep AND EXISTS (SELECT 1 FROM bk.job WHERE id = :keep);
+UPDATE job SET last_seen = max(last_seen,
+  coalesce((SELECT max(last_seen) FROM job_source WHERE job_id = :copy), ''))
+  WHERE id = :copy;
 COMMIT;
 DETACH bk;
 -- undo-one-fold: end
