@@ -1,0 +1,76 @@
+{
+  "base_commit": "142eafb83def509c4c3d11a5a7cd708424cd9f4d",
+  "bug_memory": null,
+  "diff_loc": 559,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T07:42:45Z",
+  "files": [
+    "app/check.py",
+    "app/html_text.py",
+    "app/sources/lever.py",
+    "scripts/hidden_text_sample.py",
+    "tests/test_check.py",
+    "tests/test_html_text_hidden.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `scripts/hidden_text_sample.py` `main.<locals>.both` (line 57) and `app/sources/lever.py` `_text` (lines 27, 31).",
+      "file": "scripts/hidden_text_sample.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What fails:** `hidden_text_sample.py` monkey-patches `app.sources.<name>.html_to_text = both` with signature `def both(markup: str) -> str:`. In commit `5281e257`, `app/sources/lever.py` was updated to call `html_to_text(..., keep_if_all_hidden=False)`. When `hidden_text_sample.py` runs, every Lever board raises `TypeError: main.<locals>.both() got an unexpected keyword argument 'keep_if_all_hidden'`, which is caught by `except Exception` and counted as `feed_errors`, leaving Lever with 0 postings and 0 texts sampled.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** Calling `scripts.hidden_text_sample.main()` with a mocked Lever feed (`{\"type\": \"lever\", ...}`) returning one posting via `lever.parse(...)` prints:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** Update `both` in `scripts/hidden_text_sample.py` to accept `keep_if_all_hidden: bool = True` and forward it to `new.html_to_text_counted(markup, keep_if_all_hidden=keep_if_all_hidden)` (leaving `old.html_to_text_counted(markup)` unchanged since `origin/main` does not accept that parameter).",
+      "file": "scripts/hidden_text_sample.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Test:** Add a unit test (or extend `tests/test_html_text_hidden.py`) that invokes `scripts.hidden_text_sample.main()` with a mocked Lever feed (a posting with HTML `description` and a `lists` item) and asserts `feed_errors == 0`, `postings == 1`, and `texts == 2`.",
+      "file": "tests/test_html_text_hidden.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr948-r4-reviewer-sent_back-074245",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 948,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
