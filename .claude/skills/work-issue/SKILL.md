@@ -201,8 +201,7 @@ did.
 
 ## 5. Pull request
 
-First bring the branch up to date: `git fetch origin main && git merge origin/main`, fix
-any clash, run the tests again (AGENTS.md "First rule", HIR-1022). Then open it at once.
+Open the pull request as soon as the tests are green (AGENTS.md "First rule", HIR-1022):
 
 ```bash
 git push -u origin HEAD
@@ -216,13 +215,13 @@ wrongly reports a bad token, and `gh api` works there and on the Mac. To change 
 later: `gh api -X PATCH repos/:owner/:repo/pulls/<n> -F body=@<file>`. To add a label:
 `gh api -X POST repos/:owner/:repo/issues/<n>/labels -f 'labels[]=<label>'`.
 
-**Do not merge `origin/main` into your branch first** (HIR-124, HIR-136), except once
-before the eval in step 3a when main changed the extractor or the skill list. The reviewer
-brings the branch up to date at the end, once, just before the merge — a branch that is
-behind main is not something to fix before review. Merging main in by hand while other
-sessions were merging is what produced the duplicate edits of 3 Nov. What *is* still yours
-is a real conflict: the reviewer cannot update a branch that conflicts, so it hands the PR
-back to you. Resolve it then, by the rules in `repair.md` in this folder
+**Do not merge `origin/main` into your branch first** (HIR-124, HIR-136, HIR-1100), except once
+before the eval in step 3a when main changed the extractor or the skill list. GitHub's
+merger (`merge-reviewed.yml`) merges behind branches directly when they share no changed
+files with main, or brings them up to date one at a time in order (HIR-1035, HIR-1100) —
+neither the worker nor the reviewer merges main in before review. What *is* still yours
+is a real conflict: the merger cannot update a branch that conflicts, so it comes back
+to you. Resolve it then, by the rules in `repair.md` in this folder
 (HIR-305): they hold for the author exactly as for a repair worker.
 
 **A PR that changes the agents' own rules** (AGENTS.md "The rules gate") needs nothing

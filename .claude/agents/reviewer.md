@@ -503,6 +503,15 @@ look he asked not to give.
      `null`. Never a guess.
    - `findings`: each fix you sent back (or each item for Chandler), with `file` and
      `line` when you named them; `[]` for a pass.
+   - `previous_findings` (HIR-1158), from round 2 on: one entry per fix in the latest
+     `**Review: sent back**` comment before yours, its `claim` copied as posted there, and
+     `"outcome": "accepted"` when the author fixed it, or `"rejected"` with the author's
+     `"reason"` in a few words when they pushed back and you agree it needs no fix. A fix
+     neither made nor argued goes in neither: it is in your own `findings` again. Marking
+     them changes nothing in your review or your verdict; it only records what happened.
+   - The versions of your instructions and of the bug memory are filled in by the script
+     from the checkout you ran in; leave them out unless you read them somewhere else, then
+     give `prompt_version` and `playbook_version` as the commits you read.
 
    The script prints `written` (or `exists`, when this run is already stored). It writes
    to the `review-runs` branch only, and writing it never changes your verdict: if it

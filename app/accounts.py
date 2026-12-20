@@ -536,13 +536,22 @@ def add_routes(
         if mailer is None:
             raise HTTPException(503, "sign-in by email is not set up")
         stamp = now()
-        if links_in_last_hour(conn, email, stamp) >= EMAIL_LINKS_PER_HOUR:
-            raise HTTPException(429, "too many sign-in links; try again in an hour")
-        if not take_address_slot(conn, request.client.host if request.client else "", stamp):
+        # Hold the write lock across both limits and the token insert so simultaneous requests
+        # for one inbox cannot all read 0 and send more than EMAIL_LINKS_PER_HOUR (HIR-1170).
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if links_in_last_hour(conn, email, stamp) >= EMAIL_LINKS_PER_HOUR:
+                conn.rollback()
+                raise HTTPException(429, "too many sign-in links; try again in an hour")
+            if not take_address_slot(conn, request.client.host if request.client else "", stamp):
+                conn.commit()
+                raise HTTPException(429, "too many sign-in links; try again in an hour")
+            token = new_login_link(conn, email, stamp)
             conn.commit()
-            raise HTTPException(429, "too many sign-in links; try again in an hour")
-        token = new_login_link(conn, email, stamp)
-        conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
         asked = [*asked_here(request), token_hash(token)][-EMAIL_LINKS_PER_HOUR:]
         link = f"{settings.site}/api/auth/email/callback?" + urlencode(
             {"token": token, "next": safe_next(body.next)}

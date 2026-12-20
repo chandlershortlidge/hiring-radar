@@ -527,3 +527,70 @@ def test_without_a_rename_one_sided_paths_claim_no_deletion():
     assert (
         co.missing_side({3: "c"}) == "only main has a file at this path; the branch has none here"
     )
+
+
+# --- a rename with edits on both sides, and a renamed folder (HIR-1212) ------------------
+
+
+def _two_sided(tmp_path, base, on_branch, on_main):
+    """A repo with files `base` ({path: text}), the branch's and main's changes applied,
+    and `git merge main` stopped on the ticket branch."""
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@example.com")
+    git(repo, "config", "user.name", "t")
+    git(repo, "config", "commit.gpgsign", "false")
+    for path, text in base.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "base")
+    git(repo, "switch", "-q", "-c", "ticket")
+    on_branch(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "branch side")
+    git(repo, "switch", "-q", "main")
+    on_main(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "main adds or edits")
+    git(repo, "switch", "-q", "ticket")
+    subprocess.run(["git", "merge", "main"], cwd=repo, capture_output=True)
+    return repo
+
+
+LINES = "one\ntwo\nthree\nfour\nfive\nsix\n"
+
+
+def test_a_renamed_file_changed_on_both_sides_is_still_told_as_a_rename(tmp_path):
+    def branch(repo):
+        git(repo, "mv", "old/f1.md", "b.md")
+        (repo / "b.md").write_text("ONE (branch)\n" + LINES.split("\n", 1)[1])
+
+    def main(repo):
+        (repo / "old/f1.md").write_text("ONE (main)\n" + LINES.split("\n", 1)[1])
+
+    repo = _two_sided(tmp_path, {"old/f1.md": LINES}, branch, main)
+    assert reasons(repo) == {
+        "b.md": "the branch renamed `old/f1.md` to this file; both sides changed the same lines"
+    }
+
+
+def test_a_file_main_added_in_a_folder_the_branch_renamed_is_told_as_that_move(
+    tmp_path, monkeypatch
+):
+    def branch(repo):
+        git(repo, "mv", "old", "neu")
+
+    def main(repo):
+        (repo / "old/new4.md").write_text("main's new file\n")
+
+    repo = _two_sided(tmp_path, {"old/f1.md": LINES, "old/f2.md": "two\n"}, branch, main)
+    why = reasons(repo)
+    assert why == {
+        "neu/new4.md": "main added `old/new4.md`; the branch renamed the folder `old/` to "
+        "`neu/`, so git moved main's new file here"
+    }
+    monkeypatch.chdir(repo)
+    text = co.for_senior()
+    assert "main adds or edits" in text and "(none found)" not in text

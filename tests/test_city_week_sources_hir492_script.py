@@ -117,3 +117,10 @@ def test_writes_nothing_even_with_apply(path):
 
 def test_passes_the_repair_guard():
     assert repair_guard.check(SCRIPT) is None
+
+
+def test_a_week_with_no_search_runs_says_they_may_have_been_skipped_for_the_cap(path):
+    """HIR-1186: a search skipped for the month's request cap writes no row, so "none
+    recorded" alone would read as if nothing was tried."""
+    out = run(path, "--week", "2026-10-01")
+    assert "none recorded (a search skipped because the month's request cap was reached" in out

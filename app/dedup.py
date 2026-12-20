@@ -555,6 +555,7 @@ class Candidate:
     company: str | None
     title: str
     description_text: str
+    retired: bool = False
 
 
 @dataclass(frozen=True)
@@ -583,6 +584,9 @@ def find_match(
     texts have to agree too. On a recruiter's own board (`employer.is_recruiter_board`) they
     agree enough at RECRUITER_SAME_TITLE when the title is exactly the same (HIR-965): a job
     posted there again comes back reworded.
+
+    A retired copy (`Candidate.retired=True`, HIR-1178) also requires the texts to agree:
+    its old title alone must never pull a later, unrelated posting into the kept job.
     """
     ck = company_key(company)
     if not ck:
@@ -598,7 +602,7 @@ def find_match(
         if not other:
             continue
         if other == ck:
-            title_alone = not (many or posts_for_many(c.company))
+            title_alone = not (many or posts_for_many(c.company) or c.retired)
             if not is_same_posting(
                 title,
                 description_text,
