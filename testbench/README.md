@@ -38,7 +38,9 @@ CI runs it on every pull request as the check "Test bench (known jobs)".
    `pages.spec.js` opens every other page and control (city lists, sorts, filters, the
    chart, compare mode, the job page, the admin page, errors, phone width, keyboard) and
    checks what they show against `truth.js`, which works the right answer out from the
-   cases alone. `safety.spec.js` runs the safety probes.
+   cases alone. `safety.spec.js` runs the safety probes. `add-skill-phone.spec.js` checks,
+   in Chrome's phone mode at 320px and 390px, that the "Add skill" box stays on screen as
+   skills are added (HIR-1160).
 
 ## A case
 
