@@ -1,0 +1,51 @@
+{
+  "base_commit": "b272aac9c28b9579086ca2f5ba4ffeb11cdcede9",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 498,
+  "duration_s": 83,
+  "effort": null,
+  "ended_at": "2026-12-20T08:25:59Z",
+  "files": [
+    "app/titles.py",
+    "scripts/retrack_cut_ai_titles_hir927.py",
+    "testbench/cases/ai-words-in-a-title-keyword-list/case.json",
+    "testbench/cases/ai-words-in-a-title-keyword-list/model.json",
+    "testbench/cases/ai-words-in-a-title-slogan/case.json",
+    "testbench/cases/team-name-help-center-ai/case.json",
+    "testbench/cases/team-name-help-desk-automation/case.json",
+    "tests/test_retrack_cut_ai_titles_hir927.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr736-r3-reviewer-pass-082559",
+  "inputs_seen": [
+    "PR #736 metadata, labels, comments, and status checks",
+    "commit 1bddda855347309c951d29f0595392bd3bd0b863 diff (testbench/cases/ai-words-in-a-title-keyword-list/model.json)",
+    "bug-hunt comment at 1bddda855347309c951d29f0595392bd3bd0b863",
+    "comparison against main for file overlap"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "989b91c1ecf9",
+  "pr": 736,
+  "previous_findings": [
+    {
+      "claim": "Test bench (known jobs) failure in e2e/bench/pages.spec.js:249: testbench/cases/ai-words-in-a-title-keyword-list/model.json had null seniority fields instead of senior/stated/Staff Software Engineer",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-20T08:24:36Z",
+  "tokens": null,
+  "verdict": "pass"
+}
