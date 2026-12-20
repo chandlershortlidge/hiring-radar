@@ -105,12 +105,14 @@ LANG_RATIO = 3.0  # and how many times the other language's count they must reac
 # company) vouches for the pair.
 ELSEWHERE = 0.9
 
-# A recruiter's own board (`employer.is_recruiter_board`, HIR-965): the same title is not
-# enough there (HIR-817), but a job posted again with its sentences reworded keeps the title
-# and only about a third of its wording. Clera's "AI Engineer, Core Product", taken down and
-# posted again four days later, read 0.34; Clera's different jobs under one title read at most
-# 0.22 on 16 Dec 2026. Between the two, and only under one exact title.
-RECRUITER_SAME_TITLE = 0.3
+# A recruiter's own board (`employer.is_recruiter_board`, HIR-965, HIR-1235): the same title is
+# not enough there (HIR-817), because a recruiter posts different clients' jobs under one title,
+# but a job taken down and posted again with its sentences reworded keeps the title while sharing
+# much less wording than the 0.7 bar. On 19 Dec 2026 a human review of Clera's four kept-apart
+# same-title pairs (HIR-1179) showed all four were reworded reposts reading 0.14–0.26, while
+# Clera's different jobs under one title read 0.01–0.04. 0.1 sits between the two groups with room
+# on both sides, and applies only under one exact title on a recruiter's own board.
+RECRUITER_SAME_TITLE = 0.1
 
 # Words that end a company name without naming a different employer (HIR-538): legal forms
 # beyond the ones _SUFFIX already removes, group/holding words, and country or region
