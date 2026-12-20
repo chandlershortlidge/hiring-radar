@@ -246,12 +246,25 @@ def test_two_company_offices_under_another_search_town_never_loop():
         ("Arbeitsort: Remote (Schweiz)", []),
         ("Einsatzort: Remote (Spanien)", []),
         ("Standort: Remote (nicht möglich)", []),
+        ("Arbeitsort: Windhagen, Deutschland (Homeoffice möglich)", []),
+        ("Arbeitsort: Windhagen, Deutschland (2 Tage Homeoffice pro Woche)", []),
+        ("Standort: 53578 Windhagen, Deutschland - Homeoffice nach Absprache", []),
+        ("Arbeitsort: Windhagen, Deutschland (1 Tag Remote)", []),
+        ("Arbeitsort: Remote (Deutschland / Schweiz)", []),
         ("Location: Remote (Spain)", []),
         ("Homeoffice möglich, 2 Tage pro Woche.", []),  # a perk, not a remote job
     ],
 )
 def test_a_job_whose_text_says_remote_is_not_lost(words, places, url):
     assert geo.places_of("Berlin", VISION[0], f"{words}\n{TEXT}", url) == places
+
+
+def test_non_repost_german_posting_with_homeoffice_perk_stays_in_its_city():
+    text = (
+        "Arbeitsort: Berlin, Deutschland (Homeoffice möglich)\n"
+        "Kandidaten sollten ihren Wohnsitz in Deutschland haben."
+    )
+    assert geo.places_of("Berlin", "ML Engineer", text, "https://company.de/jobs/1") == ["Berlin"]
 
 
 @pytest.mark.parametrize(

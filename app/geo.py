@@ -1758,9 +1758,9 @@ _NOT_REMOTE = re.compile(
 
 
 # German wording that says the job itself is remote ("Die Stelle ist komplett remote.",
-# "Du arbeitest vollständig remote.", "Arbeitsort: Remote", HIR-1227). A label line with a
-# qualifier ("Arbeitsort: Remote (USA)", "Standort: Remote (nicht möglich)") is checked with
-# `_segment_remote` so non-EU, single-country, or negated qualifiers are rejected.
+# "Du arbeitest vollständig remote.", "Arbeitsort: Remote", HIR-1227). A label line must
+# contain only remote filler words and/or exact EU-wide region tokens (no town names,
+# non-EU/single-country qualifiers, negations, or "Homeoffice möglich" perks).
 _GERMAN_REMOTE_LABEL = re.compile(
     r"\b(?:arbeitsort|einsatzort|standort|ort)\s*:[ \t]*([^\n]{1,100})",
     re.I,
@@ -1769,7 +1769,9 @@ _GERMAN_REMOTE_PHRASE = re.compile(
     r"(?<!\bnicht\s)\b(?:komplett|vollständig|rein)\s+remote\b",
     re.I,
 )
-_GERMAN_REMOTE_FILLER = frozenset({"komplett", "vollständig", "rein"})
+_GERMAN_REMOTE_FILLER = (_FILLER - {"possible", "hybrid"}) | frozenset(
+    {"komplett", "vollständig", "rein"}
+)
 _GERMAN_LABEL_NEGATION = re.compile(r"\b(?:nicht|kein\w*|not|no)\b", re.I)
 
 
@@ -1781,10 +1783,8 @@ def _german_remote_job(text: str) -> bool:
         value = m.group(1).strip()
         if not _REMOTE.search(value) or _GERMAN_LABEL_NEGATION.search(value):
             continue
-        cleaned = " ".join(
-            w for w in re.findall(r"[a-zäöüß0-9]+", value.lower()) if w not in _GERMAN_REMOTE_FILLER
-        )
-        if _segment_remote(cleaned) is not None:
+        tokens = re.findall(r"[a-zäöüß0-9]+", value.lower())
+        if tokens and all(w in _GERMAN_REMOTE_FILLER or _EU_WIDE.fullmatch(w) for w in tokens):
             return True
     return False
 
