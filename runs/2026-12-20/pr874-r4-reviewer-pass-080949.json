@@ -1,0 +1,33 @@
+{
+  "base_commit": "b272aac9c28b9579086ca2f5ba4ffeb11cdcede9",
+  "bug_memory": null,
+  "diff_loc": 730,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T08:09:49Z",
+  "files": [
+    "app/check.py",
+    "scripts/refresh_split_postings_hir1124.py",
+    "tests/test_check.py",
+    "tests/test_refresh_split_postings_hir1124.py"
+  ],
+  "findings": [],
+  "id": "pr874-r4-reviewer-pass-080949",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 874,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
