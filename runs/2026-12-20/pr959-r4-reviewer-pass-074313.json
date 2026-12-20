@@ -1,0 +1,55 @@
+{
+  "base_commit": "480d2661aa41dc24672abb77c74231a6b269646e",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 961,
+  "duration_s": 117,
+  "effort": null,
+  "ended_at": "2026-12-20T07:43:13Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/SKILL.md",
+    ".claude/skills/work-issue/live-step.md",
+    ".github/workflows/live-step-owed.yml",
+    "scripts/live_step_owed.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_live_step_owed.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [],
+  "id": "pr959-r4-reviewer-pass-074313",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 959,
+  "previous_findings": [
+    {
+      "claim": "The check never runs when the automatic merger merges a pull request, and that is almost every merge.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 3
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 4,
+  "source": "reviewer",
+  "started_at": "2026-12-20T07:41:16Z",
+  "tokens": null,
+  "verdict": "pass"
+}
