@@ -1,0 +1,45 @@
+{
+  "base_commit": "a2ad0609539f308033debe12cdd5a907a9387fbe",
+  "bug_memory": null,
+  "diff_loc": 375,
+  "duration_s": 82,
+  "effort": null,
+  "ended_at": "2026-12-20T06:41:32Z",
+  "files": [
+    "app/pay_text.py",
+    "testbench/cases/on-call-pay-is-not-salary/case.json",
+    "testbench/cases/overtime-pay-is-not-salary/case.json",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [],
+  "id": "pr885-r5-reviewer-pass-064132",
+  "inputs_seen": [
+    "ticket",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 885,
+  "previous_findings": [
+    {
+      "claim": "**CI (`Test bench (known jobs)` failed):** Both known-job bench cases for HIR-924 now pass, so the bench fails until they are promoted to active regression guards. Remove `\"expected_to_fail\"` and `\"wrong_today\"` from `testbench/cases/on-call-pay-is-not-salary/case.json` and `testbench/cases/overtime-pay-is-not-salary/case.json`, then push so CI goes green.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 4
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 5,
+  "source": "reviewer",
+  "started_at": "2026-12-20T06:40:10Z",
+  "tokens": null,
+  "verdict": "pass"
+}
