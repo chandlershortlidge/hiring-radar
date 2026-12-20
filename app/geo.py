@@ -1685,6 +1685,24 @@ def _non_eu_residence_alone(text: str) -> bool:
     return any(not _EU_WIDE.search(_sentence_around(text, m)) for m in _NON_EU_ONLY.finditer(text))
 
 
+# Residence wording that limits the hire to a country outside the EU, rather than adding
+# one as an option ("but you must be based in the UK", "UK-only", "US residents"). Used
+# inside a sentence that already names Europe/EU, where declarative "candidates can also be
+# based in the UK" or "with candidates based in the UK also welcome" widens the role rather
+# than narrowing it (HIR-1076 review round 3).
+_NON_EU_LIMIT = re.compile(
+    r"\b(?:must|need to|needs to|required to|should)\s+(?:be\s+)?"
+    r"(?:located|based|resid\w*|living|live)\s+in\s+(?:the\s+)?"
+    + _NON_EU_COUNTRY
+    + r"|\bauthori[sz](?:ed|ation) to work in the (?:USA|US|U\.S\.A?\.?|United States)(?!\w)"
+    + r"|\b"
+    + _NON_EU_COUNTRY
+    + r"[- ]only\b"
+    + r"|\b(?:US|U\.S\.) (?:citizens?|residents?|persons?)\b",
+    re.I,
+)
+
+
 def remote_open_to_europe(text: str | None) -> bool:
     """Does one paragraph of the posting say the job is fully remote and open to people
     living in Europe (HIR-779), or one sentence that the role is remote across Europe, with no
@@ -1695,7 +1713,7 @@ def remote_open_to_europe(text: str | None) -> bool:
     text = text or ""
     for m in _ROLE_REMOTE_IN_EUROPE.finditer(text):
         sentence = _sentence_around(text, m)
-        if _TIME_PER_YEAR.match(text, m.end()) or _NON_EU_ONLY.search(sentence):
+        if _TIME_PER_YEAR.match(text, m.end()) or _NON_EU_LIMIT.search(sentence):
             continue
         if _non_eu_residence_alone(text):
             continue
@@ -1788,15 +1806,31 @@ _REMOTE_LOCATION_WORDS = re.compile(
 # "Whether or not you have worked remote before" leaves a remote job remote.
 # HIR-1076: "is currently not", "cannot be", "can't be", "is no longer" are the same refusal;
 # "This is not your average remote job" is not one (a word that compares the job to others).
+_NOT_REMOTE_ROLE = r"\b(?:role|position|job|opportunity)\s+"
+_NOT_REMOTE_REFUSE_VERB = (
+    r"(?:(?:offer|allow|support|permit|provide|include|enable|accommodate)s?|qualif(?:y|ies))"
+)
 _NOT_REMOTE = re.compile(
     # A bare "not" needs its verb ("role is not", "role does not"): "This role not only offers
-    # fully remote work" is no refusal; nor is "not only", nor "never requires remote
-    # employees to travel" (HIR-1076 review round 2).
-    r"(?:\b(?:role|position|job|opportunity)\s+"
-    r"(?:(?:is|will\s+be|can|could|may|does|would|should)\s+(?:currently\s+)?"
-    r"(?:not|never|no\s+longer)"
-    r"|(?:currently\s+)?(?:never|cannot|no\s+longer)|\w+n['’]t)\s+"
+    # fully remote work" is no refusal; nor is "not only".
+    # Copula / "be" refusals ("is not", "isn't", "will never be", "will not be", "cannot be",
+    # "can't be", "is no longer", HIR-1076 review rounds 2–3):
+    r"(?:" + _NOT_REMOTE_ROLE + r"(?:(?:is|will\s+be)\s+(?:currently\s+)?(?:not|never|no\s+longer)"
+    r"|isn['’]t"
+    r"|(?:(?:will|can|could|may|would|should)\s+(?:currently\s+)?(?:not|never|no\s+longer)"
+    r"|(?:currently\s+)?(?:cannot|no\s+longer)|(?:can|won|wouldn|shouldn|couldn)['’]t)\s+be)\s+"
     r"(?!only\b)(?:(?!require\w*\b)\w+\s+){0,3}"
+    # Active-verb refusals ("does not allow", "never offers", "cannot support"): only verbs
+    # that refuse remote work, so "does not expect remote employees to travel", "never asks
+    # remote staff to relocate", "does not need remote experience", and "doesn't mean remote
+    # employees are second class" stay remote (HIR-1076 review round 3).
+    r"|"
+    + _NOT_REMOTE_ROLE
+    + r"(?:(?:does|will|can|could|may|would|should)\s+(?:currently\s+)?(?:not|never|no\s+longer)"
+    r"|(?:currently\s+)?(?:never|cannot|no\s+longer)"
+    r"|(?:doesn|can|won|wouldn|shouldn|couldn)['’]t)\s+"
+    + _NOT_REMOTE_REFUSE_VERB
+    + r"\s+(?:\w+\s+){0,2}"
     # Only after "This is not": a word comparing the job to others is no refusal, with or
     # without "a", "the" or "your" before it ("not your average", "not a typical"). "This is
     # not an entirely remote role" still refuses.

@@ -25,6 +25,11 @@ SIX = {"San Francisco", "New York", "Los Angeles", "Austin", "Seattle", "London"
         # HIR-1076 review round 2
         "This role not only offers fully remote work but also a learning budget.",
         "This role never requires remote employees to travel.",
+        # HIR-1076 review round 3
+        "This role does not expect remote employees to travel.",
+        "This role never asks remote staff to relocate.",
+        "This role does not need remote experience.",
+        "This position doesn't mean remote employees are second class.",
     ],
 )
 @pytest.mark.parametrize("url", [VAIA_NY, None])

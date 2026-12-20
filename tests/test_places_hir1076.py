@@ -69,6 +69,10 @@ def test_a_role_that_is_not_remote_across_europe_keeps_the_city_only(text):
         "This position can't be remote.",
         "This role does not allow remote work.",
         "This role is not eligible for 100% remote work.",  # Slalom, job 2703
+        # HIR-1076 review round 3
+        "This role will never be remote.",
+        "This position will never be fully remote.",
+        "This role will not be remote.",
     ],
 )
 def test_a_sentence_saying_the_job_is_not_remote_cancels(sentence):
@@ -87,6 +91,19 @@ def test_a_sentence_saying_the_job_is_not_remote_cancels(sentence):
 )
 def test_a_role_remote_in_europe_for_uk_residents_only_keeps_london_only(text):
     assert geo.places_of("London", "ML Engineer", text) == ["London"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # HIR-1076 review round 3: additive UK option widens Europe-remote, does not restrict it
+        "This role is fully remote within Europe, and candidates can also be based in the UK.",
+        "This role is fully remote within Europe, with candidates based in the UK also welcome.",
+        "This position is fully remote within the EU, and you may also be based in the UK.",
+    ],
+)
+def test_a_role_remote_in_europe_also_open_to_uk_keeps_remote_eu(text):
+    assert geo.places_of("Berlin", "ML Engineer", text) == ["Berlin", R]
 
 
 def test_germany_only_under_berlin_is_still_the_german_cities():
