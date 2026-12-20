@@ -233,6 +233,19 @@ def test_report_runs_on_the_two_committed_runs_of_one_reader(capsys):
     assert "| degree |" in out
 
 
+def test_the_noise_job_commits_its_paid_readings_before_it_builds_the_report():
+    """HIR-1196: the report script may be missing on the branch; the readings are paid for."""
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "eval-noise.yml").read_text())
+    names = [s.get("name") or "" for s in wf["jobs"]["noise"]["steps"]]
+    read = names.index("Read the dev postings several times")
+    commit = names.index("Commit the readings to the branch")
+    report = names.index("Build the noise report")
+    post = names.index("Post the report on the pull request")
+    assert read < commit < report < post
+
+
 # ---------------------------------------------------------------- answer keys (HIR-1246)
 
 

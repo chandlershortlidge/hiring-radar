@@ -29,6 +29,12 @@ name: Eval run
 # scripts/eval_table.py --confirms). Both runs are committed and named in the comment. The
 # second run happens only after a stop, about €0.40.
 #
+# Time (HIR-1196): one dev run takes 50 to 55 minutes, so the job's limit fits two of them
+# plus the red-team set (180 minutes). The second run and the red-team set each have their
+# own limit, so whatever they do, the first run's result is still committed and posted
+# before the job's limit; the first run's files are also kept as a download from the run's
+# page the moment it ends.
+#
 # The red-team set rides along (HIR-1049): after the dev eval, the same job reads the
 # made-up malicious postings (evals/redteam/postings.json) with the PR's extractor
 # (scripts/run_redteam.py --reader, about 30 readings, a few cents), commits
@@ -76,7 +82,10 @@ jobs:
       (github.event.pull_request.head.repo.full_name == github.repository &&
        (github.event.action != 'labeled' || github.event.label.name == 'run-eval'))
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Setup ~5 + first run ~55 + second run (at most 70) + red-team (at most 20) + commit
+    # and post ~5 = about 155 at worst (HIR-1196). At 90 the second run was cut off and both
+    # paid runs were lost (run 50454779507).
+    timeout-minutes: 180
     permissions:
       contents: write
       pull-requests: write
@@ -162,6 +171,16 @@ jobs:
           [ -n "$run_id" ] || { echo "::error::The eval wrote no result."; exit 1; }
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
+      # HIR-1196: the paid first run is kept on the run's page at once, so nothing later in
+      # the job (a cut-off, a failed push) can lose it.
+      - name: Keep the first run's result as a download
+        if: always() && steps.run.outputs.run_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-${{ steps.run.outputs.run_id }}
+          path: evals/results/${{ steps.run.outputs.run_id }}
+          retention-days: 30
+
       - name: Build the score table
         id: table
         if: steps.need.outputs.run == 'true'
@@ -183,6 +202,9 @@ jobs:
         # If the second run cannot be made, the first run's stop stands and is still
         # committed and posted: the outputs are written only once both runs are judged.
         continue-on-error: true
+        # A run takes 50 to 55 minutes; past 70 it is cut off here, not with the whole job,
+        # and the first run's stop stands and is posted (HIR-1196).
+        timeout-minutes: 70
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           FIRST: ${{ steps.run.outputs.run_id }}
@@ -206,6 +228,9 @@ jobs:
         id: redteam
         if: steps.need.outputs.redteam == 'true'
         continue-on-error: true
+        # About 30 readings take a few minutes; a stalled one must not use up the time the
+        # commit below needs (HIR-1196).
+        timeout-minutes: 20
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
