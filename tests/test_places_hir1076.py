@@ -87,10 +87,12 @@ def test_a_sentence_saying_the_job_is_not_remote_cancels(sentence):
     [
         "The role is fully remote within Europe. Candidates must be based in the UK.",
         "The role is fully remote within Europe, but you must be based in the UK.",
-        # Dotted abbreviations like "U.S." must not be truncated by sentence splitting
+        # Dotted abbreviations like "U.S." and "e.g." must not break the sentence
         "This role is fully remote within Europe, but you must be based in the U.S.",
         "This role is fully remote within Europe, U.S.-only.",
         "This role is fully remote within Europe, U.S. residents only.",
+        "This role is fully remote within Europe, U.S. Residents only.",
+        "This role is fully remote within Europe (e.g. CET), but you must be based in the UK.",
     ],
 )
 def test_a_role_remote_in_europe_for_uk_residents_only_keeps_london_only(text):
@@ -110,6 +112,7 @@ def test_a_role_remote_in_europe_for_uk_residents_only_keeps_london_only(text):
         "This role is fully remote within Europe, and candidates must be based in the UK or Germany.",
         "This role is fully remote within Europe, contact us only via email.",
         "This role is fully remote within Europe. Contact us only via email.",
+        "This role is fully remote within Europe, e.g. Berlin, and candidates can also be based in the UK.",
     ],
 )
 def test_a_role_remote_in_europe_also_open_to_uk_keeps_remote_eu(text):

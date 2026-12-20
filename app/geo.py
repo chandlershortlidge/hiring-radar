@@ -1673,7 +1673,11 @@ _TIME_PER_YEAR = re.compile(
 )
 
 
-_SENTENCE_BREAK = re.compile(r"\n|(?<!\b[A-Z])\.(?=\s|$)|\.(?=\s+[A-Z])")
+_SENTENCE_BREAK = re.compile(
+    r"\n"
+    r"|(?<!\b[A-Za-z])\.(?=\s|$)"
+    r"|(?<=\b[A-Z])\.(?=\s+(?!(?:Citizens?|Residents?|Persons?|Only)\b)[A-Z])"
+)
 
 
 def _sentence_around(text: str, m: re.Match) -> str:
