@@ -1,0 +1,53 @@
+{
+  "base_commit": "5e6ecee562777c2797e346a290c35a02a9efa11f",
+  "bug_memory": null,
+  "diff_loc": 411,
+  "duration_s": 104,
+  "effort": null,
+  "ended_at": "2026-12-20T08:14:53Z",
+  "files": [
+    "app/repair.py",
+    "decisions/2026-12-04-hir-591-duplicates-retired-not-deleted.md",
+    "deploy/README.md",
+    "scripts/fold_summary_copies_hir832.py",
+    "scripts/merge_cloover_hir581.py",
+    "scripts/merge_duplicates.py",
+    "scripts/merge_groups_hir1001.py",
+    "scripts/merge_pair_hir939.py",
+    "scripts/merge_pairs_hir1132.py",
+    "scripts/merge_pairs_hir1215.py",
+    "scripts/merge_pairs_hir77.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [],
+  "id": "pr965-r4-reviewer-pass-081453",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 965,
+  "previous_findings": [
+    {
+      "claim": "The copy's last-seen date is not brought forward to its own links' sightings since the fold, so a copy that was still listed after the fold can count as closed.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 3
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 4,
+  "source": "reviewer",
+  "started_at": "2026-12-20T08:13:09Z",
+  "tokens": null,
+  "verdict": "pass"
+}
