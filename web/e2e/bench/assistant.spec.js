@@ -147,13 +147,21 @@ test.describe("1. every tool gives the right answer on the known jobs", () => {
         seen = seenFromTool(r.data ?? null, displayOf, placeIsUS);
       }
       // The job lists it belongs in, as the assistant's search gives them, with the pay a
-      // list row would show.
+      // list row would show. Closed jobs stay in the website's lists but leave the
+      // assistant's open-job search (HIR-1240), so check that search_jobs omits them.
       if (e.listed && seen.state === "shown" && e.track) {
-        seen.lists = [];
-        for (const city of e.cities || seen.cities) {
-          const row = (await inList(city, e.track)).jobs.find((j) => j.id === job);
-          const pay = row ? rowPay(seenFromTool(row, displayOf, placeIsUS).salary) : null;
-          seen.lists.push({ city, track: e.track, listed: Boolean(row), pay, us: isUS(city) });
+        if (c.closes) {
+          for (const city of e.cities || seen.cities) {
+            const row = (await inList(city, e.track)).jobs.find((j) => j.id === job);
+            expect(row, `Asked search_jobs for open ${e.track} jobs in ${city}: closed job ${job} (${id}) should not be listed`).toBeUndefined();
+          }
+        } else {
+          seen.lists = [];
+          for (const city of e.cities || seen.cities) {
+            const row = (await inList(city, e.track)).jobs.find((j) => j.id === job);
+            const pay = row ? rowPay(seenFromTool(row, displayOf, placeIsUS).salary) : null;
+            seen.lists.push({ city, track: e.track, listed: Boolean(row), pay, us: isUS(city) });
+          }
         }
       }
       const other = e.same_job_as || e.separate_from;

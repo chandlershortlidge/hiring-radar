@@ -18,16 +18,19 @@ const CASES = {
   e: kase([5], { cities: ["London"], track: "ai-engineer", required: ["Python"] }, { expected_to_fail: "HIR-2", wrong_today: ["required"] }),
   off: { job_ids: [6], expect: { listed: false } },
   copy: kase([1], { cities: ["Berlin"], track: "ai-engineer", required: ["Python", "RAG"], same_job_as: "a" }),
+  // A job that closed after the first collection: listed on the site, out of open-job tools (HIR-1240).
+  closed: kase([7], { cities: ["Berlin"], track: "ai-engineer", required: ["Python", "RAG"] }, { closes: true }),
 };
 const jobs = jobsFromCases(CASES, idOf);
 
 describe("jobsFromCases", () => {
   it("takes each job's fields from its cases, and marks what an open bug gets wrong as maybe", () => {
-    expect(jobs.get(1)).toMatchObject({ listed: true, cities: ["Berlin"], required: ["python", "rag"], cases: ["a", "copy"] });
+    expect(jobs.get(1)).toMatchObject({ listed: true, closed: false, cities: ["Berlin"], required: ["python", "rag"], cases: ["a", "copy"] });
     expect(isMaybe(jobs.get(4).listed)).toBe(true);
     expect(jobs.get(4).cities).toEqual(["Hamburg"]); // a hidden job is still in its city
     expect(isMaybe(jobs.get(5).required)).toBe(true);
     expect(jobs.get(6).listed).toBe(false);
+    expect(jobs.get(7)).toMatchObject({ listed: true, closed: true });
   });
 });
 
@@ -58,10 +61,11 @@ describe("counts", () => {
     const fit = profileFit(jobs, ["pytorch"], { pytorch: ["deep-learning"] }, { city: ["Berlin"] });
     expect(fit[2]).toEqual({ covered: 1, total: 2, score: 0.5 });
     expect(fit[1]).toEqual({ covered: 0, total: 2, score: 0 });
+    expect(fit[7]).toBeUndefined(); // closed job is not ranked
   });
 
   it("finds postings that mention a whole word, in any case", () => {
-    const text = { a: "We use python daily", copy: "Python and RAG", b: "pythonic code", c: "PYTHON", d: "x", e: "y", off: "Python" };
+    const text = { a: "We use python daily", copy: "Python and RAG", b: "pythonic code", c: "PYTHON", d: "x", e: "y", off: "Python", closed: "Python" };
     expect(mentionSets(jobs, (j) => j.cases.map((id) => text[id]), "Python")).toEqual({ sure: [1, 3], maybe: [] });
   });
 });

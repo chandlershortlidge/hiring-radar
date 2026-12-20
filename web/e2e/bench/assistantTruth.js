@@ -32,16 +32,20 @@ export function unwrap(text) {
 const sameJSON = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const norm = (v) => (Array.isArray(v) ? [...v].sort() : v);
 
-// job id -> { listed: true | false | MAYBE, title, company, cities, track, salary, seniority,
-// required (skill ids), nice_to_have (shown names), cases: [case id] }. Every field is a value,
-// MAYBE, or undefined (no case writes it down).
+// job id -> { listed: true | false | MAYBE, closed: boolean, title, company, cities, track,
+// salary, seniority, required (skill ids), nice_to_have (shown names), cases: [case id] }.
+// Every field is a value, MAYBE, or undefined (no case writes it down).
 export function jobsFromCases(cases, skillIdOf) {
   const jobs = new Map();
   for (const [caseId, c] of Object.entries(cases)) {
     for (const id of c.job_ids) {
-      if (!jobs.has(id)) jobs.set(id, { id, cases: [], votes: {} });
+      if (!jobs.has(id)) jobs.set(id, { id, closed: false, cases: [], votes: {} });
       const j = jobs.get(id);
       j.cases.push(caseId);
+      // A case marked `closes` is on its board during the first collection only, so the
+      // bench holds it as a closed job (HIR-1240): get_job still opens it, but the
+      // assistant's open-job searches and counts leave it out.
+      if (c.closes) j.closed = true;
       // A field an open bug gets wrong is in doubt; the rest of the case still holds (a job
       // wrongly hidden is still in the city its case names).
       const wrong = new Set(c.wrong_today || []);
@@ -69,9 +73,9 @@ export function jobsFromCases(cases, skillIdOf) {
 
 export const isMaybe = (v) => v === MAYBE || v === undefined;
 
-// Whether a job falls under a filter of places and career tracks: true, false or MAYBE.
+// Whether an open job falls under a filter of places and career tracks: true, false or MAYBE.
 function inScope(j, { city = [], family = [] } = {}) {
-  if (j.listed === false) return false;
+  if (j.listed === false || j.closed) return false;
   const checks = [j.listed === MAYBE ? MAYBE : true];
   if (city.length) checks.push(isMaybe(j.cities) ? MAYBE : j.cities.some((c) => city.includes(c)));
   if (family.length) checks.push(isMaybe(j.track) ? MAYBE : family.includes(j.track));
