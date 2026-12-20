@@ -1530,6 +1530,26 @@ def test_company_money_and_an_interns_perk_budget_still_leave_the_salary(text, p
         ),
         ("Urlaubsgeld und Weihnachtsgeld: je 1.500 € Vergütung", "Berlin"),
         ("Referral award: $5,000 paid after 90 days", "New York"),
+        # review 3: Christmas/holiday bonus or allowance before the sentence's only figure
+        ("We offer a competitive salary and Christmas bonus up to €2,000", "Berlin"),
+        ("Competitive salary plus a holiday bonus (up to $2,000)", "New York"),
+        ("Competitive salary + Christmas bonus (€1,000)", "Berlin"),
+        ("Salary negotiable, plus Christmas bonus (€1,500)", "Berlin"),
+        ("Competitive salary plus holiday bonus worth up to $2,000", "New York"),
+        ("Competitive salary and holiday allowance up to €2,000", "Amsterdam"),
+        # review 3: holiday-money label before a non-yearly figure with an earlier pay word
+        ("Competitive salary, plus weekend and holiday pay at $60 per hour", "New York"),
+        ("Attraktives Gehalt zzgl. Urlaubs- und Weihnachtsgeld (je 1.500 €)", "Berlin"),
+        ("Attraktives Gehalt sowie Urlaubs- und Weihnachtsgeld (jeweils 1.500 €)", "Berlin"),
+        ("Compensation: Weekend and holiday pay is $60 per hour", "New York"),
+        ("Pay: holiday and Christmas pay is €1,500", "Berlin"),
+        # holiday pay alone is still refused even at a yearly-sized figure
+        ("Weekend and holiday pay is €25,000", "Berlin"),
+        # review 3: spelled-out 13th/14th month pay
+        ("Thirteenth month pay: €5,000", "Berlin"),
+        ("Thirteenth-month salary: €5,000", "Berlin"),
+        ("Fourteenth month salary: €5,000", "Berlin"),
+        ("Dreizehntes Monatsgehalt: 5.000 €", "Berlin"),
     ],
 )
 def test_extra_pay_is_not_the_salary_924(line, place):
@@ -1559,6 +1579,11 @@ def test_extra_pay_is_not_the_salary_924(line, place):
             "The salary range excluding 8% holiday pay is: €53.900—€72.900",
             "Amsterdam",
             (53900, 72900, "EUR", "year"),
+        ),
+        (
+            "The annual salary excluding 8% holiday pay is €15,000",
+            "Berlin",
+            (15000, 15000, "EUR", "year"),
         ),
         # holiday pay named after the figures comes on top, like overtime
         ("£25 per hour plus holiday pay", "London", (25, 25, "GBP", "hour")),

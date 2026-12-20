@@ -201,11 +201,11 @@ SALARY_NAMED = re.compile(
 # Holiday and Christmas money (HIR-924). Often named beside a salary as not included in it
 # ("salary range excluding 8% holiday pay is: €53.900—€72.900", job 1157; "zzgl. Urlaubsgeld"):
 # that mention, with no figure of its own, is dropped before NOT_PAY judges the sentence
-# (_HOLIDAY_BESIDE), so only money labelled as holiday money ("Urlaubsgeld und
-# Weihnachtsgeld: je 1.500 €") is refused. A mention that is the figures' own label, ending in
-# ":" or running straight into them ("Weihnachts- und Urlaubsgeld je 1.500 €", "Weekend and
-# holiday pay: $60 per hour", "... in Höhe von 1.500 €"), is never dropped, and nor is one
-# that leaves the figures with no other pay word (_without_holiday_beside).
+# (_without_holiday_beside), only when it comes after every figure in the sentence or when all
+# figures are a year's salary (20,000+ or yearly in their clause) and still called pay without
+# it. In every other position it stays so "bonus", "allowance" and holiday-pay labels before a
+# figure are never stripped ("We offer a competitive salary and Christmas bonus up to €2,000",
+# "Attraktives Gehalt zzgl. Urlaubs- und Weihnachtsgeld (je 1.500 €)").
 _HOLIDAY_MONEY = (
     r"urlaubsgeld|weihnachtsgeld|\burlaubs-|\bweihnachts-"
     r"|\b(?:holiday|christmas|xmas)\s+(?:pay|money|allowance|bonus)\b"
@@ -249,7 +249,7 @@ NOT_PAY = re.compile(
     r"|\bon[- ]call\b|rufbereitschaft|bereitschafts(?:dienst|zulage|verg|pauschale|geld)"
     r"|\bovertime\b|(?:ü|ue)berstunden|\boveruren\b"
     r"|\bshift\s+(?:differential|premium|allowance|pay)|schichtzulage"
-    r"|\b1[34](?:th|de|e|\.)[\s-]*(?:month|monats|maand|salary|gehalt|salaris)|\bdertiende\s+maand"
+    r"|\b(?:1[34](?:th|de|e|\.)|thirteenth|fourteenth|dreizehnt\w*|vierzehnt\w*|dertiende|veertiende)[\s-]*(?:month|monats|maand|salary|gehalt|salaris)"
     r"|" + _HOLIDAY_MONEY + r"|\breferral\s+(?:award|bonus|reward|fee|payment)s?\b",
     re.I,
 )
@@ -849,19 +849,47 @@ def _scaled(sentence: str, found: list, a: _Amount) -> bool:
     )
 
 
-def _without_holiday_beside(judged: str, sentence: str, money: list, pay_named: bool) -> str:
-    """`judged` (the sentence as NOT_PAY will see it) without holiday money named beside a
-    salary (_HOLIDAY_BESIDE), HIR-924. A mention is dropped only when the figures are still
-    called pay without it: a pay word other than its own stands in the sentence ("salary
-    range excluding 8% holiday pay is: ...", "Gehalt ... zzgl. Urlaubsgeld"), the layout names
-    them pay, or the mention comes after every figure ("£25 per hour plus holiday pay").
-    Otherwise it is the figures' own label, whatever word follows it ("Weekend and holiday pay
-    is $60 per hour", "Holiday and Christmas pay amounts to €1,500"), and it stays."""
-    if not (pay_named or PAY_WORDS.search(_HOLIDAY_BESIDE.sub("", sentence))):
-        last = max(a.end for a in money)
-        if any(m.start() < last for m in _HOLIDAY_BESIDE.finditer(sentence)):
-            return judged
-    return _HOLIDAY_BESIDE.sub("", judged)
+def _is_yearly_statement(sentence: str, a: _Amount, b: _Amount | None) -> bool:
+    """True when `a` (or the range `a`..`b`) is a year's salary: 20,000 or more, or at least
+    YEAR_MIN with a year word in its own clause (HIR-924)."""
+    hi = b.value if b is not None else a.value
+    lo = a.value
+    if hi is None:
+        return False
+    if b is not None and b.k and not a.k and lo is not None and lo < 1000:
+        lo *= 1000
+    if hi >= YEAR_FROM:
+        return True
+    if hi < YEAR_MIN or (lo is not None and lo < YEAR_MIN):
+        return False
+    end = b.end if b is not None else a.end
+    stop = _CLAUSE_END.search(sentence, end)
+    after = sentence[end : stop.start() if stop else len(sentence)]
+    before = sentence[: a.start]
+    cut = [m.end() for m in _CLAUSE_END.finditer(before)]
+    before = before[cut[-1] :] if cut else before
+    year_words = next(words for name, words in PERIOD_WORDS if name == "year")
+    return bool(year_words.search(before) or year_words.search(after))
+
+
+def _without_holiday_beside(judged: str, sentence: str, statements: list, pay_named: bool) -> str:
+    """`judged` (a prefix of `sentence` as NOT_PAY will see it) without holiday money named
+    beside a salary (_HOLIDAY_BESIDE), HIR-924. A mention after every figure in the sentence
+    ("£25 per hour plus holiday pay", "Salary: €4,500 per month, excluding 8% holiday pay",
+    "Gehalt: 4.500 € pro Monat zzgl. Urlaubs- und Weihnachtsgeld") is dropped. A mention
+    before a figure is dropped only when all figures are a year's salary (20,000 or more, or
+    a year word in their clause: "The salary range excluding 8% holiday pay is:
+    €53.900—€72.900") and the figures are still called pay without it. In every other position
+    the mention is the figure's own label and stays, so "bonus" and "allowance" are never
+    stripped from a sentence whose only figure follows them."""
+    last = max((b or a).end for a, b in statements)
+    can_drop_before = all(_is_yearly_statement(sentence, a, b) for a, b in statements) and bool(
+        pay_named or PAY_WORDS.search(_HOLIDAY_BESIDE.sub("", sentence))
+    )
+    return _HOLIDAY_BESIDE.sub(
+        lambda m: "" if (m.start() >= last or can_drop_before) else m.group(0),
+        judged,
+    )
 
 
 def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word: bool = True):
@@ -896,11 +924,11 @@ def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word
             i += 1
         else:
             i += 1  # a bare number: a year, a count, a street number
-    if not (pay_named or PAY_WORDS.search(sentence) or not need_pay_word) or NOT_PAY.search(
-        _without_holiday_beside(
-            _PERK_BARE.sub("", _without_add_on(sentence, money)), sentence, money, pay_named
-        )
-    ):
+    judged = _PERK_BARE.sub(
+        "",
+        _without_holiday_beside(_without_add_on(sentence, money), sentence, statements, pay_named),
+    )
+    if not (pay_named or PAY_WORDS.search(sentence) or not need_pay_word) or NOT_PAY.search(judged):
         return _UNREADABLE
     readings = set()
     for a, b in statements:
