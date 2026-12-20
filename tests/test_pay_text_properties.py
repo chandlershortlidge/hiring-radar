@@ -416,13 +416,32 @@ def test_an_unsigned_base_range_is_dollars_only_on_a_us_job(
             "at €{n:,} per hour",
         )
     ),
-    st.integers(1_000, 9_999),
+    st.integers(1_000, 40_000),
 )
-def test_holiday_money_before_a_non_yearly_figure_gives_nothing_924(
+def test_additive_holiday_money_before_the_figure_gives_nothing_924(
     lead, conn, holiday, tail, amount
 ):
     n = amount if "per hour" not in tail else (amount % 195) + 5
     line = f"{lead} {conn} {holiday} {tail.format(n=n)}"
+    assert read_pay(line, ["Berlin"]) is None, line
+
+
+@given(
+    st.integers(20_000, 120_000),
+    st.sampled_from(
+        (
+            "(including base salary and Christmas bonus)",
+            "including base and holiday allowance",
+            ", inclusive of base pay and holiday bonus",
+            ", base and Christmas bonus included",
+            "(inkl. Grundgehalt und Weihnachtsgeld)",
+            "inklusive Grundgehalt und Urlaubsgeld",
+            "including base and holiday pay",
+        )
+    ),
+)
+def test_total_pay_including_holiday_money_gives_nothing_924(amount, tail):
+    line = f"Salary: €{amount:,} per year {tail}"
     assert read_pay(line, ["Berlin"]) is None, line
 
 

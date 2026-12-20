@@ -201,22 +201,25 @@ SALARY_NAMED = re.compile(
 # Holiday and Christmas money (HIR-924). Often named beside a salary as not included in it
 # ("salary range excluding 8% holiday pay is: €53.900—€72.900", job 1157; "zzgl. Urlaubsgeld"):
 # that mention, with no figure of its own, is dropped before NOT_PAY judges the sentence
-# (_without_holiday_beside), only when it comes after every figure in the sentence or when all
-# figures are a year's salary (20,000+ or yearly in their clause) and still called pay without
-# it. In every other position it stays so "bonus", "allowance" and holiday-pay labels before a
-# figure are never stripped ("We offer a competitive salary and Christmas bonus up to €2,000",
-# "Attraktives Gehalt zzgl. Urlaubs- und Weihnachtsgeld (je 1.500 €)").
+# (_without_holiday_beside): after every figure, exclusion mentions always drop and additive
+# mentions drop only when no inclusion word stands after the figures ("including base salary
+# and Christmas bonus" stays refused); before a figure, only exclusion mentions drop, and only
+# when all figures are a year's salary (20,000+ or yearly in their clause) and still called
+# pay without it. In every other position the mention stays so "bonus", "allowance" and
+# holiday-pay labels are never stripped.
 _HOLIDAY_MONEY = (
     r"urlaubsgeld|weihnachtsgeld|\burlaubs-|\bweihnachts-"
     r"|\b(?:holiday|christmas|xmas)\s+(?:pay|money|allowance|bonus)\b"
 )
 _HOLIDAY_BESIDE = re.compile(
-    r"(?:\bexcl\w*\.?|\bexkl\w*\.?|\bzzgl\.?|\bzuzüglich|\bplus|\+|\band|\bund|\bsowie"
-    r"|\bnot\s+including|\bwithout|\bohne)\s+(?:(?:an?|the|\d+(?:[.,]\d+)?\s?%)\s+)?"
+    r"(?:(?P<excl>\bexcl\w*\.?|\bexkl\w*\.?|\bnot\s+including|\bwithout|\bohne)"
+    r"|\bzzgl\.?|\bzuzüglich|\bplus|\+|\band|\bund|\bsowie)"
+    r"\s+(?:(?:an?|the|\d+(?:[.,]\d+)?\s?%)\s+)?"
     r"(?:" + _HOLIDAY_MONEY + r")"
     r"(?!\s*(?::|\d|[$€£]|\b(?:je|of|von|in\s+h(?:ö|oe)he\s+von|amounting\s+to)\b))",
     re.I,
 )
+_HOLIDAY_INCL = re.compile(r"\binclu(?:d\w*|sive|sief)\b|\binkl\w*\.?|\bincl\w*\.?", re.I)
 # Money that is not base pay, or pay that says it holds more than base: a figure "including
 # base and variable compensation", a "total cash" range with an incentive share (HIR-689
 # round 1: Tenstorrent, Siemens). The stored salary is base pay.
@@ -874,22 +877,27 @@ def _is_yearly_statement(sentence: str, a: _Amount, b: _Amount | None) -> bool:
 
 def _without_holiday_beside(judged: str, sentence: str, statements: list, pay_named: bool) -> str:
     """`judged` (a prefix of `sentence` as NOT_PAY will see it) without holiday money named
-    beside a salary (_HOLIDAY_BESIDE), HIR-924. A mention after every figure in the sentence
-    ("£25 per hour plus holiday pay", "Salary: €4,500 per month, excluding 8% holiday pay",
-    "Gehalt: 4.500 € pro Monat zzgl. Urlaubs- und Weihnachtsgeld") is dropped. A mention
-    before a figure is dropped only when all figures are a year's salary (20,000 or more, or
-    a year word in their clause: "The salary range excluding 8% holiday pay is:
-    €53.900—€72.900") and the figures are still called pay without it. In every other position
-    the mention is the figure's own label and stays, so "bonus" and "allowance" are never
-    stripped from a sentence whose only figure follows them."""
+    beside a salary (_HOLIDAY_BESIDE), HIR-924. At or after the last figure, exclusion
+    mentions always drop ("Salary: €4,500 per month, excluding 8% holiday pay"), and additive
+    mentions drop only when no inclusion word stands in `sentence[last:]` ("£25 per hour plus
+    holiday pay", "Gehalt: 4.500 € pro Monat zzgl. Urlaubs- und Weihnachtsgeld" drop;
+    "Salary: €60,000 per year (including base salary and Christmas bonus)" stays). Before a
+    figure, only exclusion mentions drop, and only when all figures are a year's salary
+    (20,000 or more, or a year word in their clause: "The salary range excluding 8% holiday
+    pay is: €53.900—€72.900") and the figures are still called pay without it. In every other
+    position the mention stays."""
     last = max((b or a).end for a, b in statements)
     can_drop_before = all(_is_yearly_statement(sentence, a, b) for a, b in statements) and bool(
         pay_named or PAY_WORDS.search(_HOLIDAY_BESIDE.sub("", sentence))
     )
-    return _HOLIDAY_BESIDE.sub(
-        lambda m: "" if (m.start() >= last or can_drop_before) else m.group(0),
-        judged,
-    )
+    tail_has_incl = bool(_HOLIDAY_INCL.search(sentence[last:]))
+
+    def _keep_or_drop(m: re.Match) -> str:
+        if m.start() >= last:
+            return "" if (m.group("excl") or not tail_has_incl) else m.group(0)
+        return "" if (m.group("excl") and can_drop_before) else m.group(0)
+
+    return _HOLIDAY_BESIDE.sub(_keep_or_drop, judged)
 
 
 def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word: bool = True):

@@ -1550,6 +1550,20 @@ def test_company_money_and_an_interns_perk_budget_still_leave_the_salary(text, p
         ("Thirteenth-month salary: €5,000", "Berlin"),
         ("Fourteenth month salary: €5,000", "Berlin"),
         ("Dreizehntes Monatsgehalt: 5.000 €", "Berlin"),
+        # review 4: total pay including Christmas/holiday bonus, allowance or holiday pay
+        ("Salary: €60,000 per year (including base salary and Christmas bonus)", "Berlin"),
+        ("Salary: €60,000 including base and holiday allowance", "Amsterdam"),
+        ("Salary: $80,000 per year, inclusive of base pay and holiday bonus", "New York"),
+        ("Salary: €60,000 per year, base and Christmas bonus included", "Berlin"),
+        ("Gehalt: 60.000 € pro Jahr (inkl. Grundgehalt und Weihnachtsgeld)", "Berlin"),
+        ("Gehalt: 60.000 € pro Jahr inklusive Grundgehalt und Urlaubsgeld", "Berlin"),
+        ("Salary: €60,000 including base and holiday pay", "Amsterdam"),
+        # review 4: additive Christmas/holiday bonus before a yearly-sized figure
+        ("Annual salary plus Christmas bonus up to €15,000", "Berlin"),
+        ("Annual salary and holiday bonus up to $10,000", "New York"),
+        ("We offer a competitive annual salary and Christmas bonus up to $12,000", "New York"),
+        ("Competitive salary plus Christmas bonus up to $20,000", "New York"),
+        ("Competitive salary and Christmas bonus (€20,000)", "Berlin"),
     ],
 )
 def test_extra_pay_is_not_the_salary_924(line, place):
