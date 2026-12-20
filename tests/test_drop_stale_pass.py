@@ -207,31 +207,148 @@ def test_hand_edited_merge_followed_by_clean_merge_drops_the_pass(repo):
 @pytest.mark.parametrize(
     "comments, expected",
     [
-        (["**Bug hunt: none found** at 1a2b3c4\n\nChecked."], "1a2b3c4"),
-        (["**Bug hunt: none found** at `1a2b3c4d5e6f`\n\nChecked."], "1a2b3c4d5e6f"),
-        (["**Review: passed** at deadbeef\n\nLGTM."], "deadbeef"),
+        (["**Bug hunt: none found** at 1a2b3c4\n\nChecked."], ("1a2b3c4", None)),
+        (["**Bug hunt: none found** at `1a2b3c4d5e6f`\n\nChecked."], ("1a2b3c4d5e6f", None)),
+        (["**Review: passed** at deadbeef\n\nLGTM."], ("deadbeef", None)),
         (
             [
-                "**Bug hunt: none found** at 1111111\n\nOld.",
-                "**Review: sent back**\n\nFix bug.",
-                "**Bug hunt: none found** at 2222222\n\nNew.",
-                "**Review: passed**\n\nLooks good.",
+                {
+                    "body": "**Bug hunt: none found** at 1111111\n\nOld.",
+                    "created_at": "2026-12-20T10:00:00Z",
+                },
+                {"body": "**Review: sent back**\n\nFix bug.", "created_at": "2026-12-20T10:05:00Z"},
+                {
+                    "body": "**Bug hunt: none found** at 2222222\n\nNew.",
+                    "created_at": "2026-12-20T11:00:00Z",
+                },
+                {
+                    "body": "**Review: passed**\n\nLooks good.",
+                    "created_at": "2026-12-20T11:10:00Z",
+                },
             ],
-            "2222222",
+            ("2222222", 1797765000),
         ),
         (
             [
-                "**Bug hunt: none found** at 1111111",
-                "**Review: passed** at 3333333",
+                {
+                    "body": "**Bug hunt: none found** at 1111111",
+                    "created_at": "2026-12-20T10:00:00Z",
+                },
+                {"body": "**Review: passed** at 3333333", "created_at": "2026-12-20T10:30:00Z"},
             ],
-            "3333333",
+            ("3333333", 1797762600),
         ),
-        (["**Review: passed**\n\nNo sha here.", "Just a comment."], None),
-        ([], None),
+        (
+            [
+                {
+                    "body": "**Review: passed**\n\nNo sha here.",
+                    "created_at": "2026-12-20T12:00:00Z",
+                },
+                {"body": "Just a comment.", "created_at": "2026-12-20T12:05:00Z"},
+            ],
+            (None, 1797768000),
+        ),
+        ([], (None, None)),
     ],
 )
 def test_reviewed_commit_from_comments(comments, expected):
     assert dsp.reviewed_commit_from_comments(comments) == expected
+
+
+def _conflict_resolved_merge(work, path, resolved_text, env=None):
+    """Merge origin/main into the current branch, resolving a conflict on `path`."""
+    res = subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "origin/main"],
+        cwd=work,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode != 0, "expected a merge conflict"
+    (work / path).write_text(resolved_text)
+    git(work, "add", path)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-edit"],
+        cwd=work,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return push(work)
+
+
+def test_pre_review_conflict_resolved_merge_keeps_pass_on_clean_update(repo, gh):
+    # Bug-hunter defect on PR #997: 1-parent commit A -> pre-review conflict-resolved merge
+    # M0 -> bug-hunter stamps A, reviewer posts **Review: passed** after M0 -> post-review
+    # clean update M1 must KEEP review-passed rather than looping forever.
+    work, reviewed_a = repo
+    # Create a conflict on feature.py on main, then resolve it on the PR branch BEFORE review.
+    git(work, "checkout", "-q", "main")
+    commit(work, "feature.py", "f = 'from-main'\n", "conflicting change on main")
+    git(work, "push", "-q", "origin", "main")
+    git(work, "checkout", "-q", "pr")
+    m0 = _conflict_resolved_merge(work, "feature.py", "f = 'resolved-before-review'\n")
+    m0_ts = dsp._commit_timestamp(m0)
+    assert m0_ts is not None
+    reviewed_at = m0_ts + 60
+
+    # After review, main advances cleanly and merge_reviewed pushes clean update M1.
+    git(work, "checkout", "-q", "main")
+    commit(work, "clean.py", "c = 1\n", "non-conflicting change on main")
+    git(work, "push", "-q", "origin", "main")
+    git(work, "checkout", "-q", "pr")
+    git(work, "merge", "-q", "--no-edit", "origin/main")
+    m1 = push(work)
+
+    kept, why = dsp.classify(reviewed_a, m1, reviewed_at=reviewed_at)
+    assert kept is True, why
+
+    # End-to-end through run() using real PR comments (bug-hunter at A + Review: passed).
+    calls, state = gh
+    from datetime import datetime, timezone
+
+    passed_iso = datetime.fromtimestamp(reviewed_at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    state["comments"] = [
+        {
+            "body": f"**Bug hunt: none found** at {reviewed_a[:7]}\n\nChecked.",
+            "created_at": passed_iso,
+        },
+        {"body": "**Review: passed**\n\nLooks good.", "created_at": passed_iso},
+    ]
+    assert dsp.run("o/r", 7, m0, m1) is False
+    assert not removed(calls)
+
+
+def test_post_review_conflict_resolved_merge_still_drops_pass(repo):
+    # A conflict-resolved merge committed AFTER **Review: passed** must still drop the pass,
+    # both immediately and if followed by a clean merge.
+    work, reviewed_a = repo
+    a_ts = dsp._commit_timestamp(reviewed_a)
+    assert a_ts is not None
+    reviewed_at = a_ts - 1  # strictly before M2 will be committed
+
+    git(work, "checkout", "-q", "main")
+    commit(work, "feature.py", "f = 'from-main'\n", "conflicting change on main")
+    git(work, "push", "-q", "origin", "main")
+    git(work, "checkout", "-q", "pr")
+    m2 = _conflict_resolved_merge(work, "feature.py", "f = 'resolved-after-review'\n")
+
+    # Directly on M2: drops pass.
+    kept, why = dsp.classify(reviewed_a, m2, reviewed_at=reviewed_at)
+    assert kept is False
+    assert "changes of its own" in why
+
+    # Followed by a clean merge M3: M2 is post-review, so M3 still drops pass.
+    git(work, "checkout", "-q", "main")
+    commit(work, "clean.py", "c = 1\n", "non-conflicting change on main")
+    git(work, "push", "-q", "origin", "main")
+    git(work, "checkout", "-q", "pr")
+    git(work, "merge", "-q", "--no-edit", "origin/main")
+    m3 = push(work)
+
+    kept, why = dsp.classify(reviewed_a, m3, reviewed_at=reviewed_at)
+    assert kept is False
+    assert "changes of its own" in why
 
 
 # --- HIR-1205: retry transient git fetch errors and log stderr -------------------------------

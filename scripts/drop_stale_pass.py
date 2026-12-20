@@ -40,6 +40,7 @@ Standard library only.
 """
 
 import argparse
+from datetime import datetime
 import json
 import re
 import subprocess
@@ -56,17 +57,47 @@ REVIEWED_SHA = re.compile(
     r"\*\*(?:Review:\s*passed|Bug\s+hunt:\s*none\s+found)\*\*[^0-9a-f\n]{0,20}\bat\s+`?([0-9a-f]{7,40})`?\b",
     re.IGNORECASE,
 )
+REVIEW_PASSED = re.compile(r"\*\*Review:\s*passed\*\*", re.IGNORECASE)
+
+
+def _parse_iso_timestamp(value):
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
 
 
 def reviewed_commit_from_comments(comments):
-    """Return the commit SHA from the latest `**Review: passed** at <sha>` or
-    `**Bug hunt: none found** at <sha>` comment, or None when no comment names one
-    (HIR-1205)."""
-    for body in reversed(list(comments or ())):
-        m = REVIEWED_SHA.search(body or "")
-        if m:
-            return m.group(1).lower()
-    return None
+    """Return `(sha, reviewed_at)` from PR comments (HIR-1205).
+
+    `sha` is the commit from the latest `**Review: passed** at <sha>` or
+    `**Bug hunt: none found** at <sha>` comment (or None). `reviewed_at` is the Unix
+    timestamp of the latest `**Review: passed**` comment (or None), used to distinguish
+    pre-review conflict-resolved merges of `main` (which were already on the PR when the
+    reviewer passed it) from post-review merges.
+
+    Accepts comment dicts (`{"body": ..., "created_at": ...}`) or plain body strings.
+    """
+    sha = None
+    reviewed_at = None
+    for item in reversed(list(comments or ())):
+        if isinstance(item, dict):
+            body = item.get("body") or ""
+            ts = _parse_iso_timestamp(item.get("created_at"))
+        else:
+            body = item or ""
+            ts = None
+        if sha is None:
+            m = REVIEWED_SHA.search(body)
+            if m:
+                sha = m.group(1).lower()
+        if reviewed_at is None and ts is not None and REVIEW_PASSED.search(body):
+            reviewed_at = ts
+        if sha is not None and reviewed_at is not None:
+            break
+    return sha, reviewed_at
 
 
 def _same_commit(sha, target):
@@ -96,6 +127,16 @@ def _git(*args):
     return subprocess.run(["git", *args], capture_output=True, text=True)
 
 
+def _commit_timestamp(sha):
+    out = _git("show", "-s", "--format=%ct", sha)
+    if out.returncode != 0:
+        return None
+    try:
+        return int(out.stdout.strip())
+    except ValueError:
+        return None
+
+
 def _fetch(after, retries=FETCH_RETRIES, sleep=time.sleep):
     """Fetch `after` and `main` from origin, retrying transient network failures and logging
     stderr on each failure (HIR-1205)."""
@@ -114,12 +155,16 @@ def _fetch(after, retries=FETCH_RETRIES, sleep=time.sleep):
     return False
 
 
-def classify(before, after, main="origin/main", sleep=time.sleep):
+def classify(before, after, main="origin/main", sleep=time.sleep, reviewed_at=None):
     """(kept, why) for moving from `before` (the reviewed commit, or the previous push when
     no reviewed-commit comment is present) to `after`, read from the local clone (HIR-1017,
-    HIR-1205). Walks the first-parent chain back to `before`; every step must be a clean
-    two-parent merge of `main` into the branch. Any git command that fails counts against
-    the push: in doubt, the PR is reviewed again."""
+    HIR-1205). Walks the first-parent chain back to `before`; every step must be a
+    two-parent merge of `main` into the branch, and every post-review merge (or `after`
+    itself) must be a clean automatic merge (`git merge-tree --write-tree`). Pre-review
+    two-parent merges of `main` (`commit_ts <= reviewed_at`, already present when
+    `**Review: passed**` was posted) skip the `merge-tree` check so a pre-review
+    conflict-resolved merge does not loop-strip `review-passed`. Any git command that fails
+    counts against the push: in doubt, the PR is reviewed again."""
     if not _fetch(after, sleep=sleep):
         return False, "the pushed commit could not be read"
     resolved_after = _git("rev-parse", "--verify", f"{after}^{{commit}}")
@@ -143,13 +188,26 @@ def classify(before, after, main="origin/main", sleep=time.sleep):
                 return update_from_main(parents, target, False, None, None)
             return False, "the new head does not sit on the commit that passed review"
         on_main = _git("merge-base", "--is-ancestor", parents[1], main).returncode == 0
-        merged = _git("merge-tree", "--write-tree", parents[0], parents[1])
-        merged_tree = merged.stdout.split()[0] if merged.returncode == 0 and merged.stdout else None
-        tree = _git("rev-parse", f"{cur}^{{tree}}")
-        cur_tree = tree.stdout.strip() if tree.returncode == 0 else None
-        kept, why = update_from_main(parents, parents[0], on_main, merged_tree, cur_tree)
-        if not kept:
-            return False, why
+        if not on_main:
+            return False, "the commit merged in is not on main"
+        pre_review_merge = (
+            step > 0
+            and reviewed_at is not None
+            and (commit_ts := _commit_timestamp(cur)) is not None
+            and commit_ts <= reviewed_at
+        )
+        if pre_review_merge:
+            why = "a clean update of the reviewed branch from main"
+        else:
+            merged = _git("merge-tree", "--write-tree", parents[0], parents[1])
+            merged_tree = (
+                merged.stdout.split()[0] if merged.returncode == 0 and merged.stdout else None
+            )
+            tree = _git("rev-parse", f"{cur}^{{tree}}")
+            cur_tree = tree.stdout.strip() if tree.returncode == 0 else None
+            kept, why = update_from_main(parents, parents[0], on_main, merged_tree, cur_tree)
+            if not kept:
+                return False, why
         if _same_commit(parents[0], target):
             return True, why
         cur = parents[0]
@@ -166,7 +224,7 @@ def _pr_comments(repo, n):
         f"repos/{repo}/issues/{n}/comments?per_page=100",
         "--paginate",
         "--jq",
-        ".[].body | tojson",
+        ".[] | {body, created_at} | tojson",
     )
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
@@ -177,9 +235,13 @@ def run(repo, n, before, after, classify=classify):
     if PASSED not in labels:
         print(f"PR #{n} carries no '{PASSED}': nothing to do.")
         return False
-    reviewed = reviewed_commit_from_comments(_pr_comments(repo, n))
+    reviewed, reviewed_at = reviewed_commit_from_comments(_pr_comments(repo, n))
     base = reviewed or before
-    kept, why = classify(base, after)
+    kept, why = (
+        classify(base, after, reviewed_at=reviewed_at)
+        if reviewed_at is not None
+        else classify(base, after)
+    )
     if kept:
         print(f"PR #{n} keeps '{PASSED}': {why}.")
         return False
