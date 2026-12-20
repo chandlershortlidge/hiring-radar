@@ -3277,3 +3277,46 @@ def test_each_name_a_title_may_lose_is_a_name_of_that_employer():
             text = "United Airlines is seeking an engineer." if name == "United" else "We hire."
             got = employer.employer_of(name, text)
             assert employer.dedup.company_key(got) == stored, name
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Top-tier AI startup in Berlin is seeking an AI Engineer to join our team.",
+        "Top-tier quantitative trading firm in Chicago, Acme Trading, is seeking an AI Engineer "
+        "to join our team.",
+        "Top-Tier consulting company is seeking a Data Scientist to join us.",
+    ],
+)
+def test_top_tier_opening_at_a_direct_employer_keeps_its_name(text):
+    """The third bug hunt on HIR-1224: a direct employer opening with 'Top-tier ... is seeking'
+    must not be marked 'via'."""
+    assert employer.employer_of("Acme", text) == "Acme"
+
+
+def test_gamblingcareers_own_link_and_name_in_text_still_reads_the_employer():
+    """The third bug hunt on HIR-1224: GamblingCareers.com's own site name in the link or text
+    must never be taken as the employer."""
+    text = (
+        "Aristocrat is seeking an AI/ML Engineer for its Gaming Analytics team. "
+        "Apply through GamblingCareers.com."
+    )
+    assert (
+        employer.employer_of("GamblingCareers.com", text, "https://www.gamblingcareers.com/job/1")
+        == "Aristocrat"
+    )
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://www.gamblingcareers.com/job/1",
+        "https://www.jobleads.com/us/job/x",
+        None,
+    ],
+)
+def test_about_gamblingcareers_with_no_employer_gives_via_gamblingcareers(link):
+    """The third bug hunt on HIR-1224: 'About GamblingCareers' with no named employer must fall
+    back to 'via GamblingCareers.com', never 'GamblingCareers'."""
+    text = "About GamblingCareers\n\nGamblingCareers connects gaming talent with top employers."
+    assert employer.employer_of("GamblingCareers.com", text, link) == "via GamblingCareers.com"

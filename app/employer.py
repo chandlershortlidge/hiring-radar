@@ -75,9 +75,8 @@ Does: `employer_of(company, text, url)` gives the name to store.
   working with a modern tech stack and are looking for", "… to join us"); and the Employment
   Agency sentence counts only when it is said by a name that starts like the poster's,
   never by "any agency that" or "no third party" (_SAYS_IT_IS_THE_AGENCY).
-  HIR-1224 added "Client: To Be Discussed Later", "Engineer sought by a … company", an opening
-  "Top-Tier … Firm … is seeking", and "Für unseren Kunden suchen wir" beside "Übernahmechancen
-  bei unserem Kunden".
+  HIR-1224 added "Client: To Be Discussed Later", "Engineer sought by a … company", and "Für
+  unseren Kunden suchen wir" beside "Übernahmechancen bei unserem Kunden".
 
 Does NOT: call a model, fetch anything, or touch the database. Nor does it decide whether a
 posting is stored: the agency screen in app/ingest.py does that, on the name as the
@@ -248,10 +247,13 @@ REPOSTERS = frozenset(
         "Picture More",
         # The data-quality audit of 2026-12-19 (HIR-1224), each checked against its stored job:
         # a job board on "Aristocrat is seeking" (4576), and recruiters on postings for a client
-        # they do not name (4557 "A leading global investment firm is seeking", which a board's
-        # summary of a direct employer's job says too; 4579; 4582 "Comments for Suppliers"; 4591
-        # "to join our client's technology engineering team").
+        # they do not name (4556 "Top-Tier Investment Management Firm … is seeking", which a
+        # direct employer can write too; 4557 "A leading global investment firm is seeking",
+        # which a board's summary of a direct employer's job says too; 4579; 4582 "Comments for
+        # Suppliers"; 4591 "to join our client's technology engineering team").
         "GamblingCareers.com",
+        "GamblingCareers",  # as its own site's name spells it
+        "Social Capital Resources",
         "Selby Jennings",
         "E-Solutions, Inc.",
         "Business Needs Inc",
@@ -577,10 +579,6 @@ _CLIENT_CUES = tuple(
         r"(?i:\bclient:\s*to\s+be\s+discussed\s+later\b)",
         # "Senior Machine Learning Engineer sought by a climate tech company" (4644).
         rf"(?i:\b{_A_JOB}\s+sought\s+by\s+an?\s+(?:[\w-]+\s+){{0,5}}?{_A_COMPANY}\b)",
-        # "Top-Tier Investment Management Firm in Midtown, Manhattan is seeking an Associate, AI
-        # Engineer" (4556): only as the posting's first words, and with no name after "Firm".
-        rf"\A\s*(?i:top-tier\s+(?:[\w&-]+\s+){{0,5}}?{_A_COMPANY}(?:\s+in\s+[^.\n]{{1,50}}?)?"
-        rf"\s+is\s+seeking\s+{_THE_JOB})",
         # German: "Für unseren Kunden suchen wir", and the hire may move to that customer, "Sehr
         # gute Übernahmechancen bei unserem Kunden" (4618). The first alone is also a
         # consultancy's wording.
@@ -1228,6 +1226,7 @@ _TITLE_NAMES = {
         "Slalom": ("Slalom Consulting",),
         "Anduril": ("Anduril Industries",),
         "United Airlines": ("United",),
+        "via Social Capital Resources": ("Social Capital Resources",),
         "via E-Solutions": ("E-Solutions, Inc.",),
         "via Selby Jennings": ("Selby Jennings",),
         "via Business Needs": ("Business Needs Inc",),
