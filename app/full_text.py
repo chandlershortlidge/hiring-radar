@@ -122,7 +122,13 @@ def opening_employer(text: str) -> str | None:
         name = m.group("name").strip(" ,")
         # Every word of a name is capitalized; "I'm working with a trading firm that" is none.
         rest = [w for w in name.split() if not w[0].isupper() and not w[0].isdigit()]
-        if name.lower() not in _NO_NAMES and not set(rest) - {"&", "+", "and", "of", "for", "the"}:
+        # Nor a description: "A Stealth Startup is hiring", "Our AI Team is seeking" (HIR-1081).
+        described = employer.is_description(name)
+        if (
+            name.lower() not in _NO_NAMES
+            and not described
+            and not set(rest) - {"&", "+", "and", "of", "for", "the"}
+        ):
             return name
     return employer.employer_in_text(text)
 
@@ -370,12 +376,15 @@ def _place_fits(job: Thin, p: Posting) -> bool:
     raw = re.sub(r"\s*•.*", "", p.location_raw or "")
     # A place the summary itself names ("based in Tokyo", "Scottsdale; Boston").
     # The word "remote" is no place: "Remote, India" does not fit a summary saying "Remote."
+    # Nor is "Anywhere" or "Worldwide" (HIR-1087): "Work from Anywhere in the US" in the
+    # summary must not let a remote ad that names no country stand in for a US job.
     remote = re.compile(r"\bremote\b", re.I)
+    nowhere = re.compile(r"\b(?:remote|anywhere|worldwide)\b", re.I)
     for part in re.split(r"[,;|/()]", raw):
         part = part.strip()
         if (
             len(part) > 3
-            and not remote.search(part)
+            and not nowhere.search(part)
             and re.search(rf"\b{re.escape(part)}\b", job.summary)
         ):
             return True
@@ -389,11 +398,14 @@ def _place_fits(job: Thin, p: Posting) -> bool:
         # Boards file a role open to the whole US under one city (Upstart's under Austin).
         return bool(re.search(r"\b(?:US|USA|United States)\b", raw))
     # Europe: an EU-wide region or Germany ("Remote (Germany)"), or the job's own country
-    # as JSearch writes it ("Remote (GB)" for a London job); never another country's.
+    # as JSearch writes it ("Remote (GB)" for a London job); never another country's. The
+    # country we searched is a guess for a Remote (EU) job and can be "us" when its text
+    # names the US (HIR-1087): that never makes a "Remote (US)" ad European.
+    own = job.country.lower() != "us" and re.search(rf"\b{re.escape(job.country.upper())}\b", raw)
     return bool(
         remote.search(job.summary + " " + job.title)
         and geo.EUROPE in regions
-        and (geo.names_eu_region(raw) or re.search(rf"\b{re.escape(job.country.upper())}\b", raw))
+        and (geo.names_eu_region(raw) or own)
     )
 
 
@@ -635,7 +647,12 @@ def summary_publishers() -> tuple[str, ...]:
             name = (i.get("job_publisher") or "").strip()
             # Each posting once (HIR-898): one short ad that comes back for five searches
             # is one posting, not five, and must not put an employer's own site on the list.
-            key = (name, str(i.get("job_id") or i.get("job_description") or ""))
+            # By its stable part: `job_id` carries a token that changes per request (HIR-1087).
+            raw_id = i.get("job_id")
+            key = (
+                name,
+                jsearch.stable_id(str(raw_id)) if raw_id else i.get("job_description") or "",
+            )
             if name and "," not in name and key not in counted:  # the list is comma-separated
                 counted.add(key)
                 seen[name] += 1
@@ -752,8 +769,10 @@ def _duplicate(job: Thin, p: Posting, v: Verdict) -> Decision:
 
 
 def verdicts_on(job: Thin, payloads: Iterable[dict], rarity: Rarity) -> list[Verdict]:
-    """Every result of the job's searches judged, one found by both only once."""
-    found = {p.source_job_id: p for a in payloads for p in jsearch.parse(a, job.country)}
+    """Every result of the job's searches judged, one found by both only once. Read without
+    the searched country (HIR-1087): a remote ad that states none would otherwise read
+    "Remote (US)" on a US search, and a Bengaluru ad would stand in for an Austin job."""
+    found = {p.source_job_id: p for a in payloads for p in jsearch.parse(a, None)}
     return [judge(job, p, rarity) for p in found.values()]
 
 

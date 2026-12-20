@@ -75,7 +75,7 @@ function SkillChips({ ids, names, onRemove, joiner = null }) {
 export function FitLine({ place, profile, data, requirement, selected, names, onRemove }) {
   if (selected.length) {
     return (
-      <span className="fit-line"><span>Showing jobs {listVerb(requirement)}</span>{" "}
+      <span className="fit-line has-x"><span>Showing jobs {listVerb(requirement)}</span>{" "}
         <SkillChips ids={selected} names={names} onRemove={onRemove} joiner="+" />
       </span>
     );
@@ -119,8 +119,10 @@ export function SelectionBand({ selected, names, requirement, count, onRemove, o
 
 // The Jobs tab's company-or-title search stays on when the visitor opens Skill demand
 // (HIR-883), where there is no search box. It narrows the job counts in the filter row and
-// the selected-skill band, never the chart, so the tab says so and offers to clear it.
-export const searchNote = (query) => `Searching “${query}”: the job counts cover only matching jobs; this chart covers every job.`;
+// the selected-skill band, never the chart, so the tab says so and offers to clear it. The
+// chart still follows the other filters, so the note says only that the search doesn't
+// narrow it (HIR-1059).
+export const searchNote = (query) => `Searching “${query}”: the job counts cover only matching jobs; the search doesn't narrow this chart.`;
 
 export function SearchNote({ query, onClear }) {
   const q = (query || "").trim();

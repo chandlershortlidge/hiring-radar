@@ -62,12 +62,61 @@ describe("moving through the city list", () => {
   it("does not scroll when the mouse moves the highlight", () => {
     toggle();
     const rows = host.querySelectorAll(".pop-opt");
-    act(() => {
-      // React builds mouseenter from the mouseout of the row the pointer leaves.
-      rows[0].dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: rows[5] }));
-    });
+    move(rows[5], 100, 200);
     expect(highlightedRow()).toBe(rows[5]);
     expect(scrolled).not.toHaveBeenCalled();
+  });
+});
+
+// HIR-1053: with the mouse resting on the list, each scroll slid another row under the
+// pointer, the browser reported the pointer as on that row, and the highlight jumped back
+// to it, so the arrow keys looped and never reached the last cities. jsdom does not scroll,
+// so the browser's report is played by hand: the pointer "arrives" on a row without moving.
+const move = (row, x, y) => act(() => {
+  row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, screenX: x, screenY: y }));
+});
+const enterWithoutMoving = (from, to) => act(() => {
+  // React builds mouseenter from the mouseout of the row the pointer leaves.
+  from.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: to }));
+});
+
+describe("a mouse resting on the city list", () => {
+  it("lets the down arrow reach every city in order, and Enter opens the highlighted one", () => {
+    const picked = vi.fn();
+    act(() => root.render(
+      <CityPicker value={null} counts={null} recent={[]} onPick={picked} onRequestCity={() => {}} />,
+    ));
+    toggle();
+    let rows = [...host.querySelectorAll(".pop-opt")];
+    const total = rows.length;
+    // The visitor moves the mouse onto row 5 and leaves it there.
+    move(rows[4], 100, 200);
+    expect(highlightedRow()).toBe(rows[4]);
+    for (let i = 5; i < total; i++) {
+      key("ArrowDown");
+      rows = [...host.querySelectorAll(".pop-opt")];
+      expect(highlightedRow()).toBe(rows[i]);
+      // The list scrolled, so a different row is now under the still pointer, and the
+      // browser says so: as an enter, and as a move at the same spot.
+      const under = rows[Math.max(0, i - 3)];
+      enterWithoutMoving(rows[i - 1], under);
+      move(under, 100, 200);
+      expect(highlightedRow()).toBe(rows[i]);
+    }
+    expect(highlightedRow()).toBe(rows.at(-1));
+    key("Enter");
+    expect(picked).toHaveBeenCalledTimes(1);
+    expect(rows.at(-1).id.endsWith(`-${picked.mock.calls[0][0]}`)).toBe(true);
+  });
+
+  it("still moves the highlight to the row under the mouse when the mouse moves", () => {
+    toggle();
+    const rows = host.querySelectorAll(".pop-opt");
+    move(rows[4], 100, 200);
+    key("ArrowDown"); key("ArrowDown");
+    expect(highlightedRow()).toBe(rows[6]);
+    move(rows[2], 100, 140);
+    expect(highlightedRow()).toBe(rows[2]);
   });
 });
 

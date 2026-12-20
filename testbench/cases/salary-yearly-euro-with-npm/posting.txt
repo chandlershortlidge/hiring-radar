@@ -1,0 +1,19 @@
+About Spreewald Systems
+Spreewald Systems writes planning software for canal and river freight in Brandenburg. Our customers are barge operators with between two and thirty boats.
+
+The role
+You will build the assistant that answers a dispatcher's questions about locks, water levels and loading windows, in the product our customers already use every day.
+
+What you'll do
+- Build agent workflows that plan a route across several locks
+- Add tool calls to our TypeScript backend
+- Keep an evaluation suite that catches wrong answers before release
+
+What we're looking for
+- Solid TypeScript
+- Experience building AI agents
+- Practical knowledge of LLMs
+
+Salary: €70,000 – €90,000 (we use npm and pnpm).
+
+Send us a short note on something you built and are proud of; a cover letter is not needed.

@@ -5,8 +5,11 @@
 //
 // Does: answer every request on PORT (default 8000).
 //   - A file in web/dist (the page's script, styles, pictures): from this build.
+//   - The Impressum and the privacy page (/impressum, /datenschutz): this branch's own files
+//     in app/legal, served as the server serves them, so the robot checks this PR's legal
+//     pages and not the live ones (HIR-555).
 //   - Anything else, read-only (GET or HEAD): from the live site, unchanged — the API, the
-//     job pages, /llms.txt, the legal pages. Where the live site answers with the app's own
+//     job pages, /llms.txt. Where the live site answers with the app's own
 //     page (its index.html), this build's index.html is served instead, so every page shows
 //     this build's code.
 //   - /mcp, any method: passed to the live site. The MCP tools only read (app/mcp_server.py),
@@ -22,6 +25,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DIST = process.env.DIST || join(HERE, "..", "dist");
 const LIVE = (process.env.LIVE || "https://hiringradar.app").replace(/\/$/, "");
 const PORT = Number(process.env.PORT || 8000);
+const LEGAL_DIR = process.env.LEGAL_DIR || join(HERE, "..", "..", "app", "legal");
+const LEGAL_PAGES = ["/impressum", "/datenschutz"]; // app/api.py LEGAL_PAGES
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
   ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg",
   ".woff2": "font/woff2", ".json": "application/json", ".txt": "text/plain", ".ico": "image/x-icon" };
@@ -45,7 +50,9 @@ export function server() {
       const mcp = url.pathname === "/mcp" || url.pathname.startsWith("/mcp/");
       const read = req.method === "GET" || req.method === "HEAD";
       if (!read && !mcp) { res.writeHead(405, { "content-type": "text/plain" }); return res.end("read-only: this build is served for the robot visitor\n"); }
-      const file = read && !mcp ? localFile(url.pathname) : null;
+      const file = !read || mcp ? null
+        : LEGAL_PAGES.includes(url.pathname) ? join(LEGAL_DIR, `${url.pathname.slice(1)}.html`)
+        : localFile(url.pathname);
       if (file) { res.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" }); return res.end(req.method === "HEAD" ? undefined : readFileSync(file)); }
       const headers = {};
       for (const h of PASS_UP) if (req.headers[h]) headers[h] = req.headers[h];

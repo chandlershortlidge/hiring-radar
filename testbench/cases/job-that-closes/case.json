@@ -1,0 +1,23 @@
+{
+  "board": "greenhouse:lanternjobs",
+  "company": "Lantern Works",
+  "title": "AI Engineer",
+  "location": "Chicago, IL",
+  "closes": true,
+  "visitor_sees": "An AI Engineer job at Lantern Works in Chicago that has since closed: its board stopped listing it after the first collection. An old link to it still opens the job (title, employer, skills, the posting), and it stays in Chicago's AI Engineer list, as every closed job does, but no longer counts among the city's open jobs.",
+  "expect": {
+    "listed": true,
+    "title": "AI Engineer",
+    "cities": [
+      "Chicago"
+    ],
+    "track": "ai-engineer",
+    "company": "Lantern Works",
+    "required": [
+      "Python",
+      "LLMs",
+      "RAG"
+    ],
+    "nice_to_have": []
+  }
+}

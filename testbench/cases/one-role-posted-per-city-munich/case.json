@@ -1,0 +1,24 @@
+{
+  "board": "greenhouse:riverbendrobotics",
+  "company": "Riverbend Robotics",
+  "title": "Machine Learning Engineer, Grasping",
+  "location": "Munich, Germany",
+  "visitor_sees": "The Munich copy of Riverbend Robotics' Machine Learning Engineer, Grasping posting. It is the same job as the Berlin copy, not a second job.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "Berlin",
+      "Munich"
+    ],
+    "track": "ml-engineer",
+    "same_job_as": "one-role-posted-per-city-berlin",
+    "company": "Riverbend Robotics",
+    "required": [
+      "PyTorch",
+      "Python"
+    ],
+    "nice_to_have": [
+      "Docker"
+    ]
+  }
+}

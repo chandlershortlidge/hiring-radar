@@ -30,6 +30,10 @@ name: Site watch
 # Does NOT: write to the site (the robot only reads; see web/e2e/site-watch.spec.js),
 # spend on model calls, touch stored data, or retry a failure hoping it passes.
 #
+# The account robot (HIR-565, web/e2e/account-watch.spec.js) signs in to its own test account
+# when the ROBOT_SIGN_IN_SECRET secret is set (the server holds the same value as
+# HIRING_RADAR_ROBOT_SECRET); without it, or with accounts off, that check is skipped.
+#
 # Needs the repository secrets SITE_LOGIN ("user:password", already used by pr-demo.yml)
 # and LINEAR_API_KEY (to file tickets; without it the run goes red and the ticket text is
 # in the log). Without SITE_LOGIN the robot cannot get in: the run goes red and nothing
@@ -149,6 +153,7 @@ jobs:
         with:
           site: ${{ env.SITE }}
           login: ${{ secrets.SITE_LOGIN }}
+          robot_secret: ${{ secrets.ROBOT_SIGN_IN_SECRET }}
           artifact: watch-first
 
   # Rolls back when the robot failed the new version, and also when the deploy itself
@@ -211,6 +216,7 @@ jobs:
         with:
           site: ${{ env.SITE }}
           login: ${{ secrets.SITE_LOGIN }}
+          robot_secret: ${{ secrets.ROBOT_SIGN_IN_SECRET }}
           artifact: watch-recheck
       # The robot's action never fails a job by itself, so until HIR-713 this job was green
       # even when the rolled-back version failed too: on 8 Dec the run read "bad release,
@@ -353,6 +359,7 @@ jobs:
           GOOD: ${{ needs.plan.outputs.good }}
           DEPLOY: ${{ needs.deploy.result }}
           REACHED: ${{ needs.deploy.outputs.reached_server }}
+          ROLLBACK_REACHED: ${{ needs.rollback.outputs.reached_server }}
           ROBOT: ${{ needs.robot.result }}
           ROLLBACK: ${{ needs.rollback.result }}
           ROLLBACK_LOGIN: ${{ needs.rollback.outputs.login }}
@@ -376,6 +383,8 @@ jobs:
           failed=""; { [ "$DEPLOY" = failure ] || [ "$DEPLOY" = cancelled ]; } && failed=--deploy-failed
           # Whether that failed deploy got as far as the server (HIR-970).
           reached=""; [ -n "$failed" ] && { [ "$REACHED" = true ] && reached="--deploy-reached-server yes" || reached="--deploy-reached-server no"; }
+          # And whether the rollback did: it may have changed the server before it failed (HIR-1094).
+          rb_reached=""; [ -n "$failed" ] && { [ "$ROLLBACK_REACHED" = true ] && rb_reached="--rollback-reached-server yes" || rb_reached="--rollback-reached-server no"; }
           # The robot was cut off for time (HIR-969).
           cutoff=""; [ "$ROBOT" = cancelled ] && cutoff=--robot-cut-off
           echo "Filing a '$kind' ticket${failed:+ for a failed deploy}${cutoff:+ for a robot cut off for time}."
@@ -383,6 +392,6 @@ jobs:
             --report web/watch-out/report.json --recheck-report web/watch-recheck/report.json --results-root web/watch-out/results \
             --evidence-base "https://raw.githubusercontent.com/$REPO/pr-evidence/site-watch/$RUN" \
             --run-url "$RUN_URL" --change "$change" --rolled-back-to "${GOOD:0:7}" \
-            --rollback-problem "$problem" $failed $cutoff $reached
+            --rollback-problem "$problem" $failed $cutoff $reached $rb_reached
           # A broken site is a red run, whatever happened to the ticket.
           exit 1

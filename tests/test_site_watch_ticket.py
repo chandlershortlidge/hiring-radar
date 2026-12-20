@@ -1019,7 +1019,19 @@ def test_a_failed_deploy_whose_rollback_did_not_run_is_titled_for_what_happened(
 
 def test_a_deploy_that_never_reached_the_server_says_nothing_there_changed(tmp_path):
     fake = FakeLinear()
-    assert run(deploy_failed_args("rollback-not-done", "--deploy-reached-server", "no"), fake) == 0
+    assert (
+        run(
+            deploy_failed_args(
+                "rollback-not-done",
+                "--deploy-reached-server",
+                "no",
+                "--rollback-reached-server",
+                "no",
+            ),
+            fake,
+        )
+        == 0
+    )
     d = fake.created()[0]["description"]
     assert "Nothing on the server was changed" in d
     assert "half on it" not in d
@@ -1028,6 +1040,26 @@ def test_a_deploy_that_never_reached_the_server_says_nothing_there_changed(tmp_p
         fake = FakeLinear()
         assert run(deploy_failed_args("rollback-not-done", *extra), fake) == 0
         assert "half on it" in fake.created()[0]["description"]
+
+
+def test_nothing_changed_is_said_only_when_the_rollback_did_not_reach_the_server_either():
+    """HIR-1094: the rollback is a deploy too; one that reached the server and then failed
+    may have changed it, even though the first deploy never got there."""
+    no = ("--deploy-reached-server", "no")
+    for extra, nothing in (
+        (("--rollback-reached-server", "no"), True),
+        # Refused at login: it never ran anything there, though it had said it was about to.
+        (("--rollback-reached-server", "yes", "--rollback-problem", "login"), True),
+        (("--rollback-reached-server", "yes"), False),
+        ((), False),  # not known
+    ):
+        fake = FakeLinear()
+        assert run(deploy_failed_args("rollback-not-done", *no, *extra), fake) == 0
+        d = fake.created()[0]["description"]
+        assert ("Nothing on the server was changed" in d) is nothing, extra
+        if not nothing:
+            assert "the rollback may have changed the server" in d, extra
+            assert "still on the version that was live before" not in d, extra
 
 
 def test_the_workflow_says_whether_the_failed_deploy_reached_the_server():
@@ -1050,13 +1082,14 @@ def test_the_workflow_says_whether_the_failed_deploy_reached_the_server():
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())
     [step] = [s for s in wf["jobs"]["report"]["steps"] if s.get("name") == "File the ticket"]
     assert step["env"]["REACHED"] == "${{ needs.deploy.outputs.reached_server }}"
+    assert step["env"]["ROLLBACK_REACHED"] == "${{ needs.rollback.outputs.reached_server }}"
     script = step["run"]
-    assert "$failed $cutoff $reached" in script
+    assert "$failed $cutoff $reached $rb_reached" in script
     picker = script[script.index('if [ "$MODE" = morning ]') : script.index('echo "Filing')]
 
-    def pick(deploy, reached):
+    def pick(deploy, reached, rollback_reached="", var="reached"):
         return subprocess.run(
-            ["bash", "-ec", picker + '\necho "$reached"'],
+            ["bash", "-ec", picker + f'\necho "${var}"'],
             capture_output=True,
             text=True,
             env={
@@ -1065,6 +1098,7 @@ def test_the_workflow_says_whether_the_failed_deploy_reached_the_server():
                 "DEPLOY": deploy,
                 "ROLLBACK": "failure",
                 "REACHED": reached,
+                "ROLLBACK_REACHED": rollback_reached,
             },
             check=True,
         ).stdout.strip()
@@ -1073,6 +1107,10 @@ def test_the_workflow_says_whether_the_failed_deploy_reached_the_server():
     assert pick("failure", "") == "--deploy-reached-server no"
     assert pick("cancelled", "") == "--deploy-reached-server no"
     assert pick("success", "true") == ""
+    rb = lambda deploy, r: pick(deploy, "", r, var="rb_reached")  # noqa: E731
+    assert rb("failure", "true") == "--rollback-reached-server yes"
+    assert rb("failure", "") == "--rollback-reached-server no"
+    assert rb("success", "true") == ""
 
 
 def test_the_ticket_is_filed_even_when_the_merge_log_or_the_screenshots_fail():
@@ -1091,3 +1129,26 @@ def test_the_ticket_is_filed_even_when_the_merge_log_or_the_screenshots_fail():
     assert publish["continue-on-error"] is True
     [first] = [s for s in steps if s.get("with", {}).get("name") == "watch-first"]
     assert first["continue-on-error"] is True
+
+
+def test_a_broken_sign_in_check_is_named_as_sign_in_not_a_screen_width(tmp_path):
+    """HIR-565: the account robot runs as its own project, "account", which is not a width."""
+    fake = FakeLinear()
+    title = "sign in, save a job, edit the profile, sign out"
+    rep = write_report(tmp_path, report(spec(title, ("account", "unexpected"))))
+    args = [
+        "--kind",
+        "deploy",
+        "--report",
+        rep,
+        "--change",
+        "abc1234",
+        "--rolled-back-to",
+        "def5678",
+    ]
+    assert run(args, fake) == 0
+    [issue] = fake.created()
+    assert issue["title"] == f'Site watch: "{title}" fails'
+    body = issue["description"]
+    assert f"**Failing sign-in check:** {title}." in body
+    assert "width" not in body and "The deploy was rolled back" in body

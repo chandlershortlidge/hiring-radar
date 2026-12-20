@@ -23,11 +23,27 @@ name: Eval run
 # "## Eval (dev)" and in a comment with the run's cost. A drop past a stop line is still
 # committed and posted, and then fails this job: that is a refusal, not a question.
 #
+# A stop is confirmed before it counts (HIR-1034): when the first run goes past a stop line,
+# the eval runs once more on the same code, and the change is stopped only where both runs
+# agree (the same Goldens worse in both, or a skill score past its line in both:
+# scripts/eval_table.py --confirms). Both runs are committed and named in the comment. The
+# second run happens only after a stop, about €0.40.
+#
+# The red-team set rides along (HIR-1049): after the dev eval, the same job reads the
+# made-up malicious postings (evals/redteam/postings.json) with the PR's extractor
+# (scripts/run_redteam.py --reader, about 30 readings, a few cents), commits
+# evals/redteam/results/<run_id>/ with the eval's result, and puts its table in the PR body
+# under "## Red-team (reader)", right after "## Eval (dev)". It is a report, not a stop line:
+# a high number, or a red-team run that fails outright, never fails this job. A manual start
+# with redteam_only=true runs the red-team set alone on the PR's branch, no Goldens eval:
+#     gh workflow run eval-run.yml --ref <branch> -f pr=N -f redteam_only=true
+#
 # The push uses UNDO_PR_TOKEN (Chandler's token) so the new commit gets its checks; a push
 # with the workflow's own token starts no workflows (AGENTS.md "Undoing a merge").
 #
 # Does NOT: run for a pull request from a fork (the key never meets code from outside), run
-# held-out Goldens, re-run because main moved, change a stop line, or merge anything.
+# held-out Goldens, re-run because main moved, run a third time, change a stop line, or
+# merge anything.
 
 on:
   pull_request:
@@ -40,6 +56,10 @@ on:
       pr:
         description: The pull request to measure.
         required: true
+      redteam_only:
+        description: Run only the red-team set (no Goldens eval) on the PR's branch.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -104,7 +124,16 @@ jobs:
             '.[] | "\(.status)\t\(.filename)", (select(.previous_filename) | "renamed-from\t\(.previous_filename)")' \
             > "$RUNNER_TEMP/changes.txt"
           flag=""; [ "${{ steps.pr.outputs.forced }}" = true ] && flag="--forced"
-          uv run python scripts/eval_pr.py decide --changes-file "$RUNNER_TEMP/changes.txt" $flag >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.redteam_only }}" = true ]; then
+            echo "Started by hand for the red-team set only; no Goldens eval."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "redteam=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          uv run python scripts/eval_pr.py decide --changes-file "$RUNNER_TEMP/changes.txt" $flag > "$RUNNER_TEMP/decide.txt"
+          cat "$RUNNER_TEMP/decide.txt" >> "$GITHUB_OUTPUT"
+          # The red-team set runs wherever the Goldens eval runs (HIR-1049).
+          sed 's/^run=/redteam=/' "$RUNNER_TEMP/decide.txt" >> "$GITHUB_OUTPUT"
 
       - name: Bring main in once if it changed the extractor or the skill list
         if: steps.need.outputs.run == 'true'
@@ -145,15 +174,72 @@ jobs:
           [ "$code" -le 1 ] || exit "$code"
           echo "stopped=$([ "$code" = 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
+      # HIR-1034: one run can stop a change on noise (identical requests read differently
+      # from run to run), so a stop is confirmed by a second run before it counts. Only
+      # after a stop; the table is rebuilt to judge the two runs together.
+      - name: Run the dev eval a second time to confirm the stop
+        id: confirm
+        if: steps.table.outputs.stopped == 'true'
+        # If the second run cannot be made, the first run's stop stands and is still
+        # committed and posted: the outputs are written only once both runs are judged.
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FIRST: ${{ steps.run.outputs.run_id }}
+        run: |
+          uv run python scripts/run_eval.py --no-langsmith
+          second=$(git ls-files --others --exclude-standard -- 'evals/results/*/summary.json' | grep '_dev_' | cut -d/ -f3 | grep -vxF "$FIRST" | sort | tail -n1)
+          [ -n "$second" ] || { echo "::error::The second eval run wrote no result; the first run's stop stands."; exit 1; }
+          set +e
+          uv run python scripts/eval_table.py "$second" --confirms "$FIRST" > "$RUNNER_TEMP/table2.md"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/table2.md"
+          [ "$code" -le 1 ] || { echo "::error::The two runs could not be judged together; the first run's stop stands."; exit "$code"; }
+          mv "$RUNNER_TEMP/table2.md" "$RUNNER_TEMP/table.md"
+          echo "run_id=$second" >> "$GITHUB_OUTPUT"
+          echo "stopped=$([ "$code" = 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      # HIR-1049: a report, not a stop line. continue-on-error, so neither a high number nor
+      # a failed run fails the job; the output is written last, so a failed run posts nothing.
+      - name: Run the red-team set (a report, never a stop)
+        id: redteam
+        if: steps.need.outputs.redteam == 'true'
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          uv run python scripts/run_redteam.py --reader
+          rt=$(git ls-files --others --exclude-standard -- 'evals/redteam/results/*/summary.json' | sort | tail -n1 | cut -d/ -f4)
+          [ -n "$rt" ] || { echo "::warning::The red-team run wrote no result."; exit 1; }
+          echo "run_id=$rt" >> "$GITHUB_OUTPUT"
+
       - name: Commit the result to the branch
-        if: steps.need.outputs.run == 'true'
+        if: steps.need.outputs.run == 'true' || steps.redteam.outputs.run_id != ''
         env:
           RUN_ID: ${{ steps.run.outputs.run_id }}
+          SECOND_RUN_ID: ${{ steps.confirm.outputs.run_id }}
+          REDTEAM_RUN_ID: ${{ steps.redteam.outputs.run_id }}
           REF: ${{ steps.pr.outputs.ref }}
         run: |
-          git add "evals/results/$RUN_ID"
+          # Set here too: a red-team-only start skips the step that set it before.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          runs=""
+          if [ -n "$RUN_ID" ]; then
+            git add "evals/results/$RUN_ID"
+            runs="dev eval $RUN_ID"
+          fi
+          if [ -n "$SECOND_RUN_ID" ]; then
+            git add "evals/results/$SECOND_RUN_ID"
+            runs="dev eval $RUN_ID and $SECOND_RUN_ID (the second confirms the first run's stop)"
+          fi
+          if [ -n "$REDTEAM_RUN_ID" ]; then
+            git add "evals/redteam/results/$REDTEAM_RUN_ID"
+            runs="${runs:+$runs; }red-team $REDTEAM_RUN_ID"
+          fi
           # The Agent trailer names who made the commit (HIR-483), like every agent commit.
-          git commit -q -m "PR #$PR: dev eval $RUN_ID (Eval run workflow)" -m "Agent: eval-run-workflow"
+          git commit -q -m "PR #$PR: $runs (Eval run workflow)" -m "Agent: eval-run-workflow"
           for i in 1 2 3 4 5; do
             git push -q origin "HEAD:$REF" && exit 0
             git pull -q --rebase origin "$REF" || true
@@ -167,11 +253,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
-          stopped=""; [ "${{ steps.table.outputs.stopped }}" = true ] && stopped="--stopped"
+          # The verdict is the second run's when there was one (HIR-1034), else the first's.
+          stopped=""; [ "${{ steps.confirm.outputs.stopped || steps.table.outputs.stopped }}" = true ] && stopped="--stopped"
+          second=""; [ -n "${{ steps.confirm.outputs.run_id }}" ] && second="--second-run-id ${{ steps.confirm.outputs.run_id }}"
           uv run python scripts/eval_pr.py report --run-id "${{ steps.run.outputs.run_id }}" \
             --table-file "$RUNNER_TEMP/table.md" --body-file "$RUNNER_TEMP/body.md" \
             --out-body "$RUNNER_TEMP/new-body.md" --out-comment "$RUNNER_TEMP/comment.md" \
-            --sha "$(git rev-parse HEAD)" $stopped
+            --sha "$(git rev-parse HEAD)" $stopped $second
           gh api -X PATCH "repos/$REPO/pulls/$PR" -F body=@"$RUNNER_TEMP/new-body.md" > /dev/null
           id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
                  --jq '[.[] | select(.body | startswith("<!-- eval-run -->"))][0].id // empty' | head -n1)
@@ -181,6 +269,20 @@ jobs:
             gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
           fi
 
+      - name: Put the red-team table in the PR body
+        if: steps.redteam.outputs.run_id != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RT: ${{ steps.redteam.outputs.run_id }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/rt-body.md"
+          uv run python scripts/eval_pr.py redteam --run-id "$RT" \
+            --summary-file "evals/redteam/results/$RT/summary.md" \
+            --body-file "$RUNNER_TEMP/rt-body.md" --out-body "$RUNNER_TEMP/rt-new-body.md" \
+            --sha "$(git rev-parse HEAD)"
+          gh api -X PATCH "repos/$REPO/pulls/$PR" -F body=@"$RUNNER_TEMP/rt-new-body.md" > /dev/null
+
       - name: Take the run-eval label off, so it can start a run again
         if: always() && steps.pr.outputs.forced == 'true'
         env:
@@ -188,7 +290,7 @@ jobs:
         run: gh api -X DELETE "repos/$REPO/issues/$PR/labels/run-eval" > /dev/null 2>&1 || true
 
       - name: Fail on a drop past a stop line
-        if: steps.table.outputs.stopped == 'true'
+        if: (steps.confirm.outputs.stopped || steps.table.outputs.stopped) == 'true'
         run: |
-          echo "::error::A score fell past its stop line (table above). The result is committed and posted; the PR does not merge as it is."
+          echo "::error::A score fell past its stop line (table above). The results are committed and posted; the PR does not merge as it is."
           exit 1

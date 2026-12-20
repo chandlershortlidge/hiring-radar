@@ -694,3 +694,177 @@ def test_an_abbreviation_piece_alone_does_not_make_another_role():
     ):
         assert not dedup.titles_conflict(a, b), (a, b)
         assert dedup.is_same_posting(a, JD, b, JD_REPOST), (a, b)
+
+
+def test_siblings_that_both_carry_an_abbreviation_stay_two_jobs():
+    # HIR-1090: dropping "(FDE)" (HIR-966) left these with two pieces, one shared word in
+    # the second, so they merged; before, "(FDE)" counted as a second shared piece and kept
+    # them apart. Only one title carrying it is still the same job (the test above).
+    fde = "Forward Deployed Engineer (FDE)"
+    for a, b in (
+        (f"{fde} - Healthcare & Life Sciences", f"{fde} - Life Sciences"),
+        (f"{fde} - Data & AI Platform", f"{fde} - Platform"),
+    ):
+        assert dedup.titles_conflict(a, b), (a, b)
+        _stays_two_jobs("OpenAI", a, b)
+    assert not dedup.titles_conflict(
+        "Forward Deployed Engineer (FDE) - Life Sciences",
+        "Forward Deployed Engineer - Life Sciences",
+    )
+
+
+def test_one_posting_that_carries_an_abbreviation_twice_is_still_one_job():
+    # HIR-1090 review: the sibling check above must not reach a reworded headline or a
+    # second spelling of the same piece when both titles carry "(FDE)" / "(MLE)".
+    fde = "Forward Deployed Engineer (FDE)"
+    mle = "Machine Learning Engineer (MLE)"
+    for a, b in (
+        (f"{fde}, Growth & Customer Impact", f"{fde}: Growth Models"),
+        (f"{fde} - Healthcare & Life Sciences", f"{fde} - Healthcare and Life Sciences"),
+        (f"{fde} - Data & AI Platform", f"{fde} - Data and AI Platform"),
+        (f"{mle}, Search Ranking", f"{mle}, Search & Ranking Team"),
+    ):
+        assert not dedup.titles_conflict(a, b), (a, b)
+        cands = [dedup.Candidate(1, "Acme", b, JD)]
+        assert dedup.find_match("Acme", a, JD, cands) is not None, (a, b)
+
+
+def test_one_title_spelled_two_ways_is_one_job():
+    # HIR-967: the sibling check compared title words as written, so the same posting from
+    # two sources stayed two jobs when one wrote "II" and the other "2", or "GenAI" and
+    # "Generative AI"; and "AI/ML" split into a piece of its own, so a reworded headline
+    # after it read as a sibling.
+    for a, b in (
+        ("Software Engineer II", "Software Engineer 2"),
+        ("Data Scientist, GenAI", "Data Scientist, Generative AI"),
+        ("Data Scientist, ML", "Data Scientist, Machine Learning"),
+        ("AI/ML Engineer, Growth & Customer Impact", "AI/ML Engineer: Growth Models"),
+    ):
+        assert not dedup.titles_conflict(a, b), (a, b)
+        cands = [dedup.Candidate(1, "Acme", b, JD)]
+        m = dedup.find_match("Acme", a, JD, cands)
+        assert m is not None and m.job_id == 1, (a, b)
+
+
+def test_numbered_levels_spelled_either_way_still_tell_siblings_apart():
+    # HIR-967: writing numerals one way must not merge two levels.
+    _stays_two_jobs("Acme", "AI Engineer II", "AI Engineer III")
+    _stays_two_jobs("Acme", "AI Engineer II", "AI Engineer 3")
+    _stays_two_jobs("Acme", "Software Engineer IV", "Software Engineer 5")
+    # A slash before a specialism that is not an AI-field short form still splits.
+    assert dedup.titles_conflict(
+        "AI Software Engineer, Early Careers", "Software Engineer, Early Careers AI/UI"
+    )
+
+
+# HIR-889: other ways of writing the gender tag, and "Working Student" for "Werkstudent".
+_OTHER_GENDER_FORMS = (
+    "AI Engineer (m/w/d/x)",
+    "AI Engineer (gn)",
+    "AI Engineer (all gender)",
+    "AI Engineer (all genders)",
+    "AI Engineer (m/w/divers)",
+    "AI Engineer (m|w|d)",
+    "AI Engineer m/w/d",
+    "AI Engineer - m/w/d",
+    "AI Engineer f/m/x",
+    "AI Engineer (GN)",
+)
+
+
+def test_every_way_of_writing_the_gender_tag_is_ignored():
+    for title in _OTHER_GENDER_FORMS:
+        assert dedup.title_key(title) == "ai engineer", title
+        assert not dedup.titles_conflict("AI Engineer", title), title
+        # Identical texts under the two titles merge again (they were split after HIR-776).
+        stored = [dedup.Candidate(1, "Acme", "AI Engineer", JD)]
+        match = dedup.find_match("Acme", title, JD, stored)
+        assert match is not None and match.job_id == 1, title
+
+
+def test_the_german_female_ending_is_ignored():
+    for title in (
+        "KI-Entwickler:in",
+        "KI-Entwickler/in",
+        "KI-Entwickler/-in",
+        "KI-Entwickler*in",
+        "KI-Entwickler_in",
+        "KI-Entwickler(in)",
+        "KI-Entwickler:innen",
+    ):
+        assert dedup.title_key(title) == "ki entwickler", title
+        assert not dedup.titles_conflict("KI-Entwickler", title), title
+        stored = [dedup.Candidate(1, "Acme", "KI-Entwickler", JD)]
+        match = dedup.find_match("Acme", title, JD, stored)
+        assert match is not None and match.job_id == 1, title
+
+
+def test_words_that_look_like_a_gender_tag_are_kept():
+    # Real words in a title must survive: a slash before a word starting "in", "in-house",
+    # a level written with slashes, letters that are not the tag's.
+    assert dedup.title_key("Data/Infra Engineer") == "data infra engineer"
+    assert dedup.title_key("Engineer/In-house AI") == "engineer in house ai"
+    assert dedup.title_key("Engineer (M/D)") == "engineer"  # unchanged from before HIR-889
+    assert dedup.title_key("Engineer MDX") == "engineer mdx"
+    assert dedup.title_key("AI Engineer (Berlin)") == "ai engineer berlin"
+    assert dedup.title_key("Engineer d/m/w") == "engineer d m w"
+    assert dedup.title_key("Planning in Berlin") == "planning in berlin"
+    assert dedup.title_key("Gender Studies Researcher") == "gender studies researcher"
+
+
+def test_werkstudent_working_student_and_werkstudentin_are_one_level():
+    forms = (
+        "Werkstudent AI Engineering",
+        "Werkstudentin AI Engineering",
+        "Working Student AI Engineering",
+        "Working Students AI Engineering",
+        "Werkstudent:in AI Engineering",
+        "Werkstudent (m/w/d) AI Engineering",
+    )
+    for a in forms:
+        for b in forms:
+            assert not dedup.titles_conflict(a, b), (a, b)
+    stored = [dedup.Candidate(1, "Acme", "Werkstudent AI Engineering (m/w/d)", JD)]
+    match = dedup.find_match("Acme", "Working Student AI Engineering (gn)", JD, stored)
+    assert match is not None and match.job_id == 1
+
+
+def test_other_roles_are_still_kept_apart_after_hir_889():
+    for a, b in (
+        ("Werkstudent AI Engineering", "Senior AI Engineer"),
+        ("Working Student AI Engineering", "Intern AI Engineering"),
+        ("AI Engineer (gn)", "Senior AI Engineer (gn)"),
+        ("AI Engineer (all gender)", "AI Scientist (all gender)"),
+        ("AI Engineer m/w/d", "AI Engineer, Genomics m/w/d"),
+        ("KI-Entwickler:in", "Senior KI-Entwickler:in"),
+    ):
+        assert dedup.titles_conflict(a, b), (a, b)
+        stored = [dedup.Candidate(1, "Acme", a, JD)]
+        assert dedup.find_match("Acme", b, JD, stored) is None, (a, b)
+
+
+# --- retired copies require text agreement (HIR-1178) -----------------------------------
+
+
+def test_retired_candidate_never_matches_on_title_alone():
+    """A retired copy speaks for its kept job only when the texts agree (HIR-1178): an
+    unrelated posting sharing the retired copy's exact title, or only a translated-twin
+    title pair, must not be swallowed into the kept job."""
+    unrelated = (
+        "You will build internal accounting automation and reconciliation pipelines for finance "
+        "teams across Europe, working with SQL, dbt, Airflow and ERP connectors in Munich."
+    )
+    active = [dedup.Candidate(1, "CFO Insights", "AI Engineer", JD)]
+    retired = [dedup.Candidate(1, "CFO Insights", "AI Engineer", JD, retired=True)]
+    assert dedup.find_match("CFO Insights", "AI Engineer", unrelated, active) is not None
+    assert dedup.find_match("CFO Insights", "AI Engineer", unrelated, retired) is None
+    # Translated-twin path is also title-only and must not fire through a retired copy.
+    retired_en = [dedup.Candidate(76, "Cloover", "AI Specialist (on-site)", JD, retired=True)]
+    assert dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired_en) is None
+
+
+def test_retired_candidate_still_matches_when_texts_agree():
+    """A relisted posting whose text matches the retired copy still joins the kept job."""
+    retired = [dedup.Candidate(231, "Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired=True)]
+    match = dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired)
+    assert match is not None and match.job_id == 231

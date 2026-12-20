@@ -265,6 +265,16 @@ def test_saving_a_job_that_does_not_exist_is_404(env, jobs):
     assert c.get("/api/me/saved").json() == {"job_ids": []}
 
 
+@pytest.mark.parametrize("method", ["put", "delete"])
+@pytest.mark.parametrize("kind", ["saved", "archived"])
+def test_a_huge_job_number_on_saving_or_archiving_answers_not_found(env, jobs, method, kind):
+    """HIR-983 (after HIR-907): a number past what the database holds is a 404, not a 500."""
+    c = signed_in(env)
+    url = f"/api/me/{kind}/99999999999999999999"
+    assert getattr(c, method)(url, headers=ORIGIN).status_code == 404
+    assert c.get(f"/api/me/{kind}").json() == {"job_ids": []}
+
+
 def test_saving_a_folded_copy_saves_the_job_it_was_folded_into(env, jobs):
     from app.repair import merge_jobs
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findRole, readCvProfile } from "./cvProfile.js";
+import { pageText } from "./cvText.js";
 import { EMPTY } from "./profile.js";
 
 // Sample CVs (HIR-670). Invented people; none is a real CV. Each says what it exercises.
@@ -199,6 +200,41 @@ describe("findDegree", () => {
     expect(findDegree("Master's student in Physics").level).toBe("");
   });
 
+  // HIR-1064: "after completing" is a degree already done; "currently finishing" is not.
+  it("reads a degree after or since completing it as finished", () => {
+    expect(findDegree("After completing my Bachelor's in Computer Science I joined SAP").level).toBe("bachelor");
+    expect(findDegree("After finishing my Master's in Physics, I worked at Bosch")).toEqual({ level: "master", field: "Physics" });
+    expect(findDegree("BSc Physics, 2018. Since completing my MSc in Data Science, I have built models")).toEqual({ level: "master", field: "Data Science" });
+    expect(findDegree("Upon completing my Master's in Physics I moved to Berlin").level).toBe("master");
+  });
+
+  // HIR-1165: a degree with a later year, or after "looking for" / "available from", is not done yet.
+  it("does not count a degree finished in a later year or one the CV is waiting for", () => {
+    const y = { year: 2026 };
+    expect(findDegree("After completing my Master's in Data Science in March 2027, I want to work in ML", y).level).toBe("");
+    expect(findDegree("BSc Physics, 2024. Available from October 2027, after finishing my Master's in Physics", y))
+      .toEqual({ level: "bachelor", field: "Physics" });
+    expect(findDegree("Upon completing my Master's in 2027 I will move to Berlin", y).level).toBe("");
+    expect(findDegree("Looking for a working student role while I complete my Master's in AI", y).level).toBe("");
+    expect(findDegree("M.Sc. Physics, 2023 – 2027", y).level).toBe("");
+  });
+  it("still counts a degree finished this year or before", () => {
+    const y = { year: 2026 };
+    expect(findDegree("M.Sc. Physics, TU Berlin, 2026", y).level).toBe("master");
+    expect(findDegree("MSc Physics, 2020. I want to start in 2027.", y).level).toBe("master");
+    expect(findDegree("After completing my Master's in Physics in 2025 I joined SAP", y).level).toBe("master");
+  });
+  it("reads a degree completed with an adverb or a length before it as finished", () => {
+    expect(findDegree("After successfully completing my Master's in Physics I joined SAP").level).toBe("master");
+    expect(findDegree("After completing my three-year Bachelor's in Physics I joined SAP").level).toBe("bachelor");
+  });
+
+  it("still reads a degree being finished as unfinished", () => {
+    expect(findDegree("Currently finishing my Master's in Physics").level).toBe("");
+    expect(findDegree("Completing my Master's in 2027").level).toBe("");
+    expect(findDegree("Working on completing my Master's in Physics").level).toBe("");
+  });
+
   it("does not read a job's 'present' as the degree before it being unfinished", () => {
     expect(findDegree("M.Sc. Physics, 2018 Experience Data Scientist, 2019 – present").level).toBe("master");
   });
@@ -265,13 +301,40 @@ describe("findRole: the one role a CV's header names", () => {
     expect(findRole("Jane Doe — Data Scientist\nSkills\n")).toBe("Data scientist");
     expect(findRole("Jane Doe\nResearch Scientist, NLP\nEducation\n")).toBe("LLM / applied scientist");
   });
+  // HIR-1024: Kofi's "Junior Data Scientist / ML Engineer" left the role empty.
+  it("takes the first of two roles joined as one title", () => {
+    expect(findRole("Jane Doe\nJunior Data Scientist / ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nData Scientist & ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nML Engineer and AI Engineer\nExperience\n")).toBe("ML engineer");
+    expect(findRole("JANE DOE AI ENGINEER/DATA SCIENTIST Berlin SKILLS Python")).toBe("AI engineer");
+  });
   it("leaves a header naming two roles for the visitor", () => {
-    expect(findRole("Jane Doe\nData Scientist & ML Engineer\nExperience\n")).toBe("");
+    // Apart, after a comma, or three of them: not one title (HIR-1024).
+    expect(findRole("Jane Doe\nData Scientist\nBerlin · aspiring ML Engineer\nExperience\n")).toBe("");
+    expect(findRole("Jane Doe\nData Scientist, ML Engineer\nExperience\n")).toBe("");
+    expect(findRole("Jane Doe\nData Scientist / ML Engineer / AI Engineer\nExperience\n")).toBe("");
   });
   it("never reads a past job title below the header", () => {
     expect(findRole("Jane Doe\nBerlin\n\nEXPERIENCE\nData Scientist · Acme\n")).toBe("");
   });
   it("finds nothing in a CV with no role", () => expect(findRole("Jane Doe\nUX Writer\nSkills\n")).toBe(""));
+
+  // HIR-1165: a PDF joined into one line read a past job as the target role.
+  it("gives a one-line PDF the same role as the CV with line breaks", () => {
+    const cvs = [
+      "Jane Doe\nBerlin\nEXPERIENCE\nData Scientist, Acme 2021-2024\n",
+      "Jane Doe\nJunior Data Scientist / ML Engineer\nBerlin\nEXPERIENCE\nAI Engineer Intern, Acme\n",
+      "Jane Doe\nBackend Engineer\nWORK EXPERIENCE\nData Scientist / ML Engineer, Acme\n",
+    ];
+    for (const cv of cvs) expect(findRole(cv.replace(/\n/g, " "))).toBe(findRole(cv));
+    expect(findRole(cvs[0].replace(/\n/g, " "))).toBe("");
+    expect(findRole(cvs[1].replace(/\n/g, " "))).toBe("Data scientist");
+  });
+  it("takes the first of two joined roles when the second has its own level", () => {
+    expect(findRole("Jane Doe\nSenior Data Scientist / Senior ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nData Scientist / Senior ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nData Scientist & Junior ML Engineer\nExperience\n")).toBe("Data scientist");
+  });
 });
 
 describe("fillFromCv and the role", () => {
@@ -284,5 +347,25 @@ describe("fillFromCv and the role", () => {
     const { profile, marks } = fillFromCv({ ...EMPTY, role: "Data scientist" }, { role: "AI engineer" });
     expect(profile.role).toBe("Data scientist");
     expect(marks.role).toBe(false);
+  });
+});
+
+// HIR-1165 review: pdf.js marks the end of every visual line, so a PDF that wraps a sentence
+// must read like the sentence on one line. Items shaped as pdf.js gives them, one per line.
+describe("readCvProfile on PDF text that wraps", () => {
+  const pdf = (...lines) => pageText(lines.map((str) => ({ str, hasEOL: true })));
+  const read = (...lines) => readCvProfile(pdf(...lines), { year: 2026 });
+  it("reads a degree still being studied as unfinished across a wrap", () => {
+    expect(read("Data analyst in retail analytics, currently pursuing a", "Master's in Data Science at TU Berlin.").degree.level).toBe("");
+    expect(read("Analyst moving into ML. Currently completing my", "MSc in Statistics, LMU Munich.").degree.level).toBe("");
+    expect(read("Available from October 2027, after finishing my", "Master's in Data Science at TU Berlin.").degree.level).toBe("");
+  });
+  it("reads a field wrapped over two lines whole", () => {
+    expect(read("EDUCATION", "Master of Science in Computer", "Science, TU Munich, 2016 – 2018").degree)
+      .toEqual({ level: "master", field: "Computer Science" });
+  });
+  it("reads a joined title wrapped after the slash, and stops at a heading", () => {
+    expect(read("Jane Doe", "Data Scientist /", "ML Engineer", "SUMMARY", "Built models").role).toBe("Data scientist");
+    expect(read("Jane Doe", "Berlin", "Experience", "Data Scientist, Acme 2021-2024").role).toBe("");
   });
 });

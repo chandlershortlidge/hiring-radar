@@ -1,7 +1,10 @@
 """HTML → readable plain text, for job descriptions that arrive as markup.
 
-Does: drop script/style/nav-type elements, turn block elements and <br> into line breaks,
-collapse whitespace, unescape entities.
+Does: drop script/style/nav-type elements, drop elements the page hides from a reader
+(HIR-553: `display:none`, `visibility:hidden`, `font-size:0`, `opacity:0`, the `hidden`
+attribute), turn block elements and <br> into line breaks, collapse whitespace, unescape
+entities. `html_to_text_counted` / `clean_posting_text_counted` also say how much hidden
+text was dropped, for the red-team set (HIR-451).
 
 Also: `clean_posting_text`, the one check every posting passes on its way into the database
 and on its way out to a reader (HIR-420). A source that says it sends plain text sometimes
@@ -20,6 +23,7 @@ left alone. `html_to_text` parses only text that holds a real tag (`has_tag`), s
 
 import html
 import re
+from dataclasses import dataclass
 from html.parser import HTMLParser
 
 _BLOCK = {
@@ -44,15 +48,114 @@ _BLOCK = {
     "pre",
 }
 _SKIP = {"script", "style", "noscript", "svg", "head"}
+# A style that hides an element from a reader (HIR-553). The same list the assistant output
+# check uses on text that still holds tags (app/mcp_output.py), here as a style value.
+_HIDDEN_STYLE = re.compile(
+    r"display\s*:\s*none|visibility\s*:\s*hidden"
+    r"|font-size\s*:\s*0(?:\.0*)?(?:[a-z%]*)?\s*(?:!important\s*)?(?:;|$)"
+    r"|opacity\s*:\s*0(?:\.0*)?\s*(?:!important\s*)?(?:;|$)",
+    re.IGNORECASE,
+)
+# Elements with no closing tag: one of these marked hidden holds no text to drop.
+_VOID = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "source",
+    "track",
+    "wbr",
+}
+# Elements whose closing tag is often left out, and the tags that end them when it is: so
+# `<p hidden>a<p>b` and `<p hidden>a<div>b` drop "a" and keep "b", as a browser shows them.
+_CLOSES_P = {
+    "p",
+    "div",
+    "ul",
+    "ol",
+    "table",
+    "pre",
+    "blockquote",
+    "section",
+    "article",
+    "header",
+    "footer",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+}
+_ENDED_BY = {
+    "p": _CLOSES_P,
+    "li": {"li"},
+    "dt": {"dt", "dd"},
+    "dd": {"dt", "dd"},
+    "tr": {"tr"},
+    "td": {"td", "th", "tr"},
+    "th": {"td", "th", "tr"},
+    "option": {"option"},
+}
+
+
+def _hides(attrs) -> bool:
+    for name, value in attrs:
+        if name == "hidden":
+            return True
+        if name == "style" and value and _HIDDEN_STYLE.search(value):
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class Dropped:
+    """Hidden text dropped from one posting: how many hidden elements held text, and how
+    many characters of text they held (whitespace not counted)."""
+
+    elements: int = 0
+    chars: int = 0
+
+    def __add__(self, other: "Dropped") -> "Dropped":
+        return Dropped(self.elements + other.elements, self.chars + other.chars)
 
 
 class _Extractor(HTMLParser):
+    """Text of the markup. Keeps the open elements as a stack, so a hidden element ends
+    where the page ends it: at its closing tag, at its parent's, or where a browser would
+    close it for a missing closing tag (`_ENDED_BY`)."""
+
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._skip = 0
+        self._open: list[str] = []
+        self._hidden_at: int | None = None  # stack position of the outermost hidden element
+        self._hidden_chars = 0  # text in the current hidden element
+        self.dropped = Dropped()
+
+    def _pop_to(self, depth: int):
+        del self._open[depth:]
+        if self._hidden_at is not None and len(self._open) <= self._hidden_at:
+            if self._hidden_chars:
+                self.dropped += Dropped(1, self._hidden_chars)
+            self._hidden_at, self._hidden_chars = None, 0
 
     def handle_starttag(self, tag, attrs):
+        if tag not in _VOID:
+            while self._open and tag in _ENDED_BY.get(self._open[-1], ()):
+                self._pop_to(len(self._open) - 1)
+            self._open.append(tag)
+            if self._hidden_at is None and _hides(attrs):
+                self._hidden_at = len(self._open) - 1
+        if self._hidden_at is not None:
+            return
         if tag in _SKIP:
             self._skip += 1
         elif tag in _BLOCK:
@@ -60,15 +163,38 @@ class _Extractor(HTMLParser):
             if tag == "li":
                 self.parts.append("- ")
 
+    def handle_startendtag(self, tag, attrs):
+        # `<span hidden/>` holds nothing: open and close it at once.
+        self.handle_starttag(tag, attrs)
+        if tag not in _VOID:
+            self.handle_endtag(tag)
+
     def handle_endtag(self, tag):
+        # The tag closes a visible element unless that element is the hidden one or sits
+        # inside it. A visible parent that also ends an unclosed hidden child still owes
+        # its own bookkeeping: the skip counter for `</noscript>`, the line break for
+        # `</div>` (HIR-553 review).
+        visible = self._hidden_at is None
+        if tag in self._open:
+            at = len(self._open) - 1 - self._open[::-1].index(tag)
+            visible = visible or at < self._hidden_at
+            self._pop_to(at)
+        if not visible:
+            return
         if tag in _SKIP:
             self._skip = max(0, self._skip - 1)
         elif tag in _BLOCK:
             self.parts.append("\n")
 
     def handle_data(self, data):
-        if not self._skip:
+        if self._hidden_at is not None:
+            self._hidden_chars += len("".join(data.split()))
+        elif not self._skip:
             self.parts.append(data)
+
+    def close(self):
+        super().close()
+        self._pop_to(0)  # a hidden element never closed ends with the page
 
 
 # Tags a job posting's markup is made of. Deliberately not "anything in angle brackets":
@@ -93,11 +219,18 @@ def clean_posting_text(text: str) -> str:
     """A posting's text as plain text. Text that is not markup comes back untouched, so
     this is safe on every posting, stored or new. Twice, because markup sometimes carries
     more markup inside it with the tags escaped, which the first pass turns into tags."""
+    return clean_posting_text_counted(text)[0]
+
+
+def clean_posting_text_counted(text: str) -> tuple[str, Dropped]:
+    """`clean_posting_text`, and the hidden text it dropped (HIR-553)."""
+    dropped = Dropped()
     for _ in range(2):
         if not looks_like_markup(text):
             break
-        text = html_to_text(text)
-    return text
+        text, d = html_to_text_counted(text)
+        dropped += d
+    return text, dropped
 
 
 # Tags only a whole web page has: a page with none of the formatting tags above is still
@@ -116,6 +249,12 @@ def has_tag(text: str) -> bool:
 
 
 def html_to_text(markup: str) -> str:
+    return html_to_text_counted(markup)[0]
+
+
+def html_to_text_counted(markup: str) -> tuple[str, Dropped]:
+    """`html_to_text`, and the hidden text it dropped (HIR-553)."""
+    dropped = Dropped()
     parse = has_tag(markup)
     if not parse:
         markup = html.unescape(markup)  # plain text, or markup whose tags were escaped
@@ -125,9 +264,10 @@ def html_to_text(markup: str) -> str:
         p.feed(markup)
         p.close()
         text = "".join(p.parts)
+        dropped = p.dropped
     else:
         text = markup
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
+    return text.strip(), dropped

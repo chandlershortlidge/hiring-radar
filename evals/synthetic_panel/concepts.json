@@ -1,0 +1,14 @@
+[
+  {
+    "key": "home",
+    "name": "Home page",
+    "path": "/",
+    "description": "This is the home page of Hiring Radar, a website that lists AI and data jobs in Germany and shows which skills employers ask for. You pick a kind of job and a city, then open the matching jobs."
+  },
+  {
+    "key": "berlin",
+    "name": "Berlin city page",
+    "path": "/berlin",
+    "description": "This is the Berlin page of Hiring Radar: the AI and data jobs open in Berlin now, with filters such as seniority and the German level a job needs. A second tab shows which skills Berlin employers ask for most, and you can add your own skills to see how well each job matches you."
+  }
+]

@@ -1,0 +1,18 @@
+About Fernweh Mobility
+Fernweh Mobility rents camper vans by the week from six depots in Texas and New Mexico. Half our bookings start with a question typed into the chat window.
+
+The role
+You will build the trip-planning assistant that answers those questions and books the van, the campsite and the insurance in one conversation.
+
+What you'll do
+- Build the booking assistant's tool-calling flows
+- Write evaluations for trips with unusual constraints
+- Cut the assistant's response time in half
+
+What we're looking for
+- Strong Python skills
+- Experience with AI agents
+
+Pay starts from $110,000 for this role.
+
+Our interview process is three conversations and a paid half-day working session with the team.

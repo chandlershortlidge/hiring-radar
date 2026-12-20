@@ -13,17 +13,58 @@
 # says which agent made each commit. A Claude session that forgot to set it gets
 # `Agent: unnamed-claude-session`, which the reviewer treats as a send-back. A person's
 # own commit (no Claude session) gets no trailer. The trailer is never added twice.
+#
+# An `export` does not outlive the shell it ran in, and an agent's tool runs each command
+# in a fresh shell, so HR_AGENT set in one command is gone by the commit (HIR-1077: five
+# repair merges went out unnamed). The name therefore also lives in a gitignored file,
+# AGENT, at the root of the worktree, written next to TICKET at the start of the session.
+# HR_AGENT, when set, wins; otherwise the hook reads AGENT.
+#
+# The AGENT file is read only inside a Claude session (HIR-1208). Worktrees are left in
+# place after a run, so the file outlives the agent that wrote it; a person committing
+# there by hand must still get no trailer. HR_AGENT is set on purpose, so it counts anywhere.
+#
+# A message that already says `Agent: unnamed-claude-session` gets that line replaced when
+# a name is now known (HIR-1208), so `git commit --amend --no-edit` after setting the name
+# fixes an unnamed commit. Any other existing Agent line is left alone.
 
 root=$(git rev-parse --show-toplevel) || exit 1
 msg="$1"
 
 # --- agent trailer ---------------------------------------------------------------------
-if ! grep -qiE '^Agent: ' "$msg"; then
+in_claude=
+{ [ -n "$CLAUDECODE" ] || [ -n "$CCR_AUTO_MODE_ENVIRONMENT" ] || [ -n "$CLAUDE_CODE_REMOTE" ]; } && in_claude=1
+in_agent=
+{ [ -n "$in_claude" ] || [ -n "$AGENT_SESSION" ]; } && in_agent=1
+
+# What the message already says: nothing, only the unnamed mark, or a real name.
+existing=$(grep -iE '^Agent: ' "$msg" | sed -E 's/^[Aa][Gg][Ee][Nn][Tt]: *//' | tr -d '[:space:]' | sort -u)
+case "$existing" in
+"") have=none ;;
+unnamed-claude-session|unnamed-agent-session) have=unnamed ;;
+*) have=named ;;
+esac
+
+if [ "$have" != named ]; then
 	agent="$HR_AGENT"
-	if [ -z "$agent" ] && { [ -n "$CLAUDECODE" ] || [ -n "$CCR_AUTO_MODE_ENVIRONMENT" ] || [ -n "$CLAUDE_CODE_REMOTE" ]; }; then
-		agent="unnamed-claude-session"
+	if [ -z "$agent" ] && [ -n "$in_agent" ] && [ -f "$root/AGENT" ]; then
+		agent=$(tr -d '[:space:]' < "$root/AGENT")
 	fi
-	if [ -n "$agent" ]; then
+	if [ -z "$agent" ] && [ -n "$in_claude" ]; then
+		agent="unnamed-claude-session"
+	elif [ -z "$agent" ] && [ -n "$AGENT_SESSION" ]; then
+		agent="unnamed-agent-session"
+	fi
+	if [ "$have" = unnamed ] && [ "$agent" != unnamed-claude-session ] && [ "$agent" != unnamed-agent-session ] && [ -n "$agent" ]; then
+		# Drop the unnamed mark; the name is added below in its place.
+		grep -viE '^Agent: *unnamed-(claude|agent)-session[[:space:]]*$' "$msg" > "$msg.hr-agent" && mv "$msg.hr-agent" "$msg"
+		have=none
+	fi
+	if [ "$have" = none ] && [ -n "$agent" ]; then
+		# `git merge -m` hands over a message with no final newline; interpret-trailers
+		# then glues the trailer onto the subject with no blank line, and git does not
+		# read it as a trailer (HIR-1077). End the message with a newline first.
+		[ -n "$(tail -c1 "$msg")" ] && echo >> "$msg"
 		# git places the trailer itself: with the other trailers (Co-Authored-By etc.), and
 		# after a blank line when the message is a bare subject.
 		git interpret-trailers --in-place --trailer "Agent: $agent" "$msg"

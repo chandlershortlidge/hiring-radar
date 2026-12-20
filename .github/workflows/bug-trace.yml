@@ -1,0 +1,105 @@
+name: Bug trace
+
+# When a bug's fix merges, trace the bug back and draft its bug-memory note (HIR-1039).
+#
+# Does:
+# - when a pull request merges into main, read its ticket (from the branch or the title) on
+#   Linear. Only a ticket labelled `Bug` goes further; every other merge ends here in seconds.
+#   The Linear GitHub link moves that ticket to Done on the same merge, so this is the moment
+#   the bug "reaches Done with a fix".
+# - run scripts/bug_trace.py: find the change that introduced the bug (blame of the lines
+#   the fix changed), list the recorded review runs of that change (the `review-runs`
+#   branch, HIR-1037), and write a draft note under bug-memory/drafts/.
+# - open one small pull request with that draft, on the branch `bug-memory/<ticket>`. It is
+#   opened with UNDO_PR_TOKEN, the token the undo job already uses: a pull request opened
+#   with the workflow's own token gets no checks and can never merge (drill of 3 Dec 2026).
+#   Without that secret the draft is still written to the run's log and the job says why.
+#
+# Does NOT: call a model, judge whether the bug should have been caught, merge anything, or
+# touch the site or its data. A bug that already has a note or a draft, or an open draft
+# pull request, is left alone, so a second run changes nothing.
+#
+# By hand: gh workflow run bug-trace.yml -f ticket=HIR-485 -f pr=303
+
+on:
+  pull_request_target:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      ticket:
+        description: "The bug's ticket, HIR-n"
+        required: true
+      pr:
+        description: "The pull request that fixed it (empty: the newest one linked on the ticket)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bug-trace-${{ github.event.pull_request.number || inputs.ticket }}
+  cancel-in-progress: false
+
+jobs:
+  trace:
+    name: Trace the bug and draft its note
+    # Merged into main only. Nothing here runs the pull request's code: the checkout is main,
+    # which already contains the merge.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          # No stored workflow token: git would send it on every push and never fall back to
+          # UNDO_PR_TOKEN in the remote URL below, so the draft's push would be refused.
+          persist-credentials: false
+      - name: Fetch the review records
+        run: git fetch --no-tags origin "+refs/heads/review-runs:refs/remotes/origin/review-runs" || echo "no review-runs branch yet"
+      - name: Trace
+        id: trace
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          TICKET: ${{ inputs.ticket }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          args=(--write --github-output "$GITHUB_OUTPUT" --body-out "$RUNNER_TEMP/body.md" --title "$TITLE" --branch "$BRANCH")
+          [ -n "$PR" ] && args+=(--fix-pr "$PR")
+          [ -n "$TICKET" ] && args+=(--ticket "$TICKET")
+          python3 scripts/bug_trace.py "${args[@]}"
+      - name: Open the draft pull request
+        if: steps.trace.outputs.draft != ''
+        env:
+          TOKEN: ${{ secrets.UNDO_PR_TOKEN }}
+          REPO: ${{ github.repository }}
+          DRAFT: ${{ steps.trace.outputs.draft }}
+          BUG: ${{ steps.trace.outputs.ticket }}
+          FIX: ${{ steps.trace.outputs.fix_pr }}
+        run: |
+          cat "$DRAFT"
+          if [ -z "$TOKEN" ]; then
+            echo "::error::the repository secret UNDO_PR_TOKEN is not set, so the draft pull request cannot be opened with checks. The draft is printed above."
+            exit 1
+          fi
+          export GH_TOKEN="$TOKEN"
+          branch="bug-memory/$(echo "$BUG" | tr 'A-Z' 'a-z')"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "$branch exists already: a draft for $BUG is open or waiting; nothing to do"
+            exit 0
+          fi
+          git remote set-url origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          git switch -c "$branch"
+          git add "$DRAFT"
+          git -c user.name="github-actions[bot]" -c user.email="41898283+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "$BUG: draft bug-memory note, traced from fix #$FIX (HIR-1039)"
+          git push -q origin "$branch"
+          # The description is written by the script (pr_body), with every section the
+          # "Paperwork" check asks for, so the draft pull request opens green.
+          gh api -X POST "repos/$REPO/pulls" -f base=main -f head="$branch" \
+            -f title="$BUG: draft bug-memory note (traced from #$FIX)" -F body=@"$RUNNER_TEMP/body.md" --jq .html_url

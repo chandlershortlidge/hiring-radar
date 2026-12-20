@@ -46,6 +46,22 @@ template first, then synced into projects while preserving the project-specific 
 
 <!-- BEGIN PROJECT -->
 
+## How the loop works (1-page overview)
+
+*Model-agnostic spec: [`process/README.md`](process/README.md). Role tiers: [`config/models.json`](config/models.json). Only read the sections of this file that apply to your role — do not load all 1,700+ lines or all of `decisions/` on every turn.*
+
+1. **Control plane (Python, zero LLM tokens):** Before starting work, check `python3 scripts/lead_state.py --pause-only` (obeys Linear's `AGENTS PAUSED` issue). The lead agent gathers state via `scripts/lead_state.py`, enforces hard limits (caps, 3 locked areas, actual open-PR file collisions) via `scripts/lead_pick.py`, and manages rounds via `scripts/lead_round.py`.
+2. **Build (`process/roles/worker.md`):** Claim the Linear ticket (`In Progress`), create an isolated worktree, write `TICKET` and `AGENT` (set `AGENT_SESSION=1` or `HR_AGENT=<role>/<run>`), post the 5-line brief, make small green commits, and open a PR. Run `scripts/paperwork_check.py` before review.
+   - Rules question → **`decider`** (`python3 scripts/decision_index.py search "<keywords>"` — never dump all of `decisions/`).
+   - Hard technical question or small call → **`senior`** (read-only, `strong` tier).
+   - Extractor or skill-list diff (`app/extract.py`, `taxonomy/skills.json`) → **eval gate** (`## Eval (dev)`).
+   - Deleting stored jobs or changing scoring/evals → needs `approved` + `Authorized` on the ticket **before** opening a PR.
+3. **Three-stage verification:**
+   - **CI + Paperwork + Rules gate** (runs from `main` via `pull_request_target`).
+   - **`bug-hunter`** (fresh `strong` context + `bug-memory/`): breaks the code, ignores paperwork.
+   - **`reviewer`** (fresh `strong` context): checks ticket "Done when", eval gate, removed tests, Chandler's list → `review-passed`, `sent-back` (max 2 rounds; 2nd fix on `strong`), or `needs-chandler`.
+4. **Merge, deploy & watch (GitHub Actions from `main`):** `merge-reviewed.yml` re-checks `AGENTS PAUSED` and path stops, updates the branch if it shares files with `main`, and merges. `deploy.yml` + `site-watch.yml` deploy, run the robot visitor, auto-roll back to `site-good` on failure, log `merge/pr-N` + `Merge log` + same-day `Risky merges`, with 1-command revert via `undo-merge.yml`.
+
 ## First rule: small changes, merged fast (HIR-1022)
 
 Chandler, 17 Dec 2026: "Tattoo it on our eyelids." Many tickets now run at once
@@ -56,8 +72,11 @@ open. So, for every worker, every time:
   lines outside tests, ship the first piece that works on its own and file the rest as
   follow-up tickets.
 - **Open it as soon as that piece works.** Never hold a working change to add more.
-- **Update from main right before opening it.** Merge the latest main into the branch,
-  run the tests again, then open the pull request.
+- **Leave branch updates to GitHub's merger.** Start from `origin/main` and do not merge
+  `main` into your branch mid-work (except once before an eval run when `app/extract.py`
+  or `taxonomy/skills.json` moved, or when resolving a real conflict via `repair.md`).
+  `merge-reviewed.yml` merges behind branches directly when they share no files with
+  `main`, or updates them one at a time in order (HIR-1035, HIR-1100).
 
 ## Starting a session
 
@@ -111,12 +130,17 @@ carry.
 
 5. **Say which agent you are** (HIR-483). Every commit an agent makes carries a trailer
    `Agent: <role>/<run>`, so the history says who did what and `git log --format='%(trailers:key=Agent,valueonly)'`
-   can be filtered by it. The commit-msg hook writes the trailer from `HR_AGENT`; set it
-   once per session, before the first commit:
+   can be filtered by it. The commit-msg hook writes the trailer from `HR_AGENT` or, when
+   that is unset, from a gitignored `AGENT` file at the worktree root (HIR-1077). An agent's
+   tool runs each command in a fresh shell, so an `export` is gone by the next command:
+   in a worktree, write the file next to `TICKET`, once, before the first commit, and
+   rewrite it every time like `TICKET` (a worktree may hold an earlier agent's name).
+   Outside a worktree of your own, set `HR_AGENT` in the same command as the commit.
 
    ```bash
-   export HR_AGENT=worker/HIR-NN      # a worker on a ticket
+   echo worker/HIR-NN > AGENT         # a worker on a ticket (or export HR_AGENT=…)
    # reviewer/PR-<n>                   the reviewer agent, when it commits (a branch update)
+   # bug-hunter/PR-<n>                 the bug hunter, which reads and tests a PR (HIR-1036)
    # repair/HIR-NN                     a repair worker bringing main into a branch
    # fixcheck/HIR-NN                   a worker fixing an open pull request's failed check
    # lead-agent/<YYYY-MM-DD>-<HHMM>    the lead agent itself
@@ -125,8 +149,11 @@ carry.
    ```
 
    A Claude session that commits without setting it gets `Agent: unnamed-claude-session`,
-   and the reviewer sends such a PR back. Chandler's own commits from his terminal carry no
-   trailer. Nothing here changes who GitHub sees: every agent session still acts under
+   and the reviewer sends such a PR back; write the name, then run
+   `scripts/name_unnamed_commits.sh` and force-push: it renames only the branch's own
+   unnamed commits (HIR-1208). For the newest alone, `git commit --amend --no-edit` does it. Chandler's own commits from his terminal carry
+   no trailer, even in a worktree an agent left behind: the hook reads `AGENT` only inside a
+   Claude session. Nothing here changes who GitHub sees: every agent session still acts under
    Chandler's account with his admin rights (the cloud session's GitHub connection signs
    every request as him, whatever token is set — a separate agent identity needs the repo
    in an organization, HIR-596, after launch), so the trailer is attribution, not
@@ -197,6 +224,14 @@ then `DECISIONS.md`. Wherever these rules say "DECISIONS" with a date, they mean
 entry of that date in either place; wherever they say to write a decision down, they mean
 a new file in the folder.
 
+**A ruling Chandler gives in a chat is written down the same day** (HIR-1120). Not only
+decisions made while working a ticket go in the log: when he settles something in a chat
+(how agents should behave, what ships, what reaches him), the agent in that chat writes
+the file before the chat ends, with his words and the date. If no ticket exists, file one
+first, because the file name needs a ticket number. Chat memory is not the log: agents
+that build and review pull requests read only the repository. He does not paste entries or
+commit them himself.
+
 Out of scope (deliberately): résumé matching or tailoring, email parsing, applicant
 counts, anything that requires LinkedIn. One narrow exception, since 2026-11-01 (HIR-14):
 a CV may be read **in the browser** to pre-select the profile's skill chips, which the
@@ -263,6 +298,8 @@ cd web && npm install && npm run build && cd ..   # once, and after frontend cha
 cd web && npm test && cd ..                       # the frontend's own tests (vitest), e.g. the CV matcher
 uv run python -m app serve                        # http://127.0.0.1:8000 (API + built frontend)
 cd web && npm run dev                             # frontend with hot reload on :5173, proxies /api to :8000
+cd web && npm run bench                           # the end-to-end test bench: known postings in, a browser checks each job (testbench/README.md)
+cd web && npm run bench:serve                     # only start the bench site, to look around: http://127.0.0.1:8010
 HIRING_RADAR_DB=/tmp/demo.db uv run python scripts/seed_demo.py   # fake data to look at the UI without model calls
 # PR screenshots: the "PR screenshots" workflow (.github/workflows/pr-demo.yml) has been switched off since
 # 4 Dec 2026 and posts nothing. When a ticket asks for before/after screenshots, take and post them yourself:
@@ -280,6 +317,21 @@ alters a page's shape on purpose (a new section, a renamed class, a moved button
 robot's check in `web/e2e/` in the same PR; a release is no longer where that is found out. By
 hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
 `WATCH_URL=http://localhost:8000 npm run watch`.
+
+**The test bench checks that what the pages show is right** (HIR-1007). The robot visitor
+proves the live pages load; it cannot know the right answer for a job, and it cannot sign in
+or save, because it must not change the live site. The check "Test bench (known jobs)" runs
+on every pull request, all on the CI machine: about 40 made-up postings whose right answers
+are written down (`testbench/cases/`) go through the real daily collection (`python -m app
+poll`, with fake job boards and recorded model answers, so no model is called and nothing is
+paid), the site is started on that database behind its real web server rules with accounts
+on and a fake email box, and a browser (`web/e2e/bench/`) fails when a job shows anything
+but its written-down answer: "this job showed $150,000 a month, should be a year". It also
+runs the safety probes (a file outside the site, the admin password, a sign-in link opened
+in another browser). By hand: `cd web && npm run bench`. How a case is written, how an
+open bug's case is marked expected-to-fail, and how another suite plugs in:
+`testbench/README.md`. A new browser suite that needs to sign in, save or write goes on the
+bench, never in the robot visitor.
 
 ### Stack
 
@@ -417,6 +469,14 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   threshold and writes that ticket's text, and the 8-week hit-rate trend for the Monday
   summary. Never runs a check, fetches, calls a model or writes to the database; filing
   the ticket is `app/caretaker_run.py`'s. "Already had it" is never a miss.
+- `testbench/` — the end-to-end test bench (HIR-1007), imported by nothing in `app/`.
+  `cases/<id>/` is one known posting: its text, the answer a visitor should see
+  (`case.json`) and the recorded model answers (`model.json`). `fake_board.py` serves the
+  postings in the boards' own formats, `fake_model.py` answers with the recordings,
+  `build.py` runs the real `poll` command over them into a fresh database, `serve.py`
+  starts the site on it (accounts on, fake email box, Caddy with `deploy/Caddyfile`'s
+  rules). The browser half is `web/e2e/bench/` with `web/playwright.bench.config.js`;
+  `tests/test_testbench.py` and `web/src/benchCompare.test.js` test the bench itself.
 - `web/src/` — `App.jsx` (filters, header, stats, controls, and the one route: `/jobs/{id}`
   read from the address bar), `JobPage.jsx` (a job's own page: detail + the stored posting
   text), `SkillChart.jsx`,
@@ -511,14 +571,19 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   read-only on a copy of the live database through the repair workflow and posted on the
   "Re-read cost log" issue (HIR-1003); the picker prices re-read tickets from it. Does NOT
   write anything; its `--apply` exists only because the workflow requires one.
+- `scripts/miss_reasons_live.py` — the missed-job reasons since 13 Nov on a copy of the live
+  database, with "other" split into job board or recruiter copies and the rest, run through
+  the repair workflow and posted on HIR-295 (whether those copies get a reason of their
+  own). Does NOT write anything; `--apply` exists only because the workflow requires one.
 - `scripts/lead_round.py` — one lead agent at a time, and round after round (HIR-934): given
   the log comments and the time, says whether another lead agent run is working; given a
   finished round's results, says whether the run starts another round. Does NOT pick
   tickets (`scripts/lead_pick.py` does), talk to Linear or GitHub, or start anything.
 - `scripts/lead_wake.py` — starts the lead agent between its hourly and on-merge starts
-  (HIR-1015): run every 15 minutes by `.github/workflows/lead-wake.yml`, it calls the
-  scheduled task's API trigger only when no run is going and a Todo ticket agents may run
-  is new since the last run. Needs `LEAD_AGENT_FIRE_URL` and `LEAD_AGENT_FIRE_TOKEN`.
+  (HIR-1015): run by `.github/workflows/lead-wake.yml` on a 15-minute schedule that GitHub
+  keeps hours late, so it promises nothing beyond the hourly start (HIR-1095). It calls the
+  scheduled task's API trigger only when agents are not paused, no run is going (read from
+  the newest log comments) and a Todo ticket agents may run is new since the last run. Needs `LEAD_AGENT_FIRE_URL` and `LEAD_AGENT_FIRE_TOKEN`.
 - `scripts/collision.py` — what a repair of a collided pull request may settle without
   judgment (HIR-305): run mid-merge, it keeps both sides where both only added text at one
   place in a prose file, and lists every other collided file for the senior agent,
@@ -578,6 +643,16 @@ Three layout rules:
   ticket's to fix gets `@pytest.mark.xfail(strict=True, reason="HIR-n: ...")` naming the
   ticket that will fix it; that ticket removes the mark. Bugs in what the model reads get a
   Golden instead, and source or setup breakages get neither.
+- **A wrong-data bug is fixed only when its case is on the bench** (HIR-1007, Chandler
+  17 Dec 2026). Wrong data is anything a visitor can see that the posting does not say: a
+  salary, title, employer, city, track, level, language or skill that is wrong, a job that
+  is missing or should not be there, two roles shown as one, one job shown twice. The pull
+  request that fixes such a bug adds a case to `testbench/cases/` (the posting that showed
+  the bug, and the right answer in plain words), or, when the case is already there marked
+  as expected to fail, takes that mark off; the check "Test bench (known jobs)" fails
+  until it does. This is on top of the unit or property test the
+  fix already needs, not in its place: the unit test pins the rule, the bench proves the
+  visitor sees the right job. `testbench/README.md` says how.
 - **The product is written Hiring Radar** (HIR-584, Chandler 3 Dec 2026): two words, both
   capitalised, in anything a person or an assistant reads: page text, titles, buttons,
   messages, the MCP server's display name and descriptions, the README and docs prose.
@@ -675,6 +750,16 @@ so this is not a judgment call:
   merge. A fall of one reading, usually a tie at tenth place, is listed and is not a
   stop. With fewer than two readings on either side the check cannot stop anything, and
   the table says so.
+
+**A stop is confirmed by a second run before it counts** (DECISIONS 2026-12-17,
+HIR-1034). Identical requests are read differently from run to run, about as much as the
+attribute stop line. So when the "Eval run" workflow's first run goes past a stop line, it
+runs the dev eval once more on the same code (`eval_table.py <second> --confirms <first>`),
+both measured against main's newest run, and stops the change only where both runs agree:
+more than 2 of the *same* Goldens worse in both, or a skill score (or the top-ten check)
+past its line in both. A score past its line in one run only is not a stop. Both runs are
+committed and the comment names both. No stop line moved; the accepted risk is that a
+real but small drop seen in only one of two runs gets through.
 
 **Either kind of stop is a refusal, not a question** (HIR-610): the PR does not merge as it
 is, and the reviewer sends it back to its author with the table. It never reaches Chandler.
@@ -940,7 +1025,7 @@ it is either mechanical (don't report it) or badly explained (rewrite it).
 
 **Decide, don't report** — mechanical, already settled by this file or DECISIONS.md:
 next free migration number; a collision where both sides only added text to a log or a
-list (keep both: `/work-issue` "Repairing a collided pull request"); a proposed skill needs 3 jobs before it becomes an entry; alias before new entry
+list (keep both: `/work-issue` "Repairing a collided pull request", `.claude/skills/work-issue/repair.md`); a proposed skill needs 3 jobs before it becomes an entry; alias before new entry
 when a phrase is another spelling of an existing skill; test names, fixture choice,
 commit wording.
 
@@ -1238,9 +1323,26 @@ fix asked for. The reviewer labels the PR `sent-back` and writes the fixes in on
 headed **Review: sent back**. The author fixes it (the same session, or a fresh worker on
 the same branch — `/work-issue` "Fixing a sent-back PR"), and a **fresh** reviewer reviews
 again. The second fix round is not the same author's: a finding that survives one fix is
-handed to a **fresh worker on the strongest model** (the ladder below), on the same branch.
+handed to a **fresh worker on Opus** (the ladder below), on the same branch.
 At most two rounds: a third send-back becomes `needs-chandler` **with no @mention**, and
 reaches Chandler in the Monday summary, not as a ping.
+
+**Three passes before a merge, each with one job** (HIR-1036). On 17 Dec, 14 past changes
+that shipped bugs were replayed: reviewers that skipped the paperwork and ran things when in
+doubt stopped 6 of them for their known bug, with the old instructions and the new alike;
+the live reviews, busy with paperwork, had passed all 14. So:
+
+- **The "Paperwork" check** (`scripts/paperwork_check.py`, run beside the rules gate from
+  main's copy) fails, naming each fix, on a missing section of the PR template, a follow-up
+  with no ticket id (or "no ticket" and why), a commit by an unnamed agent, a ticket with
+  neither `autopilot` nor `attended`, a path stop on an unapproved ticket, or a collision
+  with main. The author fixes it before any review; it is not a send-back round.
+- **The bug hunter** (`.claude/agents/bug-hunter.md`), a fresh agent started before every
+  reviewer, only tries to break the change: reads it, runs the tests, reproduces any doubt.
+  A defect it shows is sent back under the reviewer's heading, so the rounds count together.
+- **The reviewer** keeps the judgement: the change against its ticket, Chandler's list, the
+  removed-test block, the eval table, and the merge. It reviews nothing a bug hunter has not
+  cleared at the newest commit.
 
 **Escalate to a stronger agent before a person** (Chandler, 2026-11-12, HIR-262). A worker
 runs on whatever model its session started with; when it is stuck, it climbs a ladder, and
@@ -1250,11 +1352,11 @@ Chandler is the last rung only for an item on the big side of his list:
   (`.claude/agents/decider.md`).
 - **A hard technical question** — a design choice inside the ticket's scope, a bug it
   cannot find, a test it cannot make pass after two tries → the `senior` agent
-  (`.claude/agents/senior.md`): strongest model, the repo read-only, plus the worker's
+  (`.claude/agents/senior.md`): Opus, the repo read-only, plus the worker's
   notes. It answers with a decision and a reason; the worker carries it out and records it
   under "Decisions taken".
-- **A reviewer finding that survives one fix round** → a fresh worker on the strongest
-  model (above).
+- **A reviewer finding that survives one fix round** → a fresh worker on Opus (the
+  ladder below).
 - **A small call on Chandler's list** ("What Chandler is asked", above) → the decider
   names it, the `senior` agent decides it, and it is reported on Monday.
 - Only when the senior agent says a big call is still his does it reach him ("A
@@ -1265,20 +1367,22 @@ Chandler is the last rung only for an item on the big side of his list:
 Every escalation is recorded in the PR body under **Escalations**: who asked, what, what
 was answered — so the Monday summary can say how often it happened.
 
-**The model ladder — the one place it is written.** The decider, the reviewer and the
-senior agent pin the strongest model; a fresh worker sent to fix a second round is started
-on it. If a spawn fails because that model is unavailable (credits, access, outage), spawn
-the same agent again on the next rung down, and say which one answered under "Decisions
-taken":
-
-1. Fable 5.1 (`claude-fable-5-1`; the Agent tool's `fable`)
-2. Opus 5.5 (`claude-opus-5-5`), effort `xhigh`
-3. Sonnet 5.5 (`claude-sonnet-5-5`), effort `xhigh`
+**The model ladder — model-agnostic via `config/models.json`** (HIR-1250). No agent ever
+runs on Fable: it is Chandler's own (HIR-1148, Chandler 18 Dec: "That's only something I
+can use"). Every role requests an abstract tier (`fast`, `standard`, `strong`) resolved
+through `config/models.json` (`python3 scripts/model_config.py --role <role> --provider
+<provider>`), so Claude, Gemini, OpenAI, or any other harness shares the same process.
+The reviewer, the bug hunter, the decider, the senior agent and a fresh worker sent to fix
+a second round all use the `strong` tier. If a spawn fails because its model is
+unavailable (credits, access, outage), spawn the same agent again on the next rung down
+in that provider's ladder, and say which one answered under "Decisions taken" (for Claude:
+1. Opus 5.5 `claude-opus-5-5` effort `xhigh`, 2. Sonnet 5.5 `claude-sonnet-5-5` effort
+`xhigh`).
 
 Retry on availability errors only. A wrong answer is not a reason to try a bigger model.
 
 **Questions go to the decider agent before they go to Chandler.** `.claude/agents/decider.md`
-(Fable) reads only AGENTS.md, the decisions log (`decisions/` and DECISIONS.md),
+(Opus) reads only AGENTS.md, the decisions log (`decisions/` and DECISIONS.md),
 taxonomy/README.md and evals/LABELING.md, and
 answers the question from them. It returns either an answer with the rule it rests on (the worker
 applies it and notes it under "Decisions taken"), or "small call" (the senior agent decides
@@ -1308,7 +1412,7 @@ stops and the merge log with its same-day alert, which apply to every run regard
 label.
 
 **Who merges.** A worker never merges its own PR. For an `autopilot` issue the
-`reviewer` agent (`.claude/agents/reviewer.md`, fresh context, Fable) merges when CI is
+`reviewer` agent (`.claude/agents/reviewer.md`, fresh context, Opus) merges when CI is
 green, the diff stays in scope and holds nothing on Chandler's list that is still his, "Needs Chandler" is empty,
 every decision has an undo and every follow-up a ticket. A finding not on his list is sent
 back to the author (above); one on its big side gets `needs-chandler` and an @mention.
@@ -1331,21 +1435,27 @@ label is added and whenever a required check finishes, and merges the PR when it
 labels `needs-chandler` itself). It is the fallback for a session whose own safety check refuses the merge command (the
 Mac setup under "Starting a session"); no session setting can block it. Removing the label
 or adding `needs-chandler` stops it. **Only the reviewer adds `review-passed`** — a worker
-labelling its own PR is merging its own PR. The workflow cannot bring a branch up to date
-(a push made with a workflow's token starts no checks), so that stays the reviewer's job,
-below; and because a merge made with that token fires no `push`, the script starts the CI
-workflow on main itself, which is what deploys. A PR that changes the agents' own
+labelling its own PR is merging its own PR. **A push after the pass takes the label off**
+(HIR-1017, `.github/workflows/drop-stale-pass.yml`): any new commit, from anyone, drops it
+with a PR comment, so the PR needs a fresh review. The one push that keeps it is a clean
+update of the branch from main (the merger's own) with
+nothing else in it. **The merger alone brings a reviewed branch up to date** (HIR-1032,
+HIR-1100): one PR at a time, in order, with a person's token so its checks start; the
+reviewer never does, because an update from outside that line restarts the checks of the
+PR already in it. Because a merge made with the workflow's token fires no `push`, the
+script starts the CI workflow on main itself, which is what deploys. A PR that changes the agents' own
 rules merges this way too since HIR-610 (the rules gate above). At most one PR that
 re-reads every job (taxonomy, prompt, model) merges per day. PRs for `attended` issues always wait for
 a person.
 
 **No person presses anything: the reviewer merges, or labels the PR and GitHub does it**
 (HIR-136, HIR-157, HIR-151). The reviewer reads `mergeable_state` and that picks the path. A
-`clean` PR — required checks already green, branch up to date — is **merged directly**,
+`clean` PR — required checks already green, branch level with main — is **merged directly**,
 `gh api -X PUT repos/:owner/:repo/pulls/<n>/merge -f merge_method=merge`, and the reviewer
 usually arrives after CI has finished. Any other state gets no merge command: the
-`review-passed` label is already on, the reviewer brings the branch up to date, and
-GitHub's merger (above) merges the PR the moment its required checks are green. Neither is
+`review-passed` label is already on, and GitHub's merger (above) brings the branch up to
+date in its turn if it is behind and merges the PR the moment its required checks are
+green. Neither is
 a human merge, and neither can get round the checks: the ruleset requires all three, so a
 merge command on a PR whose checks are not green is refused by GitHub. Any other error from
 the merge command is `needs-chandler` with no retry.
@@ -1363,12 +1473,20 @@ only on organization-owned repositories, and this one belongs to a personal acco
 HIR-124 wrote a queue into these rules anyway, which is why every autopilot PR stalled
 until HIR-136.
 
-Because nothing is testing each PR against the latest main for us, **being behind main is
-the reviewer's job**: `main` requires branches to be up to date before they merge
-(`strict_required_status_checks_policy`, still on as of 4 Nov), so after labelling the PR
-the reviewer brings the branch up to date and the checks re-run. That is also why the two
-merge paths above never overlap — with that policy on, a branch behind main reports
-`behind`, never `clean`. A
+**A PR behind main is re-checked only when it shares a file with main** (HIR-1035,
+Chandler 17 Dec). Re-running every waiting PR's checks after each merge was what limited
+how fast things merged. So `main` no longer requires branches to be up to date
+(`strict_required_status_checks_policy` is off in `config/github-protections.json`;
+Chandler switches the live setting, never an agent). GitHub's merger compares a reviewed
+PR that is behind with every file main changed since it branched off: nothing in common,
+it merges as it is; a file in common, it is brought up to date in the line (HIR-1032) and
+its checks re-run first. After each merge it also merges the waiting PRs that share
+nothing. Main's own checks and the robot visitor still run after every merge, which is
+what catches the rare break between two PRs that touch different files.
+`scripts/merge_pace.py` counts merges per hour and the re-checks skipped, for the lead
+agent's log. While the live setting is still on, or cannot be read, the merger keeps the
+old way: every PR behind main is brought up to date in the line, and a branch behind main
+reports `behind`, never `clean`. A
 **worker still never merges main into its branch** — doing that during review is what
 produced the duplicate edits of 3 Nov; the point is that it happens once, at the end, and
 not by the author. A real conflict drops the PR back to its author, which is the one case
@@ -1381,7 +1499,8 @@ one to `scripts/lead_pick.py`, which says which may be repaired (never a third t
 a `hands-on` or `parked` ticket, never an `attended` one he is working in, never one a run
 may still be on), and starts a worker with `/work-issue HIR-n repair`; a fresh reviewer
 follows, unless the pull request is waiting for Chandler or for a reviewer's fixes. The
-worker's rules are in `/work-issue` "Repairing a collided pull request", and the first of
+worker's rules are in `/work-issue` "Repairing a collided pull request",
+`.claude/skills/work-issue/repair.md`, and the first of
 them is code: `scripts/collision.py` keeps both sides only where both merely added text
 at the same place in a prose file (a log, a list). Every other collision (the same lines
 changed on both sides, a deleted file, anything in code or data) is not guessed at: it
@@ -1458,13 +1577,17 @@ number in the lead agent's instructions:
   `config/lead_agent.json`) writes nothing and ends. A run that died stops being in the
   way once its comment is 90 minutes old.
 - **How many at once.** The lead agent hands each batch to the orchestrator with
-  `max 6`: six workers at a time (the orchestrator's own default is three). HIR-945
+  `max N`, N from `scripts/lead_round.py start` (read from `config/lead_agent.json`:
+  `slow_workers` until `slow_until` with quiet hours `quiet_hours_utc`, then `workers`;
+  HIR-1149, HIR-1236) (the orchestrator's own default is three). HIR-945
   measured it: in 20 rounds no batch reached six and none failed; what held work back
-  was one ticket per area, not the six. It rises only once rounds with six show no
-  failure from the machine. One ticket per area still holds, so a batch is at most 13.
+  was one ticket per area, or free areas with no ticket ready, never the six. It rises only once rounds with six show no
+  failure from the machine. Only three locked areas (`extractor`, `skill-list`, `deploy`)
+  serialize one ticket at a time; all other areas run in parallel unless two tickets share
+  a file (HIR-1021, HIR-1027).
 - **When a run ends.** It goes round again unless the round moved nothing (a pull
   request a reviewer left exactly as it was, and a repair that failed, do not count), the spending
-  cap or the Claude plan's usage limit was reached, or it was the run's sixth round
+  cap or the plan's usage limit was reached, or it was the run's sixth round
   (`rounds_max`; a session's working memory fills up).
 
 **A clock starts a run every hour, as a safety net only**, so work begins again within
@@ -1478,9 +1601,11 @@ pause.
 we can, as long as we're not creating conflicts or creating a pile-up of really big
 decisions that I need to make"). What slows it down, and nothing else:
 
-1. **Collisions.** One ticket per area of the code at a time; the second waits for the
-   first to merge. The orchestrator's check on files already changed by an open pull
-   request stays.
+1. **Collisions.** One ticket at a time in the three locked areas (`extractor`,
+   `skill-list`, `deploy`), and never two tickets that share a likely file or an open
+   pull request's changed files (`scripts/lead_pick.py` `open_pr_files`, HIR-1021,
+   HIR-1027, HIR-1250). The orchestrator's check on files already changed by an open pull
+   request stays as a backstop.
 2. **The decision pile.** While 10 or more decisions are waiting for Chandler to think
    about (that kind of big call only; "Big calls come in two kinds", above, HIR-297), a
    ticket likely to add another is held, and the log says so. Recommendations waiting for
@@ -1495,10 +1620,11 @@ decisions that I need to make"). What slows it down, and nothing else:
 5. **A red main branch or robot visitor.** Only the repair is started until it is green,
    unless the only open robot-visitor tickets are waiting for Chandler; then other work
    continues (HIR-304).
-6. **Two failures.** A ticket that failed twice waits for Monday. One that failed today
-   waits for tomorrow (HIR-934): rounds follow each other in minutes, and a second try
-   that soon would meet the same cause. The repair for a red check is not put off, since
-   nothing else may start while it is red.
+6. **Two failures.** A ticket that failed twice waits for Monday. One that failed waits
+   12 hours from its failure (HIR-934, HIR-982): rounds follow each other in minutes, and
+   a second try that soon would meet the same cause. The same holds for a fix of a pull
+   request's failed check. The repair for a red check, and the repair of a pull request
+   that clashes with main, wait only for the next hourly start: never twice in one run.
 
 **Its hard limits are code**, not instructions: `scripts/lead_pick.py` decides which
 tickets may start, and the lead agent starts nothing else. Besides the six above: never a
@@ -1614,7 +1740,7 @@ issue to a PR; `/work-issue-orchestrator` runs a batch of issues through work, r
 merge; `/lead-agent` is the scheduled run that picks the batch ("The lead agent", above); `/check-url` audits feed coverage for careers-page URLs; `/mutation-test` checks
 whether tests catch deliberate breaks (on demand, ~25 min, never per PR). `.claude/agents/` holds
 the `decider` (answers questions from the rules), the `senior` agent (answers hard technical
-questions, strongest model) and the `reviewer` (merges autopilot PRs, or
+questions, Opus) and the `reviewer` (merges autopilot PRs, or
 sends them back to their author). When a procedure
 has been typed into a session twice, it belongs here; when one fails, fix the skill, not
 the conversation.

@@ -354,6 +354,42 @@ def test_the_cost_cap_stops_the_launch_and_adds_nothing(sonnet_prices):
     assert breach and "over the €10 cap" in breach
 
 
+# --- the price of a reading: measured, not guessed (HIR-225) ------------------------------
+
+
+def test_with_no_measured_price_the_cap_trips_where_it_always_did(sonnet_prices):
+    many = discover.launch_decisions([cand(f"co{i}", relevant=60, total=80) for i in range(10)])
+    assert discover.launch_caps(many) == discover.launch_caps(many, None)
+    assert discover.launch_caps(many)[2]
+
+
+def test_a_measured_price_lets_more_postings_through_under_the_same_cap(sonnet_prices):
+    """The guess prices a reading above the measured figure, so the same €10 cap admits more
+    postings when the measured price is passed — and still trips once they cost over €10."""
+    guess = discover.estimate_extraction_cost_eur(1)
+    measured = guess / 2
+    under = int(discover.MAX_LAUNCH_COST_EUR / guess) + 20  # over the cap on the guess
+    ds = discover.launch_decisions([cand("big", relevant=under, total=under)])
+    assert discover.launch_caps(ds)[2]  # the guess stops it
+    cost, _, breach = discover.launch_caps(ds, measured)
+    assert breach is None and cost == pytest.approx(under * measured)
+    over = int(discover.MAX_LAUNCH_COST_EUR / measured) + 20
+    ds = discover.launch_decisions([cand("big", relevant=over, total=over)])
+    cost, _, breach = discover.launch_caps(ds, measured)
+    assert cost > discover.MAX_LAUNCH_COST_EUR and "over the €10 cap" in breach
+
+
+def test_the_report_says_which_price_it_used():
+    ds = discover.launch_decisions([cand("a", relevant=8, total=40)])
+    cost, daily, breach = discover.launch_caps(ds)
+    guessed = "\n".join(discover.launch_report_lines("NY", ds, cost, daily, breach, False))
+    assert "rough guess" in guessed
+    measured = "\n".join(
+        discover.launch_report_lines("NY", ds, cost, daily, breach, False, measured_readings=150)
+    )
+    assert "last 150 readings we paid for" in measured and "rough guess" not in measured
+
+
 def test_the_daily_download_cap_stops_the_launch():
     """Few relevant roles, but enormous boards: cheap to read, expensive to poll daily."""
     huge = [cand(f"co{i}", relevant=5, total=1000) for i in range(6)]  # 6,000 postings/day
@@ -395,7 +431,7 @@ def test_the_report_names_every_verdict():
 
 def test_run_restricts_relevance_to_the_launch_city():
     r = discover.run(
-        CONFIG,
+        {"queries": ['"AI engineer" "San Francisco"']},
         FEEDS_DOC,
         REJECTED_DOC,
         lambda q: URLS,
@@ -404,3 +440,56 @@ def test_run_restricts_relevance_to_the_launch_city():
     )
     newco = next(c for c in r.candidates if c.board == ("ashby", "newco"))
     assert newco.relevant == ["AI Engineer (San Francisco)"]
+
+
+# --- a launch searches only its own city's queries (HIR-363) ---------------------------
+
+TWO_CITIES = {
+    "queries": [
+        '"AI engineer" Berlin',
+        '"machine learning" Berlin',
+        '"AI engineer" "San Jose"',
+        '"machine learning" "San Jose"',
+        '"AI engineer" "San Francisco"',
+    ]
+}
+
+
+def test_a_launch_searches_only_the_queries_naming_its_city():
+    seen = []
+    r = discover.run(
+        TWO_CITIES,
+        FEEDS_DOC,
+        REJECTED_DOC,
+        lambda q: seen.append(q) or [],
+        fetch_board=fetch_board,
+        city="San Jose",
+    )
+    assert len(seen) == 10 and len(r.queries) == 10  # 5 board addresses x 2 queries
+    assert all('"San Jose"' in q for q in seen)
+
+
+def test_a_plain_discovery_run_still_searches_every_query():
+    seen = []
+    discover.run(
+        TWO_CITIES,
+        FEEDS_DOC,
+        REJECTED_DOC,
+        lambda q: seen.append(q) or [],
+        fetch_board=fetch_board,
+    )
+    assert len(seen) == 25
+
+
+def test_a_city_is_named_only_as_a_whole_word():
+    assert discover.city_queries(TWO_CITIES, "san jose") == TWO_CITIES["queries"][2:4]
+    assert discover.city_queries({"queries": ['"AI engineer" Berliner']}, "Berlin") == []
+
+
+def test_every_launchable_city_has_its_own_queries_in_the_settings_file():
+    """Each city's launch finds its queries by name, and only its own few."""
+    from app.geo import ACTIVE_CITIES, REMOTE_EU
+
+    config = json.loads(discover.CONFIG_PATH.read_text())
+    for city in (c for c in ACTIVE_CITIES if c != REMOTE_EU):
+        assert 1 <= len(discover.city_queries(config, city)) <= 2, city

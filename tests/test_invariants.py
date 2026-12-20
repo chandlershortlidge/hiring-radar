@@ -10,7 +10,7 @@ import sqlite3
 
 import pytest
 
-from app import db, invariants
+from app import db, invariants, repair
 from app.extract import Degree, Extraction, German, Mention, Production, Seniority
 from app.ingest import ingest_one
 from app.pipeline import store_extraction
@@ -187,6 +187,12 @@ def _saved_copy(conn):
     return conn.execute("SELECT rowid FROM user_saved_job WHERE job_id = ?", (j,)).fetchone()[0]
 
 
+def _saved_and_archived(conn):
+    """The fixture's saved job archived too, written past the site's own clicks (HIR-865)."""
+    raw(conn, "INSERT INTO user_archived_job SELECT user_id, job_id, saved_at FROM user_saved_job")
+    return conn.execute("SELECT min(rowid) FROM user_saved_job").fetchone()[0]
+
+
 def _account_row(sql):
     """Break the fixture's account (id 1) with one write; returns what the rule should list."""
 
@@ -258,6 +264,7 @@ BREAK = {
         "UPDATE login_token SET used_at = '2026-11-20T07:15:01Z' WHERE rowid = 1"
     ),
     "saved-job-live": _saved_copy,
+    "saved-or-archived": _saved_and_archived,
 }
 
 
@@ -282,6 +289,47 @@ def test_a_deleted_accounts_rows_left_behind_are_dangling_links(conn):
     raw(conn, "DELETE FROM user WHERE id = 1")
     profile = conn.execute("SELECT rowid FROM user_profile WHERE user_id = 1").fetchone()[0]
     assert profile in invariants.dangling_link(conn)
+
+
+def test_a_job_queued_for_a_re_read_keeps_its_stamps_legal(conn):
+    """HIR-500: 'up to date for' empty with 'read under' set is a queued re-read, not a
+    broken row; the other way round is still caught (the BREAK case above)."""
+    j = new_job(conn)
+    raw(conn, "UPDATE job SET extracted_version=NULL WHERE id=?", (j,))
+    assert invariants.version_stamps_disagree(conn) == []
+    raw(conn, "UPDATE job SET extracted_version='x1', read_version=NULL WHERE id=?", (j,))
+    assert invariants.version_stamps_disagree(conn) == [j]
+
+
+def test_a_company_repair_that_shortens_a_title_breaks_no_stamp_rule(conn):
+    """HIR-500: the repair queues a re-read by clearing 'up to date for' only."""
+    j = new_job(conn)
+    raw(conn, "UPDATE job SET company=NULL, title='ML Engineer | Jamino' WHERE id=?", (j,))
+    repair.repair_companies(conn, fetch_page=_dead)
+    conn.commit()
+    row = conn.execute("SELECT title, read_version, extracted_version FROM job WHERE id=?", (j,))
+    row = row.fetchone()
+    assert row["title"] == "ML Engineer" and row["extracted_version"] is None
+    assert row["read_version"] == "x1"
+    assert invariants.version_stamps_disagree(conn) == []
+
+
+def test_a_job_whose_text_was_replaced_is_not_ungrounded_while_queued(conn):
+    """HIR-1212: new text clears 'up to date for' and queues a re-read; the old quotes stay
+    on show until then and are not a broken row. Once read again, a missing quote counts."""
+    j = new_job(conn)
+    raw(
+        conn,
+        "UPDATE job SET description_text='Rust only.', extracted_version=NULL WHERE id=?",
+        (j,),
+    )
+    assert invariants.ungrounded_quote(conn) == []
+    raw(conn, "UPDATE job SET extracted_version='x1' WHERE id=?", (j,))
+    assert invariants.ungrounded_quote(conn) == [j]
+
+
+def _dead(url):
+    raise OSError("gone")
 
 
 def test_every_rule_holds_on_data_the_app_wrote(conn):
@@ -422,3 +470,35 @@ def test_a_us_only_job_under_remote_eu_is_still_flagged(conn):
         title="AI Engineer - Remote - USA",
     )
     assert j in invariants.remote_not_eu(conn)
+
+
+@pytest.mark.parametrize("location", ["Remote (US)", "Remote, Canada", "Remote - India"])
+def test_a_non_eu_remote_job_saying_only_fully_remote_is_flagged(conn, location):
+    """HIR-977: read without its location, ordinary wording gives Remote (EU), so the
+    location may be set aside only for a job that says it is remote worldwide."""
+    j = _remote_only(conn, location, "This is a fully remote position." + BODY)
+    assert j in invariants.remote_not_eu(conn)
+
+
+def _same_title_twice(conn, company):
+    """Two jobs under one name and one title, written past ingest as `_dup` is."""
+    for city in ("San Francisco", "Berlin"):
+        raw(
+            conn,
+            "INSERT INTO job (company, title, city, description_text, first_seen, last_seen,"
+            " family) VALUES (?, 'Founding AI Engineer', ?, 'x', ?, ?, 'ai-engineer')",
+            (company, city, WHEN, WHEN),
+        )
+    return conn.execute("SELECT max(id) FROM job").fetchone()[0]
+
+
+def test_a_recruiters_jobs_with_one_title_are_not_duplicates(conn):
+    """HIR-977: under a name that posts for many employers (HIR-817), dedup keeps the
+    same title apart on purpose, so the check does not report it."""
+    j = _same_title_twice(conn, "Clera")
+    assert j not in invariants.duplicate_postings(conn)
+
+
+def test_one_employers_jobs_with_one_title_are_still_duplicates(conn):
+    j = _same_title_twice(conn, "Omega Labs")
+    assert j in invariants.duplicate_postings(conn)

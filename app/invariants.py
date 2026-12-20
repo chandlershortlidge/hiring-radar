@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from app import dedup, geo, scope
+from app import dedup, employer, geo, scope
 from app.db import connect_readonly
 from app.extract import _norm, extraction_input
 from app.ingest import BLOCKED_SITES, in_scope_title, stored_family
@@ -121,14 +121,16 @@ def retired_ids(conn) -> set[int]:
 
 def duplicate_postings(conn):
     """Every job but the oldest in each group sharing dedup's company and title keys:
-    dedup's exact-title path (HIR-108) would have merged them."""
+    dedup's exact-title path (HIR-108) would have merged them. Not under a name that posts
+    for many employers (`employer.posts_for_many`, HIR-817): there the same title is not the
+    same job, and dedup keeps them apart on purpose (HIR-977)."""
     groups: dict[tuple[str, str], list[int]] = defaultdict(list)
     retired = retired_ids(conn)
     for r in conn.execute("SELECT id, company, title FROM job ORDER BY id"):
         if r["id"] in retired:  # left out before grouping, so the job it went into is not listed
             continue
         ck, tk = dedup.company_key(r["company"]), dedup.title_key(r["title"] or "")
-        if ck and tk:
+        if ck and tk and not employer.posts_for_many(r["company"]):
             groups[(ck, tk)].append(r["id"])
     return sorted(i for ids in groups.values() for i in ids[1:])
 
@@ -171,8 +173,12 @@ def remote_not_eu(conn):
     link, with its stored location and without it, as the place repairs read it
     (scripts/fix_places_hir825.py): a worldwide-remote job found by a city search keeps the
     search's town in its stored location ("New York, NY", "New York; Remote (US)"), which
-    the place rules set aside but the location alone would not. It breaks the rule only
-    when no reading gives Remote (EU)."""
+    the place rules set aside but the location alone would not. The reading without the
+    location is tried only for a job whose title or text says it is remote from anywhere in
+    the world (`geo.worldwide_remote`, HIR-977): read without its location, a "Remote (US)"
+    job saying only "This is a fully remote position" also gives Remote (EU), and the US-only
+    jobs this rule is for went unreported. It breaks the rule only when no reading gives
+    Remote (EU)."""
     rows = conn.execute(
         "SELECT j.id, j.location_raw, j.title, j.description_text FROM job j"
         " JOIN job_place p ON p.job_id = j.id AND p.place = ?"
@@ -187,10 +193,18 @@ def remote_not_eu(conn):
         for r in rows
         if not any(
             geo.REMOTE_EU in geo.places_of(loc, r["title"], r["description_text"] or "", u)
-            for loc in {r["location_raw"], None}
+            for loc in _readings(r)
             for u in urls[r["id"]] or [None]
         )
     )
+
+
+def _readings(r) -> set:
+    """The locations a Remote (EU) job is read with: its stored one, and none at all only
+    when the job says it is remote from anywhere in the world (HIR-906, HIR-977)."""
+    if geo.worldwide_remote(r["title"], r["description_text"]):
+        return {r["location_raw"], None}
+    return {r["location_raw"]}
 
 
 def bad_timestamp(conn):
@@ -285,12 +299,15 @@ def unknown_skill(conn, tax: Taxonomy | None = None):
 
 def ungrounded_quote(conn):
     """A skill whose quote is not in the text the model was shown (title on top, then the
-    posting). Only jobs whose text the model read: a later text change is not a bad quote."""
+    posting). Only jobs whose text the model read: a later text change is not a bad quote.
+    A job whose text was replaced is queued for a re-read ('up to date for' cleared) and keeps
+    its old quotes until then, so it is skipped too (HIR-1212)."""
     bad = set()
     texts: dict[int, str] = {}
     for r in conn.execute(
         "SELECT m.job_id, m.raw_text, j.title, j.description_text FROM skill_mention m"
         " JOIN job j ON j.id = m.job_id WHERE m.extractor_version != 'review'"
+        " AND j.extracted_version IS NOT NULL"
         " AND (j.read_version IS NULL OR j.read_version != ?)",
         (LEGACY_VERSION,),
     ):
@@ -328,8 +345,11 @@ def half_answer(conn):
 
 
 def version_stamps_disagree(conn):
+    """Up to date with no reading named (HIR-500). The reverse, 'read under' set and 'up to
+    date for' empty, is a job queued for a re-read that keeps its skills on show meanwhile:
+    the company repair, the Workable refresh and the blank re-read all write it on purpose."""
     return _ids(
-        conn, "SELECT id FROM job WHERE (read_version IS NULL) != (extracted_version IS NULL)"
+        conn, "SELECT id FROM job WHERE extracted_version IS NOT NULL AND read_version IS NULL"
     )
 
 
@@ -428,6 +448,16 @@ def saved_retired_copy(conn):
         " WHERE j.duplicate_of IS NOT NULL"
         " UNION SELECT -x.rowid FROM user_archived_job x JOIN job j ON j.id = x.job_id"
         " WHERE j.duplicate_of IS NOT NULL",
+    )
+
+
+def saved_and_archived(conn):
+    """Saved jobs (rowids) whose person has archived the same job (HIR-865). The site's own
+    clicks remove one when they write the other; a fold of two copies once moved both."""
+    return _ids(
+        conn,
+        "SELECT s.rowid FROM user_saved_job s JOIN user_archived_job x"
+        " ON x.user_id = s.user_id AND x.job_id = s.job_id",
     )
 
 
@@ -650,9 +680,10 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "version-stamps",
-        "A job's 'read under' and 'up to date for' version stamps are both set or both empty.",
-        "One stamp without the other puts a job in, or out of, the re-read queue wrongly.",
-        "HIR-224; migration 019",
+        "A job marked up to date for a reader version also names the reading it holds.",
+        "A job marked up to date with no reading named is not queued again until the reader"
+        " changes, and meanwhile nothing says where its skills came from.",
+        "HIR-224, HIR-500; migration 019",
         CONSTRAINT,
         "jobs",
         version_stamps_disagree,
@@ -746,6 +777,15 @@ RULES: tuple[Rule, ...] = (
         MONITOR,
         "saved jobs",
         saved_retired_copy,
+    ),
+    Rule(
+        "saved-or-archived",
+        "No person has the same job both saved and archived.",
+        "The job shows in their Saved list while their job list hides it as archived, so the two lists contradict each other.",
+        "HIR-740 (archiving removes the save, saving removes the archive); HIR-865 (a fold keeps the later one); app/account_data.py",
+        MONITOR,
+        "saved jobs",
+        saved_and_archived,
     ),
 )
 

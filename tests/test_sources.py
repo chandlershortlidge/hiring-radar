@@ -687,6 +687,37 @@ def test_jsearch_parse_drops_learn4good_wedge_rows():
     assert "arbeitnow" in ps[0].title
 
 
+def test_jsearch_location_drops_the_job_board_ending_and_keeps_the_place():
+    """HIR-300: Google's location text ends in "• über <board>" ("via" on English
+    searches). It is cut off before storing; every posting of the recorded answer still
+    lands in the same place as with the ending left on."""
+    from app import geo
+    from app.sources import jsearch
+
+    payload = load("jsearch_recorded.json")
+    assert any("über" in (j.get("job_location") or "") for j in payload["data"])
+    ps = jsearch.parse(payload)
+    assert len(ps) == 9
+    for p in ps:
+        assert "•" not in (p.location_raw or "") and "über" not in (p.location_raw or "")
+    # Placement as it was with the ending still stored, checked before the change.
+    before = {j["job_id"]: (j.get("job_city") or j["job_location"]) for j in payload["data"]}
+    for p, j in zip(ps, [j for j in payload["data"] if j["employer_name"] != "Primetime"]):
+        old = jsearch._named(before[j["job_id"]], j)
+        if j.get("job_is_remote") is True:
+            old = "; ".join(x for x in (old, "Remote") if x)
+        args = (p.title, p.description_text, p.url)
+        assert geo.places_of(p.location_raw, *args) == geo.places_of(old, *args)
+        assert geo.is_remote_eu(p.location_raw, *args[:2]) == geo.is_remote_eu(old, *args[:2])
+
+    assert jsearch._without_publisher("Berlin     •  über LinkedIn") == "Berlin"
+    assert jsearch._without_publisher("Beliebiger Ort   •  über XING") == "Beliebiger Ort"
+    assert jsearch._without_publisher("New York, NY • via LinkedIn") == "New York, NY"
+    assert jsearch._without_publisher("Boston, MA") == "Boston, MA"
+    assert jsearch._without_publisher("Viareggio") == "Viareggio"
+    assert jsearch._without_publisher(None) is None
+
+
 def _recorded_job(employer="VRG GmbH"):
     """One real posting from the recorded response, as a dict a test may change."""
     return next(
@@ -718,7 +749,8 @@ def test_jsearch_parse_maps_fields_and_skips_empty():
     assert second.url == real["job_google_link"] and second.url.startswith(
         "https://www.google.com/"
     )
-    assert second.location_raw == real["job_location"] and second.location_raw.startswith("Berlin")
+    # HIR-300: the location text comes without Google's "• über <board>" ending.
+    assert real["job_location"].endswith("über SimplyHired") and second.location_raw == "Berlin"
     assert second.posted_at is None
     for gone in ("job_description", "job_title", "job_id"):
         assert jsearch.parse({"data": [{**real, gone: ""}]}) == []

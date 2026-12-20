@@ -7,7 +7,7 @@
 // check is a read sent as a POST, and the server counts it as one (HIR-972), so it is asked
 // again too: otherwise a busy answer would leave archived jobs in the list's count.
 export const BUSY_WAIT_MAX_MS = 2000;
-const POST_READS = ["/api/jobs/matching"];
+const POST_READS = ["/api/jobs/matching", "/api/jobs/by-ids"];
 const isRead = (path, init) =>
   !init || !init.method || init.method === "GET" || POST_READS.includes(path.split("?")[0]);
 const busyWait = (r) => {
@@ -101,6 +101,9 @@ export const api = {
   job: (id) => call(`/api/jobs/${id}`),
   // Which of these jobs (the visitor's archived ones, HIR-788) the list holds under these
   // filters, so its count can leave them out. Sent in the body: the list can be long.
+  // These jobs in the list's short form, whatever the filters (HIR-869): the Saved and
+  // Archived views load every kept job in one request. Gone or hidden ids are left out.
+  jobsByIds: (ids) => call("/api/jobs/by-ids", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job_ids: ids }) }),
   jobsMatching: (f, ids) => call(`/api/jobs/matching${listQuery(f)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job_ids: ids }) }),
   // "Doesn't belong here" (HIR-226). `view` is the whole screen state (flagView.js), stored
   // as sent; un-flagging closes the flag on the server, it does not delete it.

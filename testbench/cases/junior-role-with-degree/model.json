@@ -1,0 +1,51 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "python",
+        "requirement": "required",
+        "raw_text": "Python",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "pytorch",
+        "requirement": "required",
+        "raw_text": "Some experience with PyTorch",
+        "alternative_group": null
+      }
+    ],
+    "seniority": "junior",
+    "seniority_basis": "stated",
+    "seniority_signal": "Junior Machine Learning Engineer",
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": "bachelor",
+    "degree_requirement": "required",
+    "degree_or_equivalent": false,
+    "degree_signal": "Bachelor's degree in computer science",
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "A junior machine learning engineer role on the extraction team of an invoice-reconciliation company.",
+    "duties": [
+      "Improve line-item extraction",
+      "Write tests for data-cleaning steps",
+      "Present results at the model review"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": 95000,
+    "salary_max": 115000,
+    "salary_currency": "USD",
+    "salary_period": "year",
+    "salary_signal": "$95,000 – $115,000 per year",
+    "education_field": null,
+    "education_signal": null
+  }
+}

@@ -12,23 +12,28 @@ text): 76 against 231 (the shorter text inside the longer), and 206 against 76 (
 twin: same title but for "(vor Ort)" / "(on-site)", texts in two languages). Then folds 76 and
 206 into 231 (`app.repair.merge_jobs`, retire=True): their links, places and log move to 231,
 their skill readings are dropped, 231's seen window widens, and their rows stay, marked as
-duplicates of 231. 231 keeps its own text, the longest of the three, and its own reading.
+duplicates of 231. 231 keeps its own text, the longest English one, and its own reading.
 231's own link stays first, because Apply and the daily link check use the first one (HIR-968):
 when a copy was found earlier, 231's link is dated one second before the earliest copy's.
 
 All or nothing: when a row is missing or already retired elsewhere, the company is not
-Cloover, 231 is no longer the longest text, a pair no longer reads as one posting, a place
-taken off one row is still on another, or 231 was open and would not be afterwards, nothing
-changes and the reason is printed. Without --apply everything is rolled back.
+Cloover, 231 is no longer the longest text in its language (the German translation may be
+longer, HIR-1068), a pair no longer reads as one posting, a place taken off one row is still
+on another, or any of the three was open and 231 would not be afterwards, nothing changes and
+the reason is printed. Without --apply everything is rolled back.
 
 Does NOT: remove a stored job, call a model, change 231's title or reading, or touch any other
 job.
 
 Safe to run twice: the second run reports the three rows as already one job.
 
-Undo: `UPDATE job SET duplicate_of = NULL WHERE id IN (76, 206)` shows the copies again, but
-their links, places and skill readings stay with 231 or are gone; restore those from the backup
-the repair workflow takes before applying.
+Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again.
+Here the copies are 76 and 206.
 
     uv run python scripts/merge_cloover_hir581.py            # dry run
     uv run python scripts/merge_cloover_hir581.py --apply
@@ -97,7 +102,10 @@ def _why_not(conn: sqlite3.Connection, rows: dict) -> str | None:
     for i in ALL:
         if dedup.company_key(rows[i]["company"]) != dedup.company_key(COMPANY):
             return f"#{i} is now listed under {rows[i]['company']}, not {COMPANY}"
-    lengths = {i: len(_text(rows[i])) for i in ALL}
+    # Only a copy in 231's language can be a longer version of it: the German translation
+    # runs longer than the English original on the live site (HIR-1068).
+    lang = dedup.language(_text(rows[KEEP]))
+    lengths = {i: len(_text(rows[i])) for i in ALL if dedup.language(_text(rows[i])) == lang}
     if (longest := max(lengths, key=lengths.get)) != KEEP:
         return f"#{longest} now has the longest text, not #{KEEP}"
     for copy, against in EVIDENCE:
@@ -116,7 +124,9 @@ def _why_not(conn: sqlite3.Connection, rows: dict) -> str | None:
 def _keep_link_first(conn: sqlite3.Connection) -> None:
     """Date the kept job's own link one second before the earliest copy link when it is not
     already earlier. Moving the kept link back, not the copies' forward, keeps every link's
-    first_seen at or before its last_seen."""
+    first_seen at or before its last_seen. The job's own first_seen goes back with it, so the
+    job's seen window still covers every link (app/invariants.py "seen-covers-sightings",
+    HIR-1083)."""
     own = _first_link(conn, KEEP)
     links = [link for c in COPIES if (link := _first_link(conn, c)) is not None]
     if not links:
@@ -124,10 +134,9 @@ def _keep_link_first(conn: sqlite3.Connection) -> None:
     earliest = min(link["first_seen"] for link in links)
     if own["first_seen"] < earliest:
         return
-    earlier = datetime.strptime(earliest, _STAMP) - timedelta(seconds=1)
-    conn.execute(
-        "UPDATE job_source SET first_seen = ? WHERE id = ?", (earlier.strftime(_STAMP), own["id"])
-    )
+    earlier = (datetime.strptime(earliest, _STAMP) - timedelta(seconds=1)).strftime(_STAMP)
+    conn.execute("UPDATE job_source SET first_seen = ? WHERE id = ?", (earlier, own["id"]))
+    conn.execute("UPDATE job SET first_seen = min(first_seen, ?) WHERE id = ?", (earlier, KEEP))
 
 
 def fold(conn: sqlite3.Connection, now: str) -> tuple[bool, list[str]]:
@@ -149,7 +158,9 @@ def fold(conn: sqlite3.Connection, now: str) -> tuple[bool, list[str]]:
         f" · {'open' if _is_open(conn, i, now) else 'not open'}"
         for i in ALL
     ]
-    was_open = _is_open(conn, KEEP, now)
+    # Any of the three open now: the role is listed, so 231 must be open after the fold. All
+    # three closed (the live case on 2026-12-18): nothing to lose (HIR-1068).
+    was_open = any(_is_open(conn, i, now) for i in ALL)
     # A savepoint opened outside a transaction would commit on release: open one first, so
     # the dry run's rollback still undoes the fold.
     if not conn.in_transaction:
@@ -164,7 +175,7 @@ def fold(conn: sqlite3.Connection, now: str) -> tuple[bool, list[str]]:
         conn.execute("ROLLBACK TO fold")
     conn.execute("RELEASE fold")
     if lost_open:
-        return False, [f"{head}: skipped, #{KEEP} would not be open afterwards"]
+        return False, [f"{head}: skipped, the role is open now and #{KEEP} would not be afterwards"]
     links = [
         r[0]
         for r in conn.execute(

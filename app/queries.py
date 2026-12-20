@@ -1336,13 +1336,49 @@ def list_jobs(
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     order = SORTS.get(sort, SORTS["newest"])
     rows = conn.execute(
-        f"SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
-        f" j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
-        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode, f.summary,"
-        f" (SELECT c.dead_at FROM posting_check c WHERE c.job_id = j.id) AS dead_at"
-        f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
+        f"{_LIST_SELECT} WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
         params + [limit, offset],
     ).fetchall()
+    return {
+        "total": total,
+        "jobs": _list_rows(conn, rows, now, include_incubating),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+# The columns of one job in the list's short form: list_jobs and jobs_by_ids both read it.
+_LIST_SELECT = (
+    "SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
+    " j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
+    " f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode, f.summary,"
+    " (SELECT c.dead_at FROM posting_check c WHERE c.job_id = j.id) AS dead_at"
+    " FROM job j LEFT JOIN job_facts f ON f.job_id = j.id"
+)
+
+
+def jobs_by_ids(conn: sqlite3.Connection, job_ids: list[int], now: str) -> list[dict]:
+    """These jobs in the job list's short form (list_jobs's `jobs`), smallest id first.
+
+    For the Saved and Archived views (HIR-869): one request for every kept job instead of
+    one full job each. No filter and no window applies, so a closed or old kept job still
+    comes back; only a job the public may not see, or one that no longer exists, is left
+    out. The browser sorts the set itself."""
+    if not job_ids:
+        return []
+    public_rule, public_params = public_clause()
+    rows = conn.execute(
+        f"{_LIST_SELECT} WHERE {public_rule} AND j.id IN (SELECT value FROM json_each(?)) ORDER BY j.id",
+        public_params + [json.dumps(list(job_ids))],
+    ).fetchall()
+    return _list_rows(conn, rows, now)
+
+
+def _list_rows(
+    conn: sqlite3.Connection, rows: list, now: str, include_incubating: bool = False
+) -> list[dict]:
+    """The selected job rows (_LIST_SELECT) as list_jobs returns them, with their sources,
+    skills and places."""
     job_ids = [row["id"] for row in rows]
     sources_by_job: dict[int, list] = {job_id: [] for job_id in job_ids}
     if job_ids:
@@ -1419,7 +1455,7 @@ def list_jobs(
             group for _, group in sorted(nice_groups[row["id"]].items()) if len(group) > 1
         ]
         jobs.append(job)
-    return {"total": total, "jobs": jobs, "limit": limit, "offset": offset}
+    return jobs
 
 
 def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:

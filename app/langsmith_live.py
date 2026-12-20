@@ -1,5 +1,6 @@
 """LangSmith tracing for the live system: one trace per extraction run, one child per job,
-and one trace per MCP tool call (`mcp_call`, HIR-448).
+and one trace per failed MCP tool call and per tenth ordinary one (`mcp_call`, HIR-448,
+HIR-724).
 
 Does: open a run-level trace around a poll, a re-read or an add; add a child span per job
 carrying its tokens, the model's cost and whether the evidence the model quoted really
@@ -30,6 +31,11 @@ Invariants:
     failed poll.
   - One trace per run, not per job, however many cities are added — the free plan allows
     5,000 traces a month and the eval shares it (HIR-160). Jobs are children of the run.
+  - Every trace sent from this machine is counted for the month (`Budget`). Extraction runs
+    are never held back by that count (though a catch-up with nothing to read opens no
+    trace at all, HIR-1112); MCP calls stop being traced once the month's count reaches
+    MCP_CEILING, so the polls and re-reads keep their room (HIR-724: the plan ran out on
+    9 Dec, almost all of it MCP calls).
   - A run flushes its own client when it closes, capped at FLUSH_TIMEOUT_S. The SDK sends
     from a background thread, and the poll is a oneshot process that used to exit before
     that thread had sent anything, losing every trace silently (HIR-236).
@@ -47,8 +53,12 @@ has to pass its own numbers in; `JobSpan.result` takes `usage` for exactly that.
 """
 
 import os
+import random
+import sqlite3
 import sys
 from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
 
 # The LangSmith project the live traces land in — separate from the eval's experiments, so
 # production traffic and eval runs are never read as one number.
@@ -334,20 +344,112 @@ def run(kind: str, metadata: dict | None = None, inputs: dict | None = None):
             tags=[kind],
             metadata=dict(metadata or {}),
         ) as run_tree:
+            if run_tree is not None:
+                _safe("trace budget", Budget().count, kind)
             yield Run(run_tree)
     if run_tree is not None:
         _safe("flush", _flush, run_tree)
 
 
-# --- MCP tool calls (HIR-448) -------------------------------------------------------------
+# --- the month's budget (HIR-724) ---------------------------------------------------------
+
+# The free plan's 5,000 traces a month ran out on 9 Dec 2026, mostly on MCP calls (HIR-724).
+# Past this many traces sent from this machine in a calendar month (UTC), MCP calls are no
+# longer traced; extraction runs still are. The 1,000 left over are the polls', re-reads'
+# and adds' room: a few a day.
+MCP_CEILING = 4_000
+BUDGET_FILE = "LANGSMITH_BUDGET_FILE"
+
+
+def budget_path() -> Path:
+    """Where the month's count lives: a small SQLite file beside the job database (not in
+    it, so no migration and no backup), shared by the API's processes and the poll."""
+    if os.environ.get(BUDGET_FILE):
+        return Path(os.environ[BUDGET_FILE])
+    db = os.environ.get("HIRING_RADAR_DB") or str(
+        Path(__file__).resolve().parents[1] / "data" / "hiring-radar.db"
+    )
+    return Path(db).parent / "langsmith-traces.db"
+
+
+def _month() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m")
+
+
+class Budget:
+    """Traces sent this month, by kind, in one file every process on the server opens.
+
+    `count` records a trace that is sent whatever the total (an extraction run).
+    `take_mcp` records an MCP trace only while the month's total is under MCP_CEILING, in
+    one write transaction, so two processes cannot both send the 4,000th. Losing the file
+    resets the month's count; nothing in it is worth more than that."""
+
+    def __init__(self, path: Path | str | None = None, month=_month):
+        self.path, self.month = Path(path or budget_path()), month
+
+    def _db(self) -> sqlite3.Connection:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        c = sqlite3.connect(self.path, timeout=2, isolation_level=None)
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS sent (month TEXT NOT NULL, kind TEXT NOT NULL,"
+            " n INTEGER NOT NULL, PRIMARY KEY (month, kind)) WITHOUT ROWID"
+        )
+        return c
+
+    _ADD = (
+        "INSERT INTO sent (month, kind, n) VALUES (?, ?, 1)"
+        " ON CONFLICT (month, kind) DO UPDATE SET n = n + 1"
+    )
+
+    def count(self, kind: str) -> None:
+        c = self._db()
+        try:
+            c.execute(self._ADD, (self.month(), kind))
+        finally:
+            c.close()
+
+    def take_mcp(self, ceiling: int = MCP_CEILING) -> bool:
+        c, month = self._db(), self.month()
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            total = c.execute("SELECT coalesce(sum(n), 0) FROM sent WHERE month = ?", (month,))
+            if total.fetchone()[0] >= ceiling:
+                c.execute("ROLLBACK")
+                return False
+            c.execute(self._ADD, (month, MCP))
+            c.execute("COMMIT")
+            return True
+        finally:
+            c.close()
+
+    def sent(self) -> dict[str, int]:
+        c = self._db()
+        try:
+            rows = c.execute("SELECT kind, n FROM sent WHERE month = ?", (self.month(),))
+            return dict(rows.fetchall())
+        finally:
+            c.close()
+
+
+# --- MCP tool calls (HIR-448, HIR-724) ------------------------------------------------------
 
 # An MCP call's trace: its name's prefix and its first tag, so the calls are told apart from
 # the extraction runs in the same project.
 MCP = "mcp"
 # Set to off (or 0, false, no) on the server to stop tracing MCP calls while the extraction
-# runs stay traced. Each call is one trace, and the free plan's 5,000 a month are shared with
-# the poll and the eval (HIR-160); this is the switch for when visitors' calls would use them up.
+# runs stay traced.
 MCP_SWITCH = "LANGSMITH_MCP_TRACES"
+# The share of ordinary MCP calls traced (HIR-724). A failed call and a rate-limit refusal
+# are always traced, within the month's budget.
+SAMPLE_RATE = 0.10
+# The header our own agents and the robot visitor send on every MCP request, so their calls
+# are never traced (HIR-724). Anyone can send it: it is trusted for this and nothing else —
+# never for the rate limit, the usage log, or access. Its value is free text (who sent it).
+AGENT_HEADER = "x-hiring-radar-agent"
+
+
+def _draw() -> float:
+    return random.random()
 
 
 def mcp_enabled() -> bool:
@@ -361,24 +463,105 @@ def mcp_enabled() -> bool:
 
 
 @contextmanager
-def mcp_call(tool: str, client: str):
-    """One trace for one MCP tool call, in the live project. Yields a `Run`; a do-nothing
-    one when off. The trace's input is the tool's name alone: a call's arguments can hold a
-    person's profile, so they never go out. The caller puts the outcome on it with `finish`.
+def no_mcp_traces():
+    """No MCP call inside this block is traced, whatever key is set: for our own scripts
+    that call the tools in-process, such as the red-team set's (HIR-1191). Sets MCP_SWITCH
+    off and puts back what was there."""
+    before = os.environ.get(MCP_SWITCH)
+    os.environ[MCP_SWITCH] = "off"
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop(MCP_SWITCH, None)
+        else:
+            os.environ[MCP_SWITCH] = before
 
-    Not flushed per call: the API is a long-running process, so the SDK's background thread
-    sends the trace without making the visitor wait for it."""
-    if not mcp_enabled():
-        yield Run(None)
-        return
+
+class McpCall:
+    """What an MCP call's trace will carry. Held until the call has ended, because whether
+    it is traced at all depends on how it ended (HIR-724). `run_tree` is the trace once one
+    was sent, None until then and when none is."""
+
+    def __init__(self):
+        self.outputs: dict = {}
+        self.run_tree = None
+
+    def finish(self, outputs: dict) -> None:
+        self.outputs.update(outputs)
+
+
+def _send_mcp(name: str, tags: list[str], inputs: dict, metadata: dict, outputs: dict):
+    """Open, fill and close one MCP trace, if the month's budget still has room."""
+    if not _safe("trace budget", Budget().take_mcp):
+        return None  # over the ceiling, or the count could not be read: no trace
     with _force_enabled():
         with _trace(
             "open MCP call",
-            name=f"{MCP} {tool}",
+            name=name,
             run_type="tool",
-            inputs={"tool": tool},
+            inputs=inputs,
             project_name=project_name(),
-            tags=[MCP, tool],
-            metadata={"client": client},
+            tags=tags,
+            metadata=metadata,
         ) as run_tree:
-            yield Run(run_tree)
+            Run(run_tree).finish(outputs)
+            if run_tree is not None and outputs.get("ok") is not True:
+                # The trace opens after the call, so no exception reaches it: without this a
+                # failed call closed as a success, and LangSmith's error filter missed it
+                # (HIR-1191). Its kind and outcome only: the message can hold what a person
+                # typed.
+                _safe("MCP error", run_tree.end, error=_error_text(outputs))
+    return run_tree
+
+
+def _error_text(outputs: dict) -> str:
+    """What a failed MCP call's trace says went wrong: the error's type, the outcome and
+    its code, whichever are set — never the error's message."""
+    kind = outputs.get("error") or "failed"
+    rest = [str(v) for v in (outputs.get("outcome"), outputs.get("error_code")) if v]
+    return f"{kind}: {' / '.join(rest)}" if rest else kind
+
+
+@contextmanager
+def mcp_call(tool: str, client: str, ours: bool = False):
+    """One MCP tool call. Yields an `McpCall`; the caller puts the outcome on it with
+    `finish`, and the trace is sent when the call has ended (HIR-724):
+
+      - never for our own agents and the robot visitor (`ours`, from AGENT_HEADER);
+      - always for a failed call (outputs' `ok` not True), within the month's budget;
+      - for one ordinary call in ten (SAMPLE_RATE), tagged `sampled`, within the budget.
+
+    The trace's input is the tool's name alone: a call's arguments can hold a person's
+    profile, so they never go out. Opened after the call, so its own timing is not the
+    call's: `duration_ms` in the outputs is. Not flushed per call: the API is a
+    long-running process, so the SDK's background thread sends it without making the
+    visitor wait."""
+    call = McpCall()
+    try:
+        yield call
+    finally:
+        if mcp_enabled() and not ours:
+            failed = call.outputs.get("ok") is not True
+            if failed or _draw() < SAMPLE_RATE:
+                call.run_tree = _send_mcp(
+                    f"{MCP} {tool}",
+                    [MCP, tool, "error" if failed else "sampled"],
+                    {"tool": tool},
+                    {"client": client, "sample_rate": None if failed else SAMPLE_RATE},
+                    call.outputs,
+                )
+
+
+def mcp_refused(limit: str, client: str, ours: bool = False) -> None:
+    """A request the rate limit refused before any tool ran (HIR-724): always traced,
+    within the month's budget, unless it is ours. `limit` is which allowance ran out."""
+    if not mcp_enabled() or ours:
+        return
+    _send_mcp(
+        f"{MCP} refused",
+        [MCP, "rate-limited", limit],
+        {"limit": limit},
+        {"client": client},
+        {"ok": False, "outcome": "rate_limited", "limit": limit},
+    )

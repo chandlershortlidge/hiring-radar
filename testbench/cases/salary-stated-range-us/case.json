@@ -1,0 +1,25 @@
+{
+  "board": "greenhouse:lumenlegal",
+  "company": "Lumen Legal",
+  "title": "Senior AI Engineer",
+  "location": "New York, NY",
+  "visitor_sees": "A Senior AI Engineer job at Lumen Legal in New York, senior level, with a salary of $190k–230k per year. It requires Python and LLMs and lists LangChain as nice to have.",
+  "expect": {
+    "listed": true,
+    "title": "Senior AI Engineer",
+    "cities": [
+      "New York"
+    ],
+    "track": "ai-engineer",
+    "salary": "$190k–230k per year",
+    "seniority": "Senior",
+    "company": "Lumen Legal",
+    "required": [
+      "Python",
+      "LLMs"
+    ],
+    "nice_to_have": [
+      "LangChain"
+    ]
+  }
+}

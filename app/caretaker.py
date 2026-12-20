@@ -108,6 +108,10 @@ def _days_before(day: str, n: int) -> str:
 
 
 def is_gone(error: str | None) -> bool:
+    """The board answered 404 or 410. A crash while storing what it returned is not that,
+    whatever its message happens to contain (HIR-1084)."""
+    if error and error.startswith(poll.STORING_FAILED):
+        return False
     return bool(error) and any(re.search(rf"\b{m}\b", error) for m in GONE_MARKERS)
 
 
@@ -147,6 +151,10 @@ _PLAIN_ENDING = re.compile(
 )
 
 
+# A board name shorter than this (squashed) never proves on its own whose board it is.
+MIN_TOKEN_PROOF = 4
+
+
 def _names(want: str, name: str | None) -> bool:
     """`name` names the company `want` (both squashed): equal, or one is the other plus a
     plain ending. Never 'appears somewhere inside', which matched other companies."""
@@ -169,12 +177,29 @@ def same_company(company: str, token: str, employers: list[str | None]) -> bool:
     named = [e for e in employers if _squash(e)]
     if named:
         return any(_names(want, e) for e in named)
+    # HIR-1188: a board name this short ("web", "x") is too common a word to prove it is
+    # ours — "web" plus the ending "ai" read as webAI's. It needs its jobs to name us.
+    if len(_squash(token)) < MIN_TOKEN_PROOF:
+        return False
     return _names(want, token)
 
 
 def _employers(postings: list[Posting]) -> list[str]:
     """The distinct employer names a board's jobs give, in first-seen order."""
     return list(dict.fromkeys(p.company for p in postings if _squash(p.company)))
+
+
+class SearchStopped(RuntimeError):
+    """The daily budget ran out before every search for a moved board ran (HIR-1088)."""
+
+
+class NoSearchKey(RuntimeError):
+    """There is no search key, so no search for a moved board can run (HIR-1188). Raised
+    in place of a search result, so the board is reported as not searched, never paused."""
+
+
+def no_search():
+    raise NoSearchKey("there is no search key on the server")
 
 
 @dataclass
@@ -194,13 +219,19 @@ def find_moved_board(
 
     A search that raises does not throw away what the others found (HIR-902): the rest
     still run and their boards are looked at. Only when no board is accepted is the first
-    failure raised, so the board is reported as not searched rather than paused."""
+    failure raised, so the board is reported as not searched rather than paused.
+
+    "Found nothing" is returned (None) only when every search ran and every candidate
+    answered (HIR-1088): a search the budget stopped raises SearchStopped, and a candidate
+    that failed for any reason but being gone (a timeout, a 5xx) is a failure like a
+    failed search, so the board is looked at again tomorrow instead of paused."""
     company = feed.get("company") or feed.get("token")
     old = (feed["type"], feed["token"].lower())
     urls = []
     failures: list[Exception] = []
     for domain in BOARD_DOMAINS.values():
         if not budget.take(SEARCH_EUR):
+            failures.insert(0, SearchStopped("the daily spending cap stopped the search"))
             break
         try:
             urls += search(f'site:{domain} "{company}"')
@@ -213,8 +244,10 @@ def find_moved_board(
     ]:
         try:
             postings = fetch_board(*board)
-        except Exception:  # a dead candidate is just not the answer
-            continue
+        except Exception as e:
+            if not is_gone(f"{type(e).__name__}: {e}"):  # HIR-1088: retried tomorrow
+                failures.append(e)
+            continue  # a gone (404/410) candidate is just not the answer
         n = len(relevant_roles(postings))
         employers = _employers(postings)
         if n and same_company(company, board[1], employers) and (best is None or n > best.relevant):
@@ -239,6 +272,21 @@ def judge_board(
     board gave us before, and when we last saw any of it); `find_move()` runs the search."""
     out = []
     label, day = run.label, run.day
+    if run.error and run.error.startswith(poll.STORING_FAILED):
+        # HIR-1188: the board answered and our code failed to store what it gave. That is
+        # our fault, never the board's: report it, and never search for a new board or
+        # pause this one, however many days it lasts.
+        err = run.error[len(poll.STORING_FAILED) :]
+        return [
+            Finding(
+                label,
+                "store_failed",
+                "report",
+                f"{label} answered with {run.seen} postings, but storing them crashed on "
+                f"our side ({err}); the board is fine, the storing code needs fixing.",
+                {"error": run.error, "seen": run.seen},
+            )
+        ]
     silent = (not run.ok) or run.seen == 0
     dead = (
         silent
@@ -695,9 +743,12 @@ def urgent(today: list[Finding], yesterday: list[Finding]) -> list[str]:
 def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
     """Markdown for the Monday post. `rows` are logged findings (dicts with day + Finding
     fields), oldest first; each subject is reported once, by its latest finding. A failed
-    search does not replace a fix or pause filed earlier in the week (HIR-902): there is
-    still nothing for Chandler to do."""
+    search does not replace a fix or pause filed earlier (HIR-902): there is still nothing
+    for Chandler to do. `rows` may start before `start` (HIR-1088): those earlier rows
+    only let a fix filed the week before hide this week's failed search, and are never
+    listed themselves."""
     latest: dict[str, dict] = {}
+    held: dict[str, dict] = {}  # failed searches a filed fix keeps out of "needs you"
     for r in rows:
         before = latest.get(r["subject"])
         if (
@@ -705,9 +756,15 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
             and before is not None
             and before["action"] in ("switch", "pause")
         ):
+            held[r["subject"]] = r
             continue
         if r["action"] != "none" or before is None:
             latest[r["subject"]] = r
+            held.pop(r["subject"], None)
+    latest = {k: r for k, r in latest.items() if r["day"] >= start}
+    # HIR-1188: a failed search held back by a fix filed before this week is still listed,
+    # outside "needs you", so a week with failed searches never reads as all clear.
+    held_over = [r for k, r in held.items() if r["day"] >= start and k not in latest]
     # Acting (HIR-261): a failed collection is re-run on the spot; an edit of the list of
     # job sources is filed as a ticket and made by the pull request that follows.
     fixed_title, paused_title = (
@@ -723,7 +780,7 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
         + ("" if acting else " (report-only: nothing was changed)"),
         "",
     ]
-    if not (broke or fixed or paused):
+    if not (broke or fixed or paused or held_over):
         return "\n".join(lines + ["Every source worked all week."])
     for title, group in (
         (fixed_title, fixed),
@@ -732,6 +789,12 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
     ):
         if group:
             lines += [f"## {title}", ""] + [f"- {r['day']}: {r['detail']}" for r in group] + [""]
+    if held_over:
+        lines += ["## Searches that failed (nothing to do: a fix was filed earlier)", ""] + [
+            f"- {r['day']}: the search for {r['subject']}'s new board failed; the fix or "
+            "pause filed for it before this week still stands."
+            for r in held_over
+        ]
     return "\n".join(lines).rstrip() + "\n"
 
 

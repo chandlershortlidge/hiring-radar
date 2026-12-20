@@ -37,6 +37,19 @@ describe("the skill chart with a skill in one job", () => {
     expect(text).not.toContain("1 jobs");
   });
 
+  // HIR-1059: with one job in the whole chart, its label is singular too.
+  it("says 'of 1 open AI Engineer job' when the chart holds one job, and still 'jobs' for nine", () => {
+    const one = { total: 1, skills: [{ skill_id: "rag", display: "RAG", count: 1, by_city: {} }] };
+    mount(<SkillChart data={one} selected={[]} onSelect={() => {}} jobsLabel="open AI Engineer jobs" />);
+    act(() => row("RAG").dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: 400, clientY: 120 })));
+    expect(document.querySelector(".tip").textContent).toContain("1 job · 100% of 1 open AI Engineer job");
+    expect(document.querySelector(".tip").textContent).not.toContain("1 open AI Engineer jobs");
+    act(() => root.unmount()); host.remove();
+    mount(<SkillChart data={data} selected={[]} onSelect={() => {}} jobsLabel="open AI Engineer jobs" />);
+    act(() => row("DSPy").dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: 400, clientY: 120 })));
+    expect(document.querySelector(".tip").textContent).toContain("of 9 open AI Engineer jobs");
+  });
+
   it("says 1 job to a screen reader, and still 3 jobs for three", () => {
     mount(<SkillChart data={data} selected={[]} onSelect={() => {}} />);
     const labels = [...host.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"));

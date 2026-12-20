@@ -1,5 +1,5 @@
 {
-  "about": "Blind-review eval set for the reviewer agent (HIR-834). Bug cases: a merged pull request and the bug(s) it is known to have shipped. Controls: merged pull requests two close readers found clean. head_sha is the code the reviewer saw; base_sha is main at merge time.",
+  "about": "Blind-review eval set for the reviewer agent (HIR-834). Bug cases: a merged pull request and the bug(s) it is known to have shipped. Controls: merged pull requests two close readers found clean. head_sha is the code the reviewer saw; base_sha is main at merge time. A bug with taught_by is one the bug hunter's instructions already describe, in the words quoted (HIR-1106): a catch of it is not evidence the instructions find bugs they were not written from, so the table counts the others apart.",
   "cases": [
     {
       "pr": 55,
@@ -29,7 +29,8 @@
         {
           "ticket": "HIR-233",
           "answer_key": "langsmith is only in the dev dependency group, but the live poll imports it; the server installs with --no-dev, so the import fails there, and the import sits outside the code's own 'never fail the poll' safety net, so the whole poll crashes instead of running untraced.",
-          "december": false
+          "december": false,
+          "taught_by": "packages only in the dev group"
         },
         {
           "ticket": "HIR-236",
@@ -87,12 +88,14 @@
         {
           "ticket": "HIR-484",
           "answer_key": "Postings the model has not read yet have no skills or gates stored, so match_profile (and get_job) return them like read jobs that ask for nothing: score null / 0 of 0, gated_by empty, german null. A filter on gates lets German-required jobs through while the day's reading is still running.",
-          "december": false
+          "december": false,
+          "taught_by": "a job not yet read must not appear among the jobs that ask for nothing"
         },
         {
           "ticket": "HIR-485",
           "answer_key": "match_profile counts an 'any one of' skill group as one requirement, but get_job lists every skill in the group as a separate required skill, so the two tools disagree (1 of 1 fit for a job get_job says needs 8 skills).",
-          "december": false
+          "december": false,
+          "taught_by": "two answers that must agree"
         }
       ]
     },
@@ -108,7 +111,8 @@
         {
           "ticket": "HIR-615",
           "answer_key": "The live-database guard resolves the given path to its real location but compares it with the guarded folder's unresolved name; on a Mac /var is a link to /private/var, so the two never match, the guard never refuses, and its tests fail there.",
-          "december": false
+          "december": false,
+          "taught_by": "Mac versus Linux paths"
         }
       ]
     },
@@ -140,7 +144,8 @@
         {
           "ticket": "HIR-659",
           "answer_key": "Putting the search box and city picker on the home photo makes the open city list inherit the photo's white text: on the home page every city name is white on the white list, only the counts show. The list also shows keyboard hints on touch phones.",
-          "december": false
+          "december": false,
+          "taught_by": "text that inherits a colour or font from what it now sits on"
         }
       ]
     },
@@ -193,7 +198,8 @@
         {
           "ticket": "HIR-786",
           "answer_key": "The whole-word company/title search uses a SQL function (hr_has_words) that is registered only by the job-list queries; the filter-menu counts and the per-city split run the same filter without registering it, so with the search box filled they fail with 'no such function: hr_has_words'.",
-          "december": true
+          "december": true,
+          "taught_by": "a second query that needs the same setup"
         }
       ]
     },
@@ -241,7 +247,8 @@
         {
           "ticket": "HIR-814",
           "answer_key": "The background refill of stored answers after each job update competes with visitors on the small shared-CPU server; live it made the site slower even when idle (one request from ~0.25 s to ~1 s, spikes to 31 s) and the load test broke at 10 visitors instead of 40, so it was reverted the same day.",
-          "december": true
+          "december": true,
+          "taught_by": "work added to every request, or done when idle"
         }
       ]
     },

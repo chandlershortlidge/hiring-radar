@@ -1,0 +1,47 @@
+name: Drop a stale review pass
+
+# HIR-1017. A commit pushed to a pull request after it passed review takes the
+# `review-passed` label off, so it cannot merge on the old pass with nobody having
+# reviewed the new work. The one push that keeps the label is a clean update of the
+# branch from main (the reviewer's `update-branch`, or the merger's own), with nothing
+# else in it. The rules live in scripts/drop_stale_pass.py.
+#
+# pull_request_target, so it runs the workflow and the script from main, never from the
+# PR's branch: a PR cannot change the rule it is checked under. Nothing here runs the
+# PR's code; git only reads its commits.
+#
+# A push made with a workflow's own token fires no event here. No workflow pushes to a PR
+# branch with it: the merger updates branches with a person's token (UPDATE_TOKEN), and
+# that update is the kind that keeps the label.
+
+on:
+  pull_request_target:
+    types: [synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write # remove the label
+  issues: write # and say why
+
+concurrency:
+  group: drop-stale-pass-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Drop review pass on new work
+    if: contains(github.event.pull_request.labels.*.name, 'review-passed')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0 # the merge check needs main's history
+      - name: Remove review-passed unless the push only brought main in
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: python3 scripts/drop_stale_pass.py --repo "$REPO" --pr "$PR" --before "$BEFORE" --after "$AFTER"

@@ -5,7 +5,7 @@ One test per pattern the ticket names, each on a title seen live (job id in the 
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from app import db
+from app import db, geo
 from app.dedup import title_key
 from app.ingest import family_of, ingest_one
 from app.repair import repair_titles
@@ -1524,6 +1524,295 @@ def test_hir998_cutting_remote_leaves_the_job_where_the_place_rules_put_it():
 )
 def test_hir998_specialisms_teams_and_tracks_stay(title, company):
     assert clean_title(title, company=company) == title
+
+
+# --- HIR-1129: slogans, places, skill lists and who may apply, from the audit of 18 Dec ------
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        (  # 4465
+            "Machine Learning Engineer II Build AI That Scales",
+            "Machine Learning Engineer II",
+        ),
+        ("AI Engineer  Agentic Ad-Tech Startup", "AI Engineer"),  # 4477
+        (  # 4479
+            "AI Safety Red Team Engineer — Protect Next-Gen Intelligence",
+            "AI Safety Red Team Engineer",
+        ),
+        (  # 4484
+            "Machine Learning Engineer, Generative AI at Global Scale",
+            "Machine Learning Engineer, Generative AI",
+        ),
+        ("AI/ML Engineer - Locals", "AI/ML Engineer"),  # 4487
+        (  # 4491
+            "AI & Distributed Systems Fullstack Engineer - Senior - Consulting - Location OPEN",
+            "AI & Distributed Systems Fullstack Engineer - Senior - Consulting",
+        ),
+        (  # 4497
+            "Senior Full-Stack AI Engineer, End-to-End Product Impact",
+            "Senior Full-Stack AI Engineer",
+        ),
+        (  # 4507
+            "Founding Neuro-Symbolic AI Engineer — Models to Deployment",
+            "Founding Neuro-Symbolic AI Engineer",
+        ),
+        (  # 4171
+            "Machine Learning & MLOps Engineer — Models to Production",
+            "Machine Learning & MLOps Engineer",
+        ),
+        (  # 4531
+            "Senior Machine Learning Engineer (Sofort einstellen) - For German Resident Only",
+            "Senior Machine Learning Engineer",
+        ),
+        (  # 4546
+            "Principal AI/ ML Robotics Engineer - Environmental Perception",
+            "Principal AI/ML Robotics Engineer - Environmental Perception",
+        ),
+        (  # 4051
+            "Senior Artificial Intelligence Developer - SAID 26-18540",
+            "Senior Artificial Intelligence Developer",
+        ),
+        (  # 1818
+            "AI GTM Engineer (f/m/d) B2B Sales / 1708",
+            "AI GTM Engineer (f/m/d) B2B Sales",
+        ),
+    ],
+)
+def test_hir1129_slogans_and_board_words_go_and_the_track_stays(raw, want):
+    for keep_places in (False, True):
+        assert clean_title(raw, keep_places=keep_places) == want
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        (  # 4519
+            "Staff Solutions Engineer, UK (AI Connectivity)",
+            "Staff Solutions Engineer (AI Connectivity)",
+        ),
+        ("Senior AI Engineer (m/f/d), Hamburg location", "Senior AI Engineer (m/f/d)"),  # 4532
+        (  # 4545
+            "Senior Applied ML Engineer: Real-Time Model Routing Remote",
+            "Senior Applied ML Engineer: Real-Time Model Routing",
+        ),
+        (  # 2741
+            "Junior Finance AI Engineer: Data Pipelines & RAG Amsterdam",
+            "Junior Finance AI Engineer: Data Pipelines & RAG",
+        ),
+        (  # 4018
+            "AI/Machine Learning Engineer III (Hybrid NYC or Reno, NV)",
+            "AI/Machine Learning Engineer III",
+        ),
+        (  # 4011
+            "Solutions Engineer: Python, SQL & AI Prototyping | NYC (FiDi)",
+            "Solutions Engineer: Python, SQL & AI Prototyping",
+        ),
+        (  # 3645
+            "Agentic AI Engineer (Hybrid Boston or Webster, Massachusetts)",
+            "Agentic AI Engineer",
+        ),
+        ("Director, AI Engineer - Boston, Massachusetts", "Director, AI Engineer"),  # 3857
+        (  # 3342
+            "Senior AI Full Stack Engineer (Product Engineering) Amsterdam, The Netherlands",
+            "Senior AI Full Stack Engineer (Product Engineering)",
+        ),
+        ("Machine Learning Engineer/SRE-100% Remote", "Machine Learning Engineer/SRE"),  # 1565
+        ("Software AI Engineer Python, Remote", "Software AI Engineer Python"),  # 2735
+    ],
+)
+def test_hir1129_places_and_remote_go_only_when_places_may_go(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == raw
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+def test_hir1129_a_skill_list_and_a_cut_off_employer_go_and_the_job_is_an_ml_engineer(conn):
+    raw = (  # 4464
+        "Advanced Machine Learning Engineer (PyTorch, TensorFlow, Snowflake, Databricks"
+        " & Python MLOps) | Amp"
+    )
+    ingest_one(
+        conn,
+        Posting("url", "", "https://x/4464", "AmperaTech AI", raw, "New York, NY", JD),
+        when="2026-12-18T00:00:00Z",
+    )
+    row = conn.execute("SELECT title, family FROM job").fetchone()
+    assert (row["title"], row["family"]) == ("Advanced Machine Learning Engineer", "ml-engineer")
+    # A job stored before this fix is corrected, track included, by the title repair.
+    conn.execute("UPDATE job SET title = ?, family = 'ml-platform'", (raw,))
+    assert [l.new for l in repair_titles(conn)] == ["Advanced Machine Learning Engineer"]
+    assert conn.execute("SELECT family FROM job").fetchone()["family"] == "ml-engineer"
+
+
+@pytest.mark.parametrize(
+    ("title", "company"),
+    [
+        # the ticket's three, and stored titles whose words name the work
+        ("AI Engineer — GenAI, Data & Cloud", None),
+        ("Senior AI Engineer — AI/GenAI for Ad Tech", None),
+        ("AI Engineer - Enterprise AI Risk", None),
+        ("Principal Machine Learning Scientist, Growth & Customer Impact", None),
+        ("Principal AI/ML Engineer – Production AI at Scale", None),
+        ("Principal AI Engineer, Generative Models at Scale", None),
+        ("Principal Machine Learning Engineer (Advanced Threat Protection)", None),
+        ("Staff Applied Scientist, Location Intelligence", None),
+        ("Senior AI/ML Software Engineer - Cloud & Remote", None),
+        ("AI Engineer: Cloud & Remote", None),
+        ("AI Engineer: Head of Amsterdam", None),
+        ("AI Engineer: Remote", None),
+        ("AI Engineering Manager | Platform", "Acme"),
+        ("AI Engineer | Amp", "Acme"),
+        ("AI Engineer | Acme", "Acme Robotics"),
+        ("Applied AI Engineer, Startups", None),
+        ("AI Engineer Intern / 2027", None),
+        ("Machine Learning Engineer (Robot Learning, World Models, Reinforcement Learning)", None),
+        # the list or the slogan is the only part that names AI
+        ("Software Engineer (PyTorch, TensorFlow, Snowflake & MLOps)", None),
+        ("Software Engineer Build AI That Scales", None),
+        ("Backend Engineer Agentic Ad-Tech Startup", None),
+    ],
+)
+def test_hir1129_real_parts_of_a_title_stay(title, company):
+    assert clean_title(title, company=company) == title
+
+
+def test_hir1129_a_place_the_place_rules_read_stays():
+    # A bare "Remote" location: the city in the title is what places the job.
+    title = "Senior AI Engineer (m/f/d), Hamburg location"
+    assert stored_title("Remote", title, "Python engineers wanted.") == title
+    assert stored_title("Hamburg", title, "Python engineers wanted.") == title[:26]
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("AI Engineer \ue089 Agentic Ad-Tech Startup", "AI Engineer"),  # 4477, as stored
+        ("\uf0b7AI\ue000Engineer\uf8ff", "AI Engineer"),
+    ],
+)
+def test_hir1129_a_private_use_character_counts_as_a_space(raw, want):
+    for keep_places in (False, True):
+        assert clean_title(raw, keep_places=keep_places) == want
+    assert stored_title("San Francisco", raw, "Python engineers wanted.") == want
+
+
+# --- HIR-1225: a labelled location, who may apply, "gesucht", a lone star, a hidden character ---
+
+
+@pytest.mark.parametrize(
+    ("location", "raw", "want"),
+    [
+        (  # 4579
+            "Boston, MA",
+            "Data Scientist / Machine Learning Engineer Location : Boston MA or Charlotte",
+            "Data Scientist / Machine Learning Engineer",
+        ),
+        (  # 4591
+            "Los Angeles, CA",
+            "AI Engineer – Agentic AI | USA (PST Candidates Only)",
+            "AI Engineer – Agentic AI",
+        ),
+        (  # 4618, with the control character the live title most likely hides
+            "München",
+            "Senior Software Engineer \x96 Full Stack & AI (m/w/d)",
+            "Senior Software Engineer Full Stack & AI (m/w/d)",
+        ),
+        ("München", "AI & Knowledge Graph Architect*", "AI & Knowledge Graph Architect"),  # 4619
+        (  # 4622
+            "Berlin",
+            "Computer Vision / ML Engineer (m/w/d) gesucht",
+            "Computer Vision / ML Engineer (m/w/d)",
+        ),
+        (  # 3945
+            "Austin, TX",
+            "Lead AI Engineer with MLOps , need locals only",
+            "Lead AI Engineer with MLOps",
+        ),
+        (  # 1640
+            "Boston, MA",
+            "AI Platform Engineer With ROPES ASSESSMENT REQUIRED",
+            "AI Platform Engineer",
+        ),
+    ],
+)
+def test_hir1225_titles_come_out_clean(location, raw, want):
+    assert stored_title(location, raw, "Python engineers wanted.") == want
+    assert clean_title(want) == want
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        (
+            "Software Engineer Location: Berlin | Machine Learning",
+            "Software Engineer | Machine Learning",
+        ),
+        (
+            "Software Engineer, Location: Berlin (Machine Learning)",
+            "Software Engineer (Machine Learning)",
+        ),
+        ("ML Engineer - Location: Berlin - Agentic AI", "ML Engineer - Agentic AI"),
+        ("Data Scientist Location: Berlin (m/w/d)", "Data Scientist (m/w/d)"),
+        # no place after the label, or more than a place: nothing goes
+        (
+            "Solution Engineer - Location: Intelligence Platform",
+            "Solution Engineer - Location: Intelligence Platform",
+        ),
+        (
+            "Software Engineer Location: Berlin, Machine Learning",
+            "Software Engineer Location: Berlin, Machine Learning",
+        ),
+    ],
+)
+def test_hir1225_only_the_place_after_the_location_label_goes(raw, want):
+    assert stored_title("Berlin", raw, "Python engineers wanted.") == want
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+def test_hir1225_a_specialty_after_a_labelled_place_keeps_its_track():
+    raw = "Software Engineer Location: Berlin | Machine Learning"
+    assert family_of(stored_title("Berlin", raw, "Python.")) == "ai-engineer"
+
+
+def test_hir1225_dringend_gesucht_and_a_windows_apostrophe():
+    assert clean_title("ML Engineer (m/w/d) dringend gesucht") == "ML Engineer (m/w/d)"
+    assert clean_title("AI Engineer - Women\x92s Health") == "AI Engineer - Women’s Health"
+
+
+@pytest.mark.parametrize(
+    "hidden", ["\x96", "\x00", "\x7f", "\u200e", "\u202c", "\ue089", "\U000e0041"]
+)
+def test_hir1225_any_hidden_character_leaves_one_space(hidden):
+    assert clean_title(f"Software Engineer {hidden} Full Stack") == "Software Engineer Full Stack"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Senior Data Engineer* / Machine Learning Engineer*",  # 134: a gender star on each noun
+        "Staff Applied Scientist, Location Intelligence",  # 1682: a field, not a label
+        "Forward Deployed Engineer (Audit experience required)",  # 3044
+        "AI FDE Engineer - Banking Client Experience Required",  # 3703
+        "AI Engineer with Risk Assessment",
+    ],
+)
+def test_hir1225_real_parts_of_a_title_stay(title):
+    assert clean_title(title) == title
+
+
+def test_hir1225_a_place_the_place_rules_read_stays():
+    # Location "Remote": without "USA" the job would move to Remote (EU), so it stays.
+    raw = "AI Engineer – Agentic AI | USA (PST Candidates Only)"
+    text = "Python engineers wanted."
+    new = stored_title("Remote", raw, text)
+    assert "USA" in new
+    assert geo.places_of("Remote", new, text) == geo.places_of("Remote", raw, text)
 
 
 # --- HIR-990: a SmartRecruiters page's headline is not the job title -----------------------

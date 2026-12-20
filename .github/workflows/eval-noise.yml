@@ -1,0 +1,132 @@
+name: Eval noise
+
+# How much do readings of one unchanged reader differ? (HIR-992 step 1)
+#
+# Why: the score check stops a change on a drop past fixed lines, and nobody had measured
+# how much two runs of the same reader differ. This job reads the dev test postings several
+# times with the reader on a pull request's branch, all in one job on one day, and reports
+# the spread with scripts/eval_noise.py. It needs the model key, which only GitHub holds.
+#
+# When: by hand only, never on its own — on the label `run-noise` on a pull request from
+# this repository, or
+#     gh workflow run eval-noise.yml -f pr=N -f readings=5
+# Five readings of the 74 dev postings cost about €2 (Chandler approved one such run on
+# HIR-992). The label is taken off afterwards so a second run is a second decision.
+#
+# How: check out the branch; scripts/run_eval.py --repeats N; move the result to
+# evals/experiments/ (a noise run is never the score check's baseline,
+# evals/experiments/README.md); commit it to the branch; post the report as a comment.
+#
+# Does NOT: change a stop line, run held-out postings, merge main in, or merge anything.
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request whose branch's reader is measured.
+        required: true
+      readings:
+        description: How many readings of the dev postings.
+        required: false
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-noise-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false   # never throw away a run that has already been paid for
+
+jobs:
+  noise:
+    name: Eval noise
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'run-noise' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number || inputs.pr }}
+      READINGS: ${{ inputs.readings || '5' }}
+    steps:
+      - name: Find the pull request and refuse a fork
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          json=$(gh api "repos/$REPO/pulls/$PR")
+          [ "$(echo "$json" | jq -r .state)" = open ] || { echo "::error::PR #$PR is not open."; exit 1; }
+          head_repo=$(echo "$json" | jq -r .head.repo.full_name)
+          [ "$head_repo" = "$REPO" ] || { echo "::error::PR #$PR comes from $head_repo; the model key never meets code from a fork."; exit 1; }
+          echo "ref=$(echo "$json" | jq -r .head.ref)" >> "$GITHUB_OUTPUT"
+          case "$READINGS" in ''|*[!0-9]*) echo "::error::readings must be a number"; exit 1;; esac
+          [ "$READINGS" -ge 2 ] && [ "$READINGS" -le 10 ] || { echo "::error::readings must be 2 to 10"; exit 1; }
+
+      - name: Check the model key is set
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::The repository secret ANTHROPIC_API_KEY is not set."; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.ref }}
+          fetch-depth: 0
+          token: ${{ secrets.UNDO_PR_TOKEN || github.token }}
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --frozen
+
+      - name: Read the dev postings several times
+        id: run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          uv run python scripts/run_eval.py --repeats "$READINGS" --no-langsmith
+          run_id=$(git ls-files --others --exclude-standard -- 'evals/results/*/summary.json' | grep '_dev_' | sort | tail -n1 | cut -d/ -f3)
+          [ -n "$run_id" ] || { echo "::error::The eval wrote no result."; exit 1; }
+          mkdir -p evals/experiments
+          mv "evals/results/$run_id" "evals/experiments/$run_id"
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Build the noise report
+        run: |
+          uv run python scripts/eval_noise.py "evals/experiments/${{ steps.run.outputs.run_id }}" > "$RUNNER_TEMP/noise.md"
+          cat "$RUNNER_TEMP/noise.md" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit the readings to the branch
+        env:
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+          REF: ${{ steps.pr.outputs.ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add "evals/experiments/$RUN_ID"
+          git commit -q -m "PR #$PR: noise readings $RUN_ID (Eval noise workflow)" -m "Agent: eval-noise-workflow"
+          for i in 1 2 3 4 5; do
+            git push -q origin "HEAD:$REF" && exit 0
+            git pull -q --rebase origin "$REF" || true
+            sleep $((i * 2))
+          done
+          exit 1
+
+      - name: Post the report on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo "<!-- eval-noise -->"; cat "$RUNNER_TEMP/noise.md"; echo; echo "Readings committed as \`evals/experiments/${{ steps.run.outputs.run_id }}\`."; } > "$RUNNER_TEMP/comment.md"
+          gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+
+      - name: Take the run-noise label off, so a second run is a second decision
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/$REPO/issues/$PR/labels/run-noise" > /dev/null 2>&1 || true

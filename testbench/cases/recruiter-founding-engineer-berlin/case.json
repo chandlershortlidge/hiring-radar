@@ -1,0 +1,25 @@
+{
+  "board": "ashby:Clera",
+  "company": "Clera",
+  "title": "Founding AI Engineer",
+  "location": "Berlin",
+  "bug": "HIR-817",
+  "visitor_sees": "A Founding AI Engineer job in Berlin, posted by the recruiter Clera for a company making software for tradespeople, with a salary of €80k–110k per year. It is listed in Berlin only, and is a different job from Clera's San Francisco posting with the same title.",
+  "expect": {
+    "listed": true,
+    "title": "Founding AI Engineer",
+    "cities": [
+      "Berlin"
+    ],
+    "track": "ai-engineer",
+    "salary": "€80k–110k per year",
+    "separate_from": "recruiter-founding-engineer-san-francisco",
+    "company": null,
+    "required": [
+      "TypeScript",
+      "Python",
+      "PostgreSQL"
+    ],
+    "nice_to_have": []
+  }
+}

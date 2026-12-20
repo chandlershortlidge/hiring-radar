@@ -67,6 +67,46 @@ on bars; mustard `#F1AC34` for badges; coral bars for the second city; hollow ba
 missing skills; a full-width Connect-Claude band ("very distracting"); peach and coral
 accents on buttons and pickers (too much colour, replaced 9 Dec 2026).
 
+## Dark mode
+
+Every page has a dark look (HIR-986, HIR-555). It is the same list of colour names with a
+second set of values, so a rule written for light mode is already right in dark mode: never
+write a colour for dark mode only.
+
+- **Which look shows.** A first visit follows the device's light or dark setting. The round
+  sun/moon button in the header switches it by hand; that choice is remembered in the
+  visitor's browser and wins over the device. The look is chosen before the page draws, so
+  a dark-mode visitor never sees a white flash. The Impressum and the privacy page, which
+  the server draws itself, keep the visitor's pick too; the admin page follows the device
+  only.
+- **Same colours, turned for a dark ground.** Plum stays the action colour, lightened so it
+  reads on dark (`#CDA8D5`). Things that were dark fills in light mode, the main buttons,
+  the bars and the tooltip, turn light, and the words on them turn dark. Coral and the
+  error red are lightened the same way.
+- **What does not change.** The home photo and the white words on it, the butter New tag
+  with its near-black words, and the brand gradient line keep their light-mode look.
+- **Contrast.** The 4.5:1 rule above holds in both looks; a test measures each text colour
+  on each fill in its written list of pairs, light and dark (web/src/contrast.test.js).
+  The list is kept by hand: a new text colour or fill is only measured once it is added.
+  The faint dash in an empty match ring (`--data-2`) is not in it yet: it fails the rule,
+  and HIR-1113 covers it. In dark mode: body text 15:1 on a card, quiet text 7.6:1, links
+  8.3:1, dark words on plum 8.3:1.
+- **Checked by the robot visitor.** It walks the live site with the device set to light
+  and again set to dark, and checks that the switch flips the page and a reload keeps it.
+
+| Job | Variable | Dark hex |
+|---|---|---|
+| Page / card | `--page`, `--card` | `#151215`, `#1E1A1E` |
+| Hover / pressed fill | `--fill-hover`, `--fill-press` | `#262126`, `#302A30` |
+| Grid / line / strong line | `--grid`, `--line`, `--line-strong` | `#2C262C`, `#342E34`, `#4A424A` |
+| Text / quiet text | `--text`, `--text-quiet` | `#F2EEF1`, `#B3A9B1` |
+| Text on colour | `--text-inverse`, `--text-inverse-quiet` | `#1E1A1E`, `#4A424A` |
+| Action, hover, pressed | `--action`, `--action-hover`, `--action-press` | `#CDA8D5`, `#DABBE0`, `#E6CEEA` |
+| Action soft / selected / muted | `--action-soft`, `--selected`, `--action-muted` | `#2A2230`, `#3A2C3E`, `#6A5370` |
+| Data, second, third | `--data`, `--data-2`, `--data-3` | `#E6DFE4`, `#6F676D`, `#A69DA3` |
+| Missing / dimmed | `--data-gap`, `--data-dim` | `#5C545A`, `#342E34` |
+| Warning / error | `--warn`, `--error` | `#EE8560`, `#F2877D` |
+
 ## Buttons and controls
 
 Every button has five looks: normal, hover (one step darker), pressed (two steps darker),
@@ -185,3 +225,5 @@ domain, the MCP server's technical id, storage keys and file names.
 - 9 Dec 2026 (HIR-736): one colour list named by job replaces the two palettes; plum only
   on things you can click; peach and orange removed, coral kept for "German required";
   chart bars near-black; the New tag butter; five looks for every button.
+- 17–18 Dec 2026 (HIR-986, HIR-555): dark mode, following the device's setting, with a
+  sun/moon switch in the header; contrast checked in both looks.

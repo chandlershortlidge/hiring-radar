@@ -30,10 +30,14 @@ the tool table in HIR-103.
 
 import difflib
 import functools
+import hashlib
 import json
 import math
+import os
 import re
+import sqlite3
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -58,7 +62,7 @@ PATH = "/mcp"
 # The version the server reports when a client connects, and the one its Server Card and its
 # MCP Registry entry state (app/discovery.py, HIR-480). Raise it with a change to the tools,
 # then publish the registry entry again (deploy/README.md).
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 # What a person sees when they connect it (HIR-584): the name is always "Hiring Radar".
 # `NAME` is the server's technical id, which clients and the site watch match on; it stays.
 NAME = "hiring-radar"
@@ -205,12 +209,13 @@ class LoggedServer(MCPServer):
         known = self._tool_manager.get_tool(name) is not None
         tool = name if known else mcp_usage.UNKNOWN_TOOL
         client = mcp_usage.client_of(_user_agent(context))
+        ours = self._ours(context)
         at, started, error = self.now(), time.perf_counter(), None
         with (
             mcp_usage.db_timer() as db_seconds,
             mcp_usage.counting_results() as results,
             mcp_output.collecting() as changes,
-            langsmith_live.mcp_call(tool, client) as trace,
+            langsmith_live.mcp_call(tool, client, ours) as trace,
         ):
             try:
                 result = await super().call_tool(name, arguments, context)
@@ -255,14 +260,27 @@ class LoggedServer(MCPServer):
                         )
                     )
 
-    def _row(
-        self, at, tool, kind, ms, db_ms, client, changes, outcome, code, count, arguments, context
-    ) -> mcp_usage.Call:
+    def _named(self, context) -> tuple[str | None, str | None, str | None]:
+        """(name, version, protocol) of the client behind this call."""
         session = _connection(context)
         name, version, protocol = _client_info(context)
         if session and not name:  # handshake versions: the client said who it is on connecting
             name, version, remembered = self.sessions.get(session)
             protocol = protocol or remembered
+        return name, version, protocol
+
+    def _ours(self, context) -> bool:
+        """Our own agents or the robot visitor: never traced in LangSmith (HIR-724). Used
+        for that alone — the call is logged, counted and rate limited like any other."""
+        return _from_our_agent(_header(context, langsmith_live.AGENT_HEADER)) or (
+            self._named(context)[0] == mcp_usage.ROBOT
+        )
+
+    def _row(
+        self, at, tool, kind, ms, db_ms, client, changes, outcome, code, count, arguments, context
+    ) -> mcp_usage.Call:
+        session = _connection(context)
+        name, version, protocol = self._named(context)
         return mcp_usage.Call(
             at,
             tool,
@@ -333,13 +351,23 @@ def _client_info(context) -> tuple[str | None, str | None, str | None]:
     return mcp_usage._short(name), mcp_usage._short(version), mcp_usage._short(protocol)
 
 
-def _user_agent(context) -> str | None:
-    """The request's User-Agent, or None for a call with no HTTP request (a direct call)."""
+def _header(context, name: str) -> str | None:
+    """One of the request's headers, or None for a call with no HTTP request (a direct call)."""
     try:
         headers = context.headers if context is not None else None
     except Exception:  # noqa: BLE001 - a context with no request behind it
         return None
-    return headers.get("user-agent") if headers else None
+    return headers.get(name) if headers else None
+
+
+def _user_agent(context) -> str | None:
+    """The request's User-Agent, or None for a call with no HTTP request (a direct call)."""
+    return _header(context, "user-agent")
+
+
+def _from_our_agent(value: str | None) -> bool:
+    """The request carries our agents' header (HIR-724). Trusted only to skip tracing."""
+    return bool((value or "").strip())
 
 
 def build_server(
@@ -914,9 +942,10 @@ def build_server(
         - degree: the highest degree the person holds: none (default), bachelor, master, phd.
 
         Which jobs are ranked:
-        - only open jobs first seen in the last 30 days, as on the dashboard: an older
-          posting is probably filled. search_jobs still lists it as open. A job whose
-          posting is gone is closed, so it is in neither.
+        - every open job, however long ago we first saw it, as on the dashboard: the same
+          jobs search_jobs lists as open. A job whose posting is gone is closed, so it is
+          in neither. (The dashboard's Best match orders at most the 200 newest open jobs
+          of a search; this tool has no such cap.)
         - only postings the model has read. A posting we stored but have not read yet
           (usually one first seen today) has no known skills or hard asks, so it is left
           out rather than shown as a fit with nothing to fail; not_read_yet counts them.
@@ -924,8 +953,7 @@ def build_server(
           ml-platform, research or forward-deployed-engineer, assigned from the job title.
           Both optional.
         - since: an ISO date, e.g. "2026-11-22": only jobs we first saw on or after that
-          day (UTC). For a morning digest pass yesterday's date. A date more than 30 days
-          back changes nothing.
+          day (UTC). For a morning digest pass yesterday's date.
         - limit: jobs returned, 1 to 50 (default 20).
 
         The score: a job's required skills are its requirements, and a group of
@@ -996,14 +1024,14 @@ def build_server(
         with connect() as conn:
             # Skill demand only orders missing_required, as the dashboard's skill counts do.
             demand = {s["skill_id"]: s["count"] for s in q.skill_frequency(conn, f, at)["skills"]}
-            # Newest first, as the dashboard's Best match asks for them, page by page until the
-            # pages reach jobs older than 30 days. Unlike the dashboard it never stops at 200.
+            # Every open job, newest first as the dashboard's Best match asks for them, page
+            # by page; no age limit, as the site has none since HIR-604 (HIR-1066). Unlike
+            # the dashboard it never stops at 200.
             jobs, offset = [], 0
             while True:
                 page = q.list_jobs(conn, f, at, "newest", FIT_PAGE, offset)["jobs"]
-                recent = fit.recent_jobs(page, at)
-                jobs += recent
-                if len(page) < FIT_PAGE or len(recent) < len(page):
+                jobs += page
+                if len(page) < FIT_PAGE:
                     break
                 offset += FIT_PAGE
         if day is not None:
@@ -1129,18 +1157,175 @@ MAX_SKILLS_TO_RETURN = 50
 _SESSION_ID = re.compile(r"[0-9a-f]{32}")  # the ids `RateLimit` hands out; nothing else is taken on
 
 
-class Buckets:
-    """Token buckets by name: `burst` requests at once, refilled at `rate` a second."""
+_SHARED_FORGET_S = 3600  # rows idle this long leave the shared file: every bucket is full by then
+_SHARED_RETRY_S = 10.0  # seconds before trying the shared file again after a lock or error
 
-    def __init__(self, burst: float, rate: float, clock: Callable[[], float]):
+
+class SharedCounts:
+    """The rate limit's buckets in one small SQLite file that every server process opens,
+    so a visitor's allowance is counted once however many processes answer (HIR-933).
+
+    The live site runs two processes (deploy/hiring-radar.service, HIR-801); with the
+    buckets in each one's memory, a visitor got about twice the allowance. The file lives
+    in the machine's shared memory (`path_for`: /dev/shm, a RAM disk, on the server), not
+    on disk and not in the job database: the privacy policy says a visitor's address is
+    used only briefly in memory to limit requests, a request never waits on the polls'
+    writes, and no migration or backup is involved. Nothing in it is worth keeping: losing
+    it (a reboot) gives everyone a full allowance.
+
+    Names are stored as a one-way hash (an address is never written down) and rows idle
+    over an hour are deleted. Times are wall-clock seconds, the one clock both processes
+    share."""
+
+    def __init__(self, path: Path | str, timeout: float = 2.0):
+        self.path = str(path)
+        self.timeout = timeout
+        self._conn: sqlite3.Connection | None = None
+        self._writes = 0
+        self._failed_at: float | None = None
+        self._logged_fallback = False
+
+    @staticmethod
+    def path_for(db_path: Path | str, ram: Path | None = None) -> Path:
+        """One file per job database, so two checkouts on one machine do not share counts.
+        Without a RAM disk (a Mac) the system's temporary folder stands in."""
+        ram = Path(os.environ.get("HIRING_RADAR_MCP_LIMIT_DIR", "/dev/shm")) if ram is None else ram
+        key = hashlib.sha256(str(Path(db_path).resolve()).encode()).hexdigest()[:16]
+        folder = ram if ram.is_dir() else Path(tempfile.gettempdir())
+        return folder / f"hiring-radar-mcp-limit-{key}.db"
+
+    def _close(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except sqlite3.Error:
+                pass
+            self._conn = None
+
+    @property
+    def in_fallback(self) -> bool:
+        return self._failed_at is not None
+
+    def ready(self, now: float) -> bool:
+        """True when the shared file should be tried; False during the cooldown after an error."""
+        if self._failed_at is None:
+            return True
+        return now >= self._failed_at + _SHARED_RETRY_S or now < self._failed_at
+
+    def note_failure(self, e: Exception, now: float) -> None:
+        self._close()
+        self._failed_at = now
+        if not self._logged_fallback:
+            print(
+                f"  [mcp limit] shared counts unusable, counting in this process: {type(e).__name__}: {e}",
+                file=sys.stderr,
+                flush=True,
+            )
+            self._logged_fallback = True
+
+    def note_success(self) -> None:
+        self._failed_at = None
+        self._logged_fallback = False
+
+    def _db(self) -> sqlite3.Connection:
+        if self._conn is None:
+            # One request at a time per process (the event loop), so one connection does.
+            conn = sqlite3.connect(
+                self.path, timeout=self.timeout, isolation_level=None, check_same_thread=False
+            )
+            try:
+                conn.execute("PRAGMA journal_mode = WAL")
+                conn.execute("PRAGMA synchronous = OFF")  # a lost count after a crash costs nothing
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS bucket (kind TEXT NOT NULL, who TEXT NOT NULL,"
+                    " tokens REAL NOT NULL, at REAL NOT NULL, PRIMARY KEY (kind, who)) WITHOUT ROWID"
+                )
+            except BaseException:
+                conn.close()
+                raise
+            self._conn = conn
+        return self._conn
+
+    @staticmethod
+    def _name(who: str) -> str:
+        return hashlib.sha256(f"hiring-radar mcp limit:{who}".encode()).hexdigest()
+
+    def has(self, kind: str, who: str) -> bool:
+        row = (
+            self._db()
+            .execute("SELECT 1 FROM bucket WHERE kind = ? AND who = ?", (kind, self._name(who)))
+            .fetchone()
+        )
+        return row is not None
+
+    def take(self, kind: str, who: str, burst: float, rate: float, now: float) -> float:
+        """Buckets.take on the shared row, in one write transaction, so two processes
+        cannot both spend the last token."""
+        c, name = self._db(), self._name(who)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            row = c.execute(
+                "SELECT tokens, at FROM bucket WHERE kind = ? AND who = ?", (kind, name)
+            ).fetchone()
+            # max(0, ...): a wall clock set back must not drain anyone's bucket.
+            tokens = burst if row is None else min(burst, row[0] + max(0.0, now - row[1]) * rate)
+            wait = (1 - tokens) / rate if tokens < 1 else 0.0
+            c.execute(
+                "INSERT OR REPLACE INTO bucket (kind, who, tokens, at) VALUES (?, ?, ?, ?)",
+                (kind, name, tokens if wait else tokens - 1, now),
+            )
+            self._writes += 1
+            if self._writes % 1000 == 0:
+                c.execute("DELETE FROM bucket WHERE at < ?", (now - _SHARED_FORGET_S,))
+            c.execute("COMMIT")
+        except BaseException:
+            if c.in_transaction:
+                c.execute("ROLLBACK")
+            raise
+        return wait
+
+
+class Buckets:
+    """Token buckets by name: `burst` requests at once, refilled at `rate` a second.
+
+    With `shared`, the buckets live in that file, under `kind`, for every process to read
+    (HIR-933); if the file cannot be used, this process falls back to counting in its own
+    memory, says so once on stderr, and tries the shared file again after a brief pause
+    (HIR-1170) so a momentary lock does not keep it counting alone until restart."""
+
+    def __init__(
+        self,
+        burst: float,
+        rate: float,
+        clock: Callable[[], float],
+        shared: SharedCounts | None = None,
+        kind: str = "",
+    ):
         self.burst, self.rate, self.clock = burst, rate, clock
+        self.shared, self.kind = shared, kind
         self.buckets: dict[str, tuple[float, float]] = {}  # name -> (tokens, last time)
 
     def __contains__(self, who: str) -> bool:
+        # While in fallback, read from local memory so sessions created during fallback are
+        # still recognized and only a successful write in `take()` clears fallback (HIR-1170).
+        if self.shared is not None and not self.shared.in_fallback:
+            try:
+                return self.shared.has(self.kind, who)
+            except sqlite3.Error as e:
+                self.shared.note_failure(e, self.clock())
         return who in self.buckets
 
     def take(self, who: str) -> float:
         """0 if the request may go ahead (and is counted), else the seconds until it may."""
+        now = self.clock()
+        if self.shared is not None and self.shared.ready(now):
+            try:
+                wait = self.shared.take(self.kind, who, self.burst, self.rate, now)
+            except sqlite3.Error as e:
+                self.shared.note_failure(e, self.clock())
+            else:
+                self.shared.note_success()
+                return wait
         now = self.clock()
         tokens, last = self.buckets.get(who, (self.burst, now))
         tokens = min(self.burst, tokens + (now - last) * self.rate)
@@ -1181,8 +1366,8 @@ class RateLimit:
     on its own bucket and cannot empty the address it shares with other people:
     - `sessions`: one bucket per connection (BURST, RATE).
     - `new_sessions`: new connections per address (NEW_BURST, NEW_RATE), so opening a
-      fresh connection per request does not step around the first. An id this process
-      does not know (after a deploy, or made up) is taken on as a new connection.
+      fresh connection per request does not step around the first. An id the server
+      does not know (made up, or idle over an hour) is taken on as a new connection.
     - `addresses`: every request from one address (IP_BURST, IP_RATE), the ceiling.
 
     A request in the newest protocol version (2026-07-28) has no session by design: it is
@@ -1191,7 +1376,10 @@ class RateLimit:
     the stateless transport behind this would hold the stream open for nothing.
 
     The address is uvicorn's: the API listens on 127.0.0.1 behind Caddy, and uvicorn takes
-    the visitor's address from Caddy's X-Forwarded-For header."""
+    the visitor's address from Caddy's X-Forwarded-For header.
+
+    Served, the buckets are `shared` by every server process (SharedCounts, HIR-933), on
+    the wall clock; without `shared` (tests) each instance counts in its own memory."""
 
     def __init__(
         self,
@@ -1204,12 +1392,13 @@ class RateLimit:
         new_burst: int = NEW_BURST,
         new_rate: float = NEW_RATE,
         on_connect: Callable[[str, dict | None, str | None], None] | None = None,
+        shared: SharedCounts | None = None,
     ):
         self.app = app
         self.on_connect = on_connect
-        self.sessions = Buckets(burst, rate, clock)
-        self.new_sessions = Buckets(new_burst, new_rate, clock)
-        self.addresses = Buckets(ip_burst, ip_rate, clock)
+        self.sessions = Buckets(burst, rate, clock, shared, "connection")
+        self.new_sessions = Buckets(new_burst, new_rate, clock, shared, "new_connections")
+        self.addresses = Buckets(ip_burst, ip_rate, clock, shared, "address")
 
     def allow(
         self, address: str, session: str, version: str
@@ -1259,6 +1448,12 @@ class RateLimit:
             headers.get(b"mcp-protocol-version", ""),
         )
         if wait:
+            # Always traced, within the month's budget, unless it is ours (HIR-724).
+            langsmith_live.mcp_refused(
+                which,
+                mcp_usage.client_of(headers.get(b"user-agent")),
+                _from_our_agent(headers.get(langsmith_live.AGENT_HEADER.encode())),
+            )
             return await self._refuse(send, wait, which, await _request_id(receive))
 
         async def send_with_id(message):
@@ -1426,4 +1621,11 @@ def endpoint(server: MCPServer) -> RateLimit:
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     (route,) = [r for r in inner.routes if getattr(r, "path", None) == PATH]
-    return RateLimit(route.app, on_connect=getattr(server, "connected", None))
+    usage_db = getattr(server, "usage_db", None)
+    shared = SharedCounts(SharedCounts.path_for(usage_db)) if usage_db is not None else None
+    return RateLimit(
+        route.app,
+        on_connect=getattr(server, "connected", None),
+        clock=time.time if shared is not None else time.monotonic,
+        shared=shared,
+    )

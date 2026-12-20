@@ -91,3 +91,33 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || inputs.pr }}
         run: gh api -X POST "repos/$REPO/issues/$PR/labels" -f 'labels[]=rule-change'
+
+  # The paperwork check (HIR-1036): what live reviewers used to send back by hand — a missing
+  # section of the PR template, a follow-up with no ticket, a commit by an unnamed agent,
+  # a ticket with neither `autopilot` nor `attended`, a path stop on an unapproved ticket, a
+  # collision with main — checked by scripts/paperwork_check.py, which names each fix. A
+  # job here rather than in ci.yml for the reason at the top of this file: it runs main's
+  # copy of the script, so a PR cannot loosen the check that judges it, and it may hold the
+  # Linear key because nothing from the PR runs. `edited` re-runs it after a description fix;
+  # a label added on Linear needs a re-run of the job by hand (or any push or edit).
+  paperwork:
+    name: Paperwork
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+          persist-credentials: false
+      # Standard library only, like the rules gate: no uv sync in the loop.
+      - name: Is the paperwork done?
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a number, got '$PR'"; exit 1; }
+          python3 scripts/paperwork_check.py --repo "$REPO" --pr "$PR"

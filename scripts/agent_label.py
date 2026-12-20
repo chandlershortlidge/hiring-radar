@@ -2480,18 +2480,26 @@ def save_adjudication(run_dir: Path, data: dict):
 
 def open_judged_items(run_dir: Path, items: list[dict], decisions: dict[int, str]) -> list[int]:
     """Item numbers the judge ruled on in any pass (its cache holds a ruling) that are still
-    undecided in the queue, leaving out postings ruled out of scope."""
+    undecided in the queue, leaving out postings ruled out of scope.
+
+    The cache is filed by item number, and a re-merge can renumber the queue; a ruling counts
+    only while the item now at its number is the one it was about (HIR-1212)."""
     cache = run_dir / "judge"
     if not cache.exists():
         return []
     skip = out_of_scope_goldens(items, decisions)
-    judged = sorted(int(p.stem) for p in cache.glob("*.json") if p.stem.isdigit())
+    judged = []
+    for path in sorted(cache.glob("*.json")):
+        if not path.stem.isdigit() or not 0 < int(path.stem) <= len(items):
+            continue
+        n, record = int(path.stem), json.loads(path.read_text())
+        item = items[n - 1]
+        if all(record.get(f) == item[f] for f in ("golden_id", "kind", "key")):
+            judged.append(n)
     return [
         n
         for n in judged
-        if n <= len(items)
-        and items[n - 1]["golden_id"] not in skip
-        and decisions.get(n, "?") in ("?", "")
+        if items[n - 1]["golden_id"] not in skip and decisions.get(n, "?") in ("?", "")
     ]
 
 

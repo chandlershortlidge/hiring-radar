@@ -164,8 +164,10 @@ jobs:
           # did not is a broken image (HIR-979).
           if [ "$STORE" = success ]; then where="Its pictures are below."; else where="Its pictures could not be uploaded."; fi
           # A file a failed run never wrote is read as empty (HIR-301).
+          # Bash 3.2 (a Mac's own) cannot capitalise a variable: the width's label is spelled out (HIR-1104).
+          label() { if [ "$1" = desktop ]; then echo Desktop; else echo Phone; fi; }
           changed() { if [ -f "out/$1/changed.json" ]; then jq -r '.[]' "out/$1/changed.json"; fi; }
-          broken() { if [ -f "out/$1/broken.json" ]; then jq -r --arg p "${1^}" --arg w "$where" '.[] | "**Did not open on \($p):** the \"\(.panel)\" panel (view `\(.view)`): \(.problem). \($w)"' "out/$1/broken.json"; fi; }
+          broken() { if [ -f "out/$1/broken.json" ]; then jq -r --arg p "$(label "$1")" --arg w "$where" '.[] | "**Did not open on \($p):** the \"\(.panel)\" panel (view `\(.view)`): \(.problem). \($w)"' "out/$1/broken.json"; fi; }
           # A width whose run stopped before its last view leaves no `finished` file (HIR-979).
           unfinished() { if [ "$SHOTS" = failure ] && [ ! -f "out/$1/finished" ]; then echo "**The ${1} run stopped before it finished.** Views after the one it stopped on were not taken; the check's log says why."; fi; }
           n=$( { changed desktop; changed phone; } | wc -l )
@@ -190,14 +192,14 @@ jobs:
             elif [ "$STORE" != success ]; then
               for p in desktop phone; do
                 views=$(changed $p); [ -n "$views" ] || continue
-                echo "**${p^}**, changed: $(echo $views | sed 's/ /, /g')"; echo
+                echo "**$(label $p)**, changed: $(echo $views | sed 's/ /, /g')"; echo
               done
             else
               echo "Live data. Only the views that changed are shown. **Before** = main, **after** = this branch at \`${SHA:0:7}\`."
               for p in desktop phone; do
                 views=$(changed $p); [ -n "$views" ] || continue
                 w=$([ "$p" = desktop ] && echo 420 || echo 200)
-                echo; echo "**${p^}**"; echo
+                echo; echo "**$(label $p)**"; echo
                 echo "| | Before | After |"
                 echo "|---|---|---|"
                 for v in $views; do

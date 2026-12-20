@@ -25,8 +25,13 @@ KEPT = {p.keep for p in SCRIPT.PAIRS}
 COPIES = {p.copy: p.keep for p in SCRIPT.PAIRS}
 
 
+# One instant for every row the tests write (HIR-1145): reading the clock per row let a job
+# and its own link straddle a second, so the link looked older than its job.
+CLOCK = datetime.now(timezone.utc)
+
+
 def _ago(days):
-    t = datetime.now(timezone.utc) - timedelta(days=days)
+    t = CLOCK - timedelta(days=days)
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -146,6 +151,43 @@ def test_links_found_in_the_same_second_still_leave_the_kept_one_first(path):
     _sql(path, "UPDATE job_source SET id = id + 1000 WHERE job_id = 3989")
     SCRIPT.main(["--apply"])
     assert _links(path, 3989)[0] == "https://x/3989"
+
+
+@pytest.mark.parametrize("same_second", [False, True])
+def test_each_kept_jobs_seen_window_still_covers_its_links(path, same_second):
+    """Moving the kept link back one second moves the job's first date with it (HIR-1083)."""
+    from app import invariants
+
+    if same_second:
+        stamp = _ago(20)
+        _sql(path, "UPDATE job_source SET first_seen = ?", stamp)
+        _sql(path, "UPDATE job SET first_seen = ?", stamp)
+    SCRIPT.main(["--apply"])
+    c = db.connect(str(path))
+    assert invariants.window_misses_sightings(c) == []
+    c.close()
+
+
+def test_the_setup_dates_a_job_and_its_link_alike_though_the_clock_ticks(tmp_path, monkeypatch):
+    """Regression (HIR-1145): a clock that moves a second on every read during the setup
+    must not leave any made-up link dated apart from its own job."""
+
+    class Ticking(datetime):
+        n = 0
+
+        @classmethod
+        def now(cls, tz=None):
+            cls.n += 1
+            return CLOCK + timedelta(seconds=cls.n)
+
+    monkeypatch.setitem(globals(), "datetime", Ticking)
+    p = _build(tmp_path / "r.db", monkeypatch)
+    apart = _sql(
+        p,
+        "SELECT j.id FROM job j JOIN job_source s ON s.job_id = j.id"
+        " WHERE s.first_seen != j.first_seen OR s.last_seen != j.last_seen",
+    )
+    assert apart == []
 
 
 def test_a_second_run_changes_nothing(path, capsys):

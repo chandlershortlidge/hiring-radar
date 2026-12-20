@@ -268,6 +268,86 @@ def test_a_skipped_run_opens_no_trace(conn, traced, monkeypatch):
     assert report.skipped_busy is True and traced == []
 
 
+# --- the hourly catch-up sends no trace when nothing waits (HIR-1112) ---------------
+
+
+def _read_everything(conn):
+    ex = extraction([Mention("python", "required", "Python")])
+    pipeline.extract_pending(conn, TAX, fake_extract(ex), "m", log=lambda *_: None)
+
+
+def test_a_catch_up_with_nothing_waiting_opens_no_trace(conn, traced):
+    _read_everything(conn)
+    traced.clear()
+    report = pipeline.extract_pending(
+        conn,
+        TAX,
+        fake_extract(extraction()),
+        "m",
+        log=lambda *_: None,
+        run_kind=langsmith_live.POLL,
+        batch=True,
+        batch_fn=lambda reqs: {},
+        first_reads_only=True,
+        wait_open_batches=False,
+        trace_idle=False,
+    )
+    assert traced == [] and report.attempted == 0
+
+
+def test_a_catch_up_with_a_job_waiting_opens_one_trace(conn, traced):
+    ex = extraction([Mention("python", "required", "Python")])
+    report = pipeline.extract_pending(
+        conn,
+        TAX,
+        fake_extract(ex),
+        "m",
+        log=lambda *_: None,
+        run_kind=langsmith_live.POLL,
+        first_reads_only=True,
+        trace_idle=False,
+    )
+    assert report.succeeded == 1
+    assert [t.name for t in traced] == ["poll", "job 1"]
+
+
+def test_a_catch_up_with_an_earlier_batch_to_collect_opens_a_trace(conn, traced):
+    _read_everything(conn)
+    traced.clear()
+    pipeline.record_batch(conn, "b-old", "some-version", [1])
+    pipeline.extract_pending(
+        conn,
+        TAX,
+        fake_extract(extraction()),
+        "m",
+        log=lambda *_: None,
+        run_kind=langsmith_live.POLL,
+        batch=True,
+        batch_fn=lambda reqs: {},
+        first_reads_only=True,
+        wait_open_batches=False,
+        trace_idle=False,
+    )
+    assert [t.name for t in traced] == ["poll"]
+
+
+def test_a_run_with_nothing_to_read_is_still_traced_by_default(conn, traced):
+    """The daily collections and re-reads keep their trace, empty or not."""
+    _read_everything(conn)
+    traced.clear()
+    pipeline.extract_pending(
+        conn,
+        TAX,
+        fake_extract(extraction()),
+        "m",
+        log=lambda *_: None,
+        run_kind=langsmith_live.POLL,
+        first_reads_only=True,
+    )
+    assert [t.name for t in traced] == ["poll"]
+    assert traced[0].outputs["attempted"] == 0
+
+
 # --- flushing so the trace survives a oneshot process exiting (HIR-236) -----------
 
 

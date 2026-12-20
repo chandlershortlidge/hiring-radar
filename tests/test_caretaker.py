@@ -363,7 +363,8 @@ def test_never_spends_past_the_daily_cap():
     feed = feeds_doc()["feeds"][1]
     search = search_returning([])
     budget = Budget(spent=ct.DAILY_CAP_EUR - 2 * ct.SEARCH_EUR)  # room for two searches today
-    ct.find_moved_board(feed, search, budget, set(), set(), lambda s, t: [])
+    with pytest.raises(ct.SearchStopped):  # HIR-1088: not searched, so not "found nothing"
+        ct.find_moved_board(feed, search, budget, set(), set(), lambda s, t: [])
     assert len(search.calls) == 2 and budget.hit
     assert budget.spent <= ct.DAILY_CAP_EUR
     assert [f.finding for f in ct.spend_findings(budget)] == ["spend_cap"]
@@ -687,3 +688,10 @@ def test_a_failed_search_still_reaches_the_summary_when_nothing_was_filed():
     ]
     text = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=True)
     assert "## What broke and needs you" in text and "Search failed." in text
+
+
+def test_a_crash_while_storing_is_not_read_as_a_vanished_board():
+    """HIR-1084: a storing crash is recorded as a failed run; a "404" in its message must
+    not make the morning check go looking for a new board."""
+    assert ct.is_gone("HTTPError: 404 Not Found")
+    assert not ct.is_gone("storing: KeyError: '404'")

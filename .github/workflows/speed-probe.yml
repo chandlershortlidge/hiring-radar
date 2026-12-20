@@ -88,7 +88,8 @@ jobs:
           echo "during=no deploy started within an hour" >> "$GITHUB_OUTPUT"
       - name: Measure
         # The probe stops itself after 20 minutes plus one for the visit in progress and
-        # prints what it has (HIR-980); this is the backstop if it hangs anyway.
+        # prints what it has (HIR-980); this is the backstop if it hangs anyway. A cancel or this
+        # backstop reaches node through the trap below and the summary is still shown (HIR-1105).
         timeout-minutes: 25
         env:
           NODE_PATH: ${{ github.workspace }}/web/node_modules
@@ -105,8 +106,16 @@ jobs:
           if [ -n "$CITIES_IN" ]; then export CITIES="$CITIES_IN"; fi
           start=$(date -u +%T)
           # The probe exits 1 when no visit succeeded (HIR-980): print the summary first, then fail.
+          # GitHub cancels a step, and ends it at its time limit, by signalling this shell only,
+          # never node (HIR-1105). So node runs in the background and the trap passes the signal
+          # on: node prints what it has, and the summary below still shows it.
+          MAX_MINUTES=20 node scripts/speed_probe.js > probe.json 2> summary.txt &
+          node_pid=$!
+          trap 'kill -TERM "$node_pid" 2>/dev/null || true' INT TERM
           rc=0
-          MAX_MINUTES=20 node scripts/speed_probe.js > probe.json 2> summary.txt || rc=$?
+          wait "$node_pid" || rc=$?
+          # A signal ends the wait before node has finished: wait again for its own exit.
+          while kill -0 "$node_pid" 2>/dev/null; do rc=0; wait "$node_pid" || rc=$?; done
           {
             echo "### Speed probe, $start to $(date -u +%T) UTC"
             echo "While: $DURING. Visits per city: $VISITS."

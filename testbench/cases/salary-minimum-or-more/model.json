@@ -1,0 +1,57 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "python",
+        "requirement": "required",
+        "raw_text": "Strong Python skills",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "llms",
+        "requirement": "required",
+        "raw_text": "Experience with LLMs in production",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "kubernetes",
+        "requirement": "nice_to_have",
+        "raw_text": "Kubernetes",
+        "alternative_group": null
+      }
+    ],
+    "seniority": null,
+    "seniority_basis": null,
+    "seniority_signal": null,
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "An AI engineer role at a freight booking company. You work on the models that turn a written shipment request into a price.",
+    "duties": [
+      "Build language-model parsing of shipment requests",
+      "Evaluate quotes against real costs",
+      "Work with dispatchers on model errors"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": 120000,
+    "salary_max": 120000,
+    "salary_currency": "USD",
+    "salary_period": "year",
+    "salary_signal": "$120,000 or more",
+    "education_field": null,
+    "education_signal": null
+  }
+}

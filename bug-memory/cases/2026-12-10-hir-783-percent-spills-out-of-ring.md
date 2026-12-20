@@ -16,8 +16,8 @@ detectable_from_diff: unsure
 On a phone the percentage inside the new match ring ran over the ring's edge.
 
 ## Root cause
-The number uses the monospace numeral font at a size that fits the desktop ring but not the
-small phone ring.
+The ring's number is marked up like the chart's counts, so it inherits their monospace font and
+8px left margin. That fits the 96px desktop ring but not the 56px phone ring.
 
 ## Signal
 Text sized in a fixed unit inside a fixed-size shape that shrinks on phones.
@@ -25,8 +25,13 @@ Text sized in a fixed unit inside a fixed-size shape that shrinks on phones.
 ## Minimal diff
 Sketch of the pattern, not the merged lines. The real change is pull request #535.
 ```diff
-+.ring { width: 44px; height: 44px; }          /* phone */
-+.ring-pct { font: 600 16px var(--mono); }    /* '100%' is wider than 44px */
+ .n { margin-left: 8px; font: 500 12px var(--mono); }  /* general rule, for the chart's counts */
++.match-box .ring circle { stroke-width: 8; }
++.match-box .n { font-size: 24px; font-weight: 700; }  /* desktop: 96px ring, room to spare */
++@media (max-width: 720px) {
++  .match-box .ring { width: 56px; height: 56px; }    /* ~44px left inside the stroke */
++  .match-box .n { font-size: 17px; }                 /* still mono, still the 8px margin: */
++}                                                    /* '100%' ~ 4 x 9.9px + 8px = 47px > 44px */
 ```
 
 ## Generalizes to

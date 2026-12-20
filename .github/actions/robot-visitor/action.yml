@@ -14,6 +14,10 @@ inputs:
   artifact:
     description: Name for the uploaded web/watch-out folder.
     required: true
+  robot_secret:
+    description: The account robot's sign-in secret (the ROBOT_SIGN_IN_SECRET secret, HIR-565). Empty skips the account check.
+    required: false
+    default: ""
 outputs:
   ok:
     description: '"true" every path passed; "false" something broke; "nologin" the login secret is missing, so nothing was checked.'
@@ -35,6 +39,7 @@ runs:
       env:
         WATCH_URL: ${{ inputs.site }}
         WATCH_AUTH: ${{ inputs.login }}
+        WATCH_ROBOT_SECRET: ${{ inputs.robot_secret }}
       run: |
         if [ -z "$WATCH_AUTH" ]; then
           echo "::error::SITE_LOGIN secret is not set; the robot visitor cannot get past the site's login."

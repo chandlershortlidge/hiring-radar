@@ -785,3 +785,12 @@ def test_a_city_that_cannot_be_cut_from_the_location_still_returns():
     """HIR-838: no separator between the two cities; the lookup still ends."""
     text = "Fully remote, work from anywhere in the world. Our product team sits in Munich."
     assert geo.places_of("Berlin Munich", "AI Engineer", text) == ["Munich"]
+
+
+def test_places_of_stops_when_a_city_cannot_be_cut_out(monkeypatch):
+    """HIR-1084: the guard above, reached for certain. The cutting step is made to fail
+    (it gives the location back whole), as it would for a spelling it does not handle;
+    without the guard the lookup reads the same location again without end."""
+    text = "Fully remote, work from anywhere in the world. Our product team sits in Munich."
+    monkeypatch.setattr(geo, "_without_cities", lambda location_raw, gone: location_raw)
+    assert geo.places_of("Berlin, Munich", "AI Engineer", text) == ["Munich"]

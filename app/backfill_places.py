@@ -1,11 +1,12 @@
 """Credit stored jobs, open and closed, with every tracked city their location names (HIR-331).
 
 Does: read each stored job's location through `geo.places_of`, the matching ingest uses,
-and add the `job_place` rows for tracked cities it is missing. A posting stored as "Berlin,
+with the link of the sighting that location came from (HIR-846), and add the `job_place` rows for tracked cities it is missing. A posting stored as "Berlin,
 London" before London was a city has a Berlin row only; once London is in `geo.CITIES`,
 this gives it a London row too. `discover-boards --launch CITY` runs it for that city.
 
-Does NOT: remove a place, change `job.city`, add "Remote (EU)" (judged from the whole
+Does NOT: remove a place, add back a place a repair took off (`job_place_removed`, as
+ingest does not, HIR-846), change `job.city`, add "Remote (EU)" (judged from the whole
 posting under rules that have changed since some jobs were stored), call a model, or read
 the location of a sighting merged into a job (only the first sighting's location is
 stored). Safe to run twice: the second run adds nothing.
@@ -66,6 +67,14 @@ def backfill(conn: sqlite3.Connection, city: str | None = None, apply: bool = Tr
     have: dict[int, set[str]] = {}
     for r in conn.execute("SELECT job_id, place FROM job_place"):
         have.setdefault(r[0], set()).add(r[1])
+    removed: dict[int, set[str]] = {}
+    for r in conn.execute("SELECT job_id, place FROM job_place_removed"):
+        removed.setdefault(r[0], set()).add(r[1])
+    # The link of the first sighting, the one the stored location came from: the place
+    # rules read it as collection did (Jooble's or JobLeads' search town, HIR-846).
+    link: dict[int, str] = {}
+    for r in conn.execute("SELECT job_id, url FROM job_source WHERE url IS NOT NULL ORDER BY id"):
+        link.setdefault(r[0], r[1])
     federal = {
         r[0]
         for r in conn.execute(
@@ -82,10 +91,11 @@ def backfill(conn: sqlite3.Connection, city: str | None = None, apply: bool = Tr
             location = "; ".join([location or "", *listed])
         named = [
             p
-            for p in places_of(location, r["title"], r["description_text"])
+            for p in places_of(location, r["title"], r["description_text"], link.get(r["id"]))
             if p in CITIES and (city is None or p == city)
         ]
-        missing = [p for p in named if p not in have.get(r["id"], set())]
+        skip = have.get(r["id"], set()) | removed.get(r["id"], set())
+        missing = [p for p in named if p not in skip]
         if missing:
             result.gains.append(Gain(r["id"], r["company"], r["title"], r["location_raw"], missing))
     if apply and result.gains:

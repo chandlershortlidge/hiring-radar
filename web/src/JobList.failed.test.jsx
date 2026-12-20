@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+// HIR-870: when the job list fails to load, the heading must not claim "0 jobs" above
+// "Couldn't load the jobs" — that reads as a fact about the city, not an error. After a
+// successful "Try again" the real count comes back. Driven through a stand-in server.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+const job = (id) => ({
+  id, title: `Job ${id}`, company: `Co ${id}`, first_seen: new Date().toISOString(), last_seen: new Date().toISOString(),
+  sources: [], required_skills: [], nice_skills: [], skills: [], skill_counts: {}, places: ["Berlin"], status: "open",
+  repost_count: 0, german: null, production: null, degree: null, degree_requirement: null, degree_or_equivalent: false,
+  seniority: null, read: true,
+});
+
+// The stand-in server: fails with a server error while `down`, else answers with three jobs.
+let down = true;
+vi.mock("./api.js", async (orig) => {
+  const real = await orig();
+  return {
+    ...real,
+    // No waits between tries: the test is about what the heading says after they run out.
+    withRetry: (fn) => real.withRetry(fn, [0, 0], () => Promise.resolve()),
+    api: {
+      ...real.api,
+      jobs: () => (down
+        ? Promise.reject(Object.assign(new Error("server error"), { status: 500 }))
+        : Promise.resolve({ jobs: [job(1), job(2), job(3)], total: 3 })),
+      job: () => Promise.resolve(null),
+      jobsMatching: () => Promise.resolve({ job_ids: [] }),
+    },
+  };
+});
+
+const { default: JobList } = await import("./JobList.jsx");
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const FILTERS = { cities: ["Berlin"], compare: false, seniorities: [], families: [], requirement: "required", window: "open",
+  german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
+
+let host, root;
+function Page() {
+  const [filters, setFilters] = useState(FILTERS);
+  return <JobList filters={filters} setFilters={setFilters} profile={null} taxonomy={{}} />;
+}
+const flush = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
+const heading = () => host.querySelector("#jobs-title").textContent;
+const alert = () => host.querySelector('[role="alert"]')?.textContent ?? null;
+
+beforeEach(() => {
+  localStorage.clear();
+  down = true;
+  host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+describe("a failed job list load", () => {
+  it("shows no job count in the heading", async () => {
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(alert()).toMatch(/Couldn.t load the jobs/);
+    expect(heading()).not.toMatch(/\d/);
+    expect(heading()).not.toMatch(/0 jobs/);
+    expect(heading()).toMatch(/Berlin/);
+  });
+
+  it("shows the real count again after a successful retry", async () => {
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(heading()).not.toMatch(/\d/);
+    down = false;
+    const retry = [...host.querySelectorAll("button")].find((b) => b.textContent === "Try again");
+    await act(async () => retry.click());
+    await flush();
+    expect(alert()).toBeNull();
+    expect(heading()).toMatch(/^3 /);
+  });
+});

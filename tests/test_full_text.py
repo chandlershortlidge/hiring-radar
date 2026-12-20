@@ -201,6 +201,58 @@ def test_a_remote_ad_fits_only_when_its_location_names_our_jobs_region(
     assert ft._place_fits(job, _abroad("self", location)) is fits
 
 
+def _remote_ad(key: str, **fields) -> dict:
+    """`key`'s ad as JSearch answers it, flagged remote, with `fields` on top."""
+    p = _abroad(key, "")
+    item = {
+        "job_id": base64.b64encode(f"{key}:token".encode()).decode(),
+        "job_title": p.title,
+        "employer_name": p.company,
+        "job_description": p.description_text,
+        "job_apply_link": p.url,
+        "job_is_remote": True,
+        "job_country": None,
+    }
+    return {"data": [{**item, **fields}]}
+
+
+@pytest.mark.parametrize(
+    ("fields", "fits"),
+    [
+        ({"job_location": "Bengaluru, Karnataka, India"}, False),
+        ({"job_city": "Bengaluru", "job_location": "Bengaluru, Karnataka, India"}, False),
+        ({"job_location": "Anywhere"}, False),
+        ({"job_location": "Anywhere", "job_country": "US"}, True),
+        ({"job_location": "Bengaluru, Karnataka, India", "job_country": "IN"}, False),
+    ],
+)
+def test_a_remote_ad_with_no_country_is_not_taken_as_the_searched_one(fields, fits):
+    """HIR-1087: JSearch's remote ad with no `job_country` read "Remote (US)" on a US search,
+    so a Bengaluru ad fitted an Austin job."""
+    job = _remote_job(4197, "Austin", "us")
+    (v,) = ft.verdicts_on(job, [_remote_ad("self", **fields)], RARITY)
+    assert (v.reason != "another place") is fits
+
+
+@pytest.mark.parametrize(("country", "fits"), [(None, False), ("US", True)])
+def test_anywhere_in_the_summary_is_no_place_the_ad_can_match(country, fits):
+    """HIR-1087 review: a summary saying "Work from Anywhere in the US" let a remote ad with
+    no country and location "Anywhere" pass as a place the summary names."""
+    job = _remote_job(4197, "Austin", "us")
+    job = replace(job, text=job.text + " Work from Anywhere in the US.")
+    ad = _remote_ad("self", job_location="Anywhere", job_country=country)
+    (v,) = ft.verdicts_on(job, [ad], RARITY)
+    assert (v.reason != "another place") is fits
+
+
+@pytest.mark.parametrize("country", ["us", "de", "gb"])
+def test_a_remote_eu_job_never_takes_a_remote_us_ad(country):
+    """HIR-1087: a Remote (EU) job whose text names the US is searched as "us"; its own
+    country is then no European one, and "Remote (US)" must still be refused."""
+    job = _remote_job(4197, geo.REMOTE_EU, country)
+    assert ft._place_fits(job, _abroad("self", "Remote (US)")) is False
+
+
 def test_another_summary_or_a_cut_off_text_is_no_full_text():
     full = posting("self")
     short = replace(full, description_text=thin(4197).text)
@@ -562,13 +614,19 @@ def test_boards_that_only_send_summaries_are_left_out_of_the_searches(conn, rari
 
 def test_one_short_ad_seen_for_many_searches_counts_once(conn, rarity):
     """HIR-898: one 1,400-character ad of an employer's own site, returned for five jobs,
-    is one posting; it must not put that site on the list of summary boards."""
-    ad = {"job_publisher": "Meta Careers", "job_id": "meta-1", "job_description": "x" * 1400}
+    is one posting; it must not put that site on the list of summary boards. Its `job_id`
+    differs on every answer, as JSearch's does (HIR-1087): base64 of "<docid>:<token>"."""
+
+    def jid(docid: str, token: str) -> str:
+        return base64.b64encode(f"{docid}:{token}".encode()).decode()
+
+    ad = {"job_publisher": "Meta Careers", "job_description": "x" * 1400}
     for job_id in range(5):
         path = ft.cache_dir() / f"{job_id}-1.json"
-        path.write_text(json.dumps({"payload": {"data": [ad]}}))
+        one = dict(ad, job_id=jid("meta-1", f"token{job_id}"))
+        path.write_text(json.dumps({"payload": {"data": [one]}}))
     assert ft.summary_publishers() == ft.SUMMARY_PUBLISHERS
-    others = [dict(ad, job_id=f"meta-{k}") for k in range(2, 6)]
+    others = [dict(ad, job_id=jid(f"meta-{k}", "token9")) for k in range(2, 6)]
     (ft.cache_dir() / "9-1.json").write_text(json.dumps({"payload": {"data": others}}))
     assert ft.summary_publishers() == (*ft.SUMMARY_PUBLISHERS, "Meta Careers")
 
@@ -729,3 +787,17 @@ def test_a_failure_in_the_daily_step_does_not_stop_the_poll(conn, monkeypatch, c
     monkeypatch.setattr(ft, "daily", broken)
     cli.fill_full_texts(conn)
     assert "full texts: FAILED OperationalError" in capsys.readouterr().out
+
+
+# HIR-1081: an opening that only describes the employer is not its name for the search.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "A Stealth Startup is hiring a Data Scientist.",
+        "A Stealth Start-up is hiring a Data Scientist.",
+        "Our AI Team is seeking an ML Engineer.",
+        "Our Growing Company is hiring an ML Engineer.",
+    ],
+)
+def test_an_opening_that_describes_the_employer_names_none(text):
+    assert ft.opening_employer(text) is None

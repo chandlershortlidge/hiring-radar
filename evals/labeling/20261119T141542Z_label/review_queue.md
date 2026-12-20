@@ -247,7 +247,7 @@ DECISION: A
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: A
 
 ## 20. golden_094 - skill `data-visualization` (disagreement)
 
@@ -416,7 +416,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: {"requirement": "required", "raw_text": "Focus will be on Python across backend services"} - Under rule 1 the title fragment "Python & ML Infra" does not count, so I anchor python to the body sentence naming Python as the focus of the evaluator's work, and I keep it required under rule 3.
 
-DECISION: ?
+DECISION: A
 
 ## 33. golden_098 - skill `ai-ml` (disagreement)
 
@@ -442,7 +442,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the qualification sentence "Experience with Google Docs automation preferred" names an automation skill, and rule 3 supports B's nice_to_have tag because the quoted raw_text is the word-for-word "preferred" mention.
 
-DECISION: ?
+DECISION: drop
 
 ## 35. golden_099 - skill `structured-data-extraction` (disagreement)
 
@@ -453,7 +453,7 @@ DECISION: ?
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: A
 
 ## 36. golden_099 - skill `workflow-automation` (disagreement)
 
@@ -529,7 +529,7 @@ DECISION: B
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: B
 
 ## 42. golden_101 - skill `openai-api` (disagreement)
 
@@ -594,7 +594,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the requirement bullet "Deep hands-on experience with object detection and segmentation... including training, tuning, and production deployment" names model training as a qualification, and rule 3 says a required mention wins, so labeler B's required model-development with raw_text "training" stands.
 
-DECISION: ?
+DECISION: drop
 
 ## 47. golden_094 - attribute `seniority` (uncertain)
 
@@ -659,7 +659,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: drop - Under rule 4, the only support for seniority is responsibilities ('You'll own end-to-end AI projects', 'leading architecture...'), and the posting never asks the candidate for a seniority level, title, or years of experience, so the attribute should be null.
 
-DECISION: ?
+DECISION: ok
 
 ## 52. golden_098 - attribute `seniority` (uncertain)
 
@@ -670,7 +670,7 @@ DECISION: ?
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: ok
 
 ## 53. golden_098 - skill `api-design` (uncertain)
 
@@ -722,7 +722,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: drop - Under rule 4, the only signal for "senior" is the "Lead & Future-Proof" bullet under What You'll Do, which is a responsibility the candidate is not asked to have, and the only stated requirement is 3+ years, which does not support senior on its own, so the attribute should be null.
 
-DECISION: ?
+DECISION: ok
 
 ## 57. golden_099 - skill `backend-development` (uncertain)
 
@@ -735,7 +735,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: ok - Under rule 1, the required qualification 'Proven experience supporting the data backend for active, production AI applications' names backend work, and the agreed required label with that raw_text is supported by the posting.
 
-DECISION: ?
+DECISION: drop
 
 ## 58. golden_099 - skill `cloud` (uncertain)
 
@@ -865,7 +865,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: drop - Under rule 1, the only required mention of MLOps is the years-of-experience line "5+ years of experience in MLOps," which does not count, and the other MLOps mentions are responsibilities, which rule 4 excludes.
 
-DECISION: ?
+DECISION: ok
 
 ## 68. golden_100 - skill `observability` (uncertain)
 
@@ -917,7 +917,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: {"requirement": "required", "raw_text": "cloud security fundamentals"} - Under rule 1, the agreed raw_text "cloud engineering" sits in a years-of-experience line and doesn't count, but the required list under "Required Skills & Experience" names "cloud security fundamentals", which supports a required cloud mention under rule 3.
 
-DECISION: ?
+DECISION: ok
 
 ## 72. golden_101 - skill `cybersecurity` (uncertain)
 
@@ -1071,7 +1071,7 @@ DECISION: ok
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: ok
 
 ## 84. golden_108 - skill `llm-guardrails` (uncertain)
 
@@ -1192,7 +1192,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 95. golden_098 - skill `gcp` (spot-check)
 
@@ -1272,7 +1272,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: {"raw_text": "Databricks"}
 
 ## 103. golden_099 - skill `python` (spot-check)
 
@@ -1344,7 +1344,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 110. golden_100 - skill `tensorflow` (spot-check)
 
@@ -1386,7 +1386,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 114. golden_101 - skill `apis` (spot-check)
 
@@ -1466,7 +1466,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 122. golden_101 - skill `linux` (spot-check)
 
@@ -1496,7 +1496,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 125. golden_101 - skill `opentelemetry` (spot-check)
 
@@ -1536,7 +1536,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 129. golden_101 - skill `vector-search` (spot-check)
 
@@ -1668,7 +1668,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: {"raw_text": "Snowflake"}
 
 ## 142. golden_105 - attribute `degree` (spot-check)
 
@@ -1690,7 +1690,7 @@ DECISION: {"degree": "bachelor", "degree_or_equivalent": true, "degree_requireme
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 144. golden_105 - attribute `seniority` (spot-check)
 
@@ -1700,7 +1700,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 145. golden_105 - skill `model-serving` (spot-check)
 
@@ -1710,7 +1710,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 146. golden_105 - skill `observability` (spot-check)
 
@@ -1730,7 +1730,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 148. golden_105 - skill `reinforcement-learning` (spot-check)
 
@@ -1792,7 +1792,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 154. golden_107 - attribute `seniority` (spot-check)
 
@@ -1832,7 +1832,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 158. golden_108 - skill `evaluation` (spot-check)
 
@@ -1862,7 +1862,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 161. golden_108 - skill `power-bi` (spot-check)
 
@@ -1892,7 +1892,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 164. golden_108 - skill `testing` (spot-check)
 
@@ -1999,7 +1999,7 @@ DECISION: []
 
 Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]]`, or `[]` when no skills are offered in place of each other
 
-DECISION: ?
+DECISION: [["databricks", "microsoft-fabric", "snowflake"], ["mcp", "react", "streamlit"]]
 
 ## 169. golden_100 - groups `alternative_group` (groups)
 
@@ -2086,7 +2086,7 @@ Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]
 
 PROPOSED: [] - The only candidate is the certifications list ('Microsoft Azure, GitHub, Kubernetes, Terraform, DevOps, MLOps, or AI engineering'), but after removing azure, kubernetes and terraform (each asked on its own elsewhere) and mlops (listed on its own in the nice-to-haves), fewer than two skills remain, and the rule requires at least two; the other 'and/or' and example lists either name skills with no labeled id or are required together.
 
-DECISION: ?
+DECISION: [["agents", "ai-deployment", "llms", "vector-search"], ["databricks", "snowflake"]]
 
 ## 171. golden_102 - groups `alternative_group` (groups)
 

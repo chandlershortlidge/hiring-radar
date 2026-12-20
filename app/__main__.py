@@ -60,6 +60,7 @@
                     Makes no model call. --fixed ID [ID ...] closes flags whose cause is fixed,
                     which takes the "flagged" mark off their jobs (HIR-226)
   posting-check     open the posting link of every open job first seen over 7 days ago, once a day,
+                    skipping one a company board or complete feed listed in the last 24 hours,
                     and close the job when the page is missing or says the posting is over; prints
                     the count per job site. The 09:00 Berlin timer runs it after the poll (HIR-739)
   migrate           apply pending migrations and exit
@@ -128,6 +129,7 @@ def run_extraction(
     cost_kind=run_cost.REREAD,
     first_reads_only=False,
     wait_open_batches=True,
+    trace_idle=True,
 ):
     """Extract pending jobs; `job_ids` narrows to those jobs. The add commands pass the one job
     they added, so adding a posting never triggers a full re-extract after a version bump.
@@ -149,6 +151,7 @@ def run_extraction(
         batch=batch,
         first_reads_only=first_reads_only,
         wait_open_batches=wait_open_batches,
+        trace_idle=trace_idle,
     )
     run_cost.record(conn, cost_kind, report, started, batch)
     print(report.line())
@@ -235,7 +238,9 @@ def cmd_poll(args):
     except Exception:
         # 8 Dec: the US poll crashed while storing and never reached the reading step, so a
         # day of postings showed "not read yet". What was stored before a crash is read
-        # anyway; the crash itself is still raised (and reported) afterwards.
+        # anyway; the crash itself is still raised (and reported) afterwards. Since HIR-838
+        # a crash while storing one feed is reported and recorded inside poll_feeds, which
+        # carries on (HIR-1084); this catches whatever else stops it.
         if not args.no_extract and not args.launch:
             print("poll: stopped by an error while storing; reading what was stored first")
             read_new_jobs(conn)
@@ -287,8 +292,9 @@ def fill_full_texts(conn):
         print(f"full texts: FAILED {type(e).__name__}: {str(e)[:200]}")
 
 
-def read_new_jobs(conn, wait_open_batches=True):
-    """Read every stored job that has never been read, and nothing else."""
+def read_new_jobs(conn, wait_open_batches=True, trace_idle=True):
+    """Read every stored job that has never been read, and nothing else. `trace_idle=False`
+    (the hourly catch-up) sends no LangSmith trace when there is nothing to read (HIR-1112)."""
     return run_extraction(
         conn,
         run_kind=langsmith_live.POLL,
@@ -296,6 +302,7 @@ def read_new_jobs(conn, wait_open_batches=True):
         cost_kind=run_cost.POLL,
         first_reads_only=True,
         wait_open_batches=wait_open_batches,
+        trace_idle=trace_idle,
     )
 
 
@@ -350,7 +357,7 @@ def cmd_catch_up(args):
     unread for over UNREAD_ALARM_HOURS. Normally there is nothing to read and it costs
     nothing. It never re-reads, and it is not started while a poll is running."""
     conn = open_db()
-    read_new_jobs(conn, wait_open_batches=False)
+    read_new_jobs(conn, wait_open_batches=False, trace_idle=False)
     left = old_unread_jobs(conn)
     if left:
         raise JobsLeftUnread(
@@ -706,14 +713,17 @@ def cmd_discover_boards(args):
             f"{args.launch!r} has no region, so neither daily poll covers it; add it to geo.REGION_OF first"
         )
     decisions = discover.launch_decisions(r.candidates)
-    cost, daily, breach = discover.launch_caps(decisions)
+    price, readings = _measured_price_per_reading()
+    cost, daily, breach = discover.launch_caps(decisions, price)
     applied = not breach and not args.dry_run
     if applied:
         for d in decisions:
             if d.verdict == "add":
                 discover.add_board(d.board)
     print()
-    for line in discover.launch_report_lines(args.launch, decisions, cost, daily, breach, applied):
+    for line in discover.launch_report_lines(
+        args.launch, decisions, cost, daily, breach, applied, measured_readings=readings
+    ):
         print(line)
     if breach:
         sys.exit(2)
@@ -725,6 +735,29 @@ def cmd_discover_boards(args):
         print()
         for line in report_lines(backfill(open_db(), city=args.launch, apply=applied), args.launch):
             print(line)
+
+
+def _measured_price_per_reading() -> tuple[float | None, int]:
+    """(euros per reading, readings it was averaged from), or (None, 0) when the database
+    holds too few readings — or is missing or older than this code — so the launch falls
+    back to the hand-made guess (HIR-225).
+
+    The same figure `reread-cost` reports and the launch's first collection checks its cap
+    against. Opened read-only, never migrated, like `reread-cost` (HIR-265)."""
+    import sqlite3
+
+    from app.reread_cost import cost_of_reading
+
+    if not DB_PATH.exists():
+        return None, 0
+    conn = db.connect_readonly(DB_PATH)
+    try:
+        c = cost_of_reading(conn, 1)
+    except sqlite3.OperationalError:
+        return None, 0
+    finally:
+        conn.close()
+    return (c.eur_per_reading, c.readings) if c.measured else (None, 0)
 
 
 def cmd_backfill_places(args):
@@ -935,6 +968,7 @@ def cmd_caretaker(args):
         rejected,
         search,
         backup_stamp=caretaker_run.BACKUP_STAMP,
+        look=args.no_post,  # no later real run reads what a look logs (HIR-1189)
     )
     for f in found:
         print(f"{f.action:>16}  {f.subject}: {f.detail}")
@@ -1219,7 +1253,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_backfill_places)
     p = sub.add_parser(
         "posting-check",
-        help="open each open job's posting link once a day; close the job when it is dead",
+        help="open the posting link of each open job no board listed today; close the job when it is dead",
     )
     p.add_argument("--limit", type=int, default=None, help="check at most this many jobs")
     p.set_defaults(fn=cmd_posting_check)

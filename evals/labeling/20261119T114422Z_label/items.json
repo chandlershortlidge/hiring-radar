@@ -3589,6 +3589,11 @@
         "raw_text": "post-training"
       },
       {
+        "skill_id": "hugging-face",
+        "requirement": "required",
+        "raw_text": "Transformers"
+      },
+      {
         "skill_id": "llms",
         "requirement": "nice_to_have",
         "raw_text": "language-model training"

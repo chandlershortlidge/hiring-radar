@@ -18,7 +18,10 @@ WAIT=${WAIT_SECONDS:-240}
 TRY=${TRY_SECONDS:-5}
 PAUSE=${PAUSE_SECONDS:-1}
 
-deadline=$((SECONDS + WAIT))
+# SECONDS counts whole wall-clock seconds, so its first tick can come at any moment
+# after the start: SECONDS + WAIT alone may end almost a second early (a 2 s wait gave
+# up after 1.0 s in CI on PR 756). One second more makes the wait at least WAIT.
+deadline=$((SECONDS + WAIT + 1))
 while :; do
   left=$((deadline - SECONDS))
   [ "$left" -gt 0 ] || break
