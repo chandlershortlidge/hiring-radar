@@ -1,0 +1,37 @@
+{
+  "base_commit": "b272aac9c28b9579086ca2f5ba4ffeb11cdcede9",
+  "bug_memory": null,
+  "diff_loc": 730,
+  "duration_s": 90,
+  "effort": null,
+  "ended_at": "2026-12-20T08:09:59Z",
+  "files": [
+    "app/check.py",
+    "scripts/refresh_split_postings_hir1124.py",
+    "tests/test_check.py",
+    "tests/test_refresh_split_postings_hir1124.py"
+  ],
+  "findings": [],
+  "id": "pr874-r4-reviewer-pass-080959",
+  "inputs_seen": [
+    "linear:HIR-1124 (get_issue + list_comments)",
+    "pr:874 (body, diff, comments, check runs)",
+    "bug_hunt:3758b2277e582cfb19ca8ef9cac74e96ef1bb256",
+    "role:process/roles/reviewer.md",
+    "config:origin/main:config/lead_agent.json"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "989b91c1ecf9",
+  "pr": 874,
+  "previous_findings": [],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 4,
+  "source": "reviewer",
+  "started_at": "2026-12-20T08:08:29Z",
+  "tokens": null,
+  "verdict": "pass"
+}
