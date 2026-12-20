@@ -143,7 +143,147 @@ def test_merging_a_branch_that_is_not_main_drops_it(repo):
 
 def test_a_push_that_cannot_be_read_drops_it(repo):
     _, reviewed = repo
-    assert dsp.classify(reviewed, "0" * 40)[0] is False
+    assert dsp.classify(reviewed, "0" * 40, sleep=lambda _: None)[0] is False
+
+
+# --- HIR-1205: compare against the reviewed commit, not only the previous push ---------------
+
+
+def test_two_clean_updates_against_the_original_reviewed_commit_keep_the_pass(repo):
+    work, reviewed = repo
+    git(work, "merge", "-q", "--no-edit", "origin/main")
+    push(work)
+    git(work, "checkout", "-q", "main")
+    commit(work, "third.py", "t = 1\n", "a third PR merged on main")
+    git(work, "push", "-q", "origin", "main")
+    git(work, "checkout", "-q", "pr")
+    git(work, "merge", "-q", "--no-edit", "origin/main")
+    second = push(work)
+    assert dsp.classify(reviewed, second)[0] is True
+    # Also works when the comment recorded a 7-character short SHA.
+    assert dsp.classify(reviewed[:7], second)[0] is True
+
+
+def test_three_quick_pushes_with_new_work_in_the_middle_drops_the_pass(repo):
+    # HIR-1205 defect 2: push A (clean update), push B (new unreviewed commit, whose pending
+    # check gets replaced by C), push C (clean update on top of B). Comparing C against the
+    # reviewed commit catches B even though C itself is a clean merge on top of B.
+    work, reviewed = repo
+    git(work, "merge", "-q", "--no-edit", "origin/main")
+    push(work)
+    b = commit(work, "feature.py", "f = 2\n", "unreviewed middle push")
+    push(work)
+    git(work, "checkout", "-q", "main")
+    commit(work, "third.py", "t = 1\n", "main moves on")
+    git(work, "push", "-q", "origin", "main")
+    git(work, "checkout", "-q", "pr")
+    git(work, "merge", "-q", "--no-edit", "origin/main")
+    c = push(work)
+    # Comparing only against B would be fooled; comparing against `reviewed` catches it.
+    assert dsp.classify(b, c)[0] is True
+    kept, why = dsp.classify(reviewed, c)
+    assert kept is False
+    assert "passed review" in why
+
+
+def test_hand_edited_merge_followed_by_clean_merge_drops_the_pass(repo):
+    work, reviewed = repo
+    git(work, "merge", "-q", "--no-commit", "origin/main")
+    (work / "feature.py").write_text("f = 'smuggled'\n")
+    git(work, "add", "feature.py")
+    git(work, "commit", "-q", "--no-edit")
+    push(work)
+    git(work, "checkout", "-q", "main")
+    commit(work, "third.py", "t = 1\n", "main moves on")
+    git(work, "push", "-q", "origin", "main")
+    git(work, "checkout", "-q", "pr")
+    git(work, "merge", "-q", "--no-edit", "origin/main")
+    second = push(work)
+    kept, why = dsp.classify(reviewed, second)
+    assert kept is False
+    assert "changes of its own" in why
+
+
+@pytest.mark.parametrize(
+    "comments, expected",
+    [
+        (["**Bug hunt: none found** at 1a2b3c4\n\nChecked."], "1a2b3c4"),
+        (["**Bug hunt: none found** at `1a2b3c4d5e6f`\n\nChecked."], "1a2b3c4d5e6f"),
+        (["**Review: passed** at deadbeef\n\nLGTM."], "deadbeef"),
+        (
+            [
+                "**Bug hunt: none found** at 1111111\n\nOld.",
+                "**Review: sent back**\n\nFix bug.",
+                "**Bug hunt: none found** at 2222222\n\nNew.",
+                "**Review: passed**\n\nLooks good.",
+            ],
+            "2222222",
+        ),
+        (
+            [
+                "**Bug hunt: none found** at 1111111",
+                "**Review: passed** at 3333333",
+            ],
+            "3333333",
+        ),
+        (["**Review: passed**\n\nNo sha here.", "Just a comment."], None),
+        ([], None),
+    ],
+)
+def test_reviewed_commit_from_comments(comments, expected):
+    assert dsp.reviewed_commit_from_comments(comments) == expected
+
+
+# --- HIR-1205: retry transient git fetch errors and log stderr -------------------------------
+
+
+def test_transient_fetch_error_retries_and_keeps_valid_pass(repo, monkeypatch, capsys):
+    work, reviewed = repo
+    git(work, "merge", "-q", "--no-edit", "origin/main")
+    after = push(work)
+
+    real_git = dsp._git
+    attempts = {"fetch": 0}
+
+    def flaky_git(*args):
+        if args and args[0] == "fetch":
+            attempts["fetch"] += 1
+            if attempts["fetch"] <= 2:
+                return subprocess.CompletedProcess(
+                    ["git", *args], 128, "", "fatal: unable to access: Could not connect"
+                )
+        return real_git(*args)
+
+    monkeypatch.setattr(dsp, "_git", flaky_git)
+    waits = []
+    kept, why = dsp.classify(reviewed, after, sleep=waits.append)
+    assert kept is True, why
+    assert attempts["fetch"] == 3
+    assert waits == [dsp.FETCH_BACKOFF_S, dsp.FETCH_BACKOFF_S * 2]
+    err = capsys.readouterr().err
+    assert "Could not connect" in err and "attempt 1/3" in err and "attempt 2/3" in err
+
+
+def test_persistent_fetch_error_logs_stderr_and_drops_pass(repo, monkeypatch, capsys):
+    _, reviewed = repo
+    real_git = dsp._git
+
+    def failing_fetch(*args):
+        if args and args[0] == "fetch":
+            return subprocess.CompletedProcess(
+                ["git", *args], 128, "", "fatal: Failed to connect to github.com port 443"
+            )
+        return real_git(*args)
+
+    monkeypatch.setattr(dsp, "_git", failing_fetch)
+    waits = []
+    kept, why = dsp.classify(reviewed, "a" * 40, sleep=waits.append)
+    assert kept is False
+    assert "could not be read" in why
+    assert waits == [dsp.FETCH_BACKOFF_S, dsp.FETCH_BACKOFF_S * 2]
+    err = capsys.readouterr().err
+    assert "Failed to connect to github.com port 443" in err
+    assert "attempt 3/3" in err
 
 
 @pytest.mark.parametrize(
@@ -168,12 +308,14 @@ def test_update_from_main_rule(parents, on_main, merged, tree, kept):
 @pytest.fixture
 def gh(monkeypatch):
     calls = []
-    state = {"labels": ["review-passed"]}
+    state = {"labels": ["review-passed"], "comments": []}
 
     def fake(*args):
         calls.append(args)
         if args[:1] == ("api",) and len(args) == 2:
             return json.dumps({"labels": [{"name": n} for n in state["labels"]]})
+        if args[:1] == ("api",) and "/comments" in args[1] and "-X" not in args:
+            return "\n".join(json.dumps(b) for b in state["comments"])
         return ""
 
     monkeypatch.setattr(dsp, "_gh", fake)
@@ -196,7 +338,25 @@ def test_run_keeps_the_label_on_an_update_from_main(gh):
     calls, _ = gh
     assert dsp.run("o/r", 7, "b" * 40, "a" * 40, classify=lambda b, a: (True, "ok")) is False
     assert not removed(calls)
-    assert len(calls) == 1  # read the PR, nothing written
+    assert len(calls) == 2  # read the PR and its comments, nothing written
+
+
+def test_run_compares_against_reviewed_commit_from_comments_and_falls_back_to_before(gh):
+    _, state = gh
+    seen = []
+
+    def record(base, after):
+        seen.append((base, after))
+        return True, "ok"
+
+    state["comments"] = ["**Bug hunt: none found** at deadbeef\n\nChecked."]
+    dsp.run("o/r", 7, "b" * 40, "a" * 40, classify=record)
+    assert seen == [("deadbeef", "a" * 40)]
+
+    seen.clear()
+    state["comments"] = ["Just a note without a sha."]
+    dsp.run("o/r", 7, "b" * 40, "a" * 40, classify=record)
+    assert seen == [("b" * 40, "a" * 40)]
 
 
 def test_run_does_nothing_without_the_label(gh):

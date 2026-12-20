@@ -1,10 +1,14 @@
 name: Drop a stale review pass
 
-# HIR-1017. A commit pushed to a pull request after it passed review takes the
+# HIR-1017, HIR-1205. A commit pushed to a pull request after it passed review takes the
 # `review-passed` label off, so it cannot merge on the old pass with nobody having
 # reviewed the new work. The one push that keeps the label is a clean update of the
 # branch from main (the reviewer's `update-branch`, or the merger's own), with nothing
-# else in it. The rules live in scripts/drop_stale_pass.py.
+# else in it. The script compares the new head against the reviewed commit from the PR's
+# comments (falling back to `--before`), so even if three quick pushes replace a pending
+# concurrency run, unreviewed work is caught. scripts/merge_reviewed.py refuses to merge
+# unless this check finishes with `success` when it runs on the head commit. The rules
+# live in scripts/drop_stale_pass.py.
 #
 # pull_request_target, so it runs the workflow and the script from main, never from the
 # PR's branch: a PR cannot change the rule it is checked under. Nothing here runs the

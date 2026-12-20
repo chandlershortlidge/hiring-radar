@@ -1781,3 +1781,108 @@ def test_a_pr_that_shares_a_file_only_after_a_second_look_merge_is_brought_up_to
     assert merged_now == [7, 8]
     assert updated == [9]
     assert "PR #9 is next in line" in capsys.readouterr().out
+
+
+# --- HIR-1205: stale-pass check must finish with success on the newest commit --------------
+
+
+def test_the_stale_pass_check_name_is_the_job_name_in_the_workflow():
+    drop_wf = (ROOT / ".github" / "workflows" / "drop-stale-pass.yml").read_text()
+    assert f"name: {mr.STALE_PASS_CHECK}\n" in drop_wf
+    merger_wf = (ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text()
+    assert "Drop a stale review pass" in merger_wf
+
+
+@pytest.mark.parametrize(
+    "checks, expected",
+    [
+        ([], True),
+        ([(mr.STALE_PASS_CHECK, "completed", "success")], True),
+        ([(mr.STALE_PASS_CHECK, "completed", "skipped")], True),
+        ([(mr.STALE_PASS_CHECK, "completed", "failure")], False),
+        ([(mr.STALE_PASS_CHECK, "completed", "cancelled")], False),
+        ([(mr.STALE_PASS_CHECK, "completed", "timed_out")], False),
+        ([(mr.STALE_PASS_CHECK, "in_progress", "")], False),
+        ([(mr.STALE_PASS_CHECK, "queued", "")], False),
+        # Newest run first: a re-run that succeeded clears an earlier failure.
+        (
+            [
+                (mr.STALE_PASS_CHECK, "completed", "success"),
+                (mr.STALE_PASS_CHECK, "completed", "failure"),
+            ],
+            True,
+        ),
+    ],
+)
+def test_stale_pass_check_ok(checks, expected):
+    assert mr.stale_pass_check_ok(checks) is expected
+
+
+def test_decide_refuses_to_merge_when_stale_pass_check_failed():
+    merge, reason = mr.decide(pr(), CODE, stale_pass_ok=False)
+    assert merge is False
+    assert mr.STALE_PASS_CHECK in reason
+    # An undo PR does not use review-passed and is not gated on the stale-pass check.
+    assert mr.decide(undo_pr(), CODE, clean_revert=True, stale_pass_ok=False)[0] is True
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+def test_run_refuses_to_merge_clean_pr_when_stale_pass_check_failed(monkeypatch, conclusion):
+    # HIR-1205 defect 1 (PR #900): Drop review pass on new work failed in checkout due to
+    # network error, leaving review-passed on the PR. The merger must not merge it.
+    gh = FakeGh([pr()], finished=TESTS_GREEN + ((mr.STALE_PASS_CHECK, conclusion),))
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_run_refuses_to_merge_clean_pr_while_stale_pass_check_is_running(monkeypatch):
+    gh = FakeGh([pr()], running=[(mr.STALE_PASS_CHECK,)], finished=TESTS_GREEN)
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+@pytest.mark.parametrize("conclusion", ["success", "skipped"])
+def test_run_merges_clean_pr_when_stale_pass_check_succeeded_or_skipped(monkeypatch, conclusion):
+    gh = FakeGh([pr()], finished=TESTS_GREEN + ((mr.STALE_PASS_CHECK, conclusion),))
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert gh.acts[0][:2] == ("pr", "merge")
+
+
+def test_run_does_not_merge_unstable_pr_when_stale_pass_check_failed(monkeypatch):
+    gh = FakeGh(
+        [pr(mergeable_state="unstable")],
+        running=[OWN],
+        finished=TESTS_GREEN + ((mr.STALE_PASS_CHECK, "failure"),),
+    )
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_run_waits_for_stale_pass_check_still_running_then_merges(monkeypatch):
+    gh = FakeGh(
+        [pr(mergeable_state="unstable"), pr()],
+        running=[(mr.STALE_PASS_CHECK,), ()],
+        finished=TESTS_GREEN,
+    )
+    monkeypatch.setattr(mr, "_gh", gh)
+    waits = []
+    assert mr.run("o/r", 7, sleep=waits.append) is True
+    assert waits == [mr.PENDING_WAIT_S]
+    assert gh.acts[0][:2] == ("pr", "merge")
+
+
+def test_a_nudged_pr_does_not_merge_when_stale_pass_check_failed(monkeypatch):
+    line(monkeypatch, prs=[8])
+    monkeypatch.setattr(mr, "required_checks", lambda: ("Python tests", "Rules gate"))
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: False)
+    monkeypatch.setattr(mr, "_moved_on_main", lambda repo, p: (3, {"web/x.ts"}))
+    failed_stale = TESTS_GREEN + ((mr.STALE_PASS_CHECK, "failure"),)
+    gh = FakeGh([{**pr(mergeable_state="unstable"), "number": 8}], finished=failed_stale)
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    mr._advance_line("o/r", exclude=7, strict=False, nudge=True, sleep=lambda s: None)
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
