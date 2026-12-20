@@ -192,6 +192,40 @@ def test_the_companys_own_offices_are_not_workplaces():
     assert geo.places_of("Berlin", VISION[0], text, VISION[2]) == []
 
 
+# Two city offices in one company-presence sentence must keep the search town and never loop.
+@pytest.mark.parametrize(
+    "line, search_towns",
+    [
+        (
+            "The teams in our Berlin office and our Munich office work with colleagues worldwide.",
+            ("Berlin", "Munich"),
+        ),
+        (
+            "We are present in Germany with our Berlin office and our Munich office.",
+            ("Berlin", "Munich"),
+        ),
+        (
+            "Neben unserem Berlin Büro und unserem Hamburg Büro sind wir weltweit vertreten.",
+            ("Berlin", "Hamburg"),
+        ),
+        (
+            "Our office in Munich and our Berlin office support customers worldwide.",
+            ("Berlin", "Munich"),
+        ),
+    ],
+)
+def test_two_company_offices_keep_the_search_town_without_looping(line, search_towns):
+    text = f"{TEXT}{line}"
+    for town in search_towns:
+        assert town in geo.places_of(town, VISION[0], text, VISION[2])
+
+
+def test_two_company_offices_under_another_search_town_never_loop():
+    line = "Our office in Munich and our office in Berlin support customers worldwide."
+    assert geo.places_of("Berlin", VISION[0], f"{TEXT}{line}", VISION[2]) == ["Munich"]
+    assert geo.places_of("Frankfurt", VISION[0], f"{TEXT}{line}", VISION[2]) == ["Munich"]
+
+
 # A remote job the board files under the town alone, with no remote mark in the location.
 @pytest.mark.parametrize("url", [VISION[2], XING])
 @pytest.mark.parametrize(
@@ -201,6 +235,11 @@ def test_the_companys_own_offices_are_not_workplaces():
         ("Remote in Germany. Einsatzort: Windhagen oder München.", GERMAN),
         ("Location: Remote", [geo.REMOTE_EU]),
         ("This role is fully remote within Europe.", [geo.REMOTE_EU]),
+        ("This is a remote position.", [geo.REMOTE_EU]),
+        ("Die Stelle ist komplett remote.", [geo.REMOTE_EU]),
+        ("Du arbeitest vollständig remote.", [geo.REMOTE_EU]),
+        ("Arbeitsort: Remote", [geo.REMOTE_EU]),
+        ("Die Stelle ist nicht komplett remote.", []),
         ("Homeoffice möglich, 2 Tage pro Woche.", []),  # a perk, not a remote job
     ],
 )
@@ -214,6 +253,8 @@ def test_a_job_whose_text_says_remote_is_not_lost(words, places, url):
         (True, "Du arbeitest remote innerhalb Deutschlands.", GERMAN),
         (True, "Einsatzort: Windhagen oder München.", ["Munich"]),
         (False, "Einsatzort: Windhagen oder München.", ["Munich"]),
+        (False, "This is a remote position.", [geo.REMOTE_EU]),
+        (False, "Die Stelle ist komplett remote.", [geo.REMOTE_EU]),
     ],
 )
 def test_a_job_found_under_a_search_town_is_stored(tmp_path, remote, line, places):
@@ -241,6 +282,49 @@ def test_a_job_found_under_a_search_town_is_stored(tmp_path, remote, line, place
     ingest.ingest(conn, [posting])
     stored = {r[0] for r in conn.execute("SELECT place FROM job_place")}
     assert stored == set(places)
+
+
+def test_a_batch_with_a_two_office_posting_first_stores_both_jobs(tmp_path):
+    from app import ingest
+    from app.sources import jsearch
+
+    line = "The teams in our Berlin office and our Munich office work with colleagues worldwide."
+    payload = {
+        "data": [
+            {
+                "job_id": "x1",
+                "employer_name": "Wirtgen GmbH",
+                "job_title": "Machine Learning Engineer (m/w/d)",
+                "job_city": "Berlin",
+                "job_country": "DE",
+                "job_is_remote": False,
+                "job_apply_link": VISION[2],
+                "job_description": f"{TEXT}{line}",
+            },
+            {
+                "job_id": "x2",
+                "employer_name": "Berlin AI Labs",
+                "job_title": "ML Engineer",
+                "job_city": "Berlin",
+                "job_country": "DE",
+                "job_is_remote": False,
+                "job_apply_link": "https://example.com/jobs/2",
+                "job_description": "Join our engineering team in Berlin.",
+            },
+        ]
+    }
+    postings = jsearch.parse(payload)
+    conn = db.connect(str(tmp_path / "b.db"))
+    db.migrate(conn)
+    ingest.ingest(conn, postings)
+    rows = [
+        (r[0], r[1])
+        for r in conn.execute(
+            "SELECT j.company, p.place FROM job j JOIN job_place p ON p.job_id = j.id"
+            " ORDER BY j.company"
+        ).fetchall()
+    ]
+    assert rows == [("Berlin AI Labs", "Berlin"), ("Wirtgen GmbH", "Berlin")]
 
 
 def test_the_other_boards_that_file_under_a_search_town_are_read_the_same_way():
