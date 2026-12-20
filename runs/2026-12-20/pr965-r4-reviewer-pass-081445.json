@@ -1,0 +1,41 @@
+{
+  "base_commit": "5e6ecee562777c2797e346a290c35a02a9efa11f",
+  "bug_memory": null,
+  "diff_loc": 411,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T08:14:45Z",
+  "files": [
+    "app/repair.py",
+    "decisions/2026-12-04-hir-591-duplicates-retired-not-deleted.md",
+    "deploy/README.md",
+    "scripts/fold_summary_copies_hir832.py",
+    "scripts/merge_cloover_hir581.py",
+    "scripts/merge_duplicates.py",
+    "scripts/merge_groups_hir1001.py",
+    "scripts/merge_pair_hir939.py",
+    "scripts/merge_pairs_hir1132.py",
+    "scripts/merge_pairs_hir1215.py",
+    "scripts/merge_pairs_hir77.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [],
+  "id": "pr965-r4-reviewer-pass-081445",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 965,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
