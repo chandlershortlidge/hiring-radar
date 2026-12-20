@@ -841,3 +841,30 @@ def test_other_roles_are_still_kept_apart_after_hir_889():
         assert dedup.titles_conflict(a, b), (a, b)
         stored = [dedup.Candidate(1, "Acme", a, JD)]
         assert dedup.find_match("Acme", b, JD, stored) is None, (a, b)
+
+
+# --- retired copies require text agreement (HIR-1178) -----------------------------------
+
+
+def test_retired_candidate_never_matches_on_title_alone():
+    """A retired copy speaks for its kept job only when the texts agree (HIR-1178): an
+    unrelated posting sharing the retired copy's exact title, or only a translated-twin
+    title pair, must not be swallowed into the kept job."""
+    unrelated = (
+        "You will build internal accounting automation and reconciliation pipelines for finance "
+        "teams across Europe, working with SQL, dbt, Airflow and ERP connectors in Munich."
+    )
+    active = [dedup.Candidate(1, "CFO Insights", "AI Engineer", JD)]
+    retired = [dedup.Candidate(1, "CFO Insights", "AI Engineer", JD, retired=True)]
+    assert dedup.find_match("CFO Insights", "AI Engineer", unrelated, active) is not None
+    assert dedup.find_match("CFO Insights", "AI Engineer", unrelated, retired) is None
+    # Translated-twin path is also title-only and must not fire through a retired copy.
+    retired_en = [dedup.Candidate(76, "Cloover", "AI Specialist (on-site)", JD, retired=True)]
+    assert dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired_en) is None
+
+
+def test_retired_candidate_still_matches_when_texts_agree():
+    """A relisted posting whose text matches the retired copy still joins the kept job."""
+    retired = [dedup.Candidate(231, "Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired=True)]
+    match = dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired)
+    assert match is not None and match.job_id == 231

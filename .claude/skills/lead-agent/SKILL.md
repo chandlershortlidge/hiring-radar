@@ -21,7 +21,9 @@ down, and `scripts/lead_pick.py` enforces each one (step 4): two tickets changin
 three parts of the code that run one at a time, while the first is being worked (a ticket
 only waiting holds nothing, HIR-1020), the pile of decisions waiting for him to think about, the day's spending cap, one
 re-read of the stored jobs a day, a red main branch or robot visitor, a ticket that
-has failed twice, and a ticket that failed earlier today (it is tried again tomorrow).
+has failed twice, and a ticket that failed less than 12 hours ago (HIR-982; a failed fix
+for a red main, or a failed repair of a clashing pull request, waits only for the next
+hourly start).
 
 You start with no memory. Everything you know is in Linear, GitHub and this repo. Read
 `AGENTS.md` ("What Chandler is asked", "Who merges", "The lead agent") before step 1.
@@ -530,7 +532,13 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   empty the script starts only the repair: fix first, nothing new until green. The one
   exception (HIR-304): a red robot visitor whose open tickets are all labelled
   `attended`, waiting for Chandler, holds nothing back, since only he can unblock it.
-- `log`: every comment on the log issue, as `{"date": "YYYY-MM-DD", "body": ...}`.
+- `log`: every comment on the log issue, as `{"date": "YYYY-MM-DD", "updated": <its
+  updatedAt, as Linear gives it>, "body": ...}`. The script counts a failure's waits from
+  `updated` and refuses a comment with a `failed` line and no time (HIR-982).
+- `run_started`: when this run began: the `createdAt` of its first round's log comment
+  (step 0.6), the same in every round of the run. A failure logged since then is this
+  run's: a failed fix for a red main or a failed repair is not tried again until the
+  next hourly start (HIR-982).
 - `tickets`: every ticket in Todo, In Progress or In Review, and every open ticket
   labelled `launch-blocker` whatever its state (an `attended` one waiting for Chandler may
   sit elsewhere), so the script's launch-blocker count is whole (HIR-921). Step 2 has
@@ -738,8 +746,8 @@ told the next run what it started and what it may have spent.
 ## 5. Run them
 
 Invoke the `work-issue-orchestrator` skill with exactly the picked ids and `max N`,
-where N is the `workers` number in step 0's `start` answer (3 until Chandler's plan
-resets on 24 Dec, 6 after; HIR-1149) (`/work-issue-orchestrator HIR-a HIR-b HIR-c … max N`). It starts one worker per ticket,
+where N is the `workers` number in step 0's `start` answer (read from `config/lead_agent.json`:
+`slow_workers` until `slow_until`, then `workers`; HIR-1149, HIR-1236) (`/work-issue-orchestrator HIR-a HIR-b HIR-c … max N`). It starts one worker per ticket,
 N at a time until all have run (HIR-934, HIR-1149; its own default is three), and reviews and
 merges through the `reviewer`. The number is not yours to raise: it is what one cloud
 session is trusted to run at once. HIR-945 measured it on 17 Dec: in 20 rounds no batch
@@ -1103,7 +1111,7 @@ step 2a has dealt with its `decide`, and add one comment in this shape:
 
 <the script's `text`, unchanged> Full list: https://linear.app/hiring-radar/team/HIR/label/attended
 
-Talk a question through with Claude by voice, or answer in a comment on the ticket; for "To approve", yes or no is enough. The next run applies it, and the question is not asked again. A question to think about that is still unanswered next Monday is decided as recommended, and reported under "Decided for you".
+Talk a question through by voice, or answer in a comment on the ticket; for "To approve", yes or no is enough. The next run applies it, and the question is not asked again. A question to think about that is still unanswered after 24 hours is decided as recommended, and reported under "Decided for you".
 
 **Yours this week**
 

@@ -1864,3 +1864,110 @@ def test_smartrecruiters_job_is_stored_with_the_title_only_and_repair_fixes_a_st
     conn.execute("UPDATE job SET title = ?", (SR_HEADLINE,))
     assert [(l.old, l.new) for l in repair_titles(conn)] == [(SR_HEADLINE, SR_TITLE)]
     assert [r["title"] for r in conn.execute("SELECT title FROM job")] == [SR_TITLE]
+
+
+# HIR-1224 (bug hunt): the stored company is the employer's short name, and a title can still
+# end in the longer one the feed gave.
+@pytest.mark.parametrize("shape", ["{} at {}", "{} - {}", "{} | {}", "{} at {} Chicago, IL"])
+@pytest.mark.parametrize(
+    "longer, stored",
+    [
+        ("Slalom Consulting", "Slalom"),
+        ("IMC Trading", "IMC"),
+        ("Visa U.S.A. Inc.", "Visa"),
+        ("General Motors (GM)", "General Motors"),
+        ("Amazon Web Services (AWS)", "Amazon Web Services"),
+        ("PricewaterhouseCoopers GmbH WPG", "PwC"),
+        ("SIGNAL IDUNA Krankenversicherung a. G.", "SIGNAL IDUNA"),
+        ("United", "United Airlines"),
+        ("E-Solutions, Inc.", "via E-Solutions"),
+    ],
+)
+def test_the_employers_longer_name_goes_from_the_title_too(longer, stored, shape):
+    assert clean_title(shape.format("AI Engineer", longer), company=stored) == "AI Engineer"
+
+
+@pytest.mark.parametrize(
+    "title, company",
+    [
+        ("AI Engineer - Slalom Consulting", "Acme"),
+        ("AI Engineer - Consulting", "Slalom"),
+        ("Research Scientist - Applied", "Applied Intuition"),
+        ("ML Engineer - Robotics", "via Robotics Technologies"),
+        # A product or a brand is not the employer's own name (the second bug hunt).
+        ("AI Engineer - Kimchi", "Cast AI"),
+        ("AI Engineer - Facebook", "Meta"),
+        ("AI Engineer - AWS", "Amazon Web Services"),
+        ("AI Engineer - Builders", "Superpower Hub"),
+        ("AI Engineer - Shield", "Shield AI"),
+        # The second word of a longer name on its own is a team.
+        ("AI Engineer at Slalom - Consulting", "Slalom"),
+        ("Software Engineer at IMC - Trading", "IMC"),
+        ("Software Engineer - Engineering", "Pinterest"),
+        ("AI Engineer - United Club", "United Airlines"),
+        ("AI Engineer | Price", "PwC"),
+    ],
+)
+def test_a_title_piece_that_is_not_the_employers_other_name_stays(title, company):
+    assert clean_title(title, company=company) == title
+
+
+@pytest.mark.parametrize(
+    "company, stored",
+    [
+        ("Slalom Consulting", "Slalom"),
+        ("IMC Trading", "IMC"),
+        ("Anduril Industries", "Anduril"),
+        ("Hyatt Hotels Corporation", "Hyatt"),
+    ],
+)
+def test_ingest_cleans_the_feeds_longer_name_and_keeps_one_job(conn, company, stored):
+    other = "We build search for shops in Python. You own the ranking models and their tests."
+    first = ingest_one(
+        conn, Posting("greenhouse", "1", "https://x/1", company, "AI Engineer", "Berlin", JD)
+    )
+    for n, title in enumerate((f"AI Engineer - {company}", f"AI Engineer at {company}"), 2):
+        again = ingest_one(
+            conn, Posting("jsearch", str(n), f"https://y/{n}", company, title, "Berlin", other)
+        )
+        assert again.job_id == first.job_id
+    rows = conn.execute("SELECT company, title FROM job").fetchall()
+    assert [tuple(r) for r in rows] == [(stored, "AI Engineer")]
+
+
+def test_repair_cleans_a_stored_title_that_kept_the_longer_name(conn):
+    conn.execute(
+        "INSERT INTO job (company, title, title_key, city, location_raw, description_text, family,"
+        " first_seen, last_seen) VALUES ('Slalom', 'AI Engineer at Slalom Consulting', 'x',"
+        " 'Berlin', 'Berlin', ?, 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+        (JD,),
+    )
+    assert [line.new for line in repair_titles(conn)] == ["AI Engineer"]
+    assert repair_titles(conn) == []
+
+
+@pytest.mark.parametrize("company, brand", [("Cast AI", "Kimchi"), ("Meta", "Facebook")])
+def test_ingest_keeps_a_products_job_apart_from_the_employers_other_job(conn, company, brand):
+    other = (
+        f"You run inference serving for {brand}: GPU autoscaling, request routing and a "
+        "control plane in Go. You own latency and cost for every model we host."
+    )
+    for n, (title, text) in enumerate((("AI Engineer", JD), (f"AI Engineer - {brand}", other)), 1):
+        ingest_one(
+            conn, Posting("greenhouse", str(n), f"https://x/{n}", company, title, "Berlin", text)
+        )
+    rows = conn.execute("SELECT company, title FROM job ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == [
+        (company, "AI Engineer"),
+        (company, f"AI Engineer - {brand}"),
+    ]
+
+
+@pytest.mark.parametrize("keep", [True, False])
+@pytest.mark.parametrize(
+    "title",
+    ["AI Engineer - United States", "AI Engineer (United Kingdom)", "AI Engineer, United States"],
+)
+def test_united_airlines_titles_read_a_country_as_any_employers_do(title, keep):
+    want = clean_title(title, keep_places=keep, company="Acme")
+    assert clean_title(title, keep_places=keep, company="United Airlines") == want

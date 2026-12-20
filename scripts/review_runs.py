@@ -56,6 +56,15 @@ LABEL_VERDICT = {
 SENT_BACK_HEADER = "**Review: sent back**"
 REQUIRED = ("id", "pr", "round", "role", "verdict", "ended_at", "source", "inputs_seen", "findings")
 UNKNOWN_INPUTS = ["unknown: recorded from GitHub, not by the reviewer"]
+# How the next round judged a finding sent back (HIR-1158): fixed by the author, or pushed
+# back with a reason. One neither fixed nor argued is not marked: it is sent back again.
+OUTCOMES = ("accepted", "rejected")
+# What the reviewer reads, by record field: its instructions (with the bug hunter's) and the
+# bug memory. The version is the last commit that changed them in the checkout it ran in.
+VERSION_PATHS = {
+    "prompt_version": (".claude/agents/reviewer.md", ".claude/agents/bug-hunter.md"),
+    "playbook_version": ("bug-memory",),
+}
 
 
 class BadRecord(ValueError):
@@ -82,6 +91,18 @@ def validate(rec: dict) -> dict:
     for f in rec["findings"]:
         if not f.get("claim"):
             raise BadRecord("every finding needs a claim")
+    marks = rec.get("previous_findings") or []
+    if marks and rec["round"] < 2:
+        raise BadRecord("a first round has no earlier findings to mark")
+    for m in marks:
+        if not m.get("claim"):
+            raise BadRecord("every marked earlier finding needs its claim")
+        if m.get("outcome") not in OUTCOMES:
+            raise BadRecord(
+                f"an earlier finding is marked one of {OUTCOMES}, got {m.get('outcome')!r}"
+            )
+        if m["outcome"] == "rejected" and not m.get("reason"):
+            raise BadRecord("a rejected earlier finding needs the author's reason")
     return rec
 
 
@@ -119,6 +140,7 @@ def make_record(**kw) -> dict:
         "tokens": None,
         "findings": [],
         "bug_memory": None,
+        "previous_findings": [],
         "source": "reviewer",
     }
     rec.update(kw)
@@ -475,8 +497,24 @@ REVIEWER_VERDICT = {
 FINDING_KEYS = ("file", "line", "category", "severity", "claim", "outcome")
 
 
+def checkout_versions(cwd: str | None = None) -> dict:
+    """{field: commit} for each of VERSION_PATHS: the last commit in this checkout that
+    changed those files, 12 characters; None where git cannot tell (HIR-1158)."""
+    cwd = cwd or str(Path(__file__).resolve().parent.parent)
+    out = {}
+    for field, paths in VERSION_PATHS.items():
+        r = git("log", "-1", "--format=%h", "--abbrev=12", "--", *paths, cwd=cwd, check=False)
+        out[field] = (r.stdout.strip() or None) if r.returncode == 0 else None
+    return out
+
+
 def from_reviewer(
-    report: dict, pr: dict, files: list, now: str, comments: list | None = None
+    report: dict,
+    pr: dict,
+    files: list,
+    now: str,
+    comments: list | None = None,
+    versions: dict | None = None,
 ) -> dict:
     """The reviewer's own record of one review.
 
@@ -489,6 +527,13 @@ def from_reviewer(
     (HIR-1041); when the report leaves it out it is read from the hunt comment in
     `comments`, the pull request's comments. `pr` and `files` are what GitHub returns for the
     pull request and its changed files; `now` is the end time when the report gives none.
+
+    `prompt_version` and `playbook_version` are the commits of the reviewer's instructions
+    and of the bug memory it read; when the report leaves them out they come from
+    `versions` (`checkout_versions`). `previous_findings`, from round 2 on, marks each
+    finding of the round before as `accepted` (fixed) or `rejected` (pushed back, with the
+    author's `reason`) (HIR-1158). Records are never edited, so the mark lives here and
+    whatever reads the records joins it to the earlier finding by its claim.
     """
     refused = report.get("label_refused")
     if refused:
@@ -504,9 +549,20 @@ def from_reviewer(
     if report.get("pr") != pr["number"]:
         raise BadRecord(f"report is for #{report.get('pr')}, GitHub returned #{pr['number']}")
     findings = [{k: f.get(k) for k in FINDING_KEYS} for f in report.get("findings") or []]
+    rnd = report.get("round")
+    marks = [
+        {
+            "round": rnd - 1 if isinstance(rnd, int) else None,
+            "claim": m.get("claim"),
+            "outcome": str(m.get("outcome") or "").strip().lower() or None,
+            "reason": m.get("reason"),
+        }
+        for m in report.get("previous_findings") or []
+    ]
+    versions = versions or {}
     return make_record(
         pr=pr["number"],
-        round=report.get("round"),
+        round=rnd,
         started_at=report.get("started_at"),
         ended_at=report.get("ended_at") or now,
         role=report.get("role") or "reviewer",
@@ -524,6 +580,9 @@ def from_reviewer(
         findings=findings,
         bug_memory=report.get("bug_memory")
         or bug_memory_from_comments(comments or [], report.get("ended_at") or now),
+        prompt_version=report.get("prompt_version") or versions.get("prompt_version"),
+        playbook_version=report.get("playbook_version") or versions.get("playbook_version"),
+        previous_findings=marks,
     )
 
 
@@ -563,7 +622,8 @@ def main(argv=None) -> int:
         files = _gh(f"repos/{repo}/pulls/{report.get('pr')}/files", pages=True)
         comments = _gh(f"repos/{repo}/issues/{report.get('pr')}/comments", pages=True)
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        print(append(remote, from_reviewer(report, pr, files, now, comments)))
+        rec = from_reviewer(report, pr, files, now, comments, checkout_versions())
+        print(append(remote, rec))
     elif a.cmd == "from-github":
         pr = _gh(f"repos/{a.repo}/pulls/{a.pr}")
         files = _gh(f"repos/{a.repo}/pulls/{a.pr}/files", pages=True)

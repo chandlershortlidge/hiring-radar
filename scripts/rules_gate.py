@@ -52,8 +52,8 @@ import os
 import re
 import sys
 
-# Prefix match for the two directories, exact match for the two files.
-RULE_DIRS = (".claude/", ".github/workflows/")
+# Prefix match for the watched directories, exact match for the watched files.
+RULE_DIRS = (".claude/", ".github/workflows/", "process/")
 # `scripts/rules_gate.py` is on the list too: it is this gate's own code (HIR-142 decision).
 # `scripts/merge_reviewed.py` decides when GitHub merges a reviewed PR with no session
 # involved (HIR-262), so loosening it is a change to who merges. Both are flagged, not
@@ -64,6 +64,7 @@ RULE_DIRS = (".claude/", ".github/workflows/")
 RULE_FILES = (
     "AGENTS.md",
     ".github/pull_request_template.md",
+    "config/models.json",
     "scripts/rules_gate.py",
     "scripts/merge_reviewed.py",
     "scripts/eval_gate.py",

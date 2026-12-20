@@ -92,32 +92,97 @@ def test_one_failure_is_retried_two_are_not():
     assert "Monday" in out["skipped"][0]["why"]
 
 
-def test_a_ticket_that_failed_today_waits_for_tomorrow():
+def at(when, body):
+    """A log comment last written at `when` (UTC, "YYYY-MM-DDTHH:MM")."""
+    return {"date": when[:10], "updated": when + ":00Z", "body": body}
+
+
+def test_a_ticket_that_failed_waits_twelve_hours_not_minutes():
     """Rounds follow each other in minutes (HIR-934); a second try that soon would meet
     the same cause, and two failures park a ticket until Monday."""
-    today = [{"date": TODAY, "body": line("HIR-1", "failed")}]
-    out = run([ticket(1), ticket(2)], today)
+    log = [at("2026-11-12T09:00", line("HIR-1", "failed"))]
+    out = run([ticket(1), ticket(2)], log, now="2026-11-12T09:20:00Z")
     assert ids(out["picked"]) == ["HIR-2"]
-    assert "tried again tomorrow" in out["skipped"][0]["why"]
-    yesterday = [{"date": "2026-11-11", "body": line("HIR-1", "failed")}]
-    assert ids(run([ticket(1)], yesterday)["picked"]) == ["HIR-1"]
+    assert out["skipped"][0]["why"] == (
+        "failed less than 12 hours ago; it is tried again from 12 Nov 21:00 UTC, not minutes later"
+    )
+    assert ids(run([ticket(1)], log, now="2026-11-12T21:00:00Z")["picked"]) == ["HIR-1"]
     # A repair of a pull request is not a try of its ticket.
     repair = [
-        {"date": TODAY, "body": "- repair #9 (HIR-1) | collided | result: failed | spend: €0.00"}
+        at("2026-11-12T09:00", "- repair #9 (HIR-1) | collided | result: failed | spend: €0.00")
     ]
-    assert ids(run([ticket(1)], repair)["picked"]) == ["HIR-1"]
+    assert ids(run([ticket(1)], repair, now="2026-11-12T09:20:00Z")["picked"]) == ["HIR-1"]
 
 
-def test_the_repair_for_a_red_check_is_tried_again_the_same_day():
-    """While main is red nothing else starts; putting the repair off would stop all
-    agent work until tomorrow after one failed try."""
-    today = [{"date": TODAY, "body": line("HIR-1", "failed")}]
+def test_a_failure_just_before_midnight_is_not_tried_again_just_after_it():
+    """HIR-982, case 3: "tomorrow" compared dates, so 23:50 was retried at 00:15."""
+    log = [at("2026-11-11T23:50", line("HIR-1", "failed"))]
+    assert run([ticket(1)], log, now="2026-11-12T00:15:00Z")["picked"] == []
+    assert run([ticket(1)], log, now="2026-11-12T11:49:00Z")["picked"] == []
+    assert ids(run([ticket(1)], log, now="2026-11-12T11:50:00Z")["picked"]) == ["HIR-1"]
+
+
+def test_the_newest_failure_and_the_comments_last_edit_count():
+    """A failure happened by the time its comment was last written; the newest one counts."""
+    log = [
+        {
+            "date": "2026-11-11",
+            "at": "2026-11-11T08:00:00Z",
+            "updated": "2026-11-11T20:00:00Z",
+            "body": line("HIR-1", "failed"),
+        },
+    ]
+    assert run([ticket(1)], log, now="2026-11-12T07:00:00Z")["picked"] == []
+    assert ids(run([ticket(1)], log, now="2026-11-12T08:00:00Z")["picked"]) == ["HIR-1"]
+    created_only = [
+        {"date": "2026-11-11", "createdAt": "2026-11-11T08:00:00Z", "body": line("HIR-1", "failed")}
+    ]
+    assert ids(run([ticket(1)], created_only, now="2026-11-11T20:00:00Z")["picked"]) == ["HIR-1"]
+
+
+RED = ["the main branch's checks"]
+
+
+def test_the_fix_for_a_red_main_is_not_tried_twice_in_one_run():
+    """HIR-982, case 1: a failed fix for main counted as a round that moved, and the next
+    round, minutes later, tried it again; two failures and nothing could start until a
+    person fixed main. Its second try is the next hourly start's."""
     tickets = [ticket(1, repair=True), ticket(2), ticket(3)]
-    out = run(tickets, today, red=["the main branch's checks"])
-    assert ids(out["picked"]) == ["HIR-1"]
+    log = [at("2026-11-12T10:20", line("HIR-1", "failed"))]
+    same_run = run(
+        tickets, log, red=RED, now="2026-11-12T10:25:00Z", run_started="2026-11-12T10:00:00Z"
+    )
+    assert same_run["picked"] == []
+    assert same_run["skipped"][0] == {
+        "id": "HIR-1",
+        "why": "its last try failed earlier in this run; the next hourly start tries again, "
+        "not a round minutes later",
+    }
+    # The next hourly start: not held 12 hours, since nothing else may start while main is red.
+    next_run = run(
+        tickets, log, red=RED, now="2026-11-12T11:01:00Z", run_started="2026-11-12T11:00:00Z"
+    )
+    assert ids(next_run["picked"]) == ["HIR-1"]
     # Its two-failures limit still holds.
-    twice = today + [{"date": TODAY, "body": line("HIR-1", "failed")}]
-    assert run(tickets, twice, red=["the main branch's checks"])["picked"] == []
+    twice = log + [at("2026-11-12T11:30", line("HIR-1", "failed"))]
+    assert (
+        run(
+            tickets, twice, red=RED, now="2026-11-12T12:01:00Z", run_started="2026-11-12T12:00:00Z"
+        )["picked"]
+        == []
+    )
+
+
+def test_with_no_run_start_a_failure_in_the_last_hour_counts_as_this_runs():
+    tickets = [ticket(1, repair=True)]
+    log = [at("2026-11-12T10:20", line("HIR-1", "failed"))]
+    assert run(tickets, log, red=RED, now="2026-11-12T11:19:00Z")["picked"] == []
+    assert ids(run(tickets, log, red=RED, now="2026-11-12T11:21:00Z")["picked"]) == ["HIR-1"]
+
+
+def test_a_run_start_that_cannot_be_read_is_an_error():
+    with pytest.raises(ValueError):
+        run([ticket(1)], now="2026-11-12T11:00:00Z", run_started="this morning")
 
 
 def test_only_failed_results_count_as_failures():
@@ -509,6 +574,36 @@ def test_cli_refuses_a_state_that_did_not_look(left_out, tmp_path, capsys):
     with pytest.raises(SystemExit):
         lp.main([str(state)])
     assert left_out in capsys.readouterr().err
+
+
+def test_cli_refuses_a_failure_with_no_time(tmp_path, capsys):
+    """A failure whose time is only a date could be retried too soon or held a day."""
+    whole = {
+        "today": TODAY,
+        "decisions_waiting": 0,
+        "red": [],
+        "tickets": [ticket(1)],
+        "log": [{"date": TODAY, "body": line("HIR-1", "failed")}],
+    }
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps(whole))
+    with pytest.raises(SystemExit):
+        lp.main([str(state)])
+    assert "no time" in capsys.readouterr().err
+    # A comment with no failure needs no time; one with a time is read.
+    whole["log"] = [
+        {"date": TODAY, "body": line("HIR-2", "merged")},
+        at(TODAY + "T00:30", line("HIR-1", "failed")),
+    ]
+    whole["now"] = TODAY + "T13:00:00Z"
+    state.write_text(json.dumps(whole))
+    assert lp.main([str(state)]) == 0
+    assert ids(json.loads(capsys.readouterr().out)["picked"]) == ["HIR-1"]
+    whole["run_started"] = "soon"
+    state.write_text(json.dumps(whole))
+    with pytest.raises(SystemExit):
+        lp.main([str(state)])
+    assert "run_started" in capsys.readouterr().err
 
 
 def test_cli_passes_the_decisions_and_the_red_checks_on(tmp_path, capsys):
@@ -1117,6 +1212,30 @@ def test_one_failed_repair_is_tried_again_two_are_mondays():
     out = repairs([collided(), collided(190)], twice)
     assert [r["pr"] for r in out["start"]] == [190]  # another pull request's failures are its own
     assert "failed twice" in out["skipped"][0]["why"]
+
+
+def test_a_repair_that_failed_in_this_run_waits_for_the_next_hourly_start():
+    """HIR-982, case 2: the promise held only when nothing else in the round moved. Now a
+    later round of the same run never repairs it again, whatever moved."""
+    log = [at("2026-11-12T10:20", repair_line(186, "failed"))]
+    out = repairs(
+        [collided(), collided(190)],
+        log,
+        now="2026-11-12T10:40:00Z",
+        run_started="2026-11-12T10:00:00Z",
+    )
+    assert [r["pr"] for r in out["start"]] == [190]
+    assert out["skipped"] == [
+        {
+            "pr": 186,
+            "ticket": "HIR-186",
+            "why": "its repair failed earlier in this run; the next hourly start tries again",
+        }
+    ]
+    later = repairs(
+        [collided()], log, now="2026-11-12T11:02:00Z", run_started="2026-11-12T11:00:00Z"
+    )
+    assert [r["pr"] for r in later["start"]] == [186]
 
 
 @pytest.mark.parametrize(
@@ -1772,6 +1891,26 @@ def test_two_failed_fixes_tell_chandler_once_and_free_the_area():
     assert told["check_fixes"]["ping"] == [] and told["check_fixes"]["start"] == []
     assert "has been told" in told["check_fixes"]["skipped"][0]["why"]
     assert ids(told["picked"]) == ["HIR-7"]
+
+
+def test_a_failed_fix_of_a_check_waits_twelve_hours_before_its_second_try():
+    """Chandler's second look, 18 Dec: both fixes could be used minutes apart in one run,
+    and the pull request was then given up."""
+    log = [at("2026-11-12T10:20", check_fix_line(641, "failed"))]
+    soon = check_fixes([failing()], log, now="2026-11-12T10:40:00Z")
+    assert soon["start"] == [] and soon["ping"] == []
+    assert soon["skipped"][0]["why"] == (
+        "its last fix failed less than 12 hours ago; it is tried again from 12 Nov 22:20 UTC, "
+        "not minutes later"
+    )
+    assert [
+        s["pr"] for s in check_fixes([failing()], log, now="2026-11-12T22:20:00Z")["start"]
+    ] == [641]
+    # After the second failure Chandler is told at once; no wait holds that back.
+    twice = log + [at("2026-11-12T23:00", check_fix_line(641, "failed"))]
+    assert [
+        p["pr"] for p in check_fixes([failing()], twice, now="2026-11-12T23:05:00Z")["ping"]
+    ] == [641]
 
 
 @pytest.mark.parametrize(
