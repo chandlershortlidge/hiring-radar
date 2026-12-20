@@ -1,0 +1,42 @@
+{
+  "base_commit": "1e4f2c58bba7544d3bf5d96efb63da51e8aa6397",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 660,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T13:19:14Z",
+  "files": [
+    ".github/workflows/drop-stale-pass.yml",
+    ".github/workflows/merge-reviewed.yml",
+    "scripts/drop_stale_pass.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_drop_stale_pass.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [],
+  "id": "pr997-r1-reviewer-pass-131914",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 997,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
