@@ -1,0 +1,37 @@
+{
+  "base_commit": "480d2661aa41dc24672abb77c74231a6b269646e",
+  "bug_memory": null,
+  "diff_loc": 485,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T07:44:45Z",
+  "files": [
+    "app/__main__.py",
+    "app/dedup.py",
+    "app/repair.py",
+    "scripts/compare_dedup_pairs_hir1177.py",
+    "scripts/merge_duplicates.py",
+    "tests/test_compare_dedup_pairs_hir1177_script.py",
+    "tests/test_dedup.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [],
+  "id": "pr969-r3-reviewer-pass-074445",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 969,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
