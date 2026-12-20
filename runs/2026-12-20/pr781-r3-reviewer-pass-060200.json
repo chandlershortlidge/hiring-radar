@@ -1,0 +1,34 @@
+{
+  "base_commit": "0fc84d720bca9f2b5deae733e66fa28d135adf84",
+  "bug_memory": null,
+  "diff_loc": 267,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T06:02:00Z",
+  "files": [
+    ".github/workflows/site-watch.yml",
+    "scripts/rollback_target.py",
+    "scripts/site_watch_ticket.py",
+    "tests/test_rollback_target.py",
+    "tests/test_site_watch_ticket.py"
+  ],
+  "findings": [],
+  "id": "pr781-r3-reviewer-pass-060200",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 781,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
