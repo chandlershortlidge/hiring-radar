@@ -97,7 +97,16 @@ def filler(k):
     )
 
 
-def main():
+def demo_now(today=None):
+    """The moment the demo's dates count back from: the start of today (UTC). Fixed dates
+    went stale: two months on, every demo job counted as closed and screenshots taken on
+    the demo showed empty lists (HIR-1229). The start of the day, not this second, keeps
+    two demos made on one day identical, so before/after pictures compare like for like."""
+    today = today or datetime.now(timezone.utc)
+    return today.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def main(now=None):
     path = Path(os.environ.get("HIRING_RADAR_DB", "/tmp/hiring-radar-demo.db"))
     if path.name == "hiring-radar.db":
         sys.exit("refusing to seed the real database; set HIRING_RADAR_DB to a scratch path")
@@ -111,7 +120,7 @@ def main():
     if missing:
         print("skipping ids not in taxonomy:", missing)
     rng = random.Random(7)
-    now = datetime(2026, 10, 17, 12, tzinfo=timezone.utc)
+    now = now or demo_now()
     n = 0
     for k in range(42):
         company = COMPANIES[k % len(COMPANIES)]

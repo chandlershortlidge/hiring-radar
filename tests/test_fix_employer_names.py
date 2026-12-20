@@ -591,7 +591,7 @@ def test_the_names_of_the_2026_12_12_audit_are_fixed_and_a_second_run_finds_noth
     )
     slalom = _add(
         conn,
-        "Slalom Consulting",
+        "Slalom",
         "Our clients are enterprises. We help clients move from AI ambition to production.",
         title="I",
     )
@@ -607,7 +607,7 @@ def test_the_names_of_the_2026_12_12_audit_are_fixed_and_a_second_run_finds_noth
     script.apply(conn, found, commit=True)
     assert _company(conn, meta) == "Meta"
     assert _company(conn, bcg) == "Boston Consulting Group"
-    assert _company(conn, slalom) == "Slalom Consulting"
+    assert _company(conn, slalom) == "Slalom"
     assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 9
     assert script.renames(conn) == []
 
@@ -705,4 +705,24 @@ def test_the_2026_12_18_audit_jobs_are_repaired_once(conn):
     }
     script.apply(conn, found, commit=True)
     assert _company(conn, roar) == "The Roar"
+    assert script.renames(conn) == []
+
+
+def test_the_2026_12_19_audit_jobs_are_repaired_once(conn):
+    """HIR-1224: a job board's name, a hidden client and a second spelling, over stored jobs."""
+    board = _add(conn, "GamblingCareers.com", "Aristocrat is seeking an AI Engineer.", title="A")
+    later = _add(conn, "Robotics Technologies", "Client:\n\nTo Be Discussed Later", title="B")
+    united = _add(conn, "United", "United Airlines is seeking a leader.", title="C")
+    bare = _add(conn, "United", "United is seeking an Engineer.", title="D")
+    visa = _add(conn, "Visa U.S.A. Inc.", "Visa is hiring.", title="E")
+    _add(conn, "Visa", "Visa is hiring.", title="F")
+    found = script.renames(conn)
+    assert {c["id"]: c["new"] for c in found} == {
+        board: "Aristocrat",
+        later: "via Robotics Technologies",
+        united: "United Airlines",
+        visa: "Visa",
+    }
+    script.apply(conn, found, commit=True)
+    assert _company(conn, bare) == "United"
     assert script.renames(conn) == []

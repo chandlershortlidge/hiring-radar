@@ -62,6 +62,7 @@ SECTIONS = (
     "How to revert",
 )
 UNNAMED = "unnamed-claude-session"
+UNNAMED_MARKERS = frozenset({UNNAMED, "unnamed-agent-session"})
 AGENT_LINE = re.compile(r"^Agent:\s*(.+?)\s*$", re.MULTILINE)
 TICKET_ID = re.compile(r"\bHIR-\d+\b", re.IGNORECASE)
 NO_TICKET = re.compile(r"\bno ticket\b", re.IGNORECASE)
@@ -208,7 +209,7 @@ def unnamed_commits(commits: list[dict]) -> list[str]:
     bad = []
     for c in commits:
         msg = (c.get("commit") or {}).get("message") or c.get("message") or ""
-        if any(a == UNNAMED for a in AGENT_LINE.findall(msg)):
+        if any(a in UNNAMED_MARKERS for a in AGENT_LINE.findall(msg)):
             bad.append((c.get("sha") or "")[:7])
     return bad
 
@@ -268,9 +269,11 @@ def problems(
     if bad:
         out.append(
             f"Commit(s) {', '.join(bad)} were made by an agent that did not say who it was "
-            f"(their 'Agent:' line reads '{UNNAMED}'). Fix: set HR_AGENT (for a worker, "
-            f"`export HR_AGENT=worker/{ticket_id}`), reword those commits so the commit hook "
-            "writes the name (`git commit --amend --no-edit` for the newest), and force-push."
+            f"(their 'Agent:' line reads '{UNNAMED}'). Fix: write your name into the AGENT "
+            f"file at the worktree root (for a worker, `echo worker/{ticket_id} > AGENT`), "
+            "then run `scripts/name_unnamed_commits.sh`: it renames only this branch's "
+            "unnamed commits and leaves main's alone. Then force-push. (For the newest commit "
+            f"alone, `HR_AGENT=worker/{ticket_id} git commit --amend --no-edit` does the same.)"
         )
 
     if ticket is None:

@@ -1358,8 +1358,8 @@ _2703 = (
     [
         ("Boston Consulting Group", _1857),
         ("Deloitte Consulting GmbH", _2960),
-        ("Slalom Consulting", _2703),
-        ("Slalom Consulting", "Our clients are Fortune 500 companies across every industry."),
+        ("Slalom", _2703),
+        ("Slalom", "Our clients are Fortune 500 companies across every industry."),
         (
             "Boston Consulting Group",
             "We are working with a leading insurer to identify savings across its claims process.",
@@ -1370,7 +1370,7 @@ _2703 = (
             "our team on site.",
         ),
         (
-            "Slalom Consulting",
+            "Slalom",
             "You will be supporting a client in the retail sector with its AI roadmap.",
         ),
     ],
@@ -3053,3 +3053,270 @@ def test_names_near_the_new_rules_are_kept(text, want):
 
 def test_the_opening_with_an_opener_before_our_company_names_nobody():
     assert full_text.opening_employer("Why Our Growing Company is hiring an engineer.") is None
+
+
+# HIR-1224, the data-quality audit of 2026-12-19: each stored job's name, the words of its
+# posting that decide, and the name it must get.
+_LATER = "Client:\n\nTo Be Discussed Later\n\nEmployment Type:\n\nW-2, 1099, C2C"
+_AUDIT_2026_12_19 = [
+    # The posting names another company than the board does.
+    (
+        4576,
+        "GamblingCareers.com",
+        "Aristocrat is seeking an AI/ML Engineer for its Gaming Analytics team.",
+        "Aristocrat",
+    ),
+    (
+        4592,
+        "CDFAM - Computational Design Symposium",
+        "Divergent is seeking an AI Solutions Engineer to design AI solutions.",
+        "Divergent",
+    ),
+    (
+        1206,
+        "eCommerce AI Club",
+        "machine learning-modellen die ongepaste content op Vinted Marketplace opsporen.",
+        "Vinted",
+    ),
+    (1737, "United", "United Airlines is seeking a transformative leader.", "United Airlines"),
+    # A recruiter that hides its client.
+    (
+        4556,
+        "Social Capital Resources",
+        "\nTop-Tier Investment Management Firm in Midtown, Manhattan is seeking an Associate, "
+        "AI Engineer for their growing team!",
+        "via Social Capital Resources",
+    ),
+    (
+        4557,
+        "Selby Jennings",
+        "A leading global investment firm is seeking an experienced AI Engineer.",
+        "via Selby Jennings",
+    ),
+    (
+        4579,
+        "E-Solutions, Inc.",
+        "a team within Corporate & Commercial Investment Banking (CCIB).",
+        "via E-Solutions",
+    ),
+    (4582, "Business Needs Inc", "Comments for Suppliers:\n\nAzure", "via Business Needs"),
+    (
+        4591,
+        "Tech Junction Ltd",
+        "experience to join our client’s technology engineering team on a 6-month contract.",
+        "via Tech Junction",
+    ),
+    (
+        4594,
+        "MACHINE LEARNING TECHNOLOGIES LLC",
+        "Job Type: W-2, 1099, C2C\n\nClient: To Be Discussed Later",
+        "via MACHINE LEARNING TECHNOLOGIES",
+    ),
+    (
+        4618,
+        "Tintschl Technik GmbH Hannover",
+        "Für unseren Kunden suchen wir zum nächstmöglichen Zeitpunkt drei engagierte Senior "
+        "Software Engineers (m/w/d).\n- Sehr gute Übernahmechancen bei unserem Kunden",
+        "via Tintschl Technik GmbH Hannover",
+    ),
+    (
+        4644,
+        "Oakwell Hampton Group",
+        "Senior Machine Learning Engineer sought by a climate tech company to design models.",
+        "via Oakwell Hampton Group",
+    ),
+    *(
+        (job, "Robotics Technologies", _LATER, "via Robotics Technologies")
+        for job in (1572, 1640, 2085, 3158)
+    ),
+    (2898, "Ethereum Technologies", _LATER, "via Ethereum Technologies"),
+    # One employer under two names.
+    *(
+        (job, company, "We are hiring an AI Engineer.", want)
+        for job, company, want in (
+            (2573, "Visa Technology and Operations LLC", "Visa"),
+            (1777, "Visa Technology and Operations LLC", "Visa"),
+            (1937, "Visa U.S.A. Inc.", "Visa"),
+            (2230, "PricewaterhouseCoopers GmbH WPG", "PwC"),
+            (3148, "Akamai Technologies, Inc.", "Akamai"),
+            (2759, "Chime Financial, Inc", "Chime"),
+            (4219, "Crowe LLP", "Crowe"),
+            (4383, "General Motors (GM)", "General Motors"),
+            (4129, "General Motors (GM)", "General Motors"),
+            (2891, "General Motors Company", "General Motors"),
+            (1667, "Hyatt Hotels Corporation", "Hyatt"),
+            (3545, "IMC Trading", "IMC"),
+            (3119, "IMC Trading", "IMC"),
+            (2994, "IMC Trading", "IMC"),
+            (3701, "KPMG AG Wirtschaftsprüfungsgesellschaft", "KPMG"),
+            (1867, "Lululemon Athletica Inc.", "Lululemon"),
+            (1530, "Lululemon Athletica Inc.", "Lululemon"),
+            (1953, "Pinterest Engineering", "Pinterest"),
+            (4104, "SIGNAL IDUNA Gruppe", "SIGNAL IDUNA"),
+            (1114, "SIGNAL IDUNA Krankenversicherung a. G.", "SIGNAL IDUNA"),
+            (830, "SIGNAL IDUNA Krankenversicherung a. G.", "SIGNAL IDUNA"),
+            (110, "Smartly.io Solutions GmbH", "Smartly.io"),
+            (3020, "TSMC - Taiwan Semiconductor Manufacturing Company Limited", "TSMC"),
+            (3827, "Amazon Web Services (AWS)", "Amazon Web Services"),
+            (2805, "Amazon Web Services (AWS)", "Amazon Web Services"),
+            (2703, "Slalom Consulting", "Slalom"),
+            (1853, "Anduril Industries", "Anduril"),
+            (3197, "Woven By Toyota", "Woven by Toyota"),
+            (3198, "Woven By Toyota", "Woven by Toyota"),
+        )
+    ),
+]
+
+
+@pytest.mark.parametrize("job, company, text, want", _AUDIT_2026_12_19)
+def test_the_2026_12_19_audit_wrong_names(job, company, text, want):
+    got = employer.employer_of(company, text, "https://www.jobleads.com/us/job/x")
+    assert got == want
+    assert employer.employer_of(got, text, "https://www.jobleads.com/us/job/x") == want
+
+
+@pytest.mark.parametrize(
+    "company, text",
+    [
+        # The stored jobs the ticket says keep their names: 4625, 2940, 4194, 4050, 2109, 4506,
+        # 4073, 4036, 2127, 3522, 4555, 4638.
+        (
+            "MAI Marketing Automation Intelligence GmbH",
+            "Dein Platz in der MAI Group\nMAI ist eine starke Gruppe mit acht Agenturen.",
+        ),
+        (
+            "Metyis AG",
+            "Adaptfy is growing! We are looking for an AI Solution Engineer.\n\nAdaptfy is a "
+            "joint venture formed by SHV and Metyis.",
+        ),
+        ("Fortive Corporation", "Accruent is seeking an Associate Software Engineer."),
+        ("BioLegend, Inc.", "Revvity is seeking a Principal Full Stack Development Engineer."),
+        ("PwC Fintech Engineering (US)", "At PwC, we help our clients modernize."),
+        ("Epic", "Epic is hiring software developers for a small team building AI models."),
+        ("Epic", "We recruit nationally and provide financial relocation assistance."),
+        ("UnitedHealth Group", "UnitedHealth Group’s Optum AI team seeks an AI/ML scientist."),
+        ("United Media", "Why United Media\n\nUnited Media focuses on building brands."),
+        ("Capital Group", "Capital Group is seeking a Software Development Manager."),
+        (
+            "VBeyond Corporation",
+            "We are looking for an experienced LaunchDarkly AI Agent Architect.",
+        ),
+        ("interAct Consulting Limited", "Day rate: £425 (Inside IR35) Duration: 3 months"),
+        # "United" whose posting never says United Airlines (1874, 4316).
+        ("United", "United is seeking a Forward Deployed Engineer to embed with business teams."),
+        # Near the recruiters' wordings, at a company that hires for itself.
+        ("Acme", "Client: Contoso. Scope to be discussed later with the client."),
+        ("Acme", "You have the skills sought by a modern AI company."),
+        ("Acme", "A leading investment firm is seeking an AI Engineer."),
+        ("Acme", "Top-tier consulting firm Acme is seeking an AI Engineer."),
+        ("Acme", "About us\n\nTop-tier firm in Berlin is seeking to help engineers grow."),
+        ("Acme", "Für unseren Kunden suchen wir die beste Lösung. Komm in unser Team."),
+        ("Acme", "Werkstudent mit Übernahmechancen. Du arbeitest bei unserem Kunden."),
+    ],
+)
+def test_the_2026_12_19_rules_leave_other_names_alone(company, text):
+    assert employer.employer_of(company, text) == company
+
+
+def test_the_ecommerce_club_is_vinted_only_where_the_posting_names_vinted():
+    assert (
+        employer.employer_of("eCommerce AI Club", "Bij ons werk je aan AI.") == "eCommerce AI Club"
+    )
+
+
+@pytest.mark.parametrize("value", ["To Be Discussed Later", "To be discussed later", "TBD"])
+@pytest.mark.parametrize("gap", [" ", "\n\n"])
+@pytest.mark.parametrize(
+    "company, want",
+    [
+        ("E-Solutions, Inc.", "via E-Solutions"),
+        ("Jobot", "via Jobot"),
+        ("Confidential", employer.UNNAMED),
+    ],
+)
+def test_a_client_to_be_discussed_later_is_never_the_employer(company, want, gap, value):
+    """The bug hunt on HIR-1224: a listed recruiter's posting was stored as a company called
+    "To Be Discussed Later"."""
+    text = f"Client:{gap}{value}\n\nWe need an AI Engineer who builds Python services."
+    assert employer.employer_in_text(text) is None
+    assert employer.employer_of(company, text) == want
+
+
+@pytest.mark.parametrize("company", ["Jobot", "Confidential", "E-Solutions, Inc.", "Tech Junction"])
+@pytest.mark.parametrize(
+    "named",
+    [
+        "Adaptive Solutions",
+        "Creative Solutions",
+        "Enterprise Solutions",
+        "Acme Solutions",
+        "Insight Solutions",
+        "Biotech Junction",
+        "Fintech Junction",
+        "Modern Business Needs",
+    ],
+)
+def test_an_employer_whose_name_ends_like_a_listed_recruiter_is_still_read(company, named):
+    """The second bug hunt on HIR-1224: "Adaptive Solutions" was taken for "E-Solutions"."""
+    text = f"{named} is seeking an AI Engineer to build LLM products in Python."
+    assert employer.employer_of(company, text) == named
+
+
+@pytest.mark.parametrize(
+    "named",
+    ["E-Solutions", "Business Needs", "Tech Junction", "Selby Jennings", "PrivacySelby Jennings"],
+)
+def test_a_listed_recruiters_own_name_is_never_the_employer(named):
+    text = f"{named} is seeking an AI Engineer to build LLM products in Python."
+    assert employer.employer_of("Jobot", text) == "via Jobot"
+
+
+def test_each_name_a_title_may_lose_is_a_name_of_that_employer():
+    for stored, names in employer._TITLE_NAMES.items():
+        for name in names:
+            text = "United Airlines is seeking an engineer." if name == "United" else "We hire."
+            got = employer.employer_of(name, text)
+            assert employer.dedup.company_key(got) == stored, name
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Top-tier AI startup in Berlin is seeking an AI Engineer to join our team.",
+        "Top-tier quantitative trading firm in Chicago, Acme Trading, is seeking an AI Engineer "
+        "to join our team.",
+        "Top-Tier consulting company is seeking a Data Scientist to join us.",
+    ],
+)
+def test_top_tier_opening_at_a_direct_employer_keeps_its_name(text):
+    """The third bug hunt on HIR-1224: a direct employer opening with 'Top-tier ... is seeking'
+    must not be marked 'via'."""
+    assert employer.employer_of("Acme", text) == "Acme"
+
+
+def test_gamblingcareers_own_link_and_name_in_text_still_reads_the_employer():
+    """The third bug hunt on HIR-1224: GamblingCareers.com's own site name in the link or text
+    must never be taken as the employer."""
+    text = (
+        "Aristocrat is seeking an AI/ML Engineer for its Gaming Analytics team. "
+        "Apply through GamblingCareers.com."
+    )
+    assert (
+        employer.employer_of("GamblingCareers.com", text, "https://www.gamblingcareers.com/job/1")
+        == "Aristocrat"
+    )
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://www.gamblingcareers.com/job/1",
+        "https://www.jobleads.com/us/job/x",
+        None,
+    ],
+)
+def test_about_gamblingcareers_with_no_employer_gives_via_gamblingcareers(link):
+    """The third bug hunt on HIR-1224: 'About GamblingCareers' with no named employer must fall
+    back to 'via GamblingCareers.com', never 'GamblingCareers'."""
+    text = "About GamblingCareers\n\nGamblingCareers connects gaming talent with top employers."
+    assert employer.employer_of("GamblingCareers.com", text, link) == "via GamblingCareers.com"

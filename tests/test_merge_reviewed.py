@@ -715,10 +715,34 @@ def test_run_merges_the_head_it_saw_then_starts_the_deploy(monkeypatch):
     gh = FakeGh([pr()])
     monkeypatch.setattr(mr, "_gh", gh)
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
-    merge, deploy = gh.acts
+    merge, deploy, live_step = gh.acts
     assert merge[:2] == ("pr", "merge") and "--match-head-commit" in merge and "abc123" in merge
     assert "--auto" not in merge
     assert deploy[:2] == ("workflow", "run") and "ci.yml" in deploy and "main" in deploy
+    assert (
+        live_step[:2] == ("workflow", "run")
+        and "live-step-owed.yml" in live_step
+        and "main" in live_step
+        and "pr=7" in live_step
+    )
+
+
+def test_run_starts_live_step_owed_check_with_pr_title_and_branch(monkeypatch):
+    # HIR-1093: a merge with GITHUB_TOKEN does not fire pull_request_target: closed, so the
+    # merger dispatches live-step-owed.yml itself with the PR's number, title and branch.
+    item = pr()
+    item["title"] = "HIR-964: add repair script"
+    item["head"]["ref"] = "chandlershortlidge/hir-964-repair"
+    gh = FakeGh([item])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    dispatches = [a for a in gh.acts if a[:3] == ("workflow", "run", "live-step-owed.yml")]
+    assert len(dispatches) == 1
+    call = dispatches[0]
+    assert "--repo" in call and "o/r" in call and "--ref" in call and "main" in call
+    assert "pr=7" in call
+    assert "title=HIR-964: add repair script" in call
+    assert "branch=chandlershortlidge/hir-964-repair" in call
 
 
 def test_run_asks_again_while_github_is_still_computing(monkeypatch):

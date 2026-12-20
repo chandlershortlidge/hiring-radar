@@ -504,6 +504,29 @@ def test_a_job_left_alone_is_neither_folded_nor_folded_into(conn):
     assert marks == {kept: None, held: None, later: kept}
 
 
+def test_the_hand_run_command_holds_back_the_same_jobs_as_the_script(conn, monkeypatch, capsys):
+    """HIR-1177: `python -m app merge-duplicates --apply` called the clean-up with no hold-back
+    list, so it folded the jobs the script holds back on purpose."""
+    import argparse
+
+    import app.__main__ as cli
+    from app import repair
+    from scripts.merge_duplicates import LEAVE_ALONE
+
+    assert LEAVE_ALONE is repair.LEAVE_ALONE
+    kept = add_job(conn, "statworx GmbH", "AI Engineer", "2026-11-20T10:00:00Z")
+    held = add_job(conn, "STATWORX", "AI Engineer", "2026-11-21T10:00:00Z")
+    conn.commit()
+    monkeypatch.setattr(repair, "LEAVE_ALONE", frozenset({held}))
+    monkeypatch.setattr(cli, "open_db", lambda: conn)
+
+    cli.cmd_merge_duplicates(argparse.Namespace(apply=True))
+
+    assert "0 duplicate job(s)" in capsys.readouterr().out
+    marks = {r["id"]: r["duplicate_of"] for r in conn.execute("SELECT id, duplicate_of FROM job")}
+    assert marks == {kept: None, held: None}
+
+
 def test_the_wrong_folds_the_duplicate_rules_now_refuse_are_off_the_hold_back_list():
     """HIR-776: the title check refuses these pairs itself (tests/test_dedup.py, "titles that
     name different roles"), so the clean-up no longer has to hold them back by number."""

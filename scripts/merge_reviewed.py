@@ -908,6 +908,25 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     # run. Starting the CI workflow on main by hand is the one event that token may cause.
     _gh("workflow", "run", "ci.yml", "--repo", repo, "--ref", "main")
     print("Started CI on main, which deploys.")
+    # For the same reason, the merge does not fire `pull_request_target: closed`, so
+    # live-step-owed.yml would not run on automatic merges (HIR-1093). Pass the PR's
+    # number, title and branch so the comment names the PR and undo/bug-memory skips apply.
+    _gh(
+        "workflow",
+        "run",
+        "live-step-owed.yml",
+        "--repo",
+        repo,
+        "--ref",
+        "main",
+        "-f",
+        f"pr={n}",
+        "-f",
+        f"title={pr.get('title') or ''}",
+        "-f",
+        f"branch={(pr.get('head') or {}).get('ref') or ''}",
+    )
+    print(f"Started live-step-owed check for PR #{n}.")
     if nested:
         return True
     # Main has moved, so every other reviewed PR is now behind it. Those that share no file

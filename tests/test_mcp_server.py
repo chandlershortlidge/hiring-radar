@@ -8,6 +8,7 @@ import json
 import re
 import sqlite3
 import threading
+import time
 import types
 import typing
 from pathlib import Path
@@ -19,7 +20,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from app import db, geo, mcp_output, mcp_server, queries as q
+from app import db, geo, mcp_output, mcp_server, mcp_usage, queries as q
 from app.api import create_app
 from app.geo import CITIES, REMOTE_EU
 from app.extract import Extraction, Mention, Seniority
@@ -135,6 +136,24 @@ def test_search_jobs_refuses_a_text_of_only_symbols(server):
         search(server, text="rag & python")["total"] == search(server, text="rag python")["total"]
     )
     assert search(server, text="")["total"] == search(server)["total"]  # blank: no text filter
+
+
+def test_a_very_long_text_is_refused_at_once_with_a_clear_error(server):
+    """HIR-1009: the full-text search slows down with every word (80,000 words took 40s on
+    the bench, a 3 MB text never finished), so one request could tie up the server. A text
+    past MAX_TEXT is refused before any search; one at the limit is still searched."""
+    long_text = "word " * (mcp_server.MAX_TEXT // 5 + 1)
+    for tool in ("search_jobs", "search_postings"):
+        started = time.monotonic()
+        with pytest.raises(
+            ToolError, match=f"text must be at most {mcp_server.MAX_TEXT} characters"
+        ):
+            call(server, tool, text=long_text)
+        assert time.monotonic() - started < 1
+    at_limit = ("rag " * (mcp_server.MAX_TEXT // 4))[: mcp_server.MAX_TEXT]
+    assert len(at_limit) == mcp_server.MAX_TEXT
+    assert not call(server, "search_jobs", text=at_limit).is_error
+    assert "text_too_long" in mcp_usage.ERROR_CODES
 
 
 def test_search_jobs_pages(server):
@@ -1885,6 +1904,73 @@ def test_the_rate_limit_counts_in_its_own_memory_when_the_shared_file_is_unusabl
     _, _, hit = limiter(new_burst=2, new_rate=0.001, shared=mcp_server.SharedCounts(tmp_path))
     assert [hit("1.1.1.1")[0] for _ in range(3)] == [200, 200, 429]
     assert "shared counts unusable" in capsys.readouterr().err
+
+
+def test_after_a_brief_lock_the_rate_limit_returns_to_the_shared_count(tmp_path, capsys):
+    """A brief SQLite lock makes a process fall back to its own memory safely, and once the
+    lock clears it returns to the shared count by itself without a restart (HIR-1170)."""
+    t = [1_000_000.0]
+    path = tmp_path / "radar-mcp-limit.db"
+    _, _, a = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=4, new_rate=0.001
+    )
+    _, _, b = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=4, new_rate=0.001
+    )
+    # Copy A creates the shared file and spends 1 of the 4 shared new-connection tokens.
+    assert a("1.1.1.1")[0] == 200
+
+    # Hold a write lock past copy B's timeout: B falls back to in-memory counting safely.
+    locker = sqlite3.connect(path, isolation_level=None)
+    locker.execute("BEGIN IMMEDIATE")
+    try:
+        assert b("1.1.1.1")[0] == 200
+    finally:
+        locker.execute("ROLLBACK")
+        locker.close()
+    assert "shared counts unusable" in capsys.readouterr().err
+
+    # Once the lock clears and the retry pause passes, B returns to the shared count:
+    # only the 3 remaining shared tokens are left across A and B combined.
+    t[0] += mcp_server._SHARED_RETRY_S
+    assert [b("1.1.1.1")[0], a("1.1.1.1")[0], b("1.1.1.1")[0]] == [200, 200, 200]
+    assert b("1.1.1.1")[0] == 429
+    assert a("1.1.1.1")[0] == 429
+
+
+def test_a_persistent_write_lock_logs_once_and_keeps_fallback_sessions_recognized(tmp_path, capsys):
+    """While a WAL-mode shared file stays write-locked across retry intervals, fallback logs
+    only once on stderr and sessions created during fallback are not mischarged as new
+    connections (HIR-1170)."""
+    t = [1_000_000.0]
+    path = tmp_path / "radar-mcp-limit.db"
+    _, _, a = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=2, new_rate=0.001
+    )
+    _, _, b = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=2, new_rate=0.001
+    )
+    # Copy A creates the WAL-mode shared file before the lock begins.
+    assert a("2.2.2.2")[0] == 200
+
+    locker = sqlite3.connect(path, isolation_level=None)
+    locker.execute("BEGIN IMMEDIATE")
+    try:
+        s1 = connect(b, "1.1.1.1")
+        t[0] += mcp_server._SHARED_RETRY_S
+        assert b("1.1.1.1", s1)[0] == 200
+        t[0] += mcp_server._SHARED_RETRY_S
+        assert b("1.1.1.1", s1)[0] == 200
+    finally:
+        locker.execute("ROLLBACK")
+        locker.close()
+
+    assert capsys.readouterr().err.count("shared counts unusable") == 1
+
+    # Once the lock clears, the next write recovers the shared file and persists s1 there.
+    t[0] += mcp_server._SHARED_RETRY_S
+    assert b("1.1.1.1", s1)[0] == 200
+    assert a("1.1.1.1", s1)[0] == 200
 
 
 def test_the_served_rate_limit_counts_in_one_shared_file_per_database(db_path, tmp_path):

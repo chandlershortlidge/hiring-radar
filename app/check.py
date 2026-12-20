@@ -539,7 +539,12 @@ def _next_payload_html(markup: str) -> str | None:
             candidates.append(json.loads(lit))
         except ValueError:
             continue
-    texts = [html_to_text(c) for c in candidates if isinstance(c, str) and looks_like_markup(c)]
+    # One candidate is one block of the page, not the page: no whole-page floor (HIR-1181).
+    texts = [
+        html_to_text(c, keep_if_all_hidden=False)
+        for c in candidates
+        if isinstance(c, str) and looks_like_markup(c)
+    ]
     return max(texts, key=len, default=None) or None
 
 
@@ -601,10 +606,15 @@ def posting_from_html(
                 company=company or (org_name or "").strip() or None,
                 title=title or (jp.get("title") or "").strip() or p.title.strip(),
                 location_raw=location or ld_location,
-                description_text=text or html_to_text(markup),
+                description_text=text
+                or html_to_text(markup, keep_if_all_hidden=False)
+                or html_to_text(markup),
                 posted_at=jp.get("datePosted"),
             ), "json-ld"
-    body_text = html_to_text(markup)
+    # The whole-page floor (keep everything when all of it looks hidden) comes last, after
+    # the meta description and the page data have had their turn: otherwise a page built
+    # in the browser stores its hidden block instead of its meta description (HIR-1181).
+    body_text = html_to_text(markup, keep_if_all_hidden=False)
     text, how = body_text, "page-text"
     if len(p.meta_description) > len(text):
         text, how = p.meta_description, "meta-description"
@@ -612,6 +622,8 @@ def posting_from_html(
         payload_text = _next_payload_html(markup)
         if payload_text:
             text, how = payload_text, "page-data"
+    if not text:
+        text, how = html_to_text(markup), "page-text"
     page_company = page_location = None
     if personio:
         page_company, page_location = _personio_fields(markup)

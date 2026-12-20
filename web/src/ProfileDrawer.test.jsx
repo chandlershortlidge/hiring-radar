@@ -15,7 +15,7 @@ let answer;
 vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { answer = resolve; }), skillsTogether: () => new Promise(() => {}) }, withRetry: (fn) => fn() }));
 let cvText = "";
 vi.mock("./cvText.js", () => ({ CvReadError: class extends Error {}, readCvFile: () => Promise.resolve(cvText) }));
-const { default: ProfileDrawer, parseLanguages, cvLine, savedWhere } = await import("./ProfileDrawer.jsx");
+const { default: ProfileDrawer, parseLanguages, withinLimits, cvLine, savedWhere } = await import("./ProfileDrawer.jsx");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -260,5 +260,31 @@ describe("the languages box", () => {
   it("splits on commas, trims, and drops blanks and repeats", () => {
     expect(parseLanguages(" English,German ,, english, Spanish,")).toEqual(["English", "German", "Spanish"]);
     expect(parseLanguages("")).toEqual([]);
+  });
+});
+
+// HIR-1166: the account refuses a whole profile whose field of study is over 200 characters, a
+// language over 60, or more than 30 languages (app/account_data.py), so the drawer stays inside.
+describe("the drawer keeps free text to what the account takes", () => {
+  it("cuts each language to 60 characters and keeps at most 30", () => {
+    expect(parseLanguages("x".repeat(80))).toEqual(["x".repeat(60)]);
+    const many = Array.from({ length: 40 }, (_, i) => `L${i}`).join(",");
+    expect(parseLanguages(many)).toHaveLength(30);
+  });
+
+  it("the field of study takes at most 200 characters as typed", () => {
+    open({ profile: SAVED });
+    expect(box.querySelector("#dfield").maxLength).toBe(200);
+  });
+
+  it("saves a field of study cut to 200 characters, however it was filled", () => {
+    const saved = withinLimits({ ...SAVED, degree_field: "y".repeat(250), languages: ["z".repeat(70)] });
+    expect(saved.degree_field).toBe("y".repeat(200));
+    expect(saved.languages).toEqual(["z".repeat(60)]);
+    expect(withinLimits(SAVED)).toEqual(SAVED);
+    let got;
+    open({ profile: { ...SAVED, degree_field: "y".repeat(250) }, save: (p) => { got = p; } });
+    click(button("Show my jobs"));
+    expect(got.degree_field).toHaveLength(200);
   });
 });

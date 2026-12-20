@@ -808,10 +808,12 @@ def cmd_markup_postings(args):
 
 def cmd_merge_duplicates(args):
     from app.ingest import now_iso
-    from app.repair import merge_open_duplicates
+    from app.repair import LEAVE_ALONE, merge_open_duplicates
 
     conn = open_db()
-    lines = merge_open_duplicates(conn, now_iso())
+    # The same hold-back list as scripts/merge_duplicates.py (HIR-1177): without it this
+    # command folded the jobs a person had judged to be a different role.
+    lines = merge_open_duplicates(conn, now_iso(), LEAVE_ALONE)
     for l in lines:
         print(l.line())
     if args.apply:
@@ -968,6 +970,7 @@ def cmd_caretaker(args):
         rejected,
         search,
         backup_stamp=caretaker_run.BACKUP_STAMP,
+        look=args.no_post,  # no later real run reads what a look logs (HIR-1189)
     )
     for f in found:
         print(f"{f.action:>16}  {f.subject}: {f.detail}")

@@ -28,6 +28,18 @@ def case(folder: Path, name: str, id_: str, category: str, signal: str, area="se
     return p
 
 
+def real_memory(dest: Path) -> Path:
+    """A copy of the real bug-memory folder with its playbook emptied (HIR-1237), so the
+    tests that write a rule for each real note run the same before and after real rules
+    are merged."""
+    shutil.copytree(ROOT / "bug-memory", dest)
+    for sub in ("by-category", "by-area"):
+        folder = dest / "playbook" / sub
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+    return dest
+
+
 def write(change: dict) -> None:
     change["path"].parent.mkdir(parents=True, exist_ok=True)
     change["path"].write_text(change["text"])
@@ -35,7 +47,7 @@ def write(change: dict) -> None:
 
 @pytest.mark.parametrize("path", REAL_CASES, ids=lambda p: p.name)
 def test_every_real_case_gives_a_rule_with_its_signal(path, tmp_path):
-    shutil.copytree(ROOT / "bug-memory", tmp_path / "m")
+    real_memory(tmp_path / "m")
     change = bc.propose(tmp_path / "m" / "cases" / path.name, tmp_path / "m")
     assert change["kind"] == "new"
     rule = change["text"]
@@ -144,7 +156,7 @@ def test_a_hidden_cases_rule_is_named_ahead_of_rules_from_other_cases_in_its_are
 def test_with_a_rule_for_every_real_case_each_hidden_cases_rule_still_reaches_it(tmp_path):
     """The reviewer's reproduction, on the 18 real cases: every rule reaches the replay of
     its own case, with that case hidden."""
-    shutil.copytree(ROOT / "bug-memory", tmp_path / "m")
+    real_memory(tmp_path / "m")
     m = tmp_path / "m"
     paths = sorted((m / "cases").glob("*.md"))
     for p in paths:
@@ -184,7 +196,7 @@ def test_every_rule_under_test_is_shown_in_its_real_replay(replay, tmp_path):
     replayed pull request's changed files, not the case file's own `files`; PR 131 has
     three bugs of three kinds, more than the two-section limit."""
     c, files = replay
-    shutil.copytree(ROOT / "bug-memory", tmp_path / "m")
+    real_memory(tmp_path / "m")
     m = tmp_path / "m"
     for p in sorted((m / "cases").glob("*.md")):
         write(bc.propose(p, m))
@@ -198,7 +210,7 @@ def test_every_rule_under_test_is_shown_in_its_real_replay(replay, tmp_path):
 
 def test_a_hidden_rule_is_kept_even_when_other_rules_share_more_files(tmp_path):
     """The reviewer's smallest reproduction: PR 55's files, only three rules written."""
-    shutil.copytree(ROOT / "bug-memory", tmp_path / "m")
+    real_memory(tmp_path / "m")
     m = tmp_path / "m"
     for name in ("hir-154", "hir-393", "hir-625"):
         write(bc.propose(next((m / "cases").glob(f"*-{name}-*.md")), m))
@@ -210,7 +222,7 @@ def test_a_hidden_rule_is_kept_even_when_other_rules_share_more_files(tmp_path):
 
 
 def test_a_live_review_hides_nothing_and_keeps_the_two_section_limit(tmp_path):
-    shutil.copytree(ROOT / "bug-memory", tmp_path / "m")
+    real_memory(tmp_path / "m")
     m = tmp_path / "m"
     for p in sorted((m / "cases").glob("*.md")):
         write(bc.propose(p, m))
