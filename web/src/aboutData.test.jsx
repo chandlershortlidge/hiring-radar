@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AboutPage } from "./AboutData.jsx";
 import { MatchBox } from "./JobList.jsx";
-import { ABOUT_PATH, HOME, goAbout, parsePath, pathFor } from "./routes.js";
+import { ABOUT_PATH, HOME, goAbout, parsePath, pathFor, referrerRoute } from "./routes.js";
 import { roleJobs } from "./format.js";
 
 describe("the About the data page", () => {
@@ -19,15 +19,25 @@ describe("the About the data page", () => {
     expect(parsePath("/about-the-data/extra")).toEqual(HOME);
   });
 
-  const html = renderToStaticMarkup(<AboutPage onBack={() => {}} />);
+  const html = renderToStaticMarkup(<AboutPage onBack={() => {}} backHref="/jobs/42" />);
 
   it.each([
     "Where the jobs come from", "every day",
     "How a posting becomes a list of skills", "language model", "spot-check",
     "How the match works", "required skills you have, divided by the required skills the job lists",
     "Below 30% the job shows", "German, seniority, degree and production experience are not part of the number",
+    "each job shows its seniority and degree on its own (and German in European cities, or salary in US ones)",
+    "filter the job list by any of them",
   ])("says %s", (words) => {
     expect(html).toContain(words);
+  });
+
+  it("does not claim each job shows production experience on its own (HIR-1161)", () => {
+    expect(html).not.toContain("the job shows each of them on its own");
+  });
+
+  it("sets the Back link href to the page it returns to (HIR-1161)", () => {
+    expect(html).toContain('href="/jobs/42"');
   });
 
   it("speaks to people, not to agents or developers", () => {
@@ -49,6 +59,17 @@ describe("the links to it", () => {
     expect(dispatchEvent.mock.calls[0][0].type).toBe("popstate");
   });
 
+  it("do not push a duplicate history entry when already on /about-the-data (HIR-1161)", () => {
+    const pushState = vi.fn(), dispatchEvent = vi.fn(), scrollTo = vi.fn();
+    vi.stubGlobal("window", { location: { pathname: "/about-the-data" }, history: { pushState }, dispatchEvent, scrollTo });
+    const e = { preventDefault: vi.fn(), button: 0 };
+    goAbout(e);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(pushState).not.toHaveBeenCalled();
+    expect(dispatchEvent).not.toHaveBeenCalled();
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+  });
+
   it("leave a ctrl- or cmd-click to the browser, so it opens in a new tab", () => {
     const pushState = vi.fn();
     vi.stubGlobal("window", { history: { pushState }, dispatchEvent: vi.fn(), scrollTo: vi.fn() });
@@ -61,6 +82,20 @@ describe("the links to it", () => {
   it("sit in the footer on every page, beside the legal links", () => {
     const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
     expect(html).toContain('<a href="/about-the-data">About the data</a> · <a href="/impressum">Impressum</a>');
+  });
+
+  it("parse a same-origin referrer back to its route, ignoring /about-the-data, server pages, and external sites (HIR-1161)", () => {
+    const origin = "https://hiringradar.app";
+    expect(referrerRoute(`${origin}/jobs/42`, origin)).toEqual({ ...HOME, view: "job", jobId: 42 });
+    expect(referrerRoute(`${origin}/munich`, origin)).toEqual({ ...HOME, view: "city", place: "munich", family: null });
+    expect(referrerRoute(`${origin}/munich/market`, origin)).toEqual({ ...HOME, view: "city", place: "munich", family: null, tab: "market" });
+    expect(referrerRoute(`${origin}/compare/berlin+munich`, origin)).toEqual({ ...HOME, view: "compare", cities: ["Berlin", "Munich"], family: null });
+    expect(referrerRoute(`${origin}/berlin/jobs/2`, origin)).toEqual({ ...HOME, view: "city", place: "berlin", family: null, jobId: 2 });
+    expect(referrerRoute(`${origin}/`, origin)).toEqual(HOME);
+    expect(referrerRoute(`${origin}/about-the-data`, origin)).toBeNull();
+    expect(referrerRoute(`${origin}/impressum`, origin)).toBeNull();
+    expect(referrerRoute("https://example.com/munich", origin)).toBeNull();
+    expect(referrerRoute("", origin)).toBeNull();
   });
 
   const job = { id: 1, extractor_version: 1 };

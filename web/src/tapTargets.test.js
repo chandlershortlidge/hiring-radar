@@ -98,7 +98,7 @@ describe("tap areas on a touch screen (HIR-800)", () => {
   // HIR-1051: controls that only show once a visitor does something.
   it.each([
     ".qmenu-foot .qdone", ".btn.ghost.clear-filters", ".btn.ghost.pane-back", ".btn.ghost.clear", ".undo-bar .link",
-    ".btn.apply", ".btn.save", ".btn.add-profile", ".btn.read-more", ".btn.match-go", ".detail .skills .chip", ".drawer .chip", ".detail .meta a", ".link.more",
+    ".btn.apply", ".btn.save", ".btn.add-profile", ".btn.read-more", ".btn.match-go", ".detail .skills .chip", ".drawer .chip", ".detail .meta a", ".link.more", ".match-box .match-side .how",
     ".skillbox .chip-add", ".opt", ".field input", ".field select",
   ])("%s is at least 44px tall, and grows its own box rather than reaching past it", (sel) => {
     const d = declsFor(sel);

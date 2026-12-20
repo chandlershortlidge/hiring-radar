@@ -32,9 +32,29 @@ export const ABOUT_PATH = `/${ABOUT_SLUG}`;
 export function goAbout(e) {
   if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0)) return;
   e?.preventDefault();
-  window.history.pushState(null, "", ABOUT_PATH);
-  window.dispatchEvent(new PopStateEvent("popstate"));
+  if (window.location?.pathname !== ABOUT_PATH) {
+    window.history.pushState(null, "", ABOUT_PATH);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
   window.scrollTo(0, 0);
+}
+
+// Where "← Back" on /about-the-data returns when the page opened from a full load rather
+// than an in-app click (HIR-1161): the same-origin page that linked here, unless it is
+// /about-the-data itself or a server-only page (/impressum, /datenschutz, /llms.txt) that
+// parsePath falls back to HOME for.
+export function referrerRoute(referrer, origin) {
+  if (!referrer || !origin) return null;
+  try {
+    const url = new URL(referrer);
+    if (url.origin !== origin) return null;
+    const r = parsePath(url.pathname);
+    if (r.view === "about") return null;
+    if (r.view === "home" && url.pathname !== "/") return null;
+    return r;
+  } catch {
+    return null;
+  }
 }
 
 export function parsePath(path = window.location.pathname) {
