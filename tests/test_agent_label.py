@@ -3090,21 +3090,10 @@ def test_a_slash_pair_of_two_skills_is_one_group():
     assert al.number_groups(groups, skills, posting) == {"cloudformation": 1, "terraform": 1}
 
 
-def as_merged_before_hir388(run_dir):
-    """Take the labelers' groups out of merged.json, as a batch merged before HIR-388 has
-    none: the `recheck` pass and the no-groups marker are for such batches."""
-    path = run_dir / "merged.json"
-    merged = json.loads(path.read_text())
-    for m in merged.values():
-        m.pop("groups", None)
-    path.write_text(json.dumps(merged))
-
-
 def groups_run(tmp_path, monkeypatch):
     run_dir, queue, docker = judge_run(
         tmp_path, monkeypatch, proposal=None, spot=0, posting=GROUP_POSTING
     )
-    as_merged_before_hir388(run_dir)
     judge_client(monkeypatch)  # no answers: recheck must not call a model
     al.main(["recheck", "--run", run_dir.name, "--key", "alternative_group"])
     (n,) = item_numbers(run_dir, reason="groups")
@@ -3195,7 +3184,6 @@ def test_a_split_on_groups_stays_for_a_person(tmp_path, monkeypatch):
 
 def test_a_run_without_a_groups_pass_writes_no_groups_marker(tmp_path, monkeypatch):
     run_dir, queue, docker = judge_run(tmp_path, monkeypatch, proposal=None, spot=0)
-    as_merged_before_hir388(run_dir)
     _answer(queue, lambda i, b: "yes" if "(in-scope)" in b else "A")
     al.main(["apply", "--run", run_dir.name])
     golden = json.loads((tmp_path / "goldens" / "golden_001.json").read_text())
@@ -3205,7 +3193,6 @@ def test_a_run_without_a_groups_pass_writes_no_groups_marker(tmp_path, monkeypat
 
 def test_apply_marks_a_posting_with_nothing_to_group_as_reviewed(tmp_path, monkeypatch):
     run_dir, queue, docker = judge_run(tmp_path, monkeypatch, proposal=None, spot=0)
-    as_merged_before_hir388(run_dir)
     adj = al.load_adjudication(run_dir)
     adj["groups"] = {"rule": "x", "items": [], "nothing_to_group": ["golden_001"]}
     al.save_adjudication(run_dir, adj)
@@ -3364,6 +3351,38 @@ def test_merge_accepts_groups_both_labelers_marked_and_holds_a_split():
     m = merged_for(a, ok_answer())
     assert m.groups is None
     assert m.group_sides == ([["python", "rag"]], [])
+
+    # Neither labeler marking any group is not agreement: leave unsettled for the grouping pass.
+    m = merged_for(ok_answer(), ok_answer())
+    assert m.groups is None and m.group_sides is None
+
+
+def test_neither_labeler_marking_groups_stays_unsettled_for_grouping_pass(tmp_path, monkeypatch):
+    run_dir, queue, docker = judge_run(
+        tmp_path, monkeypatch, proposal=None, spot=0, posting=GROUP_POSTING
+    )
+    assert item_numbers(run_dir, kind="groups") == []
+    assert "groups" not in json.loads((run_dir / "merged.json").read_text())["golden_001"]
+
+    # Applying before a grouping pass does not mark the posting's grouping checked.
+    _answer(queue, lambda i, b: "yes" if "(in-scope)" in b else "A")
+    al.main(["apply", "--run", run_dir.name])
+    golden = json.loads((tmp_path / "goldens" / "golden_001.json").read_text())
+    assert "groups_reviewed" not in golden
+
+    # A later grouping pass still queues one `groups` item; deciding it marks grouping checked.
+    judge_client(monkeypatch)
+    al.main(["recheck", "--run", run_dir.name, "--key", "alternative_group"])
+    (n,) = item_numbers(run_dir, kind="groups")
+    _answer(queue, lambda i, b: '[["python", "rag"]]' if i == n else None)
+    al.main(["apply", "--run", run_dir.name])
+    golden = json.loads((tmp_path / "goldens" / "golden_001.json").read_text())
+    assert golden["groups_reviewed"] is True
+    assert {e["skill_id"]: e.get("alternative_group") for e in golden["expected"]} == {
+        "docker": None,
+        "python": 1,
+        "rag": 1,
+    }
 
 
 def test_agreed_groups_reach_the_answer_key_without_a_grouping_pass(tmp_path, monkeypatch):
