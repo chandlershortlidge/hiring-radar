@@ -34,26 +34,30 @@ msg="$1"
 # --- agent trailer ---------------------------------------------------------------------
 in_claude=
 { [ -n "$CLAUDECODE" ] || [ -n "$CCR_AUTO_MODE_ENVIRONMENT" ] || [ -n "$CLAUDE_CODE_REMOTE" ]; } && in_claude=1
+in_agent=
+{ [ -n "$in_claude" ] || [ -n "$AGENT_SESSION" ]; } && in_agent=1
 
 # What the message already says: nothing, only the unnamed mark, or a real name.
 existing=$(grep -iE '^Agent: ' "$msg" | sed -E 's/^[Aa][Gg][Ee][Nn][Tt]: *//' | tr -d '[:space:]' | sort -u)
 case "$existing" in
 "") have=none ;;
-unnamed-claude-session) have=unnamed ;;
+unnamed-claude-session|unnamed-agent-session) have=unnamed ;;
 *) have=named ;;
 esac
 
 if [ "$have" != named ]; then
 	agent="$HR_AGENT"
-	if [ -z "$agent" ] && [ -n "$in_claude" ] && [ -f "$root/AGENT" ]; then
+	if [ -z "$agent" ] && [ -n "$in_agent" ] && [ -f "$root/AGENT" ]; then
 		agent=$(tr -d '[:space:]' < "$root/AGENT")
 	fi
 	if [ -z "$agent" ] && [ -n "$in_claude" ]; then
 		agent="unnamed-claude-session"
+	elif [ -z "$agent" ] && [ -n "$AGENT_SESSION" ]; then
+		agent="unnamed-agent-session"
 	fi
-	if [ "$have" = unnamed ] && [ "$agent" != unnamed-claude-session ] && [ -n "$agent" ]; then
+	if [ "$have" = unnamed ] && [ "$agent" != unnamed-claude-session ] && [ "$agent" != unnamed-agent-session ] && [ -n "$agent" ]; then
 		# Drop the unnamed mark; the name is added below in its place.
-		grep -viE '^Agent: *unnamed-claude-session[[:space:]]*$' "$msg" > "$msg.hr-agent" && mv "$msg.hr-agent" "$msg"
+		grep -viE '^Agent: *unnamed-(claude|agent)-session[[:space:]]*$' "$msg" > "$msg.hr-agent" && mv "$msg.hr-agent" "$msg"
 		have=none
 	fi
 	if [ "$have" = none ] && [ -n "$agent" ]; then
