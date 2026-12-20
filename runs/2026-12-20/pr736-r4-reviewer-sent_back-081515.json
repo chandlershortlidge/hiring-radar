@@ -1,0 +1,56 @@
+{
+  "base_commit": "b272aac9c28b9579086ca2f5ba4ffeb11cdcede9",
+  "bug_memory": null,
+  "diff_loc": 475,
+  "duration_s": 118,
+  "effort": null,
+  "ended_at": "2026-12-20T08:15:15Z",
+  "files": [
+    "app/titles.py",
+    "scripts/retrack_cut_ai_titles_hir927.py",
+    "tests/test_retrack_cut_ai_titles_hir927.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": "ci-failure",
+      "claim": "Test bench (known jobs) failed: remove expected_to_fail and wrong_today from ai-words-in-a-title-keyword-list, ai-words-in-a-title-slogan, and team-name-help-center-ai, and narrow wrong_today to [\"title\"] in team-name-help-desk-automation.",
+      "file": "testbench/cases/ai-words-in-a-title-keyword-list/case.json",
+      "line": null,
+      "outcome": null,
+      "severity": "blocker"
+    }
+  ],
+  "id": "pr736-r4-reviewer-sent_back-081515",
+  "inputs_seen": [
+    "linear:HIR-927",
+    "pr:736:body",
+    "pr:736:diff",
+    "pr:736:comments",
+    "pr:736:checks",
+    "ci:job/156133203693",
+    "origin/main:AGENTS.md",
+    "origin/main:testbench/cases"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "989b91c1ecf9",
+  "pr": 736,
+  "previous_findings": [
+    {
+      "claim": "the repair accepts an added AI piece the old tidy-up never cut",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 3
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 4,
+  "source": "reviewer",
+  "started_at": "2026-12-20T08:13:17Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
