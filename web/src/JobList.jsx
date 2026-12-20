@@ -107,7 +107,7 @@ export function withoutArchived(split, cities, archivedIds, byCity, rows) {
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
   taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onRemoveFromProfile, onOpenProfile, market = null, cityHead = null,
-  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick, filtered = false }) {
+  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, onReplace = null, skillChips = true, sortPick = null, onSortPick, filtered = false }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
   // the visitor picked is kept; only the default follows the profile.
   const [sort, setSortState] = useState(() => sortPick || (profile ? MATCH : "newest"));
@@ -167,22 +167,31 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // pane's top (its "Back to the list" and title) to the top of the screen, and closing
   // it returns to where the list was. A job opened from an address on landing, and any
   // job on a wide screen, leaves the scroll alone.
+  //
+  // Where the list was is read when the row is tapped, before the list is hidden (HIR-1159):
+  // read after, the page had already shrunk to the job's height and the browser had cut the
+  // scroll down to fit, so a job tapped after "Load more" came back 2,000 px too high. And
+  // it is only returned to when the same list comes back: a job closed by picking another
+  // city, or by a search, filter or sort change, leaves the scroll where that change put it
+  // (the top of the new city's page; no jump while typing).
   const body = useRef(null);
-  const listY = useRef(null);       // the page's scroll when the list was left, on a phone
+  const listY = useRef(null);       // { y, list }: the scroll when the list was left, and which list
   const lastOpen = useRef(openId);
+  const listKey = JSON.stringify([filters, sort, pinView]);
+  const leaveList = () => { if (!openId && onPhone()) listY.current = { y: window.scrollY, list: listKey }; };
   useLayoutEffect(() => {
     const was = lastOpen.current;
     lastOpen.current = openId;
     if (was === openId || !onPhone()) return;
     if (openId) {
-      if (!was) listY.current = window.scrollY;
+      if (!was && !listY.current) listY.current = { y: window.scrollY, list: listKey };
       const top = body.current?.querySelector(".pane")?.getBoundingClientRect().top;
       if (top !== undefined) window.scrollTo(0, Math.max(0, top + window.scrollY));
-    } else if (listY.current !== null) {
-      window.scrollTo(0, listY.current);
+    } else if (listY.current) {
+      if (listY.current.list === listKey) window.scrollTo(0, listY.current.y);
       listY.current = null;
     }
-  }, [openId]);
+  }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The search the list was last given, by this box or from outside it.
   const queryWas = useRef(filters.query);
@@ -205,8 +214,22 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // A failed request is retried twice (a deploy restarts the server for a few seconds),
   // then the list says so with a "Try again" button. It never stays on "Loading jobs…"
   // with nothing under it (7 Dec: the request failed and nothing caught it).
+  // Each new first page starts a new generation; a "Load more" answer from an older one is
+  // dropped (HIR-852): it was fetched under the old filters or sort, and added to the new
+  // list it put the old search's jobs and totals under the new chips.
+  const generation = useRef(0);
+  // One "Load more" request at a time (HIR-868): each asks for the page after the jobs in
+  // hand, so a second click before the answer asked for the same page again and both
+  // answers were added, every job of that page listed twice. The ref stops a click in the
+  // same tick, before the disabled button has rendered. A new first page frees the button at
+  // once: a request still on its way belongs to the old search and is dropped.
+  const fetchingMore = useRef(false);
+  const [moreBusy, setMoreBusy] = useState(false);
   useEffect(() => {
     let live = true;
+    generation.current += 1;
+    fetchingMore.current = false;
+    setMoreBusy(false);
     setLoading(true);
     setFailed(false);
     setShown(PAGE);
@@ -295,35 +318,72 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // is kept while the list stays on screen.
   const sectioned = !pinned && sort === "newest";
   const sections = useMemo(() => (sectioned ? splitByAge(ordered) : []), [sectioned, ordered]);
+  // This visitor's archived jobs on pages not loaded yet (HIR-1071): the button leaves them
+  // out, as the count and the foot do, so "Load 5 more" never offers a job that will not
+  // appear. Until the server has said which archived jobs these filters cover, none are known.
+  const aheadIds = useMemo(() => {
+    const loaded = new Set(page.jobs.map((j) => j.id));
+    return new Set(archivedIn.filter((id) => hidden.has(id) && !loaded.has(id)));
+  }, [archivedIn, hidden, page.jobs]);
+  const archivedAhead = aheadIds.size;
   // A section's count shows only once all its jobs are loaded (HIR-885): before that it
-  // would count the first page, "This week · 20 jobs" over a week of 60.
-  const whole = useMemo(() => (sectioned ? completeSections(page.jobs, page.jobs.length >= page.total) : new Set()),
-    [sectioned, page.jobs, page.total]);
+  // would count the first page, "This week · 20 jobs" over a week of 60. Archived jobs not
+  // loaded yet never show, so with only those left the list is complete (HIR-1071).
+  const allIn = page.jobs.length + archivedAhead >= page.total;
+  const whole = useMemo(() => (sectioned ? completeSections(page.jobs, allIn) : new Set()),
+    [sectioned, page.jobs, allIn]);
   const sectionCount = (x) => (whole.has(x.key) ? <span className="age-count">· {jobCount(x.jobs.length)}</span> : null);
   const [olderPick, setOlderPick] = useState(null);
   const olderOpen = olderPick ?? OLDER_STARTS_OPEN;
   const olderHidden = sectioned && !olderOpen && sections.some((x) => x.key === "older");
   const listed = sectioned ? sections.flatMap((x) => (x.key === "older" && !olderOpen ? [] : x.jobs)) : ordered;
   const rows = pinned ? savedRows : byMatch ? listed.slice(0, shown) : listed;
-  // One "Load more" request at a time (HIR-868): each asks for the page after the jobs in
-  // hand, so a second click before the answer asked for the same page again and both
-  // answers were added, every job of that page listed twice. The ref stops a click in the
-  // same tick, before the disabled button has rendered.
-  const fetchingMore = useRef(false);
-  const [moreBusy, setMoreBusy] = useState(false);
+  // Newest pages from the server, so a folded Older stops the paging: what it would load
+  // lands under the fold. Show opens it and "Load more" comes back.
+  const left = byMatch ? listed.length - rows.length
+    : olderHidden ? 0 : Math.max(0, page.total - page.jobs.length - archivedAhead);
+  // A click adds exactly the number on the button (HIR-1071). The server pages by its own
+  // count, archived jobs included, so each request also covers the archived jobs known to be
+  // ahead (at least a page, at most what one request carries): a long run of them costs one
+  // request, not one per job. The answer is kept up to the last job the button promised, and
+  // the next offset starts after it. Archived since the server answered, a job can still leave
+  // the answer short: the list then asks again from where it ended, until the number is
+  // reached or the server has no more. Offsets stay the server's raw count.
+  const fetchMore = async (asked) => {
+    let need = Math.min(PAGE, left);
+    let offset = page.jobs.length;
+    const ahead = new Set(aheadIds);
+    const got = [];
+    let r;
+    do {
+      const at = offset;
+      const limit = ahead.size ? Math.min(FIT_MAX, Math.max(PAGE, need + ahead.size)) : need;
+      r = await withRetry(() => api.jobs(ask, { sort, limit, offset: at }));
+      if (generation.current !== asked) return null;
+      let take = 0;
+      for (const j of r.jobs) {
+        if (need === 0) break;
+        take += 1;
+        if (hidden.has(j.id)) ahead.delete(j.id); else need -= 1;
+      }
+      got.push(...r.jobs.slice(0, take));
+      offset += take;
+    } while (need > 0 && r.jobs.length > 0 && offset < r.total);
+    return { ...r, jobs: got };
+  };
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
     : () => {
       if (fetchingMore.current) return;
       fetchingMore.current = true;
       setMoreBusy(true);
-      const settle = () => { fetchingMore.current = false; setMoreBusy(false); };
-      withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
-        .then((r) => { setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); }, settle);
+      const asked = generation.current;
+      // An answer from an older search is dropped whole (HIR-852): not added, and not
+      // allowed to free a button the newer search already owns.
+      const settle = () => { if (generation.current !== asked) return; fetchingMore.current = false; setMoreBusy(false); };
+      fetchMore(asked)
+        .then((r) => { if (r && generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); }, settle);
     };
-  // Newest pages from the server, so a folded Older stops the paging: what it would load
-  // lands under the fold. Show opens it and "Load more" comes back.
-  const left = byMatch ? listed.length - rows.length : olderHidden ? 0 : page.total - page.jobs.length;
 
   // A sort or filter change moves the pane to the first job of the new list (HIR-625): the
   // last click is forgotten and the address drops the job it named. City, family and
@@ -343,14 +403,50 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // A job held in the pane after its own Archive button stays there, out of the rows, until
   // it is restored (it is a row again) or another job is opened.
   const holding = held && !rows.some((j) => j.id === held.job.id) ? held.job : null;
-  const shownId = holding ? holding.id : paneJobId(rows, openId, picked);
   const rowIds = new Set(rows.map((j) => j.id));
-  const shownJob = holding || rows.find((j) => j.id === shownId) || null;
-  const open = (id) => { setHeld(null); setPicked(id); setCursor(id); onOpen?.(id); };
+  // An address names a job that is not among the rows (HIR-853): an older one, one past the
+  // first page, one this visitor archived, one outside their filters. A shared or bookmarked
+  // link must open that job, not the first row under its number, so the pane asks the
+  // server for it once the list has answered (a job already fetched but not on screen, in a
+  // folded Older or past Best match's first page, needs no request). While it comes the
+  // pane stays empty. When the server does not have it, the pane falls back to the first
+  // row as before (HIR-625) and the address is corrected to that job, in place, so the back
+  // button does not return to the dead link. A failed request is treated the same way:
+  // the pane never shows one job under another job's address.
+  const listAnswered = pinned ? pinReady : !loading && (page !== EMPTY_PAGE || failed);
+  const offList = openId !== null && openId !== undefined && !rowIds.has(openId) && !(holding && holding.id === openId);
+  const fromPage = offList ? page.jobs.find((j) => j.id === openId) || null : null;
+  const wantId = offList && !fromPage && listAnswered ? openId : null;
+  const [addressJob, setAddressJob] = useState(null);   // { id, job }; job null: the server has none
+  useEffect(() => {
+    if (wantId === null) return undefined;
+    let live = true;
+    const answer = (job) => { if (live) setAddressJob({ id: wantId, job }); };
+    withRetry(() => api.jobsByIds([wantId])).then((r) => answer((r.jobs || []).find((j) => j.id === wantId) || null), () => answer(null));
+    return () => { live = false; };
+  }, [wantId, refreshKey]);
+  const fetched = wantId !== null && addressJob?.id === wantId ? addressJob : null;
+  const addressHit = fromPage || fetched?.job || null;
+  const asking = wantId !== null && !fetched;
+  const notFound = Boolean(fetched && !fetched.job);
+  const shownId = holding ? holding.id : addressHit ? addressHit.id : asking ? null
+    : paneJobId(rows, notFound ? null : openId, picked);
+  const shownJob = holding || addressHit || rows.find((j) => j.id === shownId) || null;
+  // The address says what the pane shows: a job the server does not have is replaced by
+  // the one shown in its place (or by none, on an empty list).
+  useEffect(() => {
+    if (!notFound) return;
+    const replace = onReplace || ((id) => (id === null ? onClose?.() : onOpen?.(id)));
+    replace(shownId);
+  }, [notFound, shownId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = (id) => { leaveList(); setHeld(null); setPicked(id); setCursor(id); onOpen?.(id); };
   // Archive a job, or restore one in the Archived view: it leaves the rows on screen, so
-  // when it was the opened job the next row opens (the one before it at the end).
+  // when it was the opened job the next row opens (the one before it at the end). Only a
+  // job the address names is "opened" (HIR-1159): with none, the pane's first row is only
+  // a stand-in, and archiving that row opened the next one, which on a phone swapped the
+  // list for a job the visitor never tapped. The pane moves to the new first row by itself.
   const leaveRows = (id) => {
-    if (shownId !== id) return;
+    if (shownId !== id || openId !== id) return;
     const at = rows.findIndex((j) => j.id === id);
     const next = rows[at + 1] || rows[at - 1];
     if (next) open(next.id);
@@ -491,7 +587,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       </span>
     ))}
     <AddSkillChip selected={filters.skillIds} suggestions={suggestions} taxonomy={taxonomyRows}
-      aliases={aliases} onAdd={onAddSkill} />
+      aliases={aliases} onAdd={onAddSkill} requirement={filters.requirement} />
     {reqChip && chipFor(reqChip)}
     {textChip && chipFor(textChip)}
     {allChips.length + filters.skillIds.length >= 2 && (
@@ -573,7 +669,10 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && !loading && !failed && !ordered.length && !(left > 0) && <div className="empty">{emptyMessage(filters.text, emptyHints(ask, chips.length + (reqChip ? 1 : 0)))}</div>}
           </div>
           <div className="jobs-foot">
-            {!pinned && left > 0 && <button type="button" className="btn" onClick={more} disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
+            {/* Busy is aria-disabled, not disabled (HIR-1070): a button that disables itself
+                drops keyboard focus to the page, and the next Enter then opens the job at the
+                j/k cursor. The one-request-at-a-time guard inside more() stops the double click. */}
+            {!pinned && left > 0 && <button type="button" className="btn" onClick={more} aria-disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
             {pinned ? <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
               : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${shownTotal}`}</span> : null}
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}

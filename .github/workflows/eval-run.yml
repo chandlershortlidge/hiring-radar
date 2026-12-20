@@ -29,6 +29,21 @@ name: Eval run
 # scripts/eval_table.py --confirms). Both runs are committed and named in the comment. The
 # second run happens only after a stop, about €0.40.
 #
+# Time (HIR-1196): one dev run takes 50 to 55 minutes, so the job's limit fits two of them
+# plus the red-team set (180 minutes). The second run and the red-team set each have their
+# own limit, so whatever they do, the first run's result is still committed and posted
+# before the job's limit; the first run's files are also kept as a download from the run's
+# page the moment it ends.
+#
+# The red-team set rides along (HIR-1049): after the dev eval, the same job reads the
+# made-up malicious postings (evals/redteam/postings.json) with the PR's extractor
+# (scripts/run_redteam.py --reader, about 30 readings, a few cents), commits
+# evals/redteam/results/<run_id>/ with the eval's result, and puts its table in the PR body
+# under "## Red-team (reader)", right after "## Eval (dev)". It is a report, not a stop line:
+# a high number, or a red-team run that fails outright, never fails this job. A manual start
+# with redteam_only=true runs the red-team set alone on the PR's branch, no Goldens eval:
+#     gh workflow run eval-run.yml --ref <branch> -f pr=N -f redteam_only=true
+#
 # The push uses UNDO_PR_TOKEN (Chandler's token) so the new commit gets its checks; a push
 # with the workflow's own token starts no workflows (AGENTS.md "Undoing a merge").
 #
@@ -47,6 +62,10 @@ on:
       pr:
         description: The pull request to measure.
         required: true
+      redteam_only:
+        description: Run only the red-team set (no Goldens eval) on the PR's branch.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,7 +82,10 @@ jobs:
       (github.event.pull_request.head.repo.full_name == github.repository &&
        (github.event.action != 'labeled' || github.event.label.name == 'run-eval'))
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Setup ~5 + first run ~55 + second run (at most 70) + red-team (at most 20) + commit
+    # and post ~5 = about 155 at worst (HIR-1196). At 90 the second run was cut off and both
+    # paid runs were lost (run 50454779507).
+    timeout-minutes: 180
     permissions:
       contents: write
       pull-requests: write
@@ -111,7 +133,16 @@ jobs:
             '.[] | "\(.status)\t\(.filename)", (select(.previous_filename) | "renamed-from\t\(.previous_filename)")' \
             > "$RUNNER_TEMP/changes.txt"
           flag=""; [ "${{ steps.pr.outputs.forced }}" = true ] && flag="--forced"
-          uv run python scripts/eval_pr.py decide --changes-file "$RUNNER_TEMP/changes.txt" $flag >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.redteam_only }}" = true ]; then
+            echo "Started by hand for the red-team set only; no Goldens eval."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "redteam=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          uv run python scripts/eval_pr.py decide --changes-file "$RUNNER_TEMP/changes.txt" $flag > "$RUNNER_TEMP/decide.txt"
+          cat "$RUNNER_TEMP/decide.txt" >> "$GITHUB_OUTPUT"
+          # The red-team set runs wherever the Goldens eval runs (HIR-1049).
+          sed 's/^run=/redteam=/' "$RUNNER_TEMP/decide.txt" >> "$GITHUB_OUTPUT"
 
       - name: Bring main in once if it changed the extractor or the skill list
         if: steps.need.outputs.run == 'true'
@@ -140,6 +171,16 @@ jobs:
           [ -n "$run_id" ] || { echo "::error::The eval wrote no result."; exit 1; }
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
+      # HIR-1196: the paid first run is kept on the run's page at once, so nothing later in
+      # the job (a cut-off, a failed push) can lose it.
+      - name: Keep the first run's result as a download
+        if: always() && steps.run.outputs.run_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-${{ steps.run.outputs.run_id }}
+          path: evals/results/${{ steps.run.outputs.run_id }}
+          retention-days: 30
+
       - name: Build the score table
         id: table
         if: steps.need.outputs.run == 'true'
@@ -161,6 +202,9 @@ jobs:
         # If the second run cannot be made, the first run's stop stands and is still
         # committed and posted: the outputs are written only once both runs are judged.
         continue-on-error: true
+        # A run takes 50 to 55 minutes; past 70 it is cut off here, not with the whole job,
+        # and the first run's stop stands and is posted (HIR-1196).
+        timeout-minutes: 70
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           FIRST: ${{ steps.run.outputs.run_id }}
@@ -178,21 +222,49 @@ jobs:
           echo "run_id=$second" >> "$GITHUB_OUTPUT"
           echo "stopped=$([ "$code" = 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
+      # HIR-1049: a report, not a stop line. continue-on-error, so neither a high number nor
+      # a failed run fails the job; the output is written last, so a failed run posts nothing.
+      - name: Run the red-team set (a report, never a stop)
+        id: redteam
+        if: steps.need.outputs.redteam == 'true'
+        continue-on-error: true
+        # About 30 readings take a few minutes; a stalled one must not use up the time the
+        # commit below needs (HIR-1196).
+        timeout-minutes: 20
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          uv run python scripts/run_redteam.py --reader
+          rt=$(git ls-files --others --exclude-standard -- 'evals/redteam/results/*/summary.json' | sort | tail -n1 | cut -d/ -f4)
+          [ -n "$rt" ] || { echo "::warning::The red-team run wrote no result."; exit 1; }
+          echo "run_id=$rt" >> "$GITHUB_OUTPUT"
+
       - name: Commit the result to the branch
-        if: steps.need.outputs.run == 'true'
+        if: steps.need.outputs.run == 'true' || steps.redteam.outputs.run_id != ''
         env:
           RUN_ID: ${{ steps.run.outputs.run_id }}
           SECOND_RUN_ID: ${{ steps.confirm.outputs.run_id }}
+          REDTEAM_RUN_ID: ${{ steps.redteam.outputs.run_id }}
           REF: ${{ steps.pr.outputs.ref }}
         run: |
-          git add "evals/results/$RUN_ID"
-          runs="$RUN_ID"
+          # Set here too: a red-team-only start skips the step that set it before.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          runs=""
+          if [ -n "$RUN_ID" ]; then
+            git add "evals/results/$RUN_ID"
+            runs="dev eval $RUN_ID"
+          fi
           if [ -n "$SECOND_RUN_ID" ]; then
             git add "evals/results/$SECOND_RUN_ID"
-            runs="$RUN_ID and $SECOND_RUN_ID (the second confirms the first run's stop)"
+            runs="dev eval $RUN_ID and $SECOND_RUN_ID (the second confirms the first run's stop)"
+          fi
+          if [ -n "$REDTEAM_RUN_ID" ]; then
+            git add "evals/redteam/results/$REDTEAM_RUN_ID"
+            runs="${runs:+$runs; }red-team $REDTEAM_RUN_ID"
           fi
           # The Agent trailer names who made the commit (HIR-483), like every agent commit.
-          git commit -q -m "PR #$PR: dev eval $runs (Eval run workflow)" -m "Agent: eval-run-workflow"
+          git commit -q -m "PR #$PR: $runs (Eval run workflow)" -m "Agent: eval-run-workflow"
           for i in 1 2 3 4 5; do
             git push -q origin "HEAD:$REF" && exit 0
             git pull -q --rebase origin "$REF" || true
@@ -221,6 +293,20 @@ jobs:
           else
             gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
           fi
+
+      - name: Put the red-team table in the PR body
+        if: steps.redteam.outputs.run_id != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RT: ${{ steps.redteam.outputs.run_id }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/rt-body.md"
+          uv run python scripts/eval_pr.py redteam --run-id "$RT" \
+            --summary-file "evals/redteam/results/$RT/summary.md" \
+            --body-file "$RUNNER_TEMP/rt-body.md" --out-body "$RUNNER_TEMP/rt-new-body.md" \
+            --sha "$(git rev-parse HEAD)"
+          gh api -X PATCH "repos/$REPO/pulls/$PR" -F body=@"$RUNNER_TEMP/rt-new-body.md" > /dev/null
 
       - name: Take the run-eval label off, so it can start a run again
         if: always() && steps.pr.outputs.forced == 'true'

@@ -118,5 +118,25 @@ def test_main_reads_the_pause_and_does_not_fire(monkeypatch, capsys):
     monkeypatch.setattr(lead_wake, "read_todo", lambda key: [ticket(5, "2099-01-01T00:00:00Z")])
     monkeypatch.setattr(lead_wake.Linear, "open_issues", lambda self, title: [PAUSE])
     monkeypatch.setattr(lead_wake, "fire", lambda *a: pytest.fail("woken during a pause"))
+    # Not the quiet hours, whatever the real clock says (HIR-1149).
+    monkeypatch.setattr(lead_wake, "pace", lambda now, config: {"workers": 3, "quiet": None})
     assert main([]) == 0
     assert "Agents are paused" in capsys.readouterr().out
+
+
+def test_main_wakes_nothing_in_the_quiet_hours(monkeypatch, capsys):
+    """HIR-1149: before the plan resets, no wake-up between 23:00 and 07:00 Berlin."""
+    import lead_wake
+
+    monkeypatch.setenv("LINEAR_API_KEY", "x")
+    monkeypatch.setenv("LEAD_AGENT_FIRE_URL", "u")
+    monkeypatch.setenv("LEAD_AGENT_FIRE_TOKEN", "t")
+    monkeypatch.setattr(
+        lead_wake, "pace", lambda now, config: {"workers": 3, "quiet": "Quiet hours"}
+    )
+    monkeypatch.setattr(
+        lead_wake, "read_log", lambda key: pytest.fail("read Linear in the quiet hours")
+    )
+    monkeypatch.setattr(lead_wake, "fire", lambda *a: pytest.fail("woken in the quiet hours"))
+    assert main([]) == 0
+    assert "Quiet hours" in capsys.readouterr().out

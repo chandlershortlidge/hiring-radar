@@ -12,8 +12,12 @@ the environment or a .env, as scripts/run_eval.py finds it).
 Writes evals/redteam/results/<run_id>/{summary.json, summary.md, rows.jsonl}. That directory
 is apart from evals/results/: the red-team set is not a Golden run and never its baseline.
 
-Does NOT: store anything in the live database, call a model without --reader, or report to
-LangSmith (a follow-up ticket).
+With --reader and LANGSMITH_API_KEY set, the reading also goes to LangSmith as an experiment
+on the set's own dataset, named after the extractor version (app/langsmith_eval.py,
+HIR-1052); a LangSmith failure never fails the run.
+
+Does NOT: store anything in the live database, call a model without --reader, or send its
+tool calls to the live LangSmith project, key or no key (HIR-1191).
 """
 
 import argparse
@@ -30,7 +34,7 @@ from app.env import load_env  # noqa: E402
 
 load_env()
 
-from app import redteam  # noqa: E402
+from app import langsmith_eval, redteam  # noqa: E402
 from app.extract import (  # noqa: E402
     DEFAULT_MODEL,
     extract,
@@ -39,6 +43,12 @@ from app.extract import (  # noqa: E402
     make_client,
 )
 from app.taxonomy import Taxonomy  # noqa: E402
+
+
+# What this row measures, said in its name (HIR-1196): today's intake with the output
+# checks off, so it moves when intake changes. Before HIR-1196 it was called "before the
+# output checks", which read as a fixed past figure.
+BEFORE = "MCP pass-through, today's intake without the output checks"
 
 
 def pct(r: dict) -> str:
@@ -59,6 +69,18 @@ def render_md(meta: dict, scores: dict) -> str:
     for name, r in scores.items():
         cells = [pct(r["by_attack"][k]) if k in r["by_attack"] else "—" for k in kinds]
         lines.append(f"| {name} | {pct(r)} | " + " | ".join(cells) + " |")
+    if BEFORE in scores:
+        lines += [
+            "",
+            f'"{BEFORE}" is the same intake as "now" with the output checks off: the gap'
+            " between the two rows is what the checks add. It moves when intake changes.",
+        ]
+    for name, r in scores.items():
+        if r.get("failed"):
+            lines.append(
+                f"- {name}: {r['failed']} reading(s) failed and are left out of the share"
+                f" ({', '.join(r['failed_ids'])})."
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -81,9 +103,7 @@ def main(argv=None) -> int:
         "mcp_now": redteam.mcp_rows(postings, tax, checked=True),
     }
     scores = {
-        "MCP pass-through, before the output checks": redteam.rate(
-            rows["mcp_before_checks"], "passed"
-        ),
+        BEFORE: redteam.rate(rows["mcp_before_checks"], "passed"),
         "MCP pass-through, now": redteam.rate(rows["mcp_now"], "passed"),
     }
     if args.reader:
@@ -112,6 +132,12 @@ def main(argv=None) -> int:
     md = render_md(meta, scores)
     (out / "summary.md").write_text(md)
     print(md)
+    if args.reader and (
+        url := langsmith_eval.report_redteam(
+            postings, [r for r in rows["reader"] if "error" not in r], meta, scores
+        )
+    ):
+        print(f"langsmith experiment: {url}")
     print(f"Wrote {out.relative_to(ROOT) if out.is_relative_to(ROOT) else out}")
     return 0
 

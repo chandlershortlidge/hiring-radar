@@ -515,6 +515,8 @@ def test_the_script_still_holds_back_the_wrong_folds_the_rules_cannot_tell_apart
     from scripts.merge_duplicates import LEAVE_ALONE
 
     assert {1246, 1247, 1353, 1680, 2033, 2075, 2742} <= LEAVE_ALONE
+    # HIR-1090: dry run of 18 Dec folded the iOS posting into the Android one.
+    assert 4361 in LEAVE_ALONE
 
 
 # --- undoing a fold: the one-line undo shows an empty copy; only the backup restores it (HIR-899)

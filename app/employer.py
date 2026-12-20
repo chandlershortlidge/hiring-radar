@@ -39,6 +39,9 @@ Does: `employer_of(company, text, url)` gives the name to store.
   A product name a company posts under (PRODUCT_OF: "Kimchi") becomes the company's name
   when the posting names that company ("Made by Cast AI"), HIR-703.
 
+  A name a job board put on another employer's posting (BORROWED_NAMES: "The Roar") becomes
+  the employer the posting opens with ("Dialogue AI is seeking"), HIR-1128.
+
   `shown_names(spellings, texts)` picks the name shown for an employer stored under
   several spellings that `name_key` counts as one ("REPLY", "Reply", "Reply Group";
   "Databricks, Inc."; "Adobe Systems" beside "Adobe"), from how its own postings write it;
@@ -234,6 +237,12 @@ REPOSTERS = frozenset(
         "Huxley",
         "NES Fircroft",
         "Gleexa",
+        # The data-quality audit of 2026-12-18 (HIR-1128), each checked against its stored job:
+        # recruiters on postings for a client they do not name (4487 "please share resumes of
+        # candidates who match the job description and cost", and 4489; 4540 "About the firm:
+        # A London law firm").
+        "Raag Solutions",
+        "Picture More",
     )
 )
 
@@ -281,15 +290,32 @@ JOB_SITES = frozenset(
         "stepstone",
         "totaljobs",
         "jobleads",
+        # HIR-1172: sites we collect from or that postings name ("Apply on Learn4Good").
+        # Talent.com's link gives "talent", so "our Talent Acquisition team" on one of its
+        # links is not the employer either.
+        "learn4good",
+        "jobrapido",
+        "trabajo",
+        "adzuna",
+        "careerbuilder",
+        "lensa",
+        "talent",
+        "talentcom",
     )
 )
+
+# A site's name as a posting writes it around the name: "Glassdoor's", "Indeed.com",
+# "Trabajo.org" (HIR-1172).
+_SITE_DRESS = re.compile(r"(?:['’]s|\.[a-z]{2,3}(?:\.[a-z]{2})?)$", re.IGNORECASE)
 
 
 def _names_job_site(name: str) -> bool:
     """Whether a cue match is a job site (JOB_SITES), alone or joined to another name by
     "and" or "&" ("Glassdoor and Indeed"). The whole name must be the site's: "Cookie
     Monster" and "Built Intelligence" are not job sites (HIR-845). Pure."""
-    return any(dedup.company_key(part) in JOB_SITES for part in _JOINERS.split(name))
+    return any(
+        dedup.company_key(_SITE_DRESS.sub("", part)) in JOB_SITES for part in _JOINERS.split(name)
+    )
 
 
 # Names a recruiter puts where the employer goes when the client is not named (HIR-601):
@@ -356,7 +382,8 @@ _PARTNERED = (
     r"(?i:with)\s+(?i:an?|one\s+of|several(?:\s+of)?)\s+"
 )
 _A_COMPANY = (
-    r"(?:company|companies|start-?up|scale-?up|firms?|business|organi[sz]ation|labs?|powerhouse)"
+    r"(?:company|companies|start-?up|scale-?up|firms?|business|organi[sz]ation|labs?|powerhouse"
+    r"|consultancy)"  # "a leading technology consultancy to recruit experienced AI Engineers" (4539)
 )
 _A_JOB = (
     r"(?:engineers?|scientists?|developers?|architects?|researchers?|managers?|directors?|"
@@ -515,6 +542,22 @@ _CLIENT_CUES = tuple(
         # one is a recruiter's work.
         r"(?i:\bfür\s+(?:unseren|einen\s+unserer)\s+Kunden\b[^.]{0,80}?\bbesetzen\s+wir\b"
         r"[^.]{0,60}?\b(?:Position|Stelle)\b)",
+        # The data-quality audit of 2026-12-18 (HIR-1128), each from a stored job.
+        # "This is a full-time W2 position with our client - fully onsite" (4473). Not "a position
+        # with our client success team", nor a named client ("our client, Acme"), nor "contract
+        # to hire opportunity with our client" (3878), whose poster employs the person itself.
+        r"(?i:\bposition\s+with\s+our\s+client(?=\s+[-–—]\s|\s+in\s|\.|\s*(?:\n|$)))",
+        # "W2 contractor only as position is a contract to hire" (4501): a staffing firm's words.
+        r"(?i:\bW2\s+contractor\s+only\s+as\s+(?:the\s+)?position\s+is\s+a\s+contract\b)",
+        # "Sorcer works with a profitable, growing applied AI company in London seeking a Senior
+        # AI Engineer" (4541).
+        rf"(?<![\w$€£])(?P<poster>{_POSTER})[ \t]+works\s+with\s+an?\s+[^.\n]{{0,80}}?"
+        rf"\b(?i:{_A_COMPANY})\b[^.\n]{{0,40}}?\s(?i:(?:seeking|looking\s+for)\s+{_THE_JOB})",
+        # German: "suchen für ein junges Tech-Startup einen erfahrenen AI Engineer" (3438), "ist
+        # als Personalvermittlung auf der Suche nach" (1817).
+        r"(?i:\bsuchen\s+(?:wir\s+)?für\s+ein\s+(?:[\w-]+\s+){0,3}?[\w-]*(?:start-?up|unternehmen)"
+        rf"\s+eine[nr]?\s+{_THE_JOB})",
+        r"(?i:\bals\s+Personalvermittlung\s+auf\s+der\s+Suche\b)",
     )
 )
 # The sentence UK law has a recruiter write (HIR-936): "Oscar Associates (UK) Limited is acting
@@ -594,6 +637,13 @@ DISPLAY_ALIASES = {
     "decisionpointcortek": "DecisionPoint",
     "zbwleibnizinformationszentrumwirtschaft": "ZBW - Leibniz-Informationszentrum Wirtschaft",
     "kyyba": "Kyyba",
+    # The data-quality audit of 2026-12-18 (HIR-1128): one employer under two names: "Nvidia"
+    # (2890), "Tik Tok" (1880), "International Business Machines Corporation" (3740), and the
+    # board code of Ai2 (1387, 1388, 1389, 1390; see PRODUCT_OF for 3819).
+    "nvidia": "NVIDIA",
+    "tiktok": "TikTok",
+    "internationalbusinessmachines": "IBM",
+    "thealleninstitute": "Allen Institute for AI",
 }
 
 # A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
@@ -611,7 +661,44 @@ PRODUCT_OF = {
     # HIR-997: the board's code "Applied" (4463, 1445 and 14 more), on postings that open
     # "Applied Intuition, Inc. is powering the future of physical AI".
     "applied": "Applied Intuition",
+    # The data-quality audit of 2026-12-18 (HIR-1128): names a board cut short or made up, on
+    # postings that name the employer: "The Chief AI Engineer at Shield AI" (4523, 4524), "About
+    # Analog Devices" (4546), "Trimble is an industrial technology company" (2155), "Via Agentic
+    # is a small AI consultancy" (3528), "Amazon AWS Quick is seeking" (2693), "Kanu AI is
+    # hiring" (1786), "About SERGENTA AI" (2861, 2650), "our culture deck at TENEX.AI" (2944),
+    # "at the Allen Institute for AI (Ai2)" (3819).
+    "shield": "Shield AI",
+    "adspain": "Analog Devices",
+    "100": "Trimble",
+    "mexicodev": "Via Agentic",
+    "alternanceamazon": "Amazon",
+    "a16z": "Kanu AI",
+    "looslitechsolutions": "SERGENTA AI",
+    "tenex": "TENEX.AI",
+    "alleninstitute": "Allen Institute for AI",
 }
+
+# Names a job board put on another employer's posting (HIR-1128), as dedup.company_key gives
+# them. Used only when the posting opens by naming who hires ("Dialogue AI is seeking a", 4497,
+# stored as "The Roar"): some of these are companies that hire too, and their own postings open
+# with their own name ("The Roar is hiring", 3968) or with none, and keep it. Not a rule for
+# every name: a parent, a subsidiary or a short name opens a posting the same way ("Accruent is
+# seeking" at Fortive, 4194; "AMD is seeking" at Advanced Micro Devices, 4409).
+BORROWED_NAMES = frozenset(
+    dedup.company_key(n)
+    for n in (
+        "The Roar",  # 4497, Dialogue AI
+        "Ashby, Inc.",  # 4499, Machina Cognita Technologies
+        "URise",  # 3650, 4064, Anthropic
+        "Net Influencer",  # 3473, Manychat
+        "Adam AI Labs, Inc",  # 3399, Interfaze
+        "Game Companies",  # 3232, Epic Games
+        "Warmada",  # 3192, SambaNova Systems
+        "Software",  # 2118, BetterHelp
+        "EducationPals",  # 2100, DexCare
+        "Latitude",  # 1922, Fairphone
+    )
+)
 
 # A name a feed clipped, the company as a LinkedIn job link spells it
 # ("…-at-deeprec-ai-4500277446"), and the whole name (HIR-997): "AI" is what was left of
@@ -677,11 +764,20 @@ _WORD = r"[A-Z][\w&.'’-]*"
 # (HIR-745, the reviewer note on HIR-623).
 _NAME = rf"(?<![\w$€£])(?P<name>{_WORD}(?:[ \t]+(?:&|and|of|{_WORD})){{0,4}})"
 # The same name with no full stop in it, for cues that a sentence before can run into
-# ("Staff ML Engineer. Plaid powers the", HIR-654).
+# ("Staff ML Engineer. Plaid powers the", HIR-654). Initials in front of the first word are
+# part of the name ("J.P. Morgan's AI team", "C.H. Robinson powers the", HIR-1172): two or
+# more, so a sentence's last word ("Engineer.") is never taken for one.
 _WORD_IN_SENTENCE = r"[A-Z][\w&'’-]*"
+_INITIALS = r"(?:[A-Z]\.){2,}[ \t]*"
 _NAME_IN_SENTENCE = (
-    rf"(?<![\w$€£.])(?P<name>{_WORD_IN_SENTENCE}(?:[ \t]+(?:&|and|of|{_WORD_IN_SENTENCE})){{0,4}})"
+    rf"(?<![\w$€£.])(?P<name>(?:{_INITIALS})?{_WORD_IN_SENTENCE}"
+    rf"(?:[ \t]+(?:&|and|of|{_WORD_IN_SENTENCE})){{0,4}})"
 )
+# "X powers the": the weakest cue, as products power things too ("Our AI Platform powers
+# the next generation of care", HIR-1172). A name it gives loses to one any other cue gives,
+# and one that follows "Our", "Your", "Its", "Their" or "This" is never taken.
+_POWERS = rf"{_NAME_IN_SENTENCE}\s+(?i:powers)\s+(?i:the)\b"
+_POSSESSIVE_LEADS = frozenset(("our", "your", "its", "their", "this"))
 _CUES = tuple(
     re.compile(p)
     for p in (
@@ -733,11 +829,13 @@ _CUES = tuple(
         # skill or a place caught here ("Python powers the", "London's AI team is hiring") is
         # dropped by _not_employers, as for every cue. The name never runs across a full stop:
         # "Staff ML Engineer. Plaid powers the" names Plaid.
-        rf"{_NAME_IN_SENTENCE}\s+(?i:powers)\s+(?i:the)\b",
+        _POWERS,
         rf"{_NAME_IN_SENTENCE}['’]s\s+(?:{_WORD}[ \t]+){{0,3}}(?i:teams?)\s+"
         r"(?i:seeks|is\s+seeking|is\s+hiring|is\s+looking\s+for|is\s+recruiting)\b",
     )
 )
+# The first words of a posting that opens with who hires: "Fairphone is hiring" (HIR-1128).
+_OPENS_HIRING = re.compile(rf"\s*{_NAME}\s+(?i:is)\s+(?i:seeking|hiring|looking for)\b")
 # Words that start a cue match without being a company.
 _NOT_NAMES = frozenset(
     (
@@ -786,6 +884,9 @@ _NOT_NAMES = frozenset(
         "ai",
     )
 )
+# AI products that "power" things in postings but never hire (HIR-1172): "Claude powers the
+# assistant". Their makers (Anthropic, OpenAI) stay possible employers.
+_PRODUCT_WORDS = frozenset(("claude", "chatgpt"))
 _CONNECTORS = ("&", "and", "of")
 # Sentence openers a capitalised-word match can pick up in front of the name
 # ("Today Capgemini is seeking"); dropped from the front.
@@ -885,7 +986,7 @@ def _not_employers() -> frozenset[str]:
     """company_key of every tracked city and its other names, the place words above, and
     every skill's id, name and aliases except the vendors that are also employers."""
     keys = {dedup.company_key(n) for city, names in geo.CITIES.items() for n in (city, *names)}
-    keys |= _PLACE_WORDS
+    keys |= _PLACE_WORDS | _PRODUCT_WORDS
     for skill in json.loads(_TAXONOMY.read_text(encoding="utf-8"))["skills"]:
         for n in (skill["id"], skill["display"], *skill.get("aliases", [])):
             keys.add(dedup.company_key(n))
@@ -953,7 +1054,9 @@ def _calls_itself_a_recruiter(name: str, text: str | None) -> bool:
         and re.search(
             rf"(?<!\w){re.escape(short)}(?i:\s+is\s+an?\s+(?:[\w-]+\s+){{0,6}}?"
             r"(?:recruitment|recruiting|staffing)\s+(?:firm|agency|specialist|consultancy|partner)\b"
-            r"|,?\s+we\s+speciali[sz]e\s+in\s+(?:[\w-]+\s+){0,5}?(?:recruitment|recruiting|staffing)"
+            # Not "we specialize in software for recruiting": "for" names what the company
+            # sells to recruiters, not what it does (HIR-1081).
+            r"|,?\s+we\s+speciali[sz]e\s+in\s+(?:(?!for\b)[\w-]+\s+){0,5}?(?:recruitment|recruiting|staffing)"
             r"(?=\s*(?:[.,;\n]|$)|\s+(?:for|across|within)\b))",
             text or "",
         )
@@ -1175,6 +1278,23 @@ def _trim(name: str) -> str:
     return _GLUED_TWICE.sub(r"\1", " ".join(words))
 
 
+# The words in front of a cue match that still belong to its heading: the word just before
+# it, whatever its case, then any capitalised words before that, up to a full stop, comma or
+# other mark ("See How Our", "our", HIR-1172).
+_LEAD_IN = re.compile(r"(?:(?:[A-Z][\w&'’-]*[ \t]+)*[A-Za-z][\w&'’-]*[ \t]+)?$")
+
+
+def _possessive(text: str, m: re.Match[str]) -> bool:
+    """Whether a "powers the" match is about the poster's own thing: "Our", "Your", "Its",
+    "Their" or "This" is one of its words ("See How Our Platform Powers the"), or one of the
+    words in front of it ("our AI Platform", and "Our Award Winning Clinical AI Platform",
+    where the five-word name starts after "Our"). A mark stops the words in front: "At Our
+    Core, Plaid powers the" names Plaid (HIR-1172). Pure."""
+    lead = _LEAD_IN.search(text, 0, m.start("name"))
+    words = (lead.group(0) if lead else "").split() + m.group("name").split()
+    return any(w.lower() in _POSSESSIVE_LEADS for w in words)
+
+
 def employer_in_text(
     text: str | None, url: str | None = None, *, not_this: str | None = None
 ) -> str | None:
@@ -1190,8 +1310,12 @@ def employer_in_text(
         if found:
             return found
     votes: Counter[str] = Counter()
+    weak: Counter[str] = Counter()  # names only "X powers the" gives (HIR-1172)
     for cue in _CUES:
+        powers = cue.pattern == _POWERS
         for m in cue.finditer(text):
+            if powers and _possessive(text, m):
+                continue  # "Our AI Platform powers the", "See How Our Platform …" (HIR-1172)
             name = _trim(m.group("name"))
             key = dedup.company_key(name)
             if name.lower() in _NOT_NAMES or key in skip | {""} or key in _not_employers():
@@ -1200,25 +1324,63 @@ def employer_in_text(
                 continue  # "one of Built In Boston's Best Places to Work" (HIR-845)
             if _names_reposter(name, skip) or is_confidential(name):
                 continue  # "Empresa Confidencial is seeking" names nobody (3821, HIR-811)
-            if _is_generic(name) or _starts_name(name, not_this):
-                continue  # "Our AI Team is building", "Edison is hiring" (HIR-963)
-            votes[name] += 1
-    if not votes:
+            # Before the trim too: it drops "Our" from "Our Growing Company" (HIR-1081).
+            if is_description(m.group("name")) or is_description(name):
+                continue  # "Our AI Team is building" (HIR-963)
+            if _starts_name(name, not_this):
+                continue  # "Edison is hiring" (HIR-963)
+            (weak if powers else votes)[name] += 1
+    if not votes and not weak:
         return None
-    return max(votes, key=lambda n: (votes[n], text.count(n), -len(n)))
+    return max(
+        votes.keys() | weak.keys(),
+        key=lambda n: (votes[n], weak[n], text.count(n), -len(n)),
+    )
 
 
 # A name that is a description, not a company (HIR-963): "Our AI Team is building a
 # platform", "The Startup is building a robot", "A Stealth Startup is hiring". "Company"
 # counts only after "a", "an", "our" or "your": "The Walt Disney Company" is a name.
-_GENERIC_TAILS = frozenset(("team", "teams", "startup", "client"))
+# HIR-1081: the hyphenated "Start-up", and a person rather than a company ("the Employee's
+# total compensation", "Each Team Member", "The Successful Candidate").
+_GENERIC_TAILS = frozenset(
+    (
+        "team",
+        "teams",
+        "startup",
+        "startups",
+        "start-up",
+        "start-ups",
+        "client",
+        "employee",
+        "employees",
+        "member",
+        "members",
+        "candidate",
+        "candidates",
+        # HIR-1172: "the Applicant's total compensation". Not "Associates" or "Hires": they
+        # end real firms' names ("Smith & Associates").
+        "applicant",
+        "applicants",
+        "associate",
+        "colleague",
+        "colleagues",
+        "hire",
+        "individual",
+        "individuals",
+    )
+)
 _GENERIC_LEADS = frozenset(("a", "an", "our", "your", "the"))
 
 
-def _is_generic(name: str) -> bool:
+def is_description(name: str | None) -> bool:
     """Whether a cue match only describes the employer ("AI Team", "The Startup", "A
-    Stealth Startup", "A Leading Company"). Pure."""
-    words = name.lower().split()
+    Stealth Start-up", "A Leading Company", "Our Growing Company") or names a person ("the
+    Employee"). Pass the name before _trim, which drops a leading "Our". Pure."""
+    words = (name or "").lower().split()
+    # A sentence's opener before "Our" ("Why Our Growing Company is hiring", HIR-1172).
+    while len(words) > 1 and words[0] in _OPENERS - _GENERIC_LEADS:
+        words.pop(0)
     if not words:
         return False
     if words[-1] in _GENERIC_TAILS:
@@ -1293,6 +1455,11 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
         or _calls_itself_the_agency(name, text)
     ):
         return VIA + _via_name(name, text)
+    opening = _OPENS_HIRING.match(text or "")
+    if opening and dedup.company_key(name) in BORROWED_NAMES:
+        hires = employer_in_text(opening.group(), not_this=name)
+        if hires:
+            return clean_name(hires)
     found = fix_case(name, text)
     if found == name:
         found = _board_code(name, text) or _with_number(name, text)

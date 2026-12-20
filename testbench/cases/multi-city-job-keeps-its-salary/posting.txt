@@ -1,0 +1,18 @@
+About Kestrel Labs
+Kestrel Labs builds collision-avoidance software for delivery drones. Our operations team answers pilots' questions day and night.
+
+The role
+You will build the assistant that answers a pilot's question about airspace rules for the exact place and hour of the flight.
+
+What you'll do
+- Build retrieval over airspace notices that change hourly
+- Ground every answer in the notice it came from
+- Test the assistant with working drone pilots
+
+What we're looking for
+- Strong Python skills
+- RAG
+
+Salary (San Francisco and New York): $180,000 – $210,000 per year.
+
+Send us a short note on something you built and are proud of; a cover letter is not needed.

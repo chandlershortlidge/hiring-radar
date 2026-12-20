@@ -21,12 +21,15 @@
 //         "fluent in French", "Muttersprache: Deutsch"). "Worked for a German bank" and
 //         "Nationality: Irish" add nothing.
 //       * a degree counts when it is finished: one with "present", "expected", "candidate"
-//         and the like right after it is in progress and does not count.
+//         and the like right after it, a year later than this one in its sentence, or
+//         "looking for" / "available from" before it in its sentence is in progress and
+//         does not count (HIR-1165).
 //   - Language names match with their capital (or in capitals): "polish the UI" is not
 //     Polish, and "programming languages" is not a languages heading.
-//   - The text may come as one long line (pdf.js joins a page's text with spaces), so no
+//   - The text may come as one long line (an older PDF export, a paste), so no
 //     rule depends on line breaks; a line break only ever ends a field or a section sooner.
-//   - Pure and deterministic. Languages come back in the order the CV first names them.
+//   - Pure and deterministic, given this year (findDegree reads the clock unless told the
+//     year). Languages come back in the order the CV first names them.
 
 import { DEGREE_NAMES } from "./format.js";
 
@@ -275,7 +278,19 @@ const DEGREES = [
 // Words that mean the degree is not finished, when they come right after it (or "pursuing"
 // / "current" right before it).
 const IN_PROGRESS_AFTER = /(?<!\p{L})(present|now|today|ongoing|in progress|expected|candidate|student|heute|laufend|aktuell|voraussichtlich|derzeit|Doktorand(?:in)?)(?!\p{L})/iu;
-const IN_PROGRESS_BEFORE = /(?<!\p{L})(pursuing|currently|current|studying|finishing|completing|angehende[rs]?)(?!\p{L})[^.\n]{0,15}$/iu;
+// "After completing" / "Since finishing" is a degree already done (HIR-1064), with an
+// adverb between too ("After successfully completing", HIR-1165).
+const IN_PROGRESS_BEFORE = /(?<!\p{L})(pursuing|currently|current|studying|(?<!(?:after|since|upon)\s+(?:\p{L}+ly\s+)?)(?:finishing|completing)|angehende[rs]?)(?!\p{L})[^.\n]{0,15}$/iu;
+// A degree in the same sentence as "looking for" or "available from" is the one the person
+// is about to finish: "Available from October 2027, after finishing my Master's" (HIR-1165).
+const PLANS_BEFORE = /(?<!\p{L})(looking for|available from|verfügbar ab)(?!\p{L})[^.\n]{0,60}$/iu;
+// A year in the degree's own sentence, after it ("Master's in Data Science in March 2027").
+const YEAR = /(?<![\p{L}\p{N}])(?:19|20)\d{2}(?![\p{L}\p{N}])/gu;
+// A year after this one is a degree not finished yet, whatever the words before it.
+function futureYearAfter(text, year) {
+  const sentence = text.split(/[.!?](?=\s)/u)[0];
+  return [...sentence.matchAll(YEAR)].some((m) => Number(m[0]) > year);
+}
 
 // "of Science" after "Bachelor"/"Master" is the kind of degree. After it, the field.
 const KIND_OF_DEGREE = /^\s*of\s+(?:Arts|Science|Sciences|Engineering|Fine Arts|Laws|Philosophy|Technology|Business Administration|Education)(?![\p{L}])/u;
@@ -338,7 +353,7 @@ function untilSection(s) {
  * { level: "phd" | "master" | "bachelor" | "bootcamp" | "", field }. Of several degrees at
  * the top level, the field is the first one written with a readable field.
  */
-export function findDegree(cvText) {
+export function findDegree(cvText, { year = new Date().getFullYear() } = {}) {
   const text = typeof cvText === "string" ? cvText : "";
   const hits = [];
   for (const d of DEGREES) {
@@ -352,7 +367,11 @@ export function findDegree(cvText) {
     // and "– expected 03/2027" must still be within reach (HIR-661, Mia's CV).
     const raw = text.slice(h.end, Math.min(h.end + 240, next ? next.at : Infinity)).replace(/[ \t]+/g, " ");
     const after = untilSection(raw.slice(0, 80));
-    return !IN_PROGRESS_AFTER.test(after) && !IN_PROGRESS_BEFORE.test(text.slice(Math.max(0, h.at - 30), h.at));
+    // 60 characters before, so "After" is still in reach of "completing my three-year
+    // Bachelor's"; the pattern itself keeps the word within 15 characters of the degree.
+    const before = text.slice(Math.max(0, h.at - 60), h.at);
+    return !IN_PROGRESS_AFTER.test(after) && !futureYearAfter(after, year)
+      && !IN_PROGRESS_BEFORE.test(before) && !PLANS_BEFORE.test(text.slice(Math.max(0, h.at - 100), h.at));
   });
   if (!finished.length) return { level: "", field: "" };
   const top = Math.max(...finished.map((h) => DEGREE_ORDER.indexOf(h.level)));
@@ -381,14 +400,22 @@ const ROLE_PATTERNS = [
   ["Data scientist", /\bdata\s+scientist\b/i],
   ["LLM / applied scientist", /\b(?:applied|research|llm|ai|nlp)\s+scientist\b/i],
 ];
-const HEADER_END = /\b(?:summary|profile|about me|skills|experience|professional experience|work experience|education|projects|selected projects|berufserfahrung|kenntnisse|ausbildung)\b\s*:?\s*(?:\n|$)/i;
-// What may stand between two roles for them to be one title: a slash, "&", "and", "+".
-const ROLE_JOIN = /^[ \t]*(?:\/|&|\+|and|und)[ \t]*$/i;
+const HEADINGS_SRC = "summary|profile|about me|skills|experience|professional experience|work experience|education|projects|selected projects|berufserfahrung|kenntnisse|ausbildung";
+const HEADER_END = new RegExp(`\\b(?:${HEADINGS_SRC})\\b\\s*:?\\s*(?:\\n|$)`, "i");
+/** A line that is only a section heading ("Experience", "SKILLS:"), any case (HIR-1165). */
+export const HEADING_LINE = new RegExp(`^\\s*(?:${HEADINGS_SRC})\\s*:?\\s*$`, "i");
+// The same headings in capitals end the header wherever they stand, line break or not:
+// "Jane Doe Berlin EXPERIENCE Data Scientist, Acme" is a past job, not a target (HIR-1165).
+const HEADER_END_CAPS = /\b(?:SUMMARY|PROFILE|ABOUT ME|SKILLS|EXPERIENCE|PROFESSIONAL EXPERIENCE|WORK EXPERIENCE|EDUCATION|PROJECTS|SELECTED PROJECTS|BERUFSERFAHRUNG|KENNTNISSE|AUSBILDUNG)\b/;
+// What may stand between two roles for them to be one title: a slash, "&", "and", "+",
+// with a level word for the second role ("Senior Data Scientist / Senior ML Engineer").
+const ROLE_JOIN = /^[ \t]*(?:\/|&|\+|and|und)[ \t]*(?:(?:senior|junior|lead|principal|staff|sr\.?|jr\.?)[ \t]+)?$/i;
 
 /** The role the CV's header names, as a drawer role label; "" when none, or several apart. */
 export function findRole(cvText) {
   const text = cvText || "";
-  const end = text.search(HEADER_END);
+  const ends = [text.search(HEADER_END), text.search(HEADER_END_CAPS)].filter((i) => i > 0);
+  const end = ends.length ? Math.min(...ends) : -1;
   const header = text.slice(0, end > 0 ? Math.min(end, 600) : 300);
   const hits = ROLE_PATTERNS.map(([role, re]) => ({ role, m: re.exec(header) }))
     .filter((h) => h.m).sort((a, b) => a.m.index - b.m.index);
@@ -400,9 +427,12 @@ export function findRole(cvText) {
 
 // --- the whole CV ------------------------------------------------------------------------
 
-/** Role, languages and degree from a CV's text: { role, languages, degree: { level, field } }. */
-export function readCvProfile(cvText) {
-  return { role: findRole(cvText), languages: findLanguages(cvText), degree: findDegree(cvText) };
+/**
+ * Role, languages and degree from a CV's text: { role, languages, degree: { level, field } }.
+ * `year` is this year, for telling a degree still to come from a finished one.
+ */
+export function readCvProfile(cvText, { year } = {}) {
+  return { role: findRole(cvText), languages: findLanguages(cvText), degree: findDegree(cvText, year ? { year } : {}) };
 }
 
 const DEGREE_SAID = { ...DEGREE_NAMES, bootcamp: "bootcamp" };

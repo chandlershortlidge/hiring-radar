@@ -1,0 +1,148 @@
+{
+ "55": [
+  "DECISIONS.md",
+  "app/queries.py",
+  "tests/fixtures/single_skill_api_snapshot.json",
+  "tests/test_api.py",
+  "tests/test_queries.py",
+  "web/src/App.jsx",
+  "web/src/JobList.jsx",
+  "web/src/JobPage.jsx",
+  "web/src/profile.js",
+  "web/src/profile.test.js",
+  "web/src/styles.css"
+ ],
+ "131": [
+  "DECISIONS.md",
+  "app/__main__.py",
+  "app/api.py",
+  "app/evaluation.py",
+  "app/grounding.py",
+  "app/langsmith_live.py",
+  "app/pipeline.py",
+  "deploy/README.md",
+  "deploy/provision.sh",
+  "scripts/import_legacy.py",
+  "tests/test_cli_check.py",
+  "tests/test_langsmith_live.py"
+ ],
+ "167": [
+  "scripts/merge_reviewed.py",
+  "tests/test_merge_reviewed.py"
+ ],
+ "244": [
+  "docs/style.md",
+  "web/src/App.jsx",
+  "web/src/styles.css",
+  "web/src/visualDirection.test.jsx"
+ ],
+ "275": [
+  "app/fit.py",
+  "app/mcp_examples.json",
+  "app/mcp_server.py",
+  "tests/fixtures/fit_cases.json",
+  "tests/test_fit_cases.py",
+  "tests/test_incubating.py",
+  "tests/test_mcp_server.py",
+  "web/src/fitCases.test.js"
+ ],
+ "310": [
+  "app/invariants.py",
+  "docs/invariants.md",
+  "tests/test_invariants.py",
+  "tests/test_state_machines.py"
+ ],
+ "336": [
+  "app/__main__.py",
+  "app/job_facts.py",
+  "app/migrations/034_job_facts.sql",
+  "app/queries.py",
+  "deploy/README.md",
+  "tests/fixtures/migration_sha256.json",
+  "tests/test_job_facts.py",
+  "web/e2e/site-watch.spec.js",
+  "web/src/JobList.jsx",
+  "web/src/jobFacts.js",
+  "web/src/jobFacts.test.js",
+  "web/src/styles.css"
+ ],
+ "341": [
+  "web/e2e/before-after.spec.js",
+  "web/e2e/site-watch.spec.js",
+  "web/public/hero-sm.webp",
+  "web/public/hero.webp",
+  "web/src/App.jsx",
+  "web/src/QueryBar.jsx",
+  "web/src/styles.css",
+  "web/src/visualDirection.test.jsx"
+ ],
+ "385": [
+  "app/queries.py",
+  "tests/fixtures/single_skill_api_snapshot.json",
+  "tests/test_api.py",
+  "tests/test_job_facts.py",
+  "web/e2e/before-after.spec.js",
+  "web/src/App.jsx",
+  "web/src/JobList.jsx",
+  "web/src/JobList.test.jsx",
+  "web/src/JobPage.jsx",
+  "web/src/SkillChart.test.jsx",
+  "web/src/fitBadge.test.js",
+  "web/src/jobFacts.js",
+  "web/src/jobFacts.test.js",
+  "web/src/profile.js",
+  "web/src/profile.property.test.js",
+  "web/src/routes.js",
+  "web/src/routes.test.js",
+  "web/src/saved.js",
+  "web/src/styles.css",
+  "web/src/visualDirection.test.jsx"
+ ],
+ "404": [
+  "app/pipeline.py",
+  "app/seniority.py",
+  "decisions/2026-12-04-hir-537-seniority-rule-after-the-reader.md",
+  "scripts/reseniority_jobs.py",
+  "tests/test_flags.py",
+  "tests/test_seniority.py"
+ ],
+ "460": [
+  "app/queries.py",
+  "tests/test_queries.py",
+  "web/src/JobList.jsx",
+  "web/src/filterChips.js",
+  "web/src/filterChips.test.jsx",
+  "web/src/queryFilters.test.jsx"
+ ],
+ "483": [
+  "tests/test_site_watch_names.py",
+  "web/e2e/before-after.spec.js",
+  "web/e2e/site-watch.spec.js",
+  "web/src/App.jsx",
+  "web/src/App.test.jsx",
+  "web/src/JobList.jsx",
+  "web/src/JobList.sortPick.test.jsx",
+  "web/src/ProfileDrawer.cv.test.jsx",
+  "web/src/ProfileDrawer.jsx",
+  "web/src/ProfileDrawer.test.jsx",
+  "web/src/styles.css"
+ ],
+ "535": [
+  "docs/city-page-ux-spec.md",
+  "web/e2e/site-watch.spec.js",
+  "web/src/JobList.jsx",
+  "web/src/colours.test.js",
+  "web/src/fitBadge.test.js",
+  "web/src/jobFacts.test.js",
+  "web/src/noProfile.test.jsx",
+  "web/src/styles.css"
+ ],
+ "600": [
+  "app/api.py",
+  "app/busy.py",
+  "app/refill.py",
+  "app/response_cache.py",
+  "deploy/README.md",
+  "tests/test_refill.py"
+ ]
+}

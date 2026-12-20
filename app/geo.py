@@ -1844,11 +1844,22 @@ GERMAN_CITIES: tuple[str, ...] = ("Berlin", "Hamburg", "Frankfurt", "Munich")
 # country (arbeitnow, JSearch's German search), so it says where the board is, not the job.
 # Every branch names Germany beside remote work or residence; "within Germany" alone ("our
 # customers within Germany") is not one.
+# HIR-892: between the remote word and a bare "in Germany" there may be no word that makes the
+# phrase about the company ("a remote-first company founded in Germany", "remote-friendly
+# startup based in Germany"). "Within Germany" and every other branch are never about the
+# company and are not held to this. "Business" counts only as "business based in Germany"
+# ("remote Business Analyst in Germany" is the job), and "registered" alone never counts
+# ("fully remote, as long as you are registered in Germany" is the person).
+_THE_COMPANY = (
+    r"\b(?:compan(?:y|ies)|start[- ]?ups?|scale[- ]?ups?|employer|firm|consultancy|agency|gmbh"
+    r"|business\s+(?:based|registered|located)|headquarter\w*|hq|founded|incorporated)\b"
+)
+_REMOTE_START = r"\b(?:remote|remotely|mobile\s+work\w*|work(?:ing)?\s+from\s+home)\b"
 _GERMANY_ONLY = re.compile(
     # "remote within Germany" (DeepRec, 2628), "100% mobile work within Germany" (Sport
     # Alliance, 2202), "working fully remotely from anywhere in Germany" (Findr, 4162)
-    r"\b(?:remote|remotely|mobile\s+work\w*|work(?:ing)?\s+from\s+home)\b[^.\n]{0,40}?"
-    r"\b(?:with)?in\s+germany\b"
+    _REMOTE_START + r"[^.\n]{0,40}?\bwithin\s+germany\b"
+    r"|" + _REMOTE_START + r"(?:(?!" + _THE_COMPANY + r")[^.\n]){0,40}?\bin\s+germany\b"
     r"|\banywhere\s+in\s+germany\b"
     # "as long as you have a residency in Germany" (Synera, 1064 / 1910)
     r"|\bresiden(?:cy|ce|t)\s+in\s+germany\b"

@@ -930,6 +930,125 @@ HIR_999_CASES = [
 ]
 _HIR_999_TITLES = {p.values[0] for p in HIR_999_CASES}
 
+# HIR-1130: the titles of the 2026-12-18 audit, and the titles nearest to them; a numeric test
+# id is the job id.
+HIR_1130_CASES = [
+    pytest.param("AI Memory Systems Engineer for Next-Gen AI Accelerators", SWE, id="4508"),
+    pytest.param("Technical Architect - AI Infrastructure Deployment", SWE, id="4512"),
+    pytest.param("AI Fabric Architect", SWE, id="1588"),
+    pytest.param("Senior Staff Engineer, E-commerce (AI-Native)", SWE, id="4475"),
+    pytest.param("AI Hardware Production & Final Assembly Lead Engineer", SWE, id="3880"),
+    pytest.param("AI Factory Test Infrastructure Engineer", SWE, id="2706"),
+    pytest.param("Senior Application Security Engineer for AI Security Testing", SWE, id="3762"),
+    # must not move: the posting secures AI agents, the work HIR-701 keeps in the AI track
+    pytest.param("AI Staff Application Security Engineer", "ai-engineer", id="3888"),
+    # must not move: the AI jobs the ticket names
+    pytest.param(
+        "Principal Software Engineer, AI Gateway (Safety, Security & Privacy)",
+        "ai-engineer",
+        id="4467",
+    ),
+    pytest.param("Security Engineer (AI Red Team)", "ai-engineer", id="3053"),
+    pytest.param("AI Security Engineer", "ai-engineer", id="1333"),
+    pytest.param("Senior Backend Engineer II, Agentic Engineering", "ai-engineer", id="4515"),
+    pytest.param(
+        "AI & Distributed Systems Fullstack Engineer - Senior - Consulting - Location OPEN",
+        "ai-engineer",
+        id="4491",
+    ),
+    pytest.param("ML Hardware Architect", "ai-engineer", id="3545"),
+    # must not move: near the new words
+    pytest.param("AI Accelerator Architect", "ai-engineer", id="1260"),
+    pytest.param("AI Factory Infra Engineer — HPC, SLURM & GPU", "ai-engineer", id="3146"),
+    pytest.param("E-Commerce Developer – AI & Automation", "ai-engineer", id="3439"),
+    pytest.param("Lead Deployment Architect - AI", "ai-engineer", id="894"),
+    pytest.param(
+        "Software Development Engineer, Ads Agent Fabric, AI Core Infrastructure (ACI)",
+        "ai-engineer",
+        id="3937",
+    ),
+    pytest.param("AI Memory Systems Engineer", "ai-engineer", id="agent-memory"),
+    pytest.param("Application Security Engineer, LLM Agents", "ai-engineer", id="appsec-ai-focus"),
+]
+_HIR_1130_TITLES = {p.values[0] for p in HIR_1130_CASES}
+
+# HIR-1226: the titles of the 2026-12-19 audit, the ones it says to keep, and the titles
+# nearest to them; a numeric test id is the job id.
+HIR_1226_CASES = [
+    pytest.param("AI-Powered Paid Acquisition Growth Engineer", SWE, id="4588"),
+    pytest.param("Learning Architect, AI Readiness", SWE, id="4615"),
+    pytest.param(
+        "Marketing Web Developer, Organic Search & AI Discovery (Senior Associate)", SWE, id="4655"
+    ),
+    pytest.param(
+        "Junior Technical Onboarding Engineer – AI Phone Assistant (x/f/m)", SWE, id="4647"
+    ),
+    pytest.param(
+        "Produktverantwortlicher (m/w/d) AI Developer Experience und Enablement", SWE, id="4104"
+    ),
+    pytest.param("ML Engineer Specialist - Freelance AI Trainer Project", SWE, id="3934"),
+    pytest.param(
+        "Senior AI Customer Engineer, Physical AI, AWS Prototyping and AI Customer Engineering (PACE)",
+        FDE,
+        id="4581",
+    ),
+    # must not move: the jobs the ticket names
+    pytest.param("AI Outcome Customer Engineer III, Forward Deployed Engineering", FDE, id="4298"),
+    pytest.param("Forward Deployed Engineer, Onboarding", FDE, id="3680"),
+    pytest.param("AI Enablement Engineer", "ai-engineer", id="4078"),
+    pytest.param("AI Engineer - Sales and Marketing", "ai-engineer", id="4430"),
+    pytest.param("Machine Learning Engineer, Growth", "ml-engineer", id="4651"),
+    pytest.param(
+        "Marketing AI Marketing Engineer Remote (EU) or Hamburg office", "ai-engineer", id="1598"
+    ),
+    pytest.param("AI Solutions Engineer & Enablement Lead", FDE, id="4592"),
+    pytest.param("AI Engineering, Growth", "ai-engineer", id="2127"),
+    pytest.param("AI Engineer, Growth", "ai-engineer", id="4421"),
+    pytest.param("AI Engineer, Growth", "ai-engineer", id="4426"),
+    pytest.param("AI Engineer, Growth", "ai-engineer", id="4521"),
+    # must not move: near the new words
+    pytest.param("Principal AI & Machine Learning Architect", "ai-engineer", id="3515"),
+    pytest.param("AI Enablement Trainer/Engineer", "ai-engineer", id="2680"),
+    pytest.param(
+        "Freelance Machine Learning Engineer gezocht voor innovatieve AI-projecten",
+        "ml-engineer",
+        id="1209",
+    ),
+    pytest.param(
+        "Software Engineer, AI Customer Engineering", "ai-engineer", id="customer-engineering-team"
+    ),
+]
+_HIR_1226_TITLES = {p.values[0] for p in HIR_1226_CASES}
+
+# HIR-1174: application-security titles with an AI/ML security focus stay ai-engineer
+# (matching HIR-701's security-engineer exceptions), while job 3762 ("for AI Security Testing")
+# stays software-engineer.
+HIR_1174_CASES = [
+    pytest.param("Application Security Engineer, AI Security", "ai-engineer", id="appsec-ai-sec"),
+    pytest.param("Application Security Engineer - Applied AI", "ai-engineer", id="appsec-applied"),
+    pytest.param(
+        "Application Security Engineer - AI/ML Model Security",
+        "ai-engineer",
+        id="appsec-model-sec",
+    ),
+    pytest.param(
+        "Application Security Engineer, AI & Product Security",
+        "ai-engineer",
+        id="appsec-ai-and-prod-sec",
+    ),
+    pytest.param("ML Application Security Engineer", "ai-engineer", id="ml-appsec"),
+    pytest.param(
+        "Machine Learning Application Security Engineer",
+        "ai-engineer",
+        id="machine-learning-appsec",
+    ),
+    pytest.param(
+        "Application Security Engineer, AI/ML Security", "ai-engineer", id="appsec-ai-ml-sec"
+    ),
+    pytest.param("Application Security Engineer, Cloud & Infrastructure", SWE, id="appsec-non-ai"),
+]
+_HIR_1174_TITLES = {p.values[0] for p in HIR_1174_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -943,6 +1062,9 @@ _HIR_536_MOVED = (
     | _HIR_823_TITLES
     | _HIR_938_TITLES
     | _HIR_999_TITLES
+    | _HIR_1130_TITLES
+    | _HIR_1174_TITLES
+    | _HIR_1226_TITLES
 )
 
 
@@ -958,7 +1080,10 @@ _HIR_536_MOVED = (
     + HIR_744_CASES
     + HIR_823_CASES
     + HIR_938_CASES
-    + HIR_999_CASES,
+    + HIR_999_CASES
+    + HIR_1130_CASES
+    + HIR_1174_CASES
+    + HIR_1226_CASES,
 )
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
@@ -976,6 +1101,9 @@ def test_family_of_only_returns_known_families():
         + HIR_823_CASES
         + HIR_938_CASES
         + HIR_999_CASES
+        + HIR_1130_CASES
+        + HIR_1174_CASES
+        + HIR_1226_CASES
     )
     assert family_of("") == "ai-engineer"
 
@@ -1692,3 +1820,123 @@ def test_a_correction_blocks_only_its_own_place(conn):
     )
     ingest_one(conn, posting(source="ashby", sid="r1", location="Berlin; Munich"))
     assert places(conn, job_id) == {geo.REMOTE_EU, "Berlin"}
+
+
+# --- retired copy only matches when texts agree (HIR-1178) ------------------------------
+
+
+def test_unrelated_posting_with_retired_copys_title_stays_new(conn):
+    """HIR-1178: folding 'AI Engineer' into 'AI Engineer, Growth' must not cause a later,
+    unrelated 'AI Engineer' posting to disappear into 'AI Engineer, Growth'."""
+    from app.repair import merge_jobs
+
+    growth_text = (
+        "Build growth experimentation models, attribution pipelines, and customer activation "
+        "agents in Python and PyTorch for CFO Insights' acquisition funnel in Berlin."
+    )
+    unrelated_text = (
+        "Own core financial reporting infrastructure, ledger reconciliation APIs, multi-currency "
+        "auditing workflows, and ERP integrations for enterprise controllers in Munich."
+    )
+    kept = ingest_one(
+        conn,
+        posting(
+            source="greenhouse",
+            sid="g1",
+            company="CFO Insights",
+            title="AI Engineer, Growth",
+            text=growth_text,
+        ),
+    )
+    copy = ingest_one(
+        conn,
+        posting(
+            source="lever",
+            sid="l1",
+            company="CFO Insights",
+            title="AI Engineer",
+            text=growth_text,
+        ),
+    )
+    assert kept.is_new and copy.is_new and copy.job_id != kept.job_id
+    merge_jobs(conn, keep=kept.job_id, drop=copy.job_id, retire=True)
+    conn.commit()
+
+    later = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="j1",
+            company="CFO Insights",
+            title="AI Engineer",
+            text=unrelated_text,
+        ),
+    )
+    assert later.kind == "new"
+    assert later.job_id not in (kept.job_id, copy.job_id)
+
+    relisted = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="j2",
+            company="CFO Insights",
+            title="AI Engineer",
+            text=growth_text,
+        ),
+    )
+    assert relisted == Stored("merged", kept.job_id)
+
+
+def test_unrelated_posting_with_retired_other_employer_copy_stays_new(conn):
+    """HIR-1178: folding a copy under another employer name (Dedrone -> Axon) must not
+    swallow a later unrelated posting under the retired employer's name."""
+    from app.repair import merge_jobs
+
+    shared_text = (
+        "Develop counter-drone airspace detection models, real-time sensor fusion pipelines, "
+        "and edge inference services in Python and C++ for security teams in Berlin."
+    )
+    unrelated_text = (
+        "Lead internal payroll data engineering, HR analytics dashboards, and workforce "
+        "planning integrations with Workday and Snowflake across European offices."
+    )
+    kept = ingest_one(
+        conn,
+        posting(
+            source="greenhouse", sid="a1", company="Axon", title="AI Engineer", text=shared_text
+        ),
+    )
+    copy = ingest_one(
+        conn,
+        posting(
+            source="lever",
+            sid="d1",
+            company="Dedrone",
+            title="AI Engineer",
+            text=shared_text + " Extra paragraph about hardware integration.",
+        ),
+    )
+    if copy.is_new:
+        merge_jobs(conn, keep=kept.job_id, drop=copy.job_id, retire=True)
+    else:
+        # Force a retired Dedrone row pointing at Axon if dedup already folded it on repost text.
+        conn.execute(
+            "INSERT INTO job (company, title, title_key, description_text, first_seen, last_seen, duplicate_of)"
+            " VALUES ('Dedrone', 'AI Engineer', 'ai engineer', ?, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?)",
+            (shared_text, kept.job_id),
+        )
+    conn.commit()
+
+    later = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="d2",
+            company="Dedrone",
+            title="AI Engineer",
+            text=unrelated_text,
+        ),
+    )
+    assert later.kind == "new"
+    assert later.job_id != kept.job_id

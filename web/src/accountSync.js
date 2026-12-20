@@ -18,7 +18,8 @@
 // has. A send the server refuses for the change itself (a job it does not know) is dropped.
 // A kept profile remembers which version of the account's profile it was made on top of
 // (HIR-957): if the account's profile has changed since (saved on another device, or this
-// browser's own save landed before the tab closed), the kept one is dropped, never sent over it.
+// browser's own save landed before the tab closed), the kept one is dropped, never sent over it,
+// unless it was made after that same own save of this browser's (HIR-1057).
 // Does NOT: decide who is signed in (the server's /api/auth/state does), draw anything
 // (Account.jsx), or read and write the browser's own copy (profile.js and saved.js keep
 // doing that exactly as before; the server's copy is written into it by account.js).
@@ -44,6 +45,11 @@ export const toServerProfile = (p) => (p ? Object.fromEntries(FIELDS.map((f) => 
 // sent by itself as the visitor browses, is not one (HIR-1056).
 export const SESSION_ENDED = "hiring-radar:account-session-ended";
 
+// Fired on window when the account has taken a profile save (or clear) from this browser
+// (HIR-1058): the account now holds the browser's profile, so one it refused at sign-in is
+// no longer only in this browser, and account.js says so without a reload.
+export const PROFILE_TAKEN = "hiring-radar:account-profile-taken";
+
 async function send(method, path, body) {
   const init = { method, credentials: "same-origin" };
   if (body !== undefined) { init.headers = { "content-type": "application/json" }; init.body = JSON.stringify(body); }
@@ -65,6 +71,7 @@ export const accountApi = {
   state: () => send("GET", "/api/auth/state"),
   emailLink: (email, next) => send("POST", "/api/auth/email", { email, next }),
   signOut: () => send("POST", "/api/auth/logout"),
+  signOutEverywhere: () => send("POST", "/api/auth/logout-everywhere"),
   profile: () => send("GET", "/api/me/profile"),
   putProfile: (p) => send("PUT", "/api/me/profile", toServerProfile(p)),
   clearProfile: () => send("DELETE", "/api/me/profile"),
@@ -101,11 +108,15 @@ let loading = null;
 export function setLoading(email) { loading = email || null; }
 
 // --- changes the account has not taken yet (HIR-850) ---------------------------------------
-// Stored as { profile: { value, n, base } | null, ops: [{ kind: "saved" | "archived", id, on, n }] }:
+// Stored as { profile: { value, n, base, over, sent } | null, ops: [{ kind: "saved" | "archived", id, on, n }] }:
 // the latest profile not yet taken, and the list changes in the order made. `n` tells one
 // change from another, so a change sent is removed and not a newer one made meanwhile.
 // `base` is the account profile's time (its `updated_at`, null for none) that this browser's
-// copy reflected when the profile was saved (HIR-957).
+// copy reflected when the profile was saved (HIR-957). `sent` marks one whose send has started.
+// `over` lists this browser's own earlier profiles on that same `base` that were sent and then
+// replaced before an answer was read (HIR-1057): one of them may already be in the account, and
+// the kept one was made on top of it. One never sent cannot be there, so it is not listed. `early` marks a profile
+// made before the account's copy arrived and not yet sent: if it is dropped, the visitor is told.
 const PENDING = "hiring-radar.account-pending.v1";
 const PENDING_MAX = 500;
 const NONE = { profile: null, ops: [] };
@@ -150,29 +161,40 @@ const PROFILE_AT = "hiring-radar.account-profile-at.v1";
 export function profileAt() { try { return localStorage.getItem(PROFILE_AT); } catch { return null; } }
 function setProfileAt(at) { try { if (at) localStorage.setItem(PROFILE_AT, at); else localStorage.removeItem(PROFILE_AT); } catch {} }
 
+const sameProfile = (a, b) => JSON.stringify(toServerProfile(a)) === JSON.stringify(toServerProfile(b));
+
 // The kept changes without a profile made on top of an older account profile than `at` (the
-// account's `updated_at` now). Pure. A profile kept before `base` existed counts as made on
-// "no profile", so it is dropped whenever the account has one (HIR-957).
-export function withoutStaleProfile(pending, at) {
-  if (!pending.profile || (pending.profile.base ?? null) === (at ?? null)) return pending;
+// account's `updated_at` now, and `profile` the account's profile). Pure. A profile kept before
+// `base` existed counts as made on "no profile", so it is dropped whenever the account has one
+// (HIR-957). Unless the account's profile is one this browser sent on that same base and did not
+// hear back about (HIR-1057): then the account moved on by this browser's own save, the kept
+// profile was made after it, and it stays, now based on `at`.
+export function withoutStaleProfile(pending, at, profile) {
+  const kept = pending.profile;
+  if (!kept || (kept.base ?? null) === (at ?? null)) return pending;
+  if (profile !== undefined && (kept.over || []).some((v) => sameProfile(v, profile))) {
+    return { ...pending, profile: { ...kept, base: at ?? null, over: [] } };
+  }
   return { ...pending, profile: null };
 }
 
 // The account's profile has just been read (a later load): a kept profile made on an older
 // one is dropped, and this browser now reflects `at`. account.js calls it before laying the
-// kept changes over the account's copy.
-export function settlePendingProfile(at) {
+// kept changes over the account's copy. Returns true when the one dropped was made before the
+// account's copy arrived and never sent (HIR-1057): the visitor's edit was not saved anywhere.
+export function settlePendingProfile(at, profile) {
   const now = readPending();
-  const kept = withoutStaleProfile(now, at);
+  const kept = withoutStaleProfile(now, at, profile);
   if (kept !== now) writePending(kept);
   setProfileAt(at ?? null);
+  return Boolean(now.profile?.early && !kept.profile);
 }
 
 // The first sign-in's import has answered with the account's profile time `at`: a profile
 // saved while it was out was made on top of what the import is putting in, so it is based on `at`.
 export function rebasePendingProfile(at) {
   const now = readPending();
-  if (now.profile) writePending({ ...now, profile: { ...now.profile, base: at ?? null } });
+  if (now.profile) writePending({ ...now, profile: { ...now.profile, base: at ?? null, over: [] } });
   setProfileAt(at ?? null);
 }
 
@@ -213,37 +235,35 @@ const sendOp = (op, api) => (op.kind === "saved"
 // Taken, the account's new time is what this browser now reflects, and a newer kept profile
 // made on top of this one is based on it (HIR-957).
 function sendProfile(entry, api) {
+  if (!entry.sent || entry.early) { const now = readPending(); if (now.profile?.n === entry.n) writePending({ ...now, profile: { ...now.profile, early: false, sent: true } }); }
   const done = () => { const now = readPending(); if (now.profile?.n === entry.n) writePending({ ...now, profile: null }); };
   const taken = (answer) => {
     const at = answer?.updated_at ?? null;
     done();
     const now = readPending();
-    if (now.profile && (now.profile.base ?? null) === (entry.base ?? null)) writePending({ ...now, profile: { ...now.profile, base: at } });
+    if (now.profile && (now.profile.base ?? null) === (entry.base ?? null)) writePending({ ...now, profile: { ...now.profile, base: at, over: [] } });
     setProfileAt(at);
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(PROFILE_TAKEN));
   };
   return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(taken, (e) => { if (!retryable(e)) done(); });
 }
 
-// Which tab is sending the kept list changes (HIR-958): { tab, at }. A tab that finds another
-// tab's claim younger than CLAIM_MS leaves the list to it, so the same change is not sent from
-// two tabs at once and an Archive and its Undo cannot cross. A tab's id lives in its
-// sessionStorage, so the same tab reloaded picks up its own sending at once.
+// Which tab is sending the kept list changes (HIR-958): { tab, at, left }. A tab that finds
+// another tab's claim younger than CLAIM_MS leaves the list to it, so the same change is not
+// sent from two tabs at once and an Archive and its Undo cannot cross. Each page load has its
+// own id (HIR-1057): one kept in sessionStorage was copied by "Duplicate tab", so the copy and
+// the original both sent at once. A page that closes or reloads marks its claim `left`, so the
+// reloaded page, or any other tab, picks up its sending at once rather than after CLAIM_MS.
 const SENDING = "hiring-radar.account-sending.v1";
 export const CLAIM_MS = 30000;
-const TAB = (() => {
-  try {
-    let t = sessionStorage.getItem(SENDING);
-    if (!t) { t = nextN(); sessionStorage.setItem(SENDING, t); }
-    return t;
-  } catch { return nextN(); }
-})();
+const TAB = nextN();
 // The kept profile has its own claim, taken the same way (HIR-1026), so two tabs cannot each
 // have a profile out at once and the older one land last.
 const SENDING_PROFILE = "hiring-radar.account-sending-profile.v1";
 function claim(key = SENDING) {
   try {
     const c = JSON.parse(localStorage.getItem(key) || "null");
-    if (c && c.tab !== TAB && Date.now() - c.at < CLAIM_MS) return false;
+    if (c && c.tab !== TAB && !c.left && Date.now() - c.at < CLAIM_MS) return false;
     localStorage.setItem(key, JSON.stringify({ tab: TAB, at: Date.now() }));
   } catch {}
   return true;
@@ -251,25 +271,43 @@ function claim(key = SENDING) {
 function release(key = SENDING) {
   try { if (JSON.parse(localStorage.getItem(key) || "null")?.tab === TAB) localStorage.removeItem(key); } catch {}
 }
+function leave() {
+  for (const key of [SENDING, SENDING_PROFILE]) {
+    try {
+      const c = JSON.parse(localStorage.getItem(key) || "null");
+      if (c?.tab === TAB) localStorage.setItem(key, JSON.stringify({ ...c, left: true }));
+    } catch {}
+  }
+}
+if (typeof window !== "undefined") window.addEventListener("pagehide", leave);
 
 // The kept list changes, sent one at a time in the order made. Each stays on the list until the
 // server has answered (HIR-958: a page closed mid-send sends it again on the next load), then
 // is taken off by its `n`, so a newer change made meanwhile stays. A failure worth retrying
 // leaves it first on the list and stops sending until the next change or the next load.
+// A tab that finds another tab sending looks again every RETRY_MS while a change is kept
+// (HIR-1057), so a star made then is sent once that tab is done or gone, without a new click.
+export const RETRY_MS = 2000;
 let draining = false;
+let listRetry = null;
 async function drain(api) {
   if (draining) return;
   draining = true;
+  clearTimeout(listRetry);
+  listRetry = null;
+  let refused = false;
   try {
     while (synced) {
       const op = readPending().ops[0];
-      if (!op || !claim()) break;
+      if (!op) break;
+      if (!claim()) { refused = true; break; }
       try { await sendOp(op, api); }
       catch (e) { if (retryable(e)) break; }
       const now = readPending();
       writePending({ ...now, ops: now.ops.filter((o) => o.n !== op.n) });
     }
-  } finally { release(); draining = false; }
+  } finally { if (!refused) release(); draining = false; }
+  if (refused) listRetry = setTimeout(() => { listRetry = null; if (synced) drain(api); }, RETRY_MS);
 }
 
 // The kept profile, sent one at a time (HIR-871): with two server processes, two sends in
@@ -282,7 +320,7 @@ async function drain(api) {
 // tab holding the claim also sends a newer profile saved in another tab. A tab that finds the
 // claim held looks again every PROFILE_RETRY_MS while a profile is kept, so one saved just as
 // the other tab let go, or left by a tab closed mid-send, is still sent.
-export const PROFILE_RETRY_MS = 2000;
+export const PROFILE_RETRY_MS = RETRY_MS;
 let sendingProfile = null;   // the syncRound whose loop is sending, or null
 let profileRetry = null;
 async function drainProfile(api) {
@@ -313,11 +351,20 @@ export function sendPending(api = accountApi) {
   return Promise.all([drainProfile(api), drain(api)]).then(() => {});
 }
 
-// A profile saved (or cleared, with null) in the drawer, sent on to the account.
+// A profile saved (or cleared, with null) in the drawer, sent on to the account. One it
+// replaces on the same base, if it was sent, may already be in the account, so it is listed in
+// `over` (HIR-1057). Which one is in flight is not always the first on the base (the newest of
+// several made while loading, or the one after a failed send), so only `sent` says.
 export function pushProfile(p, api = accountApi) {
   if (!forAccount()) return;
-  const entry = { value: p || null, n: nextN(), base: profileAt() };
-  writePending({ ...readPending(), profile: entry });
+  const now = readPending();
+  const base = profileAt();
+  const prev = now.profile;
+  const sameBase = prev && (prev.base ?? null) === (base ?? null);
+  const before = sameBase ? prev.over || [] : [];
+  const over = sameBase && prev.sent && !before.some((v) => sameProfile(v, prev.value)) ? [...before, prev.value] : before;
+  const entry = { value: p || null, n: nextN(), base, over, early: !synced };
+  writePending({ ...now, profile: entry });
   if (synced) drainProfile(api);
 }
 

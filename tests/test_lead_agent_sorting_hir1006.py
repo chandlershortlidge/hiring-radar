@@ -47,13 +47,31 @@ def test_the_whole_queue_goes_to_the_script():
 
 
 def test_the_log_names_every_ticket_that_waited():
-    assert "\nWaited: <every other ticket `skipped`" in SKILL
+    waited = next(line for line in SKILL.splitlines() if line.startswith("Waited: <"))
+    assert "every other ticket `skipped` in this round" in waited
     assert "a ready ticket that did not start is never left unnamed" in SKILL
 
 
 def test_every_area_is_still_listed():
     for area in AREAS:
         assert f"`{area}`" in SKILL
+
+
+def test_the_waited_line_names_parts_held_by_a_ticket_only_waiting():
+    """HIR-1020: the picker's `held.waited` sentence leads the Waited line."""
+    waited = next(line for line in SKILL.splitlines() if line.startswith("Waited: <"))
+    assert waited.startswith("Waited: <the script's `held.waited` sentence first")
+    assert "`waited` is not null" in SKILL
+
+
+def test_the_lead_agent_starts_waiting_dry_runs_and_reports_questions_the_same_round():
+    """HIR-1020, Done when 2."""
+    assert "## 3a. Do the waiting steps you can do yourself (HIR-1020)" in SKILL
+    section = SKILL.split("## 3a.")[1].split("## 4.")[0]
+    assert "inputs[apply]=false" in section and "apply=true" in section
+    assert "this round's log" in section
+    assert 'Put the question under "Needs you" in this\nround\'s log at once' in SKILL
+    assert "`worker` and `open_pr`, for every ticket In Progress or In Review" in SKILL
 
 
 def test_sorting_records_likely_files_without_replacing_the_description():

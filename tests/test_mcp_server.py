@@ -470,6 +470,59 @@ def test_descriptions_only_name_tools_the_server_offers(server):
     assert mcp_server.SKILLS_URI in match
 
 
+# Every snake_case name the descriptions use that is neither a tool nor a tool's input: the
+# fields of the answers and their status words. Written out, so a new name in a description
+# has to be put here or be a real tool (HIR-1212: the pattern above missed 8 of 31 tool
+# mentions, such as "like top_skills;" and "top_skills is one snapshot").
+NOT_TOOLS = {
+    "base_pct", "by_city", "by_family", "current_count", "current_share",
+    "description_text", "few_jobs", "few_skills_listed", "first_seen", "gated_by",
+    "last_seen", "median_salary_mid", "missing_required", "new_city",
+    "nice_to_have_skills", "not_enough_data", "not_read_yet", "not_required", "open_jobs",
+    "previous_count", "previous_share", "rank_score", "ready_from", "required_skills",
+    "salary_n", "selected_count", "skill_id", "window_days",
+}  # fmt: skip
+
+
+def _inputs(schema) -> set[str]:
+    """Every property name anywhere in a tool's input schema."""
+    if isinstance(schema, dict):
+        own = (
+            set(schema.get("properties", {}))
+            if isinstance(schema.get("properties"), dict)
+            else set()
+        )
+        return own.union(*(_inputs(v) for v in schema.values()))
+    if isinstance(schema, list):
+        return set().union(*(_inputs(v) for v in schema))
+    return set()
+
+
+def test_every_snake_case_name_in_a_description_is_a_tool_an_input_or_a_known_field(server):
+    tools = asyncio.run(server.list_tools())
+    resources = asyncio.run(server.list_resources())
+    offered = {t.name for t in tools}
+    inputs = set().union(*(_inputs(t.input_schema) for t in tools))
+    texts = [t.description or "" for t in tools] + [r.description or "" for r in resources]
+    known = offered | inputs | NOT_TOOLS
+
+    def unknown(text: str) -> set[str]:
+        return set(re.findall(rf"\b{_SNAKE}\b", text)) - known
+
+    used = set().union(*(re.findall(rf"\b{_SNAKE}\b", text) for text in texts))
+    missing = set().union(*(unknown(text) for text in texts))
+    assert not missing, f"not a tool here; a field? add it to NOT_TOOLS: {sorted(missing)}"
+    assert NOT_TOOLS <= used - offered - inputs, "NOT_TOOLS lists a name no longer used"
+    # Every real tool mention, whatever sentence it sits in, is caught once misnamed.
+    mentions = 0
+    for text in texts:
+        for m in re.finditer(rf"\b{_SNAKE}\b", text):
+            if m.group(0) in offered:
+                mentions += 1
+                assert unknown(text[: m.start()] + "top_skills" + text[m.end() :]), m.group(0)
+    assert mentions >= 31
+
+
 def test_the_job_tools_describe_nice_to_have_groups(server):
     tools = {t.name: t.description for t in asyncio.run(server.list_tools())}
     for name in ("get_job", "search_jobs", "search_postings"):
@@ -1832,6 +1885,73 @@ def test_the_rate_limit_counts_in_its_own_memory_when_the_shared_file_is_unusabl
     _, _, hit = limiter(new_burst=2, new_rate=0.001, shared=mcp_server.SharedCounts(tmp_path))
     assert [hit("1.1.1.1")[0] for _ in range(3)] == [200, 200, 429]
     assert "shared counts unusable" in capsys.readouterr().err
+
+
+def test_after_a_brief_lock_the_rate_limit_returns_to_the_shared_count(tmp_path, capsys):
+    """A brief SQLite lock makes a process fall back to its own memory safely, and once the
+    lock clears it returns to the shared count by itself without a restart (HIR-1170)."""
+    t = [1_000_000.0]
+    path = tmp_path / "radar-mcp-limit.db"
+    _, _, a = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=4, new_rate=0.001
+    )
+    _, _, b = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=4, new_rate=0.001
+    )
+    # Copy A creates the shared file and spends 1 of the 4 shared new-connection tokens.
+    assert a("1.1.1.1")[0] == 200
+
+    # Hold a write lock past copy B's timeout: B falls back to in-memory counting safely.
+    locker = sqlite3.connect(path, isolation_level=None)
+    locker.execute("BEGIN IMMEDIATE")
+    try:
+        assert b("1.1.1.1")[0] == 200
+    finally:
+        locker.execute("ROLLBACK")
+        locker.close()
+    assert "shared counts unusable" in capsys.readouterr().err
+
+    # Once the lock clears and the retry pause passes, B returns to the shared count:
+    # only the 3 remaining shared tokens are left across A and B combined.
+    t[0] += mcp_server._SHARED_RETRY_S
+    assert [b("1.1.1.1")[0], a("1.1.1.1")[0], b("1.1.1.1")[0]] == [200, 200, 200]
+    assert b("1.1.1.1")[0] == 429
+    assert a("1.1.1.1")[0] == 429
+
+
+def test_a_persistent_write_lock_logs_once_and_keeps_fallback_sessions_recognized(tmp_path, capsys):
+    """While a WAL-mode shared file stays write-locked across retry intervals, fallback logs
+    only once on stderr and sessions created during fallback are not mischarged as new
+    connections (HIR-1170)."""
+    t = [1_000_000.0]
+    path = tmp_path / "radar-mcp-limit.db"
+    _, _, a = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=2, new_rate=0.001
+    )
+    _, _, b = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=2, new_rate=0.001
+    )
+    # Copy A creates the WAL-mode shared file before the lock begins.
+    assert a("2.2.2.2")[0] == 200
+
+    locker = sqlite3.connect(path, isolation_level=None)
+    locker.execute("BEGIN IMMEDIATE")
+    try:
+        s1 = connect(b, "1.1.1.1")
+        t[0] += mcp_server._SHARED_RETRY_S
+        assert b("1.1.1.1", s1)[0] == 200
+        t[0] += mcp_server._SHARED_RETRY_S
+        assert b("1.1.1.1", s1)[0] == 200
+    finally:
+        locker.execute("ROLLBACK")
+        locker.close()
+
+    assert capsys.readouterr().err.count("shared counts unusable") == 1
+
+    # Once the lock clears, the next write recovers the shared file and persists s1 there.
+    t[0] += mcp_server._SHARED_RETRY_S
+    assert b("1.1.1.1", s1)[0] == 200
+    assert a("1.1.1.1", s1)[0] == 200
 
 
 def test_the_served_rate_limit_counts_in_one_shared_file_per_database(db_path, tmp_path):

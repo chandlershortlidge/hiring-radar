@@ -1,0 +1,57 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "python",
+        "requirement": "required",
+        "raw_text": "Strong Python skills",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "llms",
+        "requirement": "required",
+        "raw_text": "LLMs",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "prompt-engineering",
+        "requirement": "required",
+        "raw_text": "Prompt engineering",
+        "alternative_group": null
+      }
+    ],
+    "seniority": "senior",
+    "seniority_basis": "stated",
+    "seniority_signal": "Senior AI Engineer",
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "A senior AI engineer role leading the assistant that drafts nurses' visit notes from speech.",
+    "duties": [
+      "Lead the visit-notes assistant to release",
+      "Set up clinical review of notes",
+      "Coach engineers on evaluation"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": null,
+    "salary_max": null,
+    "salary_currency": null,
+    "salary_period": null,
+    "salary_signal": null,
+    "education_field": null,
+    "education_signal": null
+  }
+}

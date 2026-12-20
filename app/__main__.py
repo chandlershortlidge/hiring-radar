@@ -60,6 +60,7 @@
                     Makes no model call. --fixed ID [ID ...] closes flags whose cause is fixed,
                     which takes the "flagged" mark off their jobs (HIR-226)
   posting-check     open the posting link of every open job first seen over 7 days ago, once a day,
+                    skipping one a company board or complete feed listed in the last 24 hours,
                     and close the job when the page is missing or says the posting is over; prints
                     the count per job site. The 09:00 Berlin timer runs it after the poll (HIR-739)
   migrate           apply pending migrations and exit
@@ -967,6 +968,7 @@ def cmd_caretaker(args):
         rejected,
         search,
         backup_stamp=caretaker_run.BACKUP_STAMP,
+        look=args.no_post,  # no later real run reads what a look logs (HIR-1189)
     )
     for f in found:
         print(f"{f.action:>16}  {f.subject}: {f.detail}")
@@ -1251,7 +1253,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_backfill_places)
     p = sub.add_parser(
         "posting-check",
-        help="open each open job's posting link once a day; close the job when it is dead",
+        help="open the posting link of each open job no board listed today; close the job when it is dead",
     )
     p.add_argument("--limit", type=int, default=None, help="check at most this many jobs")
     p.set_defaults(fn=cmd_posting_check)

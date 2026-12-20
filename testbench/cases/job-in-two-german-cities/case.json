@@ -1,0 +1,24 @@
+{
+  "board": "greenhouse:spreewaldsystems",
+  "company": "Spreewald Systems",
+  "title": "Data Scientist",
+  "location": "Hamburg, Germany; Frankfurt, Germany",
+  "visitor_sees": "A Data Scientist job at Spreewald Systems, listed in both Hamburg and Frankfurt. German is a plus, not required: the Language box says English and German shows under Nice to have.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "Hamburg",
+      "Frankfurt"
+    ],
+    "track": "data-scientist",
+    "language": "English",
+    "nice_to_have": [
+      "German"
+    ],
+    "company": "Spreewald Systems",
+    "required": [
+      "SQL",
+      "Python"
+    ]
+  }
+}

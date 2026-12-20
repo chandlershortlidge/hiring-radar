@@ -46,6 +46,19 @@ did not fail, is updated; the rest wait their turn. The line moves on each time 
 looks at a reviewed PR: after a merge, and when a PR it looked at does not merge (its
 checks failed, or a branch update was refused), so one stuck PR never holds the rest.
 
+Only a PR that shares a file with main is re-checked (HIR-1035). Once main no longer
+requires an up-to-date branch (`strict_required_status_checks_policy` off, read live from
+GitHub by `_strict_on`), GitHub reports a reviewed PR that is behind main but green as
+`clean`. The script then compares the PR's files with every file main changed since the PR
+branched off (`_moved_on_main`): none in common, it merges as it is — a re-check skipped;
+one in common, or a list too long to read, it does not merge but joins the line above and
+is brought up to date first. After each merge the script also merges, in the same job, the
+reviewed PRs that are behind, green and share nothing with main (`_advance_line`'s
+`nudge`), since no event of their own would start it. While main still requires an
+up-to-date branch, or the setting cannot be read, nothing here changes: every behind PR is
+brought up to date as before. Main's own checks and the robot visitor still run after every
+merge. scripts/merge_pace.py counts the skipped re-checks from main's history.
+
 "At the moment it looks" has one exception (HIR-275). A check that is not required — the
 before/after screenshots on a frontend PR — finishes a couple of minutes after the tests,
 and no event tells this script when it does. A PR that passes every other condition and is
@@ -209,17 +222,39 @@ TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"  # Hiring-radar
 LINEAR_URL = "https://api.linear.app/graphql"
 # How a finished check that is not in the way concludes.
 GREEN = ("success", "neutral", "skipped")
+# What _update_branch returns when GitHub refused the update because the PR's branch no
+# longer ends at the commit the merger read (HIR-1100): someone else moved it meanwhile.
+HEAD_MOVED = "head moved"
 # The checks GitHub requires before a merge, from the one file that says what main's
 # protections are (HIR-483). Only these decide (HIR-624): a check that is not required —
 # the before/after screenshots — failing or cancelled leaves GitHub saying 'unstable', and
 # GitHub itself would merge; so does this script now. Before 4 Dec it read 'unstable' as
 # a no and every reviewed frontend PR stalled.
 PROTECTIONS = Path(__file__).resolve().parents[1] / "config" / "github-protections.json"
+# GitHub's compare API lists at most this many changed files; a list that long may be cut
+# short, so it is read as sharing a file with every PR (HIR-1035).
+COMPARE_MAX_FILES = 300
 
 
 def required_checks():
     data = json.loads(PROTECTIONS.read_text())
     return tuple(data["ruleset"]["rules"]["required_status_checks"]["contexts"])
+
+
+def strict_from_rules(rules):
+    """Does main require an up-to-date branch? `rules` as GitHub's "rules for a branch"
+    endpoint returns them. True when any required-checks rule asks for it (HIR-1035)."""
+    return any(
+        (r.get("parameters") or {}).get("strict_required_status_checks_policy")
+        for r in rules or ()
+        if r.get("type") == "required_status_checks"
+    )
+
+
+def shares_a_file(pr_files, main_files):
+    """Does the PR change a file main changed since it branched off (HIR-1035)?
+    `main_files` None means the list could not be read in full: then it does, in doubt."""
+    return main_files is None or bool(set(pr_files) & set(main_files))
 
 
 def _is_job_table(name):
@@ -358,6 +393,7 @@ def decide(
     clean_revert=False,
     stops=(),
     approved_by=None,
+    shares_with_main=False,
 ):
     """(merge, reason) for a PR as the REST API returns it and its changed-file list.
 
@@ -368,6 +404,8 @@ def decide(
     (HIR-597); with the `undo` label and the bot as author it stands in for `review-passed`.
     `stops`: what `path_stops` found (HIR-610); anything there is Chandler's merge,
     unless `approved_by` names the ticket that carries his approval (HIR-656).
+    `shares_with_main`: the PR is behind main and changes a file main changed since it
+    branched off (HIR-1035), so it is brought up to date and re-checked before it merges.
     """
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
     if pr.get("state") != "open":
@@ -396,16 +434,20 @@ def decide(
     if stops:
         how += f", approved ahead by Chandler on {approved_by}"
     if state == "unstable" and own_check_only:
-        return (
-            True,
-            f"{how}, every check but the merger's own green, branch up to date",
-        )
-    if state != "clean":
+        ok = f"{how}, every check but the merger's own green"
+    elif state != "clean":
         return (
             False,
             f"GitHub says '{state}', not 'clean' (checks still running or failed, or the branch is behind)",
         )
-    return True, f"{how}, checks green, branch up to date"
+    else:
+        ok = f"{how}, checks green"
+    if shares_with_main:
+        return False, (
+            "it changes a file main changed since it branched off, so it is brought up to "
+            "date and re-checked first"
+        )
+    return True, ok
 
 
 def paused(issues):
@@ -719,7 +761,12 @@ def _fixes_only_now():
     return fixes.is_on(fixes.load(), fixes.today_berlin())
 
 
-def run(repo, n, sleep=time.sleep):
+def run(repo, n, sleep=time.sleep, nested=False, joins=None):
+    """Look at PR #n once and merge it if every condition holds. `nested`: started by
+    `_advance_line` right after another merge (HIR-1035), so it neither waits for running
+    checks nor moves the line itself; the run that started it does that. A nested look that
+    finds PR #n must join the line (it now shares a file with main, or is behind while
+    main requires an up-to-date branch) appends n to `joins`, so that run updates it."""
     is_paused, why = _pause_state()
     if is_paused:
         print(f"{why}; not merging PR #{n}.")
@@ -741,7 +788,8 @@ def run(repo, n, sleep=time.sleep):
     waited = quiet = 0
     own_check_only = False
     while (
-        _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by)
+        not nested
+        and _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by)
         and waited < PENDING_MAX_WAIT_S
     ):
         sha = pr["head"]["sha"]
@@ -779,15 +827,33 @@ def run(repo, n, sleep=time.sleep):
                 return False
             approved_by = ticket if ok else None
 
+    # A nested look does not wait, but it reads 'unstable' exactly as a top-level look
+    # would (HIR-1035, review of #898): every required check green and nothing else failing
+    # but checks that are not required, or the merger's own, stands for 'clean' (HIR-624).
+    # Otherwise a PR held only by a red screenshots check would never merge once nudged.
+    if nested and _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by):
+        sha = pr["head"]["sha"]
+        own_check_only = _held_only_by_own_check(repo, sha, _checks(repo, sha))
+
     # A path stop is labelled and explained whatever else holds (HIR-610): the label is
     # what keeps it from merging after someone removes it by mistake, and the comment is
     # how Chandler learns why it waits. Not when he approved the ticket ahead (HIR-656).
     if stops and not approved_by and pr.get("state") == "open" and not pr.get("draft"):
         _mark_stopped(repo, n, {lbl["name"] for lbl in pr.get("labels", [])}, stops)
 
+    # A PR behind main merges as it is only when it shares no file with what main changed
+    # since it branched off, and only once main no longer requires an up-to-date branch
+    # (HIR-1035). Asked only of a PR that would merge otherwise, to keep the calls down.
+    strict = _strict_on(repo)
+    shares, skipped = False, 0
+    if not strict and decide(pr, files, own_check_only, frozen, clean, stops, approved_by)[0]:
+        moved, main_files = _moved_on_main(repo, pr)
+        shares = moved > 0 and shares_a_file(files, main_files)
+        skipped = 0 if shares else moved
+
     # `pr` here is the same look the checks were read for; --match-head-commit below
     # refuses the merge if the head has moved since.
-    merge, reason = decide(pr, files, own_check_only, frozen, clean, stops, approved_by)
+    merge, reason = decide(pr, files, own_check_only, frozen, clean, stops, approved_by, shares)
     if not merge:
         would_merge = decide(
             {**pr, "mergeable_state": "clean"},
@@ -797,10 +863,15 @@ def run(repo, n, sleep=time.sleep):
             stops=stops,
             approved_by=approved_by,
         )[0]
-        if pr.get("mergeable_state") == "behind" and would_merge:
-            print(f"PR #{n} is behind main; it joins the line of reviewed PRs (HIR-1032).")
+        if (pr.get("mergeable_state") == "behind" or shares) and would_merge:
+            why = "shares a file with main" if shares else "is behind main"
+            print(f"PR #{n} {why}; it joins the line of reviewed PRs (HIR-1032).")
+            if nested and joins is not None:
+                joins.append(n)
         else:
             print(f"PR #{n} not merged: {reason}.")
+        if nested:
+            return False
         # A reviewed PR that did not merge may move the line: it may be the one that was in
         # flight and has now failed, or a behind PR that can go next (HIR-1032). It is in
         # the line itself only when nothing but being behind keeps it from merging (an undo
@@ -808,7 +879,7 @@ def run(repo, n, sleep=time.sleep):
         # nothing, which keeps the API calls to the PRs that matter.
         labels = {lbl["name"] for lbl in pr.get("labels", [])}
         if would_merge or PASSED in labels:
-            _advance_line(repo, frozen, extra=n if would_merge else None)
+            _advance_line(repo, frozen, extra=n if would_merge else None, strict=strict)
         return False
 
     sha = pr["head"]["sha"]
@@ -816,6 +887,11 @@ def run(repo, n, sleep=time.sleep):
     # merging a commit the reviewer never saw.
     _gh("pr", "merge", str(n), "--repo", repo, "--merge", "--match-head-commit", sha)
     print(f"PR #{n} merged: {reason}.")
+    if skipped:
+        print(
+            f"PR #{n} merged as it is, {skipped} commit(s) behind main: none of them changed "
+            "a file it changes, so its checks were not run again (HIR-1035)."
+        )
     if stops:
         # The record, on the PR, of what his approval let through (HIR-656).
         _gh(
@@ -832,11 +908,14 @@ def run(repo, n, sleep=time.sleep):
     # run. Starting the CI workflow on main by hand is the one event that token may cause.
     _gh("workflow", "run", "ci.yml", "--repo", repo, "--ref", "main")
     print("Started CI on main, which deploys.")
-    # Main has moved, so every other reviewed PR is now behind it, and main requires an
-    # up-to-date branch (HIR-624). Bring the next one in line up to date, only that one
+    if nested:
+        return True
+    # Main has moved, so every other reviewed PR is now behind it. Those that share no file
+    # with main merge now, as they are, once main no longer requires an up-to-date branch
+    # (HIR-1035). Of the rest, bring the next one in line up to date, only that one
     # (HIR-1032): its finished checks start this script again for it, and its merge moves
     # the line on.
-    _advance_line(repo, frozen, exclude=n)
+    _advance_line(repo, frozen, exclude=n, strict=strict, nudge=True, sleep=sleep)
     return True
 
 
@@ -862,6 +941,37 @@ def _behind_by(repo, pr):
     return _api(f"repos/{repo}/compare/{base}...{pr['head']['sha']}").get("behind_by", 0)
 
 
+def _strict_on(repo):
+    """Does main still require an up-to-date branch? Read live from GitHub's rules for main
+    (HIR-1035): the file config/github-protections.json says what it should be, not what
+    it is, and only the live setting decides whether GitHub would merge a PR that is
+    behind. Not readable: True, so the merger keeps its older, slower way."""
+    try:
+        rules = _api(f"repos/{repo}/rules/branches/main")
+    except (subprocess.CalledProcessError, ValueError) as e:
+        print(f"Could not read main's rules ({str(e)[:120]}); every PR behind main is re-checked.")
+        return True
+    return strict_from_rules(rules) if isinstance(rules, list) else True
+
+
+def _moved_on_main(repo, pr):
+    """(behind, files): how many commits PR `pr` lacks from its base branch, and every file
+    those commits changed since the PR branched off, old names of renamed files included
+    (HIR-1035). `files` is None when GitHub's list may be cut short."""
+    base = pr.get("base", {}).get("ref", "main")
+    cmp = _api(f"repos/{repo}/compare/{pr['head']['sha']}...{base}")
+    behind = cmp.get("ahead_by", 0)
+    listed = cmp.get("files")
+    if listed is None or len(listed) >= COMPARE_MAX_FILES:
+        return behind, None
+    names = set()
+    for f in listed:
+        names.add(f["filename"])
+        if f.get("previous_filename"):
+            names.add(f["previous_filename"])
+    return behind, names
+
+
 def _required_latest(repo, sha, req):
     """{required check name: (status, conclusion)} of its latest run on the commit."""
     latest = {}
@@ -870,7 +980,9 @@ def _required_latest(repo, sha, req):
     return {name: latest[name] for name in req if name in latest}
 
 
-def _advance_line(repo, frozen=False, exclude=None, extra=None):
+def _advance_line(
+    repo, frozen=False, exclude=None, extra=None, strict=True, nudge=False, sleep=time.sleep
+):
     """Bring the next reviewed PR in line up to date, unless one already is (HIR-1032).
 
     The line is the open reviewed PRs, oldest first, plus `extra` (a PR this run found
@@ -879,8 +991,15 @@ def _advance_line(repo, frozen=False, exclude=None, extra=None):
     the merge it is waiting for would leave anything updated now behind again. Otherwise
     the oldest PR that is behind is updated; one whose required checks failed is skipped
     (re-running them cannot help: its worker fixes it), as is one fixes-only mode would
-    not merge anyway (HIR-341). If GitHub refuses an update (a conflict), the next is
-    tried. Returns the number updated, or None.
+    not merge anyway (HIR-341); a check that was cancelled is not a failure. If GitHub
+    refuses an update because of a conflict, the next is tried; if it refuses because the
+    PR moved since it was read (another merger run got there first, HIR-1100), the line
+    waits for that PR and nothing else is updated. Returns the number updated, or None.
+
+    With `strict` off (main no longer requires an up-to-date branch, HIR-1035) a PR behind
+    main is in the line only when it shares a file with what main changed since it
+    branched off; the others need no re-check. With `nudge` (right after a merge) those
+    others are looked at once each, oldest first, and merged if every condition holds.
 
     A handful of API calls per waiting PR, and only when a reviewed PR was looked at."""
     prs = {p["number"]: p for p in _reviewed_open_prs(repo, full=True)}
@@ -888,26 +1007,63 @@ def _advance_line(repo, frozen=False, exclude=None, extra=None):
         prs[extra] = _api(f"repos/{repo}/pulls/{extra}")
     prs.pop(exclude, None)
     req = required_checks()
-    behind = []
+    behind, ready, in_flight = [], [], None
     for m in sorted(prs):
         pr = prs[m]
         labels = {lbl.get("name") for lbl in pr.get("labels", [])}
         if frozen and fixes.PR_LABEL not in labels:
             continue
-        if _behind_by(repo, pr) > 0:
+        if strict:
+            moved, shares = _behind_by(repo, pr), True
+        else:
+            moved, main_files = _moved_on_main(repo, pr)
+            shares = moved > 0 and shares_a_file(_files(repo, m)[0], main_files)
+        if moved > 0 and shares:
             behind.append(pr)
             continue
+        if moved > 0:
+            ready.append(m)
+            continue
         latest = _required_latest(repo, pr["head"]["sha"], req)
-        if any(status != "completed" for status, _ in latest.values()):
-            print(f"PR #{m} is in flight (checks running, level with main); the line waits for it.")
-            return None
+        if in_flight is None and any(status != "completed" for status, _ in latest.values()):
+            in_flight = m
+    if nudge:
+        joins = []
+        for m in ready:
+            print(f"PR #{m} is behind main but shares no file with it: looked at now, no re-check.")
+            try:
+                run(repo, m, sleep=sleep, nested=True, joins=joins)
+            except subprocess.CalledProcessError as e:
+                print(
+                    f"PR #{m}: GitHub call failed ({' '.join(e.cmd)[:120]}); its next event retries."
+                )
+        # A PR sorted as ready before a second-look merge may share a file with main once
+        # that merge lands (review of #898): its own look said it joins the line, so it
+        # does, in order, here. Nothing else would update it: its checks have finished.
+        if joins:
+            behind = sorted(behind + [prs[m] for m in joins], key=lambda p: p["number"])
+    if in_flight is not None:
+        print(
+            f"PR #{in_flight} is in flight (checks running, level with main); the line waits for it."
+        )
+        return None
     for i, pr in enumerate(behind):
         m, head = pr["number"], pr["head"]["sha"]
         latest = _required_latest(repo, head, req)
-        if any(st == "completed" and c not in GREEN for st, c in latest.values()):
+        # `cancelled` is not a failure (HIR-1100): a newer push on the same PR cancels the
+        # runs it supersedes, so it usually means someone just moved this PR. The update
+        # below, tied to the head read here, finds that out.
+        if any(st == "completed" and c not in GREEN + ("cancelled",) for st, c in latest.values()):
             print(f"PR #{m} is behind but a required check failed on it; it leaves the line.")
             continue
-        if _update_branch(repo, m, head):
+        result = _update_branch(repo, m, head)
+        if result == HEAD_MOVED:
+            # Another merger run (or a push) moved this PR after we listed it (HIR-1100): it
+            # is most likely being brought up to date right now, so it is in flight and the
+            # line waits for it. Updating the next PR as well would restart two PRs' checks.
+            print(f"PR #{m} changed while the line looked at it; the line waits for it.")
+            return None
+        if result:
             print(f"PR #{m} is next in line; {len(behind) - 1 - i} more behind it.")
             return m
     return None
@@ -917,7 +1073,9 @@ def _update_branch(repo, n, head):
     """Merge main into PR #n's branch, with UPDATE_TOKEN (a person's token) when it is set:
     a commit pushed with the workflow's own token starts no checks, so the PR would sit
     behind with nothing running (the lesson of the undo drill, HIR-597). True when GitHub
-    accepted the update."""
+    accepted the update; HEAD_MOVED when it refused because the branch no longer ends at
+    `head` (someone moved it since it was read, HIR-1100); False for any other refusal,
+    a conflict with main among them."""
     args = ["api", "-X", "PUT", f"repos/{repo}/pulls/{n}/update-branch"]
     if head:
         args += ["-f", f"expected_head_sha={head}"]
@@ -931,7 +1089,11 @@ def _update_branch(repo, n, head):
             "looks again when they finish."
         )
         return True
-    print(f"PR #{n} is behind main and the branch update failed: {out.stderr.strip()[:200]}")
+    err = out.stderr.strip()
+    if head and "expected head sha" in err.lower():
+        print(f"PR #{n} moved since the merger read it; branch not updated: {err[:200]}")
+        return HEAD_MOVED
+    print(f"PR #{n} is behind main and the branch update failed: {err[:200]}")
     return False
 
 

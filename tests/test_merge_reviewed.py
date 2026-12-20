@@ -6,6 +6,7 @@
 import ast
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -20,6 +21,7 @@ mr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mr)
 
 CODE = ["app/ingest.py", "tests/test_ingest.py"]
+REAL_STRICT_ON = mr._strict_on  # before the fixture below replaces it
 
 
 @pytest.fixture(autouse=True)
@@ -27,6 +29,13 @@ def not_the_christmas_break(monkeypatch):
     """These tests are about every other condition, so fixes-only mode (HIR-341) is off
     whatever today's date is. tests/test_fixes_only.py covers it being on."""
     monkeypatch.setattr(mr, "_fixes_only_now", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def main_requires_an_up_to_date_branch(monkeypatch):
+    """GitHub's live setting, as it stands until Chandler switches it off (HIR-1035): every
+    PR behind main is re-checked. The HIR-1035 tests below switch it off themselves."""
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: True)
 
 
 REAL_PAUSE_STATE = mr._pause_state
@@ -1156,10 +1165,12 @@ def test_a_stopped_pr_behind_main_is_left_alone(monkeypatch):
 REQ = ("Python tests", "Rules gate")
 
 
-def line(monkeypatch, prs, behind=(), running=(), failed=(), refused=()):
+def line(monkeypatch, prs, behind=(), running=(), failed=(), refused=(), cancelled=(), moved=()):
     """Fake GitHub for the line: `prs` reviewed and open, those in `behind` behind main,
-    `running` with a required check still going, `failed` with one failed, and GitHub
-    refusing the update of those in `refused`. Returns the list of PRs updated."""
+    `running` with a required check still going, `failed` with one failed, `cancelled`
+    with one cancelled, and GitHub refusing the update of those in `refused` (a conflict)
+    and of those in `moved` (the head moved since the line read it). Returns the list of
+    PRs whose update was attempted."""
     monkeypatch.setattr(mr, "required_checks", lambda: REQ)
     full = [
         {"number": n, "head": {"sha": f"sha{n}"}, "base": {"ref": "main"}, "labels": []}
@@ -1177,6 +1188,11 @@ def line(monkeypatch, prs, behind=(), running=(), failed=(), refused=()):
                 "Python tests": ("completed", "failure"),
                 "Rules gate": ("completed", "success"),
             }
+        if n in cancelled:
+            return {
+                "Python tests": ("completed", "success"),
+                "Rules gate": ("completed", "cancelled"),
+            }
         return {name: ("completed", "success") for name in req}
 
     monkeypatch.setattr(mr, "_required_latest", latest)
@@ -1185,6 +1201,8 @@ def line(monkeypatch, prs, behind=(), running=(), failed=(), refused=()):
     def update(repo, n, head):
         assert head == f"sha{n}"  # only the head the line looked at
         updated.append(n)
+        if n in moved:
+            return mr.HEAD_MOVED
         return n not in refused
 
     monkeypatch.setattr(mr, "_update_branch", update)
@@ -1233,6 +1251,51 @@ def test_a_refused_update_passes_the_turn_to_the_next(monkeypatch):
     assert updated == [8, 9]
 
 
+# Two merger runs overlapping (HIR-1100): on 17 Dec the second one found the first had
+# just updated a PR, read GitHub's refusal or the cancelled checks as that PR failing, and
+# updated the next one too, restarting two PRs' checks seven times in an evening.
+
+
+def test_an_update_refused_because_the_pr_moved_makes_the_line_wait(monkeypatch):
+    updated = line(monkeypatch, prs=[8, 9, 10], behind=(8, 9, 10), moved=(8,))
+    assert mr._advance_line("o/r") is None
+    assert updated == [8]
+
+
+def test_a_cancelled_check_is_not_a_failure(monkeypatch):
+    # Cancelled because a newer push superseded it: the update finds the PR moved, and waits.
+    updated = line(monkeypatch, prs=[8, 9], behind=(8, 9), cancelled=(8,), moved=(8,))
+    assert mr._advance_line("o/r") is None
+    assert updated == [8]
+    # Cancelled for some other reason, head unchanged: still its turn, the checks re-run.
+    updated = line(monkeypatch, prs=[8, 9], behind=(8, 9), cancelled=(8,))
+    assert mr._advance_line("o/r") == 8
+    assert updated == [8]
+
+
+def test_update_branch_tells_a_moved_head_from_a_conflict(monkeypatch):
+    def fake(stderr):
+        def run(*a, **k):
+            return subprocess.CompletedProcess(a, 1, "", stderr)
+
+        return run
+
+    monkeypatch.setattr(
+        mr.subprocess,
+        "run",
+        fake("gh: expected head sha didn't match current head ref. (HTTP 422)"),
+    )
+    assert mr._update_branch("o/r", 8, "sha8") == mr.HEAD_MOVED
+    monkeypatch.setattr(
+        mr.subprocess, "run", fake("gh: merge conflict between base and head (HTTP 422)")
+    )
+    assert mr._update_branch("o/r", 8, "sha8") is False
+    monkeypatch.setattr(
+        mr.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "{}", "")
+    )
+    assert mr._update_branch("o/r", 8, "sha8") is True
+
+
 def test_in_fixes_only_mode_a_pr_without_the_fix_label_is_not_in_the_line(monkeypatch):
     line(monkeypatch, prs=[8, 9], behind=(8, 9))
     mr._reviewed_open_prs("o/r", full=True)[1]["labels"] = [{"name": mr.fixes.PR_LABEL}]
@@ -1259,7 +1322,9 @@ def test_a_pr_nobody_reviewed_does_not_touch_the_line(monkeypatch):
 def test_a_behind_pr_that_would_otherwise_merge_is_named_in_the_line(monkeypatch):
     # An undo PR has no `review-passed` label, so the list alone would miss it.
     seen = []
-    monkeypatch.setattr(mr, "_advance_line", lambda repo, frozen, extra=None: seen.append(extra))
+    monkeypatch.setattr(
+        mr, "_advance_line", lambda repo, frozen, extra=None, **k: seen.append(extra)
+    )
     monkeypatch.setattr(mr, "_gh", FakeGh([pr(mergeable_state="behind")]))
     mr.run("o/r", 7, sleep=lambda s: None)
     assert seen == [7]
@@ -1407,3 +1472,237 @@ def test_linear_issue_query_reads_labels_and_description():
     assert RealLinear("k", post=post).issue("HIR-9") == APPROVED_ISSUE
     assert sent[0]["variables"] == {"id": "HIR-9"}
     assert "labels" in sent[0]["query"] and "description" in sent[0]["query"]
+
+
+# --- Only a PR that shares a file with main is re-checked (HIR-1035) --------------------
+# Once main no longer requires an up-to-date branch, GitHub calls a green PR that is
+# behind main 'clean'. It merges as it is when it shares no file with what main changed
+# since it branched off; otherwise it is brought up to date first.
+
+LIVE_RULES = [  # GitHub's "rules for a branch" answer for main, as read on 18 Dec 2026
+    {"type": "deletion", "parameters": {}},
+    {
+        "type": "required_status_checks",
+        "parameters": {
+            "required_status_checks": [{"context": "Python tests"}],
+            "strict_required_status_checks_policy": True,
+        },
+    },
+]
+
+
+def test_the_up_to_date_rule_is_read_from_mains_live_rules():
+    assert mr.strict_from_rules(LIVE_RULES) is True
+    off = json.loads(json.dumps(LIVE_RULES))
+    off[1]["parameters"]["strict_required_status_checks_policy"] = False
+    assert mr.strict_from_rules(off) is False
+    assert mr.strict_from_rules([]) is False
+
+
+def test_unreadable_rules_keep_every_behind_pr_rechecked(monkeypatch):
+    strict_on = REAL_STRICT_ON
+
+    def boom(*a):
+        raise mr.subprocess.CalledProcessError(1, ["gh", "api"], stderr="403")
+
+    monkeypatch.setattr(mr, "_gh", boom)
+    assert strict_on("o/r") is True
+    monkeypatch.setattr(mr, "_gh", lambda *a: json.dumps({"message": "Not Found"}))
+    assert strict_on("o/r") is True
+    monkeypatch.setattr(mr, "_gh", lambda *a: json.dumps(LIVE_RULES))
+    assert strict_on("o/r") is True
+
+
+def test_shares_a_file():
+    assert mr.shares_a_file(["app/a.py"], {"app/a.py", "web/x.ts"}) is True
+    assert mr.shares_a_file(["app/a.py"], {"web/x.ts"}) is False
+    assert mr.shares_a_file(["app/a.py"], None) is True  # list cut short: in doubt, it does
+
+
+def test_files_main_changed_include_old_names_and_a_long_list_is_unknown(monkeypatch):
+    p = {"number": 8, "head": {"sha": "sha8"}, "base": {"ref": "main"}}
+    asked = []
+    answer = {
+        "ahead_by": 2,
+        "files": [{"filename": "b.py", "previous_filename": "a.py"}, {"filename": "c.py"}],
+    }
+    monkeypatch.setattr(mr, "_api", lambda path: asked.append(path) or answer)
+    assert mr._moved_on_main("o/r", p) == (2, {"a.py", "b.py", "c.py"})
+    assert asked == ["repos/o/r/compare/sha8...main"]  # main's side of the merge base
+    answer["files"] = [{"filename": f"f{i}"} for i in range(mr.COMPARE_MAX_FILES)]
+    assert mr._moved_on_main("o/r", p) == (2, None)
+
+
+def test_decide_holds_a_pr_that_shares_a_file_with_main():
+    merge, reason = mr.decide(pr(), CODE, shares_with_main=True)
+    assert merge is False and "re-checked first" in reason
+    merge, _ = mr.decide(
+        pr(mergeable_state="unstable"), CODE, own_check_only=True, shares_with_main=True
+    )
+    assert merge is False
+
+
+def strict_off(monkeypatch, moved, main_files):
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: False)
+    monkeypatch.setattr(mr, "_moved_on_main", lambda repo, p: (moved, main_files))
+
+
+def test_a_behind_pr_that_shares_no_file_merges_without_a_recheck(monkeypatch, capsys):
+    strict_off(monkeypatch, 3, {"web/src/App.tsx"})
+    updated = []
+    monkeypatch.setattr(mr, "_update_branch", lambda *a: updated.append(a) or True)
+    monkeypatch.setattr(mr, "_advance_line", lambda *a, **k: None)
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert gh.acts[0][:2] == ("pr", "merge") and updated == []
+    assert "3 commit(s) behind main" in capsys.readouterr().out
+
+
+def test_a_behind_pr_that_shares_a_file_is_brought_up_to_date_first(monkeypatch):
+    strict_off(monkeypatch, 3, {"app/ingest.py"})
+    line(monkeypatch, prs=[])  # no other reviewed PR waits
+    updated = []
+    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: updated.append(n) or True)
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    monkeypatch.setattr(mr, "_api", lambda path: {**pr(), "base": {"ref": "main"}})
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+    assert updated == [7]
+
+
+def test_a_pr_level_with_main_merges_as_before_with_the_rule_off(monkeypatch):
+    strict_off(monkeypatch, 0, set(CODE))  # main's files would overlap, but it is not behind
+    monkeypatch.setattr(mr, "_advance_line", lambda *a, **k: None)
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+
+
+def test_while_github_requires_an_up_to_date_branch_nothing_changes(monkeypatch):
+    # The setting is still on: files are not even compared, and the behind PR is updated.
+    monkeypatch.setattr(mr, "_moved_on_main", lambda *a: pytest.fail("compared files"))
+    updated = line(monkeypatch, prs=[8], behind=(8,))
+    assert mr._advance_line("o/r", strict=True, nudge=True) == 8
+    assert updated == [8]
+
+
+def test_after_a_merge_prs_sharing_no_file_merge_and_only_a_sharing_one_is_rechecked(monkeypatch):
+    updated = line(monkeypatch, prs=[8, 9, 10, 11])
+    main_files = {8: {"web/x.ts"}, 9: {"app/ingest.py"}, 10: {"docs/a.md"}, 11: {"app/ingest.py"}}
+    monkeypatch.setattr(mr, "_moved_on_main", lambda repo, p: (2, main_files[p["number"]]))
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    merged = []
+    monkeypatch.setattr(
+        mr, "run", lambda repo, n, sleep=None, nested=False, **k: merged.append((n, nested))
+    )
+    assert mr._advance_line("o/r", exclude=7, strict=False, nudge=True) == 9
+    assert merged == [(8, True), (10, True)]  # each looked at once, with every condition
+    assert updated == [9]  # 11 waits its turn in the line
+
+
+def test_without_a_merge_the_line_does_not_merge_other_prs(monkeypatch):
+    line(monkeypatch, prs=[8])
+    monkeypatch.setattr(mr, "_moved_on_main", lambda repo, p: (2, {"web/x.ts"}))
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    monkeypatch.setattr(mr, "run", lambda *a, **k: pytest.fail("merged without a merge"))
+    assert mr._advance_line("o/r", strict=False) is None
+
+
+def test_a_pr_merged_after_another_does_not_move_the_line_itself(monkeypatch):
+    strict_off(monkeypatch, 2, {"web/x.ts"})
+    monkeypatch.setattr(mr, "_advance_line", lambda *a, **k: pytest.fail("moved the line"))
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None, nested=True) is True
+    gh = FakeGh([pr(mergeable_state="blocked")])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None, nested=True) is False
+
+
+def test_a_failed_github_call_on_one_pr_does_not_stop_the_others(monkeypatch):
+    line(monkeypatch, prs=[8, 9])
+    monkeypatch.setattr(mr, "_moved_on_main", lambda repo, p: (2, {"web/x.ts"}))
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    seen = []
+
+    def run(repo, n, sleep=None, nested=False, **k):
+        seen.append(n)
+        if n == 8:
+            raise mr.subprocess.CalledProcessError(1, ["gh", "pr", "merge"])
+
+    monkeypatch.setattr(mr, "run", run)
+    mr._advance_line("o/r", exclude=7, strict=False, nudge=True)
+    assert seen == [8, 9]
+
+
+def test_the_protections_file_no_longer_requires_an_up_to_date_branch():
+    data = json.loads(mr.PROTECTIONS.read_text())
+    assert (
+        data["ruleset"]["rules"]["required_status_checks"]["strict_required_status_checks_policy"]
+        is False
+    )
+
+
+def test_a_nudged_pr_held_only_by_a_check_that_is_not_required_merges(monkeypatch):
+    # Review of #898: a nested look skipped the reading of 'unstable', so a PR behind main
+    # that shares no file, with its required checks green and the screenshots red, was
+    # neither merged nor updated after any merge.
+    line(monkeypatch, prs=[8])
+    monkeypatch.setattr(mr, "required_checks", lambda: ("Python tests", "Rules gate"))
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: False)
+    monkeypatch.setattr(mr, "_moved_on_main", lambda repo, p: (3, {"web/x.ts"}))
+    shots_red = TESTS_GREEN + (("Before/after screenshots", "failure"),)
+    gh = FakeGh([{**pr(mergeable_state="unstable"), "number": 8}], finished=shots_red)
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    mr._advance_line("o/r", exclude=7, strict=False, nudge=True, sleep=lambda s: None)
+    assert any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_a_nudged_pr_with_a_required_check_failed_does_not_merge(monkeypatch):
+    line(monkeypatch, prs=[8])
+    monkeypatch.setattr(mr, "required_checks", lambda: ("Python tests", "Rules gate"))
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: False)
+    monkeypatch.setattr(mr, "_moved_on_main", lambda repo, p: (3, {"web/x.ts"}))
+    failed = (("Python tests", "failure"), ("Rules gate", "success"))
+    gh = FakeGh([{**pr(mergeable_state="unstable"), "number": 8}], finished=failed)
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    mr._advance_line("o/r", exclude=7, strict=False, nudge=True, sleep=lambda s: None)
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_a_pr_that_shares_a_file_only_after_a_second_look_merge_is_brought_up_to_date(
+    monkeypatch, capsys
+):
+    # Review of #898: 8 and 9 share no file with main but change the same file as each
+    # other. After 7 merges, the second look merges 8; 9 then shares that file with main.
+    # It must be updated in this same job: its checks have finished, so nothing else would.
+    updated = line(monkeypatch, prs=[8, 9])
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: False)
+    merged_now = []
+
+    def moved(repo, p):
+        if p["number"] != 8 and 8 in merged_now:
+            return 3, {"web/x.ts", "app/ingest.py"}
+        return 2, {"web/x.ts"}
+
+    monkeypatch.setattr(mr, "_moved_on_main", moved)
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+
+    class Gh(FakeGh):
+        def __call__(self, *args):
+            if args[:2] == ("pr", "merge"):
+                merged_now.append(int(args[2]))
+            return super().__call__(*args)
+
+    gh = Gh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_pr", lambda repo, n, sleep: {**pr(), "number": n})
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert merged_now == [7, 8]
+    assert updated == [9]
+    assert "PR #9 is next in line" in capsys.readouterr().out

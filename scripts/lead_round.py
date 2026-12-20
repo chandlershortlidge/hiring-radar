@@ -55,7 +55,9 @@ pull request left exactly as it was (a reviewer whose label was refused, one tha
 not open the ticket): the picker would list it again at once, and a run must not spin
 on it. A repair that `failed` does not count either: its next try belongs to the next
 hourly start, not to a round minutes later, because two failed repairs park a pull
-request until Monday.
+request until Monday. scripts/lead_pick.py keeps that promise when other work did move
+(HIR-982): it never repairs a pull request again in the run its repair failed in, nor
+tries a failed fix for a red main again in that run.
 `stop` is scripts/lead_pick.py's `stop` for the round. `results` must be a list of the
 result words a finished round can hold (merged, merging, failed, waiting, held,
 not-started), and the other three lists may also hold `repaired` and `unchanged`;
@@ -294,6 +296,30 @@ def next_round(round_number, results, repairs, rereviews, unstuck, stop, usage_l
     return {"again": False, "why": why}
 
 
+def pace(now, config):
+    """How fast may a run go now (HIR-1149)? Before `slow_until` a run uses `slow_workers`
+    and starts nothing while the UTC hour is inside `quiet_hours_utc` (start inclusive, end
+    exclusive, wrapping past midnight); from `slow_until` on, `workers` and no quiet hours."""
+    moment = _when(now)
+    if moment is None:
+        raise ValueError(f"`now` cannot be read as a time: {now!r}")
+    until = _when(config.get("slow_until")) if config.get("slow_until") else None
+    if until is None or moment >= until:
+        return {"workers": config.get("workers", 6), "quiet": None}
+    begin, end = config.get("quiet_hours_utc") or (None, None)
+    hour = moment.hour
+    inside = begin is not None and (
+        begin <= hour < end if begin < end else (hour >= begin or hour < end)
+    )
+    quiet = (
+        f"Quiet hours until the plan resets ({config['slow_until']}): no run starts between "
+        f"{begin:02d}:00 and {end:02d}:00 UTC (HIR-1149)."
+        if inside
+        else None
+    )
+    return {"workers": config.get("slow_workers", 3), "quiet": quiet}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="May a lead agent run work, does it go round again, and how long did runs go between edits of their log."
@@ -321,8 +347,12 @@ def main(argv=None):
             )
         try:
             answer = start(state["log"], state["now"], config["run_alive_minutes"])
+            speed = pace(state["now"], config)
         except ValueError as problem:
             parser.error(str(problem))
+        answer["workers"] = speed["workers"]
+        if speed["quiet"] and answer["go"]:
+            answer = {"go": False, "line": speed["quiet"], "workers": speed["workers"]}
     else:
         missing = [
             key
@@ -353,8 +383,16 @@ def main(argv=None):
                 state["usage_limit"],
                 config["rounds_max"],
             )
+            if "now" not in state:
+                parser.error(
+                    "the round has no now; a round that did not say the time must not be "
+                    "read as outside the quiet hours (HIR-1149)"
+                )
+            quiet = pace(state["now"], config)["quiet"]
         except ValueError as problem:
             parser.error(str(problem))
+        if quiet and answer.get("again"):
+            answer = {**answer, "again": False, "why": quiet}
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 0
 

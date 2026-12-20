@@ -18,6 +18,11 @@ RULE_FILES = [
     ROOT / ".claude" / "skills" / "work-issue-orchestrator" / "SKILL.md",
     ROOT / ".claude" / "skills" / "lead-agent" / "SKILL.md",
 ]
+# The worker's steps for some runs only, moved out of its SKILL.md (HIR-1138).
+WORK_ISSUE_PARTS = [
+    ROOT / ".claude" / "skills" / "work-issue" / name
+    for name in ("eval-gate.md", "review-and-merge.md", "repair.md", "fix-check.md")
+]
 
 LINEAR_PREFIXES = ("mcp__claude_ai_Linear__", "mcp__Linear__")  # the Mac's name, the cloud's
 LINEAR_TOOLS = ("get_issue", "list_comments", "save_comment")
@@ -48,7 +53,9 @@ def test_reviewer_loads_both_names_in_one_lookup():
     assert sorted(query.removeprefix("select:").split(",")) == sorted(BOTH_NAMES)
 
 
-@pytest.mark.parametrize("path", RULE_FILES, ids=lambda p: p.parent.name)
+@pytest.mark.parametrize(
+    "path", RULE_FILES + WORK_ISSUE_PARTS, ids=lambda p: f"{p.parent.name}/{p.name}"
+)
 def test_no_instruction_runs_a_gh_pr_command(path):
     """`gh pr list/create/edit/merge/checks` fail in a cloud run; `gh api` works in both.
 
@@ -302,6 +309,8 @@ def test_the_senior_agent_has_a_reply_for_each_kind():
 ORCHESTRATOR = ROOT / ".claude" / "skills" / "work-issue-orchestrator" / "SKILL.md"
 LEAD = ROOT / ".claude" / "skills" / "lead-agent" / "SKILL.md"
 WORK_ISSUE = ROOT / ".claude" / "skills" / "work-issue" / "SKILL.md"
+REVIEW_AND_MERGE = ROOT / ".claude" / "skills" / "work-issue" / "review-and-merge.md"
+REPAIR = ROOT / ".claude" / "skills" / "work-issue" / "repair.md"
 NO_REVIEW_COMMENT = "**Review: could not reach the ticket**"
 HANDOVER_LINE = "word for word, opened by the session that started this reviewer:"
 
@@ -340,11 +349,14 @@ def test_the_orchestrator_hands_over_the_ticket_and_the_author_never_does():
     assert HANDOVER_LINE in orchestrator
     assert "Copy, never summarise" in orchestrator
     assert "A worker never hands over the ticket for its own PR" in orchestrator
-    worker = flat(WORK_ISSUE).split("- **`NO TICKET`**")[1].split("If you cannot get this far")[0]
+    worker = (
+        flat(REVIEW_AND_MERGE).split("- **`NO TICKET`**")[1].split("If you cannot get this far")[0]
+    )
     assert "You never hand it the ticket's text" in worker
     assert "add no label" in worker
     # The block is written once; the lead agent points at it.
-    assert HANDOVER_LINE not in flat(LEAD) and HANDOVER_LINE not in flat(WORK_ISSUE)
+    for path in (LEAD, WORK_ISSUE, REVIEW_AND_MERGE):
+        assert HANDOVER_LINE not in flat(path), path
 
 
 def test_the_next_run_reviews_it_again_whatever_its_label():
@@ -393,7 +405,7 @@ def test_a_repair_that_cannot_ask_the_senior_agent_hands_the_question_to_the_lea
     """HIR-401: a repair worker started by a lead agent run cannot start the senior agent;
     the lead agent carries the question and the answer, both unchanged, and decides
     nothing."""
-    work = " ".join(WORK_ISSUE.read_text().split())
+    work = " ".join(REPAIR.read_text().split())
     assert "**When you cannot start the senior agent**" in work
     assert "scripts/collision.py --for-senior" in work and "Reply `ASK SENIOR`" in work
     assert "Do not settle the file yourself." in work
@@ -407,3 +419,41 @@ def test_a_repair_that_cannot_ask_the_senior_agent_hands_the_question_to_the_lea
     assert "Resolve a collision yourself, or tell a repair worker how to." in lead
     agents = " ".join(AGENTS_MD.read_text().split())
     assert "The lead agent still decides nothing about the collision." in agents
+
+
+# --- HIR-1138: the steps only some runs need live in their own files ----------------------
+
+
+def test_the_worker_file_stays_small():
+    assert len(WORK_ISSUE.read_bytes()) < 26_000
+
+
+def test_a_repair_or_fix_check_worker_is_sent_to_its_file_before_anything_else():
+    top = " ".join(WORK_ISSUE.read_text().split("## 0.")[0].split())
+    assert "Read `repair.md` in this folder first" in top
+    assert "Read `fix-check.md` in this folder first" in top
+
+
+def test_a_change_to_the_extractor_still_runs_the_eval_before_the_pr():
+    text = " ".join(WORK_ISSUE.read_text().split())
+    gate = text.split("## 3a. The eval gate")[1].split("## 4. Verify")[0]
+    assert "`app/extract.py` or `taxonomy/skills.json`" in gate
+    assert "read `eval-gate.md` in this folder and do it before you open the PR" in gate
+
+
+@pytest.mark.parametrize("path", WORK_ISSUE_PARTS, ids=lambda p: p.name)
+def test_each_moved_part_is_named_in_the_worker_file(path):
+    assert f"`{path.name}`" in WORK_ISSUE.read_text()
+    assert path.read_text().startswith("## ")
+
+
+def test_a_re_review_of_a_behind_pr_starts_the_merger_and_never_updates_the_branch():
+    # HIR-1100: a re-review adds a `review-passed` label the PR already has, which fires no
+    # event, so the reviewer must start the merger itself; and it must never update the
+    # branch, which would jump the merger's line.
+    text = REVIEWER.read_text()
+    start = text.index("**Anything else → no merge command")
+    bullet = text[start : text.index("   - **", start + 1)]
+    assert "merge-reviewed.yml/dispatches" in bullet
+    assert "inputs[pr]=<n>" in bullet
+    assert "update-branch" not in text
