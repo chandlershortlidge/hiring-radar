@@ -11,7 +11,8 @@
     "shots": "playwright test",
     "watch": "playwright test -c playwright.watch.config.js",
     "bench": "vite build && playwright test -c playwright.bench.config.js",
-    "bench:serve": "vite build && cd .. && uv run python -m testbench.serve --dir web/bench-out"
+    "bench:serve": "vite build && cd .. && uv run python -m testbench.serve --dir web/bench-out",
+    "verify:ui": "vite build && playwright test -c playwright.verify.config.js"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
