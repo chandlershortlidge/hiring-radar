@@ -1,0 +1,49 @@
+{
+  "base_commit": "a2ad0609539f308033debe12cdd5a907a9387fbe",
+  "bug_memory": null,
+  "diff_loc": 326,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T06:31:25Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Before `last` (`m.start() < last`): drop only exclusion matches (`m.group(\"excl\") and can_drop_before`), so `\"The salary range excluding 8% holiday pay is: \u20ac53.900\u2014\u20ac72.900\"` and `\"The annual salary excluding 8% holiday pay is \u20ac15,000\"` still work, while `\"Annual salary plus Christmas bonus up to \u20ac15,000\"` and `\"Competitive salary and Christmas bonus (\u20ac20,000)\"` keep their `bonus` word and return `None`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "At or after `last` (`m.start() >= last`): drop exclusion matches unconditionally, and drop additive matches only when `sentence[last:]` contains no inclusion word (`\\binclu(?:d\\w*|sive|sief)\\b|\\binkl\\w*\\.?|\\bincl\\w*\\.?`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr885-r3-reviewer-sent_back-063125",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 885,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
