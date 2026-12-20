@@ -14,10 +14,18 @@ seconds apart, doubling), and if it still fails the script prints nothing and sa
 as an error in the run's log. An empty target makes a needed rollback fail loudly and
 file the "rollback did not run" ticket, rather than put back a version nobody checked.
 
+Why git first (HIR-1033): on 17 Dec every one of those tries was refused with "API rate
+limit exceeded" — the hourly API allowance the workflows share was spent — so a release
+the robot failed stayed live. Given `--git <checkout>`, the tag is read with
+`git ls-remote`, which goes through git, not the API, and so is not held back by that
+allowance. Only if git fails too is the API asked. `--why-out <file>` writes the reason
+when there is no target, for the ticket to quote.
+
 Does NOT: fail. A release goes ahead whatever this finds; the target only matters if
 the release has to be undone.
 
-    GH_TOKEN=... python3 scripts/rollback_target.py --repo owner/name --sha <commit being deployed>
+    GH_TOKEN=... python3 scripts/rollback_target.py --repo owner/name --sha <commit being deployed> \
+        [--git <a checkout of the repo>] [--why-out <file>]
 
 Standard library only: the job's runner has no project environment.
 """
@@ -79,14 +87,44 @@ def tagged_commit(repo, run=subprocess.run):
     return obj["sha"]
 
 
+def git_tagged_commit(git_dir, run=subprocess.run):
+    """The commit `site-good` points at, read with `git ls-remote` (HIR-1033). NotFound when
+    the remote has no such tag; LookupFailed when git itself fails."""
+    p = run(
+        ["git", "-C", git_dir, "ls-remote", "origin", f"refs/tags/{TAG}", f"refs/tags/{TAG}^{{}}"],
+        capture_output=True,
+        text=True,
+    )
+    if p.returncode != 0:
+        raise LookupFailed(f"git ls-remote: {(p.stderr or '').strip() or f'exit {p.returncode}'}")
+    refs = dict(
+        (ref, sha) for sha, _, ref in (line.partition("\t") for line in p.stdout.splitlines())
+    )
+    # An annotated tag lists its own object and, with ^{}, the commit it points at.
+    sha = refs.get(f"refs/tags/{TAG}^{{}}") or refs.get(f"refs/tags/{TAG}")
+    if sha is None:
+        raise NotFound(f"refs/tags/{TAG}")
+    return sha.strip()
+
+
+def tag_commit(repo, git_dir=None, run=subprocess.run, sleep=time.sleep, log=print):
+    """The tagged commit: through git first when a checkout is given, then the API."""
+    if git_dir:
+        try:
+            return with_retries(lambda: git_tagged_commit(git_dir, run), sleep, log)
+        except LookupFailed as e:
+            log(f"git could not read the {TAG} tag ({e}); asking the API", file=sys.stderr)
+    return with_retries(lambda: tagged_commit(repo, run), sleep, log)
+
+
 def parent_commit(repo, sha, run=subprocess.run):
     return gh(f"repos/{repo}/commits/{sha}", run)["parents"][0]["sha"]
 
 
-def rollback_target(repo, sha, run=subprocess.run, sleep=time.sleep, log=print):
+def rollback_target(repo, sha, run=subprocess.run, sleep=time.sleep, log=print, git_dir=None):
     """(target, why). target is "" when it could not be read."""
     try:
-        good = with_retries(lambda: tagged_commit(repo, run), sleep, log)
+        good = tag_commit(repo, git_dir, run, sleep, log)
         why = f"the last version the robot passed ({TAG})"
     except NotFound:
         try:
@@ -105,8 +143,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
     ap.add_argument("--sha", required=True)
+    ap.add_argument("--git", help="a checkout of the repo: read the tag through git first")
+    ap.add_argument("--why-out", help="file to write the reason to when there is no target")
     a = ap.parse_args(argv)
-    good, why = rollback_target(a.repo, a.sha)
+    good, why = rollback_target(a.repo, a.sha, git_dir=a.git)
     if good:
         print(f"rollback target: {good[:7]}, {why}", file=sys.stderr)
     else:
@@ -115,6 +155,9 @@ def main(argv=None):
             "undone, the rollback will not run and a ticket says so.",
             file=sys.stderr,
         )
+        if a.why_out:
+            with open(a.why_out, "w") as f:
+                f.write(why)
     print(good)
 
 
