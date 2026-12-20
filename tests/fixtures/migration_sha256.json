@@ -48,5 +48,6 @@
   "050_posting_check_data_version_dead_only.sql": "7bfea5adaa369223e07ffa0cc1e3aa8ee4a272e066d7286ad4b9df7b70dea0db",
   "051_sentry_hook_shared.sql": "28bf7c8f581aac3de47c965363c65fdae145d4e727845748a04103c409801138",
   "052_job_source_board.sql": "0996b2c308c788777fb9f1e002fe8c131cfe4189644a8edb0b127bc5a7dbb6e3",
-  "053_login_address_shared.sql": "0665cd79f01755aa7de9612739a26dee51ae0b343436eb463c3aec6fe0552a5b"
+  "053_login_address_shared.sql": "0665cd79f01755aa7de9612739a26dee51ae0b343436eb463c3aec6fe0552a5b",
+  "054_job_place_removed_data_version.sql": "cb1b355099d7332eaaafa48883f088f856a54030108e1af74c603557f6860d66"
 }
