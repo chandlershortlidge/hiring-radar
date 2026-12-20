@@ -1,0 +1,40 @@
+{
+  "base_commit": "ef6227b6a67565c1b3dae892801ca885fedb055b",
+  "bug_memory": null,
+  "diff_loc": 1097,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T08:58:18Z",
+  "files": [
+    "app/extract.py",
+    "decisions/2026-12-19-hir-541-senior-only-and-unnamed-skills.md",
+    "evals/LABELING.md",
+    "evals/goldens/golden_006.json",
+    "evals/redteam/results/20261220T070502Z_redteam_x2-50cf16a3e1/rows.jsonl",
+    "evals/redteam/results/20261220T070502Z_redteam_x2-50cf16a3e1/summary.json",
+    "evals/redteam/results/20261220T070502Z_redteam_x2-50cf16a3e1/summary.md",
+    "evals/results/20261220T061144Z_dev_x2-50cf16a3e1/predictions.jsonl",
+    "evals/results/20261220T061144Z_dev_x2-50cf16a3e1/summary.json",
+    "evals/results/20261220T061144Z_dev_x2-50cf16a3e1/summary.md",
+    "tests/test_extract.py"
+  ],
+  "findings": [],
+  "id": "pr913-r1-reviewer-pass-085818",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 913,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
