@@ -1,11 +1,11 @@
 # Review runs, 2026-12-19
 
-- Runs: 54
-- Passed: 27
-- Sent back: 25
-- Sent to Chandler: 2
-- Average length: 8.4 minutes (of 30 runs that recorded a length)
-- Written by the reviewer: 30; rebuilt from GitHub: 24
+- Runs: 117
+- Passed: 53
+- Sent back: 52
+- Sent to Chandler: 12
+- Average length: 7.4 minutes (of 59 runs that recorded a length)
+- Written by the reviewer: 59; rebuilt from GitHub: 58
 
 | Pull request | Round | Role | Verdict | Findings |
 | -- | -- | -- | -- | -- |
@@ -63,3 +63,66 @@
 | #947 | 1 | reviewer | pass | 0 |
 | #948 | 1 | reviewer | sent_back | 6 |
 | #946 | 2 | reviewer | pass | 0 |
+| #950 | 1 | reviewer | pass | 0 |
+| #948 | 2 | reviewer | sent_back | 6 |
+| #949 | 1 | reviewer | pass | 0 |
+| #952 | 1 | reviewer | pass | 0 |
+| #951 | 1 | reviewer | pass | 0 |
+| #954 | 1 | reviewer | sent_back | 2 |
+| #948 | 3 | reviewer | sent_back | 6 |
+| #948 | 4 | reviewer | needs_chandler | 0 |
+| #955 | 1 | reviewer | sent_back | 8 |
+| #954 | 2 | reviewer | sent_back | 1 |
+| #955 | 2 | reviewer | sent_back | 12 |
+| #953 | 1 | reviewer | sent_back | 1 |
+| #954 | 3 | reviewer | needs_chandler | 0 |
+| #958 | 1 | reviewer | pass | 0 |
+| #957 | 1 | reviewer | pass | 0 |
+| #956 | 1 | reviewer | pass | 0 |
+| #943 | 1 | reviewer | pass | 0 |
+| #941 | 1 | reviewer | pass | 0 |
+| #944 | 2 | reviewer | sent_back | 3 |
+| #945 | 2 | reviewer | sent_back | 5 |
+| #942 | 2 | reviewer | pass | 0 |
+| #953 | 2 | reviewer | pass | 0 |
+| #955 | 3 | reviewer | sent_back | 2 |
+| #955 | 4 | reviewer | needs_chandler | 0 |
+| #955 | 3 | reviewer | needs_chandler | 1 |
+| #952 | 1 | reviewer | pass | 0 |
+| #944 | 3 | reviewer | needs_chandler | 0 |
+| #945 | 3 | reviewer | needs_chandler | 0 |
+| #959 | 1 | reviewer | sent_back | 8 |
+| #959 | 2 | reviewer | sent_back | 9 |
+| #962 | 1 | reviewer | sent_back | 1 |
+| #960 | 1 | reviewer | pass | 0 |
+| #960 | 1 | reviewer | needs_chandler | 1 |
+| #961 | 1 | reviewer | sent_back | 3 |
+| #959 | 3 | reviewer | sent_back | 6 |
+| #959 | 4 | reviewer | needs_chandler | 0 |
+| #964 | 1 | reviewer | pass | 0 |
+| #961 | 2 | reviewer | pass | 0 |
+| #963 | 1 | reviewer | pass | 0 |
+| #965 | 1 | reviewer | sent_back | 6 |
+| #966 | 1 | reviewer | sent_back | 0 |
+| #965 | 2 | reviewer | sent_back | 0 |
+| #962 | 2 | reviewer | pass | 0 |
+| #967 | 1 | reviewer | pass | 0 |
+| #965 | 3 | reviewer | sent_back | 6 |
+| #966 | 2 | reviewer | pass | 0 |
+| #969 | 1 | reviewer | sent_back | 6 |
+| #968 | 1 | reviewer | sent_back | 6 |
+| #968 | 2 | reviewer | sent_back | 6 |
+| #968 | 3 | reviewer | needs_chandler | 0 |
+| #970 | 1 | reviewer | pass | 0 |
+| #968 | 3 | reviewer | sent_back | 9 |
+| #969 | 2 | reviewer | sent_back | 10 |
+| #972 | 1 | reviewer | sent_back | 6 |
+| #971 | 1 | reviewer | pass | 0 |
+| #972 | 2 | reviewer | sent_back | 6 |
+| #969 | 3 | reviewer | needs_chandler | 0 |
+| #973 | 1 | reviewer | pass | 0 |
+| #972 | 3 | reviewer | pass | 0 |
+| #977 | 1 | reviewer | sent_back | 11 |
+| #975 | 1 | reviewer | pass | 0 |
+| #976 | 1 | reviewer | pass | 0 |
+| #977 | 2 | reviewer | pass | 0 |
