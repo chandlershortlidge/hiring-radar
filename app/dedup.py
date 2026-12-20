@@ -34,8 +34,6 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
-from app.titles import _JOB_NOUN
-
 THRESHOLD = 0.7  # shingle Jaccard at or above this = same posting
 SHINGLE = 3  # words per shingle
 
@@ -160,16 +158,28 @@ _LEVELS = {
     "director": "director",
     "distinguished": "distinguished",
 }
-# A word that names a job on its own, with its "s" and "-in" endings, in the same sense as
-# the job-noun list in app/titles.py (imported, so the two cannot drift): "ingenieur",
-# "specialist", "lead", "entwicklerin". Wider than _ROLE_NOUNS, which also decides when two
-# titles name different kinds of role and so stays as it is (HIR-1177 second review).
-_JOB_WORD = re.compile(_JOB_NOUN, re.I)
 _LEVEL_WORDS = frozenset(_LEVELS.values())
 _ROLE_NOUNS = frozenset(
     "engineer scientist analyst researcher architect developer designer manager consultant "
     "entwickler berater".split()
 )
+
+
+@lru_cache(maxsize=1)
+def _job_word_re() -> re.Pattern[str]:
+    """A word that names a job on its own, with its "s" and "-in" endings: the union of
+    app/titles.py's job-noun list (imported lazily to avoid a titles -> employer -> dedup
+    import cycle, without copying the list) and _ROLE_NOUNS (which also has "designer" and
+    "berater", and itself stays unchanged because it decides when two titles name different
+    kinds of role; HIR-1177)."""
+    from app.titles import _JOB_NOUN
+
+    return re.compile(
+        rf"(?:{_JOB_NOUN}|(?:{'|'.join(sorted(_ROLE_NOUNS))})(?:s|in)?)",
+        re.I,
+    )
+
+
 # Where a title's pieces split: brackets, a comma, a dash or bar with spaces around it, a
 # slash, a colon. "Production-Grade" keeps its hyphen; "AI/UI" splits.
 _PIECE_SPLIT = re.compile(r"[()\[\],/|:;]|\s[-–—]\s")
@@ -458,11 +468,12 @@ def _one_word_swapped(a: frozenset[str], b: frozenset[str]) -> bool:
     return len(a) == len(b) >= 2 and len(a - b) == 1
 
 
-def _names_a_job(piece: tuple[str, ...]) -> bool:
+def _names_a_job(piece: frozenset[str]) -> bool:
     """Does this title piece hold a job noun or a level word, so it is a title of its own
-    rather than a specialism? "KI Ingenieur", "Software Entwicklerin", "Werkstudent KI": yes;
-    "ML Platform", "GenAI": no."""
-    return any(_JOB_WORD.fullmatch(w) or w in _LEVEL_WORDS for w in piece)
+    rather than a specialism? "KI Ingenieur", "Software Entwicklerin", "Data Berater",
+    "UX Designerin", "Werkstudent KI": yes; "ML Platform", "GenAI": no."""
+    job_word = _job_word_re()
+    return any(job_word.fullmatch(w) or w in _LEVEL_WORDS for w in piece)
 
 
 def titles_conflict(title_a: str, title_b: str) -> bool:
@@ -629,6 +640,7 @@ class Candidate:
     company: str | None
     title: str
     description_text: str
+    retired: bool = False
 
 
 @dataclass(frozen=True)
@@ -657,6 +669,9 @@ def find_match(
     texts have to agree too. On a recruiter's own board (`employer.is_recruiter_board`) they
     agree enough at RECRUITER_SAME_TITLE when the title is exactly the same (HIR-965): a job
     posted there again comes back reworded.
+
+    A retired copy (`Candidate.retired=True`, HIR-1178) also requires the texts to agree:
+    its old title alone must never pull a later, unrelated posting into the kept job.
     """
     ck = company_key(company)
     if not ck:
@@ -672,7 +687,7 @@ def find_match(
         if not other:
             continue
         if other == ck:
-            title_alone = not (many or posts_for_many(c.company))
+            title_alone = not (many or posts_for_many(c.company) or c.retired)
             if not is_same_posting(
                 title,
                 description_text,

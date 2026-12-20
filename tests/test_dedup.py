@@ -938,6 +938,12 @@ def test_a_title_written_in_two_languages_is_still_one_job_after_hir_1177():
             "Machine Learning Engineer (m/w/d)",
             "Machine Learning Ingenieur / Machine Learning Engineer (m/w/d)",
         ),
+        # Third review: _ROLE_NOUNS words not in _JOB_NOUN ("Berater", "Designer") and their
+        # "-in" endings stay job words in an added piece.
+        ("Data Consultant (m/w/d)", "Data Consultant / Data Berater (m/w/d)"),
+        ("Data Consultant (m/w/d)", "Data Consultant / Data Beraterin (m/w/d)"),
+        ("KI Consultant (m/w/d)", "KI Berater / KI Consultant (m/w/d)"),
+        ("UX Designer (m/w/d)", "UX Designerin / UX Designer (m/w/d)"),
     ):
         assert not dedup.titles_conflict(kept, copy), (kept, copy)
         assert dedup.is_same_posting(kept, short, copy, _LONG), (kept, copy)
@@ -947,3 +953,30 @@ def test_a_title_written_in_two_languages_is_still_one_job_after_hir_1177():
     assert dedup.titles_conflict(
         "Machine Learning Engineer", "Machine Learning Engineer, ML Platform"
     )
+
+
+# --- retired copies require text agreement (HIR-1178) -----------------------------------
+
+
+def test_retired_candidate_never_matches_on_title_alone():
+    """A retired copy speaks for its kept job only when the texts agree (HIR-1178): an
+    unrelated posting sharing the retired copy's exact title, or only a translated-twin
+    title pair, must not be swallowed into the kept job."""
+    unrelated = (
+        "You will build internal accounting automation and reconciliation pipelines for finance "
+        "teams across Europe, working with SQL, dbt, Airflow and ERP connectors in Munich."
+    )
+    active = [dedup.Candidate(1, "CFO Insights", "AI Engineer", JD)]
+    retired = [dedup.Candidate(1, "CFO Insights", "AI Engineer", JD, retired=True)]
+    assert dedup.find_match("CFO Insights", "AI Engineer", unrelated, active) is not None
+    assert dedup.find_match("CFO Insights", "AI Engineer", unrelated, retired) is None
+    # Translated-twin path is also title-only and must not fire through a retired copy.
+    retired_en = [dedup.Candidate(76, "Cloover", "AI Specialist (on-site)", JD, retired=True)]
+    assert dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired_en) is None
+
+
+def test_retired_candidate_still_matches_when_texts_agree():
+    """A relisted posting whose text matches the retired copy still joins the kept job."""
+    retired = [dedup.Candidate(231, "Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired=True)]
+    match = dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired)
+    assert match is not None and match.job_id == 231

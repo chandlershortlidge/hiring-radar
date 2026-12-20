@@ -48,7 +48,8 @@ export function salaryMax(words) {
 }
 
 // One entry per stored job: { id, title, company, cities, track, salaryMax, seniority,
-// german, degree, production, required, mentioned, unsure }. `cases` is the manifest's (case id ->
+// german, degree, production, required, mentioned, closed, unsure }. `closed`: its board
+// stopped listing it after the first collection (a case with "closes", HIR-1240). `cases` is the manifest's (case id ->
 // { job_ids, expect, wrong_today }); `models` is case id -> model.json, and `postings` case id
 // -> case.json (the employer as the board names it, when `expect` does not say). Several
 // cases can be one job (a copy on a second board): their cities add up and the first word wins.
@@ -72,6 +73,7 @@ export function jobsFrom(cases, models, postings = {}) {
       j.production ??= r.production;
       j.required ??= r.skills.filter((s) => s.requirement === "required").map((s) => s.skill_id);
       j.mentioned ??= r.skills.map((s) => s.skill_id);
+      j.closed ??= Boolean(c.closes);
       for (const check of c.wrong_today || []) for (const f of CHECK_FIELDS[check] || [check]) j.unsure.add(f);
       byId.set(id, j);
     }
@@ -96,6 +98,11 @@ export function listOf(jobs, { cities = [], track = null, keep = () => true } = 
     && (!track || j.track === track)
     && keep(j));
 }
+
+// The jobs of `list` still open. A job list holds closed jobs too (HIR-788: a visitor finds
+// out a job closed rather than have it hidden); every count of open jobs leaves them out:
+// the city picker, the chart, compare mode's columns, the admin page.
+export const openOnly = (list) => list.filter((j) => !j.closed);
 
 // The jobs a known open bug makes wrong in any of `fields`: they are not compared.
 export function unsureIn(jobs, ...fields) {

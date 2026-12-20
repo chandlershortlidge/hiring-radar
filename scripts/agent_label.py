@@ -358,6 +358,29 @@ def skills_by_id(parsed: dict) -> dict[str, dict]:
     return out
 
 
+def labeler_groups(parsed: dict) -> list[list[str]]:
+    """The "any one of" groups one labeler marked, as sorted lists of skill ids in sorted
+    order, so two labelers naming the same groups under other numbers compare equal (HIR-388).
+
+    Read from each skill's `alternative_group` number, the first item per id as in
+    `skills_by_id`. A number only one skill carries is no group: the guide says a group needs
+    at least two skills."""
+    by_number: dict[str, set[str]] = {}
+    seen: set[str] = set()
+    for item in parsed.get("expected") or []:
+        if not isinstance(item, dict):
+            continue
+        sid = str(item.get("skill_id", "")).strip()
+        if not sid or sid in seen:
+            continue
+        seen.add(sid)
+        number = item.get("alternative_group")
+        if number is None or isinstance(number, bool) or str(number).strip() == "":
+            continue
+        by_number.setdefault(str(number).strip(), set()).add(sid)
+    return sorted(sorted(ids) for ids in by_number.values() if len(ids) >= 2)
+
+
 def attr_group(parsed: dict, attr: str) -> dict:
     return {f: parsed.get(f) for f in ATTR_FIELDS[attr]}
 
@@ -395,6 +418,11 @@ class Merged:
     review: list[dict] = field(default_factory=list)
     unmapped: list[dict] = field(default_factory=list)
     signal_mismatches: list[str] = field(default_factory=list)
+    # The posting's "any one of" groups when both labelers marked the same non-empty ones
+    # (HIR-388); None when they differ (`group_sides` holds (A's, B's) for a `groups` item)
+    # or when neither marked any (left unsettled for the grouping pass).
+    groups: list[list[str]] | None = None
+    group_sides: tuple[list[list[str]], list[list[str]]] | None = None
 
 
 def merge(
@@ -478,6 +506,16 @@ def merge(
                 out.signal_mismatches.append(
                     f"{golden_id} {attr}: A {ga.get(f'{attr}_signal')!r} vs B {gb.get(f'{attr}_signal')!r}"
                 )
+
+    # Groups: both labelers already mark them, so where they agree on non-empty groups the
+    # grouping is settled like any agreed label (HIR-388); where they differ, `cmd_label`
+    # queues one `groups` item. Neither marking any group is not agreement — the labeler
+    # prompt does not ask for groups — so that posting stays unsettled for the grouping pass.
+    ga, gb = labeler_groups(a), labeler_groups(b)
+    if ga and ga == gb:
+        out.groups = ga
+    elif ga != gb:
+        out.group_sides = (ga, gb)
 
     for side, parsed in (("A", a), ("B", b)):
         for item in parsed.get("unmapped") or []:
@@ -654,6 +692,12 @@ def render_item(n: int, item: dict) -> str:
         return "\n".join(lines)
     if item["kind"] == "groups":
         lines += ["- " + fmt_value("skill", s) for s in item["skills"]]
+        if item.get("a") is not None or item.get("b") is not None:
+            # A split between the labelers (HIR-388); a `recheck` item has neither side.
+            lines += [""] + [
+                f"- {label} grouped: {json.dumps(item.get(side) or [])}"
+                for side, label in (("a", "A"), ("b", "B"))
+            ]
         lines += [
             "",
             f"Options: {DECISIONS[item['reason']]}",
@@ -1109,8 +1153,10 @@ def groups_items(
 ) -> tuple[list[dict], list[str]]:
     """One `groups` item per posting with two or more skills to group, and the postings with
     fewer, which need no reading: nothing in them can be grouped. A posting that already has
-    a `groups` item is left alone, so a second run adds nothing."""
+    a `groups` item is left alone, so a second run adds nothing, and so is one whose groups
+    both labelers already marked alike (HIR-388)."""
     queued = {i["golden_id"] for i in items if i["kind"] == "groups"}
+    queued |= {gid for gid, m in merged.items() if "groups" in m}
     new, nothing = [], []
     for gid in sorted(merged):
         if gid in queued or gid in skip:
@@ -1891,6 +1937,28 @@ def cmd_label(args):
         for m in merged
     ]
     items += [{"golden_id": m.golden_id, **i} for m in merged for i in m.review]
+    # Where the labelers marked different groups, one `groups` item for the posting, for
+    # `propose --key alternative_group` and `judge --key alternative_group` to settle as they
+    # settle any other (HIR-388). Agreed non-empty groups go to merged.json and need no
+    # reading; postings where neither labeler marked any stay unsettled for `recheck`.
+    agreed_groups = {m.golden_id: m.groups for m in merged if m.groups is not None}
+    split = {m.golden_id: m.group_sides for m in merged if m.group_sides is not None}
+    new_groups, nothing = groups_items(
+        items,
+        {
+            m.golden_id: {"accepted_skills": m.accepted_skills}
+            for m in merged
+            if m.golden_id in split
+        },
+        pick_by_gid,
+        {},
+        set(),
+    )
+    for item in new_groups:
+        item["a"], item["b"] = split[item["golden_id"]]
+    # Fewer than two skills left to group: nothing can be grouped, as in `recheck`.
+    agreed_groups |= {gid: [] for gid in nothing}
+    items += new_groups
     sample = spot_check_sample(merged, args.spot_check, args.seed)
     posting_by_gid = {p["golden_id"]: p["job_description"] for p in picks}
     pool_n = sum(len(m.accepted_skills) + len(m.accepted_attrs) for m in merged)
@@ -1938,6 +2006,11 @@ def cmd_label(args):
                     "accepted_skills": m.accepted_skills,
                     "accepted_attrs": m.accepted_attrs,
                     "unmapped": m.unmapped,
+                    **(
+                        {"groups": agreed_groups[m.golden_id]}
+                        if m.golden_id in agreed_groups
+                        else {}
+                    ),
                 }
                 for m in merged
             },
@@ -2059,6 +2132,9 @@ def cmd_apply(args):
     settled_groups: dict[str, list] = {
         gid: [] for gid in (record.get("groups") or {}).get("nothing_to_group", [])
     }
+    # Groups both labelers marked alike were settled at merge, on agreement (HIR-388): no one
+    # adjudicated them, so they set neither `adjudicated` nor `reviewed`.
+    settled_groups |= {gid: m["groups"] for gid, m in merged.items() if "groups" in m}
 
     # Scope first: a posting ruled out of scope is not a Golden, so none of its other
     # decisions matter and its spot-checks must not count toward the error rate.
@@ -2860,8 +2936,10 @@ def cmd_recheck(args):
 
 def recheck_groups(args, run_dir, items, picks, queue_text, merged, decisions, skip):
     """Append one `groups` item per posting, for `propose --key alternative_group` and
-    `judge --key alternative_group` to settle (HIR-387). The labelling step's merge keeps no
-    groups, so without this no Golden from the batch is scored on grouping."""
+    `judge --key alternative_group` to settle (HIR-387). For a batch merged before HIR-388,
+    whose merge kept no groups: without this no Golden from it is scored on grouping. For a
+    batch merged since, postings where the labelers agreed on non-empty groups or split are
+    already settled or queued, and this queues the rest (where neither marked any)."""
     new, nothing = groups_items(items, merged, picks, decisions, skip)
     first = len(items) + 1
     print(

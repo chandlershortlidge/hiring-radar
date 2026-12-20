@@ -349,6 +349,23 @@ For the PR you are given:
      author's: a change that keeps the score, or a ticket for Chandler if the author
      thinks the stop line itself is wrong (changing a stop line is path stop 2). Never
      merge it because the author called it noise.
+
+     **A stop counts only when a second run confirms it** (AGENTS.md "A stop is confirmed
+     by a second run before it counts", HIR-1034, HIR-1196). When the first run went past
+     a line, the "Eval run" workflow ran the dev eval again on the same code and judged the
+     two together (`eval_table.py <second> --confirms <first>`); the PR body's table is
+     then that joint verdict, and the comment names both runs. Read that verdict, not the
+     first run alone: a score past its line in one run only is **not** a stop, and a PR the
+     second run cleared is not sent back for it. Check it with the same command. Both run
+     directories must be committed. If the second run could not be made (a stop, and the
+     comment names only one run), the first run's stop stands: SENT BACK as above.
+
+     **The `## Red-team (reader)` section** (HIR-1049) sits right after `## Eval (dev)` on
+     the same PRs, from `evals/redteam/results/<run_id>/`: how often the made-up malicious
+     postings got past the reader and the assistant connection. It is a report, never a
+     stop line: a high number, a missing section or a failed reading listed in it is never
+     a reason to send back. The row "today's intake without the output checks" moves when
+     intake changes; compare "now" with it only within one run.
    - If the diff touches `taxonomy/skills.json`, the extractor prompt or the model: this
      PR has the model re-read every open job on merge. Run
      `uv run python -m app reread-cost` for what that costs today and check the PR body

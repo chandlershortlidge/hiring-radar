@@ -1020,6 +1020,35 @@ HIR_1226_CASES = [
 ]
 _HIR_1226_TITLES = {p.values[0] for p in HIR_1226_CASES}
 
+# HIR-1174: application-security titles with an AI/ML security focus stay ai-engineer
+# (matching HIR-701's security-engineer exceptions), while job 3762 ("for AI Security Testing")
+# stays software-engineer.
+HIR_1174_CASES = [
+    pytest.param("Application Security Engineer, AI Security", "ai-engineer", id="appsec-ai-sec"),
+    pytest.param("Application Security Engineer - Applied AI", "ai-engineer", id="appsec-applied"),
+    pytest.param(
+        "Application Security Engineer - AI/ML Model Security",
+        "ai-engineer",
+        id="appsec-model-sec",
+    ),
+    pytest.param(
+        "Application Security Engineer, AI & Product Security",
+        "ai-engineer",
+        id="appsec-ai-and-prod-sec",
+    ),
+    pytest.param("ML Application Security Engineer", "ai-engineer", id="ml-appsec"),
+    pytest.param(
+        "Machine Learning Application Security Engineer",
+        "ai-engineer",
+        id="machine-learning-appsec",
+    ),
+    pytest.param(
+        "Application Security Engineer, AI/ML Security", "ai-engineer", id="appsec-ai-ml-sec"
+    ),
+    pytest.param("Application Security Engineer, Cloud & Infrastructure", SWE, id="appsec-non-ai"),
+]
+_HIR_1174_TITLES = {p.values[0] for p in HIR_1174_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -1034,6 +1063,7 @@ _HIR_536_MOVED = (
     | _HIR_938_TITLES
     | _HIR_999_TITLES
     | _HIR_1130_TITLES
+    | _HIR_1174_TITLES
     | _HIR_1226_TITLES
 )
 
@@ -1052,6 +1082,7 @@ _HIR_536_MOVED = (
     + HIR_938_CASES
     + HIR_999_CASES
     + HIR_1130_CASES
+    + HIR_1174_CASES
     + HIR_1226_CASES,
 )
 def test_family_of_buckets_the_title(title, family):
@@ -1071,6 +1102,7 @@ def test_family_of_only_returns_known_families():
         + HIR_938_CASES
         + HIR_999_CASES
         + HIR_1130_CASES
+        + HIR_1174_CASES
         + HIR_1226_CASES
     )
     assert family_of("") == "ai-engineer"
@@ -1788,3 +1820,123 @@ def test_a_correction_blocks_only_its_own_place(conn):
     )
     ingest_one(conn, posting(source="ashby", sid="r1", location="Berlin; Munich"))
     assert places(conn, job_id) == {geo.REMOTE_EU, "Berlin"}
+
+
+# --- retired copy only matches when texts agree (HIR-1178) ------------------------------
+
+
+def test_unrelated_posting_with_retired_copys_title_stays_new(conn):
+    """HIR-1178: folding 'AI Engineer' into 'AI Engineer, Growth' must not cause a later,
+    unrelated 'AI Engineer' posting to disappear into 'AI Engineer, Growth'."""
+    from app.repair import merge_jobs
+
+    growth_text = (
+        "Build growth experimentation models, attribution pipelines, and customer activation "
+        "agents in Python and PyTorch for CFO Insights' acquisition funnel in Berlin."
+    )
+    unrelated_text = (
+        "Own core financial reporting infrastructure, ledger reconciliation APIs, multi-currency "
+        "auditing workflows, and ERP integrations for enterprise controllers in Munich."
+    )
+    kept = ingest_one(
+        conn,
+        posting(
+            source="greenhouse",
+            sid="g1",
+            company="CFO Insights",
+            title="AI Engineer, Growth",
+            text=growth_text,
+        ),
+    )
+    copy = ingest_one(
+        conn,
+        posting(
+            source="lever",
+            sid="l1",
+            company="CFO Insights",
+            title="AI Engineer",
+            text=growth_text,
+        ),
+    )
+    assert kept.is_new and copy.is_new and copy.job_id != kept.job_id
+    merge_jobs(conn, keep=kept.job_id, drop=copy.job_id, retire=True)
+    conn.commit()
+
+    later = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="j1",
+            company="CFO Insights",
+            title="AI Engineer",
+            text=unrelated_text,
+        ),
+    )
+    assert later.kind == "new"
+    assert later.job_id not in (kept.job_id, copy.job_id)
+
+    relisted = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="j2",
+            company="CFO Insights",
+            title="AI Engineer",
+            text=growth_text,
+        ),
+    )
+    assert relisted == Stored("merged", kept.job_id)
+
+
+def test_unrelated_posting_with_retired_other_employer_copy_stays_new(conn):
+    """HIR-1178: folding a copy under another employer name (Dedrone -> Axon) must not
+    swallow a later unrelated posting under the retired employer's name."""
+    from app.repair import merge_jobs
+
+    shared_text = (
+        "Develop counter-drone airspace detection models, real-time sensor fusion pipelines, "
+        "and edge inference services in Python and C++ for security teams in Berlin."
+    )
+    unrelated_text = (
+        "Lead internal payroll data engineering, HR analytics dashboards, and workforce "
+        "planning integrations with Workday and Snowflake across European offices."
+    )
+    kept = ingest_one(
+        conn,
+        posting(
+            source="greenhouse", sid="a1", company="Axon", title="AI Engineer", text=shared_text
+        ),
+    )
+    copy = ingest_one(
+        conn,
+        posting(
+            source="lever",
+            sid="d1",
+            company="Dedrone",
+            title="AI Engineer",
+            text=shared_text + " Extra paragraph about hardware integration.",
+        ),
+    )
+    if copy.is_new:
+        merge_jobs(conn, keep=kept.job_id, drop=copy.job_id, retire=True)
+    else:
+        # Force a retired Dedrone row pointing at Axon if dedup already folded it on repost text.
+        conn.execute(
+            "INSERT INTO job (company, title, title_key, description_text, first_seen, last_seen, duplicate_of)"
+            " VALUES ('Dedrone', 'AI Engineer', 'ai engineer', ?, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?)",
+            (shared_text, kept.job_id),
+        )
+    conn.commit()
+
+    later = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="d2",
+            company="Dedrone",
+            title="AI Engineer",
+            text=unrelated_text,
+        ),
+    )
+    assert later.kind == "new"
+    assert later.job_id != kept.job_id

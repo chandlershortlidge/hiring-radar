@@ -89,8 +89,10 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
     other reference, widen the seen window, delete the duplicate row.
 
     With retire=True the duplicate row is kept instead, marked `duplicate_of = keep`
-    (HIR-591): it has no sources, places or skills left, and every open, public and dedup
-    read skips it, so it is gone from the site without a job being deleted.
+    (HIR-591): it has no sources, places or skills left, and every open and public read
+    skips it, so it is gone from the site without a job being deleted. Ingest still reads
+    its text on behalf of `keep` so a relisted copy with matching text joins `keep`
+    (HIR-1068), never on title alone (HIR-1178).
 
     Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
     WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept

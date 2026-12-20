@@ -4,10 +4,6 @@
   "title": "ML Platform Engineer",
   "location": "New York, NY",
   "bug": "HIR-924",
-  "expected_to_fail": "HIR-924",
-  "wrong_today": [
-    "salary"
-  ],
   "visitor_sees": "An ML Platform Engineer job at Nordlicht in New York. The only money the posting mentions is on-call pay of $500 per month, which is not a salary, so the Salary box says \"Not specified\".",
   "expect": {
     "listed": true,

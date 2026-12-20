@@ -376,3 +376,110 @@ def test_an_unsigned_base_range_is_dollars_only_on_a_us_job(
     assert read_pay(text, [*us, abroad]) is None
     assert read_pay(f"We have {rng} {counted}.", us) is None
     assert read_pay(f"Salary: {rng} {counted}.", us) is None
+
+
+# HIR-924: extra pay (on-call, overtime, shift, 13th/14th month, holiday/Christmas money,
+# referral awards) is never stored as the salary; a holiday-money mention before a non-yearly
+# figure stays as its label even when an earlier pay word stands in the sentence, while one
+# after every figure leaves the salary intact.
+@given(
+    st.sampled_from(
+        (
+            "Competitive salary",
+            "Attraktives Gehalt",
+            "Salary negotiable,",
+            "Compensation:",
+            "Pay:",
+        )
+    ),
+    st.sampled_from(("and", "plus", "+", "zzgl.", "sowie")),
+    st.sampled_from(
+        (
+            "Christmas bonus",
+            "holiday bonus",
+            "holiday allowance",
+            "holiday pay",
+            "Christmas pay",
+            "Urlaubsgeld",
+            "Weihnachtsgeld",
+            "Urlaubs- und Weihnachtsgeld",
+        )
+    ),
+    st.sampled_from(
+        (
+            "up to €{n:,}",
+            "worth up to €{n:,}",
+            "(€{n:,})",
+            "(up to €{n:,})",
+            "(je €{n:,})",
+            "is €{n:,}",
+            "at €{n:,} per hour",
+        )
+    ),
+    st.integers(1_000, 40_000),
+)
+def test_additive_holiday_money_before_the_figure_gives_nothing_924(
+    lead, conn, holiday, tail, amount
+):
+    n = amount if "per hour" not in tail else (amount % 195) + 5
+    line = f"{lead} {conn} {holiday} {tail.format(n=n)}"
+    assert read_pay(line, ["Berlin"]) is None, line
+
+
+@given(
+    st.integers(20_000, 120_000),
+    st.sampled_from(
+        (
+            "(including base salary and Christmas bonus)",
+            "including base and holiday allowance",
+            ", inclusive of base pay and holiday bonus",
+            ", base and Christmas bonus included",
+            "(inkl. Grundgehalt und Weihnachtsgeld)",
+            "inklusive Grundgehalt und Urlaubsgeld",
+            "including base and holiday pay",
+        )
+    ),
+)
+def test_total_pay_including_holiday_money_gives_nothing_924(amount, tail):
+    line = f"Salary: €{amount:,} per year {tail}"
+    assert read_pay(line, ["Berlin"]) is None, line
+
+
+@given(
+    st.integers(1_000, 9_999),
+    st.sampled_from(
+        (
+            "excluding 8% holiday pay",
+            "zzgl. Urlaubsgeld",
+            "zzgl. Urlaubs- und Weihnachtsgeld",
+            "plus holiday pay",
+        )
+    ),
+)
+def test_holiday_money_after_the_salary_keeps_the_salary_924(amount, after):
+    line = f"Salary: €{amount:,} per month, {after}"
+    pay = read_pay(line, ["Berlin"])
+    assert pay is not None, line
+    assert (pay.min, pay.max, pay.currency, pay.period) == (amount, amount, "EUR", "month")
+
+
+@given(
+    st.integers(1, 999),
+    st.integers(1, 4),
+    st.sampled_from(
+        (
+            "On-call pay",
+            "Overtime pay",
+            "Shift differential pay",
+            "13th month salary",
+            "Thirteenth-month salary",
+            "Fourteenth month pay",
+            "Referral award",
+        )
+    ),
+    st.integers(1_000, 9_999),
+)
+def test_small_figures_and_extra_pay_labels_give_nothing_924(small_month, small_hour, label, extra):
+    assert read_pay(f"Salary: €{small_month} per month", ["Berlin"]) is None
+    assert read_pay(f"Pay: €{small_hour} per hour", ["Berlin"]) is None
+    assert read_pay(f"{label}: €{extra:,} per month", ["Berlin"]) is None

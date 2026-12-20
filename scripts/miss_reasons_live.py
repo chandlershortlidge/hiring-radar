@@ -31,18 +31,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import db, misses  # noqa: E402
 from app.check import JOB_BOARD, OTHER  # noqa: E402
+from app.inbox import NO_COMPANY_LINK  # noqa: E402
 
 SINCE = "2026-11-13"  # HIR-295 filed; the four weeks it waits for start here
 LINE_PREFIX = "OTHER-SPLIT:"
 
 
+# The details a job board or recruiter copy is saved with: the link checker's own wording,
+# and the inbox scan's (an alert's job with no company link found).
+BOARD_COPY_DETAILS = ("posted on a job board or recruiter site", NO_COMPANY_LINK)
+
+
+def board_copy(m: misses.Miss) -> bool:
+    """Pure: whether an "other" record is a copy on a job board or recruiter site.
+
+    The site alone is not enough (HIR-1186): every job from an Indeed alert is saved under
+    an Indeed address, so one saved with its own detail ("closed or re-posted ...") would
+    otherwise be counted as a copy."""
+    return m.careers_system == JOB_BOARD and (
+        not m.detail or m.detail.startswith(BOARD_COPY_DETAILS)
+    )
+
+
 def other_split(records: list[misses.Miss]) -> tuple[list[misses.Miss], list[misses.Miss]]:
     """Pure: the "other" records, as (job board or recruiter copies, the rest)."""
     other = [m for m in records if m.reason == OTHER]
-    return (
-        [m for m in other if m.careers_system == JOB_BOARD],
-        [m for m in other if m.careers_system != JOB_BOARD],
-    )
+    return [m for m in other if board_copy(m)], [m for m in other if not board_copy(m)]
 
 
 def split_lines(records: list[misses.Miss], since: str) -> list[str]:
