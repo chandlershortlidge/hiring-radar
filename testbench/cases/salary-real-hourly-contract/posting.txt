@@ -1,0 +1,19 @@
+About Cinder Robotics
+Cinder Robotics builds inspection robots for the inside of industrial ovens and kilns, where no person can go while they are hot.
+
+The role
+This is a six-month contract to improve the perception models that find cracks in refractory brick from thermal video.
+
+What you'll do
+- Improve crack detection on thermal video
+- Build a data pipeline for field recordings
+- Hand over documented training code at the end of the contract
+
+What we're looking for
+- Production experience with PyTorch
+- Python
+
+Rate
+This contract pays $85 – $110 per hour depending on experience.
+
+We review applications in the order they arrive and reply to everyone within two weeks.

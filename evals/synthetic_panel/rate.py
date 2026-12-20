@@ -2,13 +2,17 @@
 HIR-1016). Started by .github/workflows/synthetic-panel.yml; never on a schedule.
 
     uv run python -m evals.synthetic_panel.rate --shots <dir> --out <dir> [--mode estimate]
+    uv run python -m evals.synthetic_panel.rate --mode rescore --answers <answers.jsonl> \
+        --from-summary <summary.json> --from-run <run id> --out <dir>
 
 Does, in order:
   1. a probe: one small call per model with a page image, to check it accepts images and
      to find any setting it refuses (temperature, top_p, two answers per call, thinking
-     level), which is dropped and recorded;
+     level), which is dropped and recorded. A model offered two answers per call is asked
+     for two here, so a refusal is known before the estimate (HIR-1151);
   2. the estimate: the services' own token counts for one respondent's prompt on each page,
-     times the calls the run makes, plus embeddings and theme reading. Over the cap → stop
+     times the calls the run makes with the settings the probe left (two answers per call
+     refused → one call per answer), plus embeddings and theme reading. Over the cap → stop
      before any answer is asked for. `--mode estimate` stops here;
   3. every respondent × page × model: two free-text answers to "How likely are you to use
      this site in your job search?" and one direct 1–5 rating, temperature 0.5, top_p 0.9;
@@ -18,8 +22,15 @@ Does, in order:
      model, the spread of respondents' means);
   6. reads the reasons for themes (Claude), keeping only quotes found word for word in the
      answers, and counting respondents from the ids the reading names.
-A hard spending cap is checked before every call: if it is reached, the run stops, keeps
-what it has and says so in summary.json (status "stopped-at-cap").
+A hard spending cap is checked before every call: if it is reached, the run stops asking,
+keeps what it has and says so in summary.json (status "stopped-at-cap"). The scoring in
+step 4 has its own small budget (SCORE_CAP_EUR), so the answers collected before the cap
+are still scored; the theme reading, which draws on the answers' budget, is skipped then
+(HIR-1151).
+
+`--mode rescore` scores an earlier run's saved answers again: embeddings only, no model is
+asked anything, no themes. It writes a summary.json that keeps the earlier run's own
+fields (its spend, settings, status) and adds `rescore` (when, from which run, its cost).
 
 Writes: <out>/answers.jsonl (every answer, with its error if any) and <out>/summary.json.
 Does NOT: write to the site or the database, or post anything (report.py does that).
@@ -62,11 +73,16 @@ FREE_MAX_TOKENS = 600
 DIRECT_MAX_TOKENS = 512
 SEGMENTS = ("situation", "role", "lives_in", "german", "age", "gender", "citizenship", "seniority")
 
-# What the estimate assumes for output, since only input can be counted ahead.
-EST_FREE_OUT = 250
-EST_DIRECT_OUT = 5
-EST_GEMINI_THINKING = 250  # per call, billed as output
+# What the estimate assumes for output, since only input can be counted ahead. Measured on
+# run 50323123190 (HIR-1151): Claude wrote 529,874 output tokens over 800 free-text answers
+# and 400 direct ratings (the ratings come with a reason, not a bare number); Gemini
+# 523,690 over about 1,085 calls, thinking included.
+EST_CLAUDE_FREE_OUT = 550
+EST_CLAUDE_DIRECT_OUT = 225
+EST_GEMINI_OUT_PER_CALL = 480  # text and thinking, both billed as output
 EST_EMBED_TOKENS = 150
+# The scoring's own budget, apart from the answers' cap: embeddings cost cents (HIR-1151).
+SCORE_CAP_EUR = 0.50
 EST_THEMES_IN_PER_ANSWER = 160
 EST_THEMES_OUT = 6000
 
@@ -99,13 +115,16 @@ def probe(models: list, png: bytes) -> dict:
     """One small call per model with an image; the answer shows it read the picture."""
     out = {}
     for m in models:
+        # Ask for two answers where the model is offered two per call, so a refusal of that
+        # setting shows up here and the estimate can price the extra calls (HIR-1151).
+        n = SAMPLES if "candidates" in getattr(m, "settings", {}) else 1
         try:
             text = m.generate(
                 "You are a careful reader.",
                 [png],
                 "This is a screenshot of a web page.",
                 "In one short sentence: what is the largest heading on this page?",
-                1,
+                n,
                 200,
             )[0]
             out[m.name] = {"ok": bool(text), "answer": text[:200]}
@@ -129,18 +148,18 @@ def estimate(models: dict, respondents: list[dict], concepts: list[dict], shots:
             tin = m.count(system_prompt(r0), pngs, c["description"], QUESTION)
             if key == CLAUDE:
                 # first call writes the cached page, the second sample and the direct rating read it
+                calls = n * (SAMPLES + 1)
                 u = {
                     "cache_write": int(tin * n),
-                    "cache_read": int(tin * n * 2),
-                    "output": n * (SAMPLES * EST_FREE_OUT + EST_DIRECT_OUT),
+                    "cache_read": int(tin * n * SAMPLES),
+                    "output": n * (SAMPLES * EST_CLAUDE_FREE_OUT + EST_CLAUDE_DIRECT_OUT),
                 }
             else:
-                # one call for both samples, one for the direct rating
-                u = {
-                    "input": tin * n * 2,
-                    "output": n
-                    * (SAMPLES * EST_FREE_OUT + EST_DIRECT_OUT + 2 * EST_GEMINI_THINKING),
-                }
+                # one call for both samples and one for the direct rating; one call per
+                # answer if the probe found two answers per call refused
+                per_person = 2 if "candidates" in getattr(m, "settings", {}) else SAMPLES + 1
+                calls = n * per_person
+                u = {"input": tin * calls, "output": calls * EST_GEMINI_OUT_PER_CALL}
             eur = Spend.price_eur(key, u)
             total += eur
             answers += n * SAMPLES
@@ -149,7 +168,7 @@ def estimate(models: dict, respondents: list[dict], concepts: list[dict], shots:
                     "page": c["key"],
                     "model": key,
                     "prompt_tokens": tin,
-                    "calls": n * (SAMPLES + 1) if key == CLAUDE else n * 2,
+                    "calls": calls,
                     "eur": round(eur, 2),
                 }
             )
@@ -234,6 +253,61 @@ def score(records: list[dict], embedder: Embedder, anchors: list[list[str]]) -> 
     avecs = [vecs[i * 5 : i * 5 + 5] for i in range(len(anchors))]
     for r, v in zip(free, vecs[len(flat) :], strict=True):
         r["dist"] = ssr.answer_distribution(v, avecs)
+
+
+def results(records, respondents, concepts, embedder, anchors) -> tuple[dict | None, str | None]:
+    """Score the free-text answers and aggregate them. Returns (pages, None), or (None, why)
+    when the scoring failed: its budget ran out, or the service refused (a quota or a key).
+    Never raises, so the answers already paid for are always saved and posted (HIR-1195)."""
+    try:
+        score(records, embedder, anchors)
+        return aggregate(records, respondents, concepts, [CLAUDE, GEMINI]), None
+    except OverBudget:
+        return None, "the scoring reached its own budget"
+    except Exception as e:  # noqa: BLE001 - recorded and posted; the answers are kept
+        return None, f"the scoring failed ({type(e).__name__}: {str(e)[:200]})"
+
+
+def rescore(args) -> int:
+    """Score an earlier run's saved answers again; asks no model (HIR-1151)."""
+    old = json.loads(args.from_summary.read_text(encoding="utf-8"))
+    records = [
+        json.loads(line)
+        for line in args.answers.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    for r in records:
+        r.pop("dist", None)  # scored afresh, never mixed with an older scoring
+    respondents = load_json("respondents.json")
+    if old.get("respondents"):
+        respondents = respondents[: old["respondents"]]
+    concepts = [c for c in load_json("concepts.json") if c["key"] in (old.get("pages") or {})]
+    score_spend = Spend(args.score_cap_eur)
+    pages, error = results(
+        records, respondents, concepts, Embedder(score_spend), load_json("anchors.json")
+    )
+    summary = {k: v for k, v in old.items() if k not in ("pages_result", "scoring_error")}
+    summary["rescore"] = {
+        "from_run": str(args.from_run),
+        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "spend_eur": round(score_spend.eur(), 4),
+        "usage": score_spend.usage,
+        "answers": len(records),
+    }
+    if pages is None:
+        summary["scoring_error"] = error
+    else:
+        summary["pages_result"] = pages
+        for c in concepts:
+            pages[c["key"]]["themes"] = {"skipped": "a re-scoring asks no model"}
+    (args.out / "summary.json").write_text(
+        json.dumps(summary, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    with (args.out / "answers.jsonl").open("w", encoding="utf-8") as f:
+        for r in records:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    print(f"rescored {len(records)} answers of run {args.from_run}; spent €{score_spend.eur():.4f}")
+    return 0 if pages is not None else 1
 
 
 def _r(x, k=3):
@@ -361,22 +435,56 @@ def themes(reader: Claude, records, respondents, concept) -> dict:
         raise
     except Exception as e:
         return {"error": str(e)[:300], "themes": []}
-    return {"themes": check_themes(raw, by_resp, people), "error": None}
+    items, cut = theme_items(raw)
+    out = {"themes": check_themes(items, by_resp, people), "error": None}
+    if cut:
+        out["cut"] = True  # the reply ended mid-list; only its complete themes are kept
+    return out
 
 
 def _norm(s: str) -> str:
     return " ".join(s.replace("’", "'").replace("“", '"').replace("”", '"').split()).lower()
 
 
-def check_themes(raw: str, by_resp: dict[str, list[str]], people: dict) -> list[dict]:
+def theme_items(raw: str) -> tuple[list, bool]:
+    """The theme objects in the reading's reply, and whether the list was cut off.
+
+    A whole JSON list is read as it is. A reply that stops mid-list (it ran into its token
+    limit) keeps every object that closed before the cut, and says it was cut (HIR-1195).
+    """
+    start = raw.find("[")
+    if start < 0:
+        return [], False
+    end = raw.rfind("]")
+    if end > start:
+        try:
+            items = json.loads(raw[start : end + 1])
+            return (items if isinstance(items, list) else []), False
+        except json.JSONDecodeError:
+            pass
+    dec = json.JSONDecoder()
+    items, i = [], start + 1
+    while True:
+        while i < len(raw) and raw[i] in " \t\r\n,":
+            i += 1
+        if i < len(raw) and raw[i] == "]":
+            # The list closed: nothing was cut, whatever follows it (a remark with its own
+            # bracket, or a trailing comma, is why the whole reply would not parse).
+            return items, False
+        if i >= len(raw) or raw[i] != "{":
+            break
+        try:
+            obj, i = dec.raw_decode(raw, i)
+        except json.JSONDecodeError:
+            break
+        items.append(obj)
+    return items, True
+
+
+def check_themes(items: list, by_resp: dict[str, list[str]], people: dict) -> list[dict]:
     """Keep only respondent ids that answered, and quotes found word for word in their answers."""
-    m = re.search(r"\[.*\]", raw, re.S)
-    if not m:
-        return []
-    try:
-        items = json.loads(m.group(0))
-    except json.JSONDecodeError:
-        return []
+    if isinstance(items, str):  # a raw reply
+        items, _ = theme_items(items)
     out = []
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
@@ -429,14 +537,24 @@ def most_among(ids: list[str], people: dict, answered: int) -> dict | None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--shots", required=True, type=Path)
+    ap.add_argument("--shots", type=Path)
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--mode", choices=["run", "estimate"], default="run")
-    ap.add_argument("--cap-eur", type=float, default=15.0)
+    ap.add_argument("--mode", choices=["run", "estimate", "rescore"], default="run")
+    ap.add_argument("--cap-eur", type=float, default=20.0)
+    ap.add_argument("--score-cap-eur", type=float, default=SCORE_CAP_EUR)
+    ap.add_argument("--answers", type=Path, help="rescore: the earlier run's answers.jsonl")
+    ap.add_argument("--from-summary", type=Path, help="rescore: the earlier run's summary.json")
+    ap.add_argument("--from-run", default="", help="rescore: the earlier run's id")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--respondents", type=int, default=0, help="first N only (a smoke run)")
     args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.mode == "rescore":
+        if not (args.answers and args.from_summary):
+            ap.error("--mode rescore needs --answers and --from-summary")
+        return rescore(args)
+    if not args.shots:
+        ap.error("--shots is needed unless --mode rescore")
 
     respondents = load_json("respondents.json")
     if args.respondents:
@@ -446,7 +564,8 @@ def main(argv=None) -> int:
     shots = load_shots(args.shots, concepts)
 
     spend = Spend(args.cap_eur)
-    claude, gemini, embedder = Claude(spend), Gemini(spend), Embedder(spend)
+    score_spend = Spend(args.score_cap_eur)  # the scoring's own budget (HIR-1151)
+    claude, gemini, embedder = Claude(spend), Gemini(spend), Embedder(score_spend)
     models = {CLAUDE: claude, GEMINI: gemini}
     summary: dict = {
         "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -456,6 +575,7 @@ def main(argv=None) -> int:
         "question": QUESTION,
         "direct_question": DIRECT,
         "cap_eur": args.cap_eur,
+        "score_cap_eur": args.score_cap_eur,
         "pages": {
             c["key"]: {k: v for k, v in c.items()}
             | {k: v for k, v in shots[c["key"]].items() if k != "pngs"}
@@ -470,8 +590,8 @@ def main(argv=None) -> int:
             k: {"used": dict(m.settings), "refused": m.refused, "model_ids": sorted(m.model_ids)}
             for k, m in models.items()
         }
-        summary["spend_eur"] = round(spend.eur(), 2)
-        summary["usage"] = spend.usage
+        summary["spend_eur"] = round(spend.eur() + score_spend.eur(), 2)
+        summary["usage"] = {**spend.usage, **score_spend.usage}
         (args.out / "summary.json").write_text(
             json.dumps(summary, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
         )
@@ -496,18 +616,27 @@ def main(argv=None) -> int:
         return finish("estimate", 0)
 
     records, status = ask_all(models, respondents, concepts, shots, args.out, args.workers)
-    try:
-        score(records, embedder, anchors)
-        summary["pages_result"] = aggregate(records, respondents, concepts, [CLAUDE, GEMINI])
+    # Scored whether or not the answers' cap was reached: scoring has its own budget.
+    summary["pages_result"], error = results(records, respondents, concepts, embedder, anchors)
+    if summary["pages_result"] is None:
+        summary["scoring_error"] = error
+    else:
         for c in concepts:
-            summary["pages_result"][c["key"]]["themes"] = themes(claude, records, respondents, c)
-    except OverBudget:
-        status = "stopped-at-cap"
+            page = summary["pages_result"][c["key"]]
+            if status != "complete":
+                page["themes"] = {"skipped": "the run reached its spending cap before this step"}
+                continue
+            try:
+                page["themes"] = themes(claude, records, respondents, c)
+            except OverBudget:
+                status = "stopped-at-cap"
+                page["themes"] = {"skipped": "the run reached its spending cap before this step"}
     # The answers file holds the scores too, for anyone reading them later.
     with (args.out / "answers.jsonl").open("w", encoding="utf-8") as f:
         for r in records:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    return finish(status, 0 if status == "complete" else 1)
+    ok = status == "complete" and not summary.get("scoring_error")
+    return finish(status, 0 if ok else 1)
 
 
 if __name__ == "__main__":

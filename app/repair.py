@@ -89,8 +89,10 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
     other reference, widen the seen window, delete the duplicate row.
 
     With retire=True the duplicate row is kept instead, marked `duplicate_of = keep`
-    (HIR-591): it has no sources, places or skills left, and every open, public and dedup
-    read skips it, so it is gone from the site without a job being deleted.
+    (HIR-591): it has no sources, places or skills left, and every open and public read
+    skips it, so it is gone from the site without a job being deleted. Ingest still reads
+    its text on behalf of `keep` so a relisted copy with matching text joins `keep`
+    (HIR-1068), never on title alone (HIR-1178).
 
     Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
     WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
@@ -111,6 +113,7 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
         )
     for table in _READING_TABLES:
         conn.execute(f"DELETE FROM {table} WHERE job_id=?", (drop,))
+    _keep_latest_click(conn, keep, drop)
     for table, col in tables_referencing_job(conn):
         # OR IGNORE, then delete what could not move: a row the kept job already has (one
         # screenshot per job) is dropped rather than moved, as it was before.
@@ -127,6 +130,25 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
         conn.execute("UPDATE job SET duplicate_of=? WHERE id=?", (keep, drop))
         return
     conn.execute("DELETE FROM job WHERE id=?", (drop,))
+
+
+_CLICK_TIMES = {"user_saved_job": "saved_at", "user_archived_job": "archived_at"}
+
+
+def _keep_latest_click(conn: sqlite3.Connection, keep: int, drop: int) -> None:
+    """A person who saved (or archived) both copies keeps the later time on the kept job
+    (HIR-1171). The move below drops the copy's row as already there, which kept the older
+    time, and a third copy joined later was then judged against that stale time."""
+    tables = {t for t, _ in tables_referencing_job(conn)}
+    for table, stamp in _CLICK_TIMES.items():
+        if table not in tables:
+            continue  # an older schema, before archived jobs (migration 044)
+        conn.execute(
+            f"UPDATE {table} AS k SET {stamp} = d.{stamp} FROM {table} AS d"
+            f" WHERE k.job_id = :keep AND d.job_id = :drop AND d.user_id = k.user_id"
+            f" AND d.{stamp} > k.{stamp}",
+            {"keep": keep, "drop": drop},
+        )
 
 
 def _one_of_saved_or_archived(conn: sqlite3.Connection, job_id: int) -> None:
@@ -257,6 +279,27 @@ class DuplicateLine:
 
     def line(self) -> str:
         return f"#{self.drop} {self.drop_label} → merged into #{self.keep} {self.keep_label}"
+
+
+# Jobs the dry runs of 12 and 14 Dec would fold into a different role (HIR-591). Holding one back
+# costs at most a duplicate that stays listed; folding a real role hides it. Only the pairs the
+# duplicate rules cannot tell apart stay here: since HIR-776 the rules themselves refuse a pair
+# whose titles differ in level, kind of role, or an added specialism, team or place (OpenAI's
+# eight life-science specialisms, DoorDash, Celonis, Roku, Hudson River Trading, Cohere).
+LEAVE_ALONE = frozenset(
+    {
+        # Dry run of 14 Dec: folds into a different role (HIR-591 comment)
+        1246,  # Distyl London office posting -> the US (SF/NY) posting
+        1247,  # Figma "The Code Area", design to code (London) -> AI Research team (US)
+        1353,  # Mistral Europe Applied AI, customer-facing -> US Applied AI Engineering
+        1680,  # Celonis AI & Cloud Integrations (remote) -> AI & SAP Integrations (Berlin etc.)
+        2033,  # OpenAI FDE Life Sciences, New York requisition -> the London requisition
+        2075,  # Applied London defence/government -> Munich automotive team
+        2742,  # KPN call-centre routing team -> TDO team (thin text on 1703; held to be safe)
+        # Dry run of 18 Dec (HIR-1090): folds into a different role
+        4361,  # BJAK iOS Developer -> Android Developer - AI Finance Agent
+    }
+)
 
 
 def merge_open_duplicates(

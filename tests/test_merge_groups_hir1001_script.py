@@ -25,8 +25,13 @@ KEPT = {p.keep for p in SCRIPT.PAIRS}
 COPIES = {p.copy: p.keep for p in SCRIPT.PAIRS}
 
 
+# One instant for every row the tests write (HIR-1145): reading the clock per row let a job
+# and its own link straddle a second, so the link looked older than its job.
+CLOCK = datetime.now(timezone.utc)
+
+
 def _ago(days):
-    t = datetime.now(timezone.utc) - timedelta(days=days)
+    t = CLOCK - timedelta(days=days)
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -161,6 +166,28 @@ def test_each_kept_jobs_seen_window_still_covers_its_links(path, same_second):
     c = db.connect(str(path))
     assert invariants.window_misses_sightings(c) == []
     c.close()
+
+
+def test_the_setup_dates_a_job_and_its_link_alike_though_the_clock_ticks(tmp_path, monkeypatch):
+    """Regression (HIR-1145): a clock that moves a second on every read during the setup
+    must not leave any made-up link dated apart from its own job."""
+
+    class Ticking(datetime):
+        n = 0
+
+        @classmethod
+        def now(cls, tz=None):
+            cls.n += 1
+            return CLOCK + timedelta(seconds=cls.n)
+
+    monkeypatch.setitem(globals(), "datetime", Ticking)
+    p = _build(tmp_path / "r.db", monkeypatch)
+    apart = _sql(
+        p,
+        "SELECT j.id FROM job j JOIN job_source s ON s.job_id = j.id"
+        " WHERE s.first_seen != j.first_seen OR s.last_seen != j.last_seen",
+    )
+    assert apart == []
 
 
 def test_a_second_run_changes_nothing(path, capsys):

@@ -5,7 +5,7 @@ Does: send a sign-in link by email (through Resend), sign a person in with Googl
 with PKCE and state, verified emails only) or GitHub (the same, asking only for the email
 and using the account's primary verified one), keep them signed in with a cookie for 30
 days, say who is signed in (/api/me) and which ways in are set up (/api/auth/providers),
-and sign them out. One email is one account however the person signs in
+and sign them out, on this device or on every device at once (HIR-1031). One email is one account however the person signs in
 (decisions/2026-12-06-hir-560-optional-accounts.md).
 
 Does NOT: store a profile or saved jobs (app/account_data.py, HIR-562), draw any button
@@ -25,6 +25,7 @@ Invariants:
   (`secrets.token_urlsafe(32)`); the database keeps its SHA-256, so a backup signs no one in.
 - An emailed link works once and for 15 minutes; a session lasts 30 days (app/invariants.py
   holds both numbers and checks the stored rows against them).
+- A browser holds one session at most: signing in again ends the one its cookie held.
 - Asking for a link answers the same whether or not the email has an account.
 - Every request here that changes something (asking for a link, signing out) must come from
   the site itself: its Origin header is the site's address, or it is refused (CSRF).
@@ -306,6 +307,17 @@ def start_session(conn, user_id: int, now: str) -> str:
     return token
 
 
+def end_session(conn, token: str | None) -> None:
+    """Ends the session a cookie holds, if any (sign-out, or a new sign-in in its browser)."""
+    if token:
+        conn.execute("DELETE FROM session WHERE id = ?", (token_hash(token),))
+
+
+def end_all_sessions(conn, user_id: int) -> int:
+    """Ends every session of the account, on every device (HIR-1031); returns how many."""
+    return conn.execute("DELETE FROM session WHERE user_id = ?", (user_id,)).rowcount
+
+
 def session_user(conn, token: str | None, now: str):
     """The signed-in account for a session cookie, or None."""
     if not token:
@@ -401,7 +413,8 @@ def _confirm_page(email: str, token: str, next: str) -> HTMLResponse:
     """A link opened in a browser that did not ask for it (HIR-932): sign in only on a press of
     the button, which posts back from this page. It may not be shown inside another site's
     frame, so the press cannot be tricked out of anyone. Above the button it says what the
-    press does: this browser's profile and jobs then go into that account (HIR-959)."""
+    press does: this browser's profile, jobs and last search then go into that account (HIR-959,
+    HIR-1058)."""
     e = html.escape
     return HTMLResponse(
         "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
@@ -410,9 +423,10 @@ def _confirm_page(email: str, token: str, next: str) -> HTMLResponse:
         " browser or on another device.</p>"
         "<p>If you asked for it, sign in here. If you did not, close this page: nothing happens"
         " and nothing from this browser is sent anywhere.</p>"
-        # What the press does with this browser's data (HIR-959): the site then copies it in.
-        "<p>Signing in adds the profile, saved jobs and archived jobs in this browser to that"
-        " account.</p>"
+        # What the press does with this browser's data (HIR-959): the site then copies it in,
+        # the last search too (HIR-1058).
+        "<p>Signing in adds the profile, saved jobs, archived jobs and last search in this browser"
+        " to that account.</p>"
         "<form method=post action='/api/auth/email/callback'>"
         f"<input type=hidden name=token value='{e(token, quote=True)}'>"
         f"<input type=hidden name=next value='{e(safe_next(next), quote=True)}'>"
@@ -466,7 +480,10 @@ def add_routes(
 
     same_site = site_check(settings)
 
-    def signed_in(response: Response, conn, user_id: int) -> Response:
+    def signed_in(request: Request, response: Response, conn, user_id: int) -> Response:
+        # A session this browser already held ends here: nothing would hold its cookie any
+        # more, yet it would stay valid for the rest of its 30 days (HIR-1031).
+        end_session(conn, request.cookies.get(SESSION_COOKIE))
         token = start_session(conn, user_id, now())
         conn.commit()
         response.set_cookie(
@@ -519,13 +536,22 @@ def add_routes(
         if mailer is None:
             raise HTTPException(503, "sign-in by email is not set up")
         stamp = now()
-        if links_in_last_hour(conn, email, stamp) >= EMAIL_LINKS_PER_HOUR:
-            raise HTTPException(429, "too many sign-in links; try again in an hour")
-        if not take_address_slot(conn, request.client.host if request.client else "", stamp):
+        # Hold the write lock across both limits and the token insert so simultaneous requests
+        # for one inbox cannot all read 0 and send more than EMAIL_LINKS_PER_HOUR (HIR-1170).
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if links_in_last_hour(conn, email, stamp) >= EMAIL_LINKS_PER_HOUR:
+                conn.rollback()
+                raise HTTPException(429, "too many sign-in links; try again in an hour")
+            if not take_address_slot(conn, request.client.host if request.client else "", stamp):
+                conn.commit()
+                raise HTTPException(429, "too many sign-in links; try again in an hour")
+            token = new_login_link(conn, email, stamp)
             conn.commit()
-            raise HTTPException(429, "too many sign-in links; try again in an hour")
-        token = new_login_link(conn, email, stamp)
-        conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
         asked = [*asked_here(request), token_hash(token)][-EMAIL_LINKS_PER_HOUR:]
         link = f"{settings.site}/api/auth/email/callback?" + urlencode(
             {"token": token, "next": safe_next(body.next)}
@@ -559,30 +585,32 @@ def add_routes(
             return []
         return [h for h in held if isinstance(h, str)] if isinstance(held, list) else []
 
-    def email_sign_in(token: str, next: str, conn):
+    def email_sign_in(request: Request, token: str, next: str, conn):
         stamp = now()
         email = use_login_link(conn, token, stamp)
         if email is None:
             conn.commit()
             return _failed("This sign-in link has expired or was already used. Ask for a new one.")
         user_id = user_for(conn, "email", email, email, stamp)
-        return signed_in(RedirectResponse(safe_next(next), 303), conn, user_id)
+        return signed_in(request, RedirectResponse(safe_next(next), 303), conn, user_id)
 
     @r.get("/api/auth/email/callback", include_in_schema=False)
     def email_callback(request: Request, token: str = "", next: str = "/", conn=Depends(conn_dep)):
         """The link from the email. The browser that asked for it is signed in at once; any
         other browser gets a page that asks first, and the link stays unused (HIR-932)."""
         if token and any(hmac.compare_digest(h, token_hash(token)) for h in asked_here(request)):
-            return email_sign_in(token, next, conn)
+            return email_sign_in(request, token, next, conn)
         email = link_email(conn, token, now())
         if email is None:
             return _failed("This sign-in link has expired or was already used. Ask for a new one.")
         return _confirm_page(email, token, next)
 
     @r.post("/api/auth/email/callback", include_in_schema=False, dependencies=[Depends(same_site)])
-    def email_confirm(token: str = Form(""), next: str = Form("/"), conn=Depends(conn_dep)):
+    def email_confirm(
+        request: Request, token: str = Form(""), next: str = Form("/"), conn=Depends(conn_dep)
+    ):
         """The "Sign in" button on the page above, pressed on this site's own page."""
-        return email_sign_in(token, next, conn)
+        return email_sign_in(request, token, next, conn)
 
     @r.get("/api/auth/google", include_in_schema=False)
     def google_start(next: str = "/"):
@@ -618,7 +646,7 @@ def add_routes(
         if email is None or info.get("email_verified") is not True or not info.get("sub"):
             return _failed("Google has not verified this account's email address.")
         user_id = user_for(conn, "google", str(info["sub"]), email, now())
-        resp = signed_in(RedirectResponse(safe_next(held.get("next")), 303), conn, user_id)
+        resp = signed_in(request, RedirectResponse(safe_next(held.get("next")), 303), conn, user_id)
         resp.delete_cookie(OAUTH_COOKIE, path="/api/auth/google", secure=secure, httponly=True)
         return resp
 
@@ -660,7 +688,7 @@ def add_routes(
                 "used to sign in. Please sign in with Google or an emailed link instead."
             )
         user_id = user_for(conn, "github", subject, email, now())
-        resp = signed_in(RedirectResponse(safe_next(held.get("next")), 303), conn, user_id)
+        resp = signed_in(request, RedirectResponse(safe_next(held.get("next")), 303), conn, user_id)
         resp.delete_cookie(GITHUB_COOKIE, path="/api/auth/github", secure=secure, httponly=True)
         return resp
 
@@ -676,15 +704,36 @@ def add_routes(
         """Which ways in are set up, so the site shows only those buttons."""
         return JSONResponse(providers_on(), headers={"Cache-Control": "no-store"})
 
-    @r.post("/api/auth/logout", dependencies=[Depends(same_site)])
-    def logout(request: Request, conn=Depends(conn_dep)):
-        token = request.cookies.get(SESSION_COOKIE)
-        if token:
-            conn.execute("DELETE FROM session WHERE id = ?", (token_hash(token),))
-            conn.commit()
+    def signed_out() -> JSONResponse:
         resp = JSONResponse({"signed_in": False}, headers={"Cache-Control": "no-store"})
         resp.delete_cookie(SESSION_COOKIE, path="/", secure=secure, httponly=True, samesite="lax")
         return resp
+
+    @r.post("/api/auth/logout", dependencies=[Depends(same_site)])
+    def logout(request: Request, conn=Depends(conn_dep)):
+        end_session(conn, request.cookies.get(SESSION_COOKIE))
+        conn.commit()
+        return signed_out()
+
+    @r.post("/api/auth/logout-everywhere", dependencies=[Depends(same_site)])
+    def logout_everywhere(request: Request, conn=Depends(conn_dep)):
+        """Sign out on all devices (HIR-1031): every session of the signed-in account ends,
+        this one included, so a lost phone or a shared computer is signed out too.
+        With no live session here (signed out in another tab, expired) it cannot know whose
+        devices to end, so it ends none and answers 401, never a 200 that reads as done
+        (HIR-1168): someone signing out a lost phone must not believe it worked."""
+        user = session_user(conn, request.cookies.get(SESSION_COOKIE), now())
+        if user is None:
+            resp = JSONResponse(
+                {"detail": "not signed in"}, status_code=401, headers={"Cache-Control": "no-store"}
+            )
+            resp.delete_cookie(
+                SESSION_COOKIE, path="/", secure=secure, httponly=True, samesite="lax"
+            )
+            return resp
+        end_all_sessions(conn, user["id"])
+        conn.commit()
+        return signed_out()
 
     @r.get("/api/auth/state")
     def state(request: Request, conn=Depends(conn_dep)):

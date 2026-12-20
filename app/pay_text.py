@@ -65,7 +65,13 @@ Invariants (tests/test_pay_text_properties.py):
   - Company money (every amount in millions or billions) and a perk budget under 10,000 (home
     office, learning, phone, ...) in a sentence with no pay word state no salary and block
     none (HIR-822, jobs 2587, 1587, 1219). With a pay word they give None, as before.
-  - A yearly figure below 10,000 is no salary ("USD 121, per year", job 4209, HIR-822).
+  - A yearly figure below 10,000 is no salary ("USD 121, per year", job 4209, HIR-822). Nor
+    is one below 1,000 a month, except in a posting for an intern or trainee, or below 5 an
+    hour (HIR-924).
+  - Extra pay that is not a salary (on-call, overtime, shift differential, a 13th month,
+    Urlaubsgeld or Weihnachtsgeld, a referral award) is money of another kind: a sentence
+    naming it gives None, unless it comes after the figures with "+" or "plus" and no
+    figure of its own ("$25 per hour plus overtime pay"), HIR-924.
   - What past placements were paid, in a training company's marketing ("Job offers of $95k
     to $154k", "salaries often ... after successful completion", "our graduates earn"), is
     not this job's pay: it gives None (HIR-812, job 3881).
@@ -94,8 +100,10 @@ _AMOUNT = re.compile(
     r"(?P<pre>(?:[A-Z]{1,2}\$|US\$|\$|€|£)|\b" + _CODE + r"\b)?\s?"
     r"(?P<num>\d(?:[\d.,]*\d)?)"
     r"(?P<k>\s?[kK](?![A-Za-z]))?"
-    # "+" is a floor ("$90K+"), unless extras follow it ("€90k + equity", HIR-746)
-    r"(?P<plus>\s?\+(?!\s*(?:(?:meaningful|generous|significant|competitive|attractive)\s+)?"
+    # "+" is a floor ("$90K+"), unless it stands apart and extras follow it ("€90k + equity",
+    # HIR-746). One touching the figure is a floor whatever follows: "$150K+ Bonus" is at
+    # least $150K, with a bonus on top (HIR-895)
+    r"(?P<plus>\+|\s\+(?!\s*(?:(?:meaningful|generous|significant|competitive|attractive)\s+)?"
     # (in any case: "£165,000 + Bonus + Equity", job 2126, HIR-822)
     r"(?i:equity|stock|options|esop|vsop|bonus|benefits|rsus?|shares)\b))?"
     r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b))?"
@@ -165,6 +173,16 @@ _PERK_THING = re.compile(
     r"|internet|well-?being|wellness|\bgym\b|fitness|commut|\btravel|\blunch|\bmeals?\b",
     re.I,
 )
+# A stipend or allowance paid to interns or trainees, or an hourly rate, is their pay, not a
+# perk: "Interns receive a stipend of $8,000 per month plus a travel allowance" (HIR-895).
+# Only a stipend or allowance: an interns' home office budget is still a perk, and company
+# money ("$2 billion in payments per hour") is never pay.
+_STIPEND = re.compile(r"stipend|allowance", re.I)
+_TRAINEE_PAY = re.compile(
+    r"\bintern(?:s|ship)?\b|\btrainees?\b|praktik|werkstudent|hourly|per\s+hour|an\s+hour"
+    r"|/\s?(?:hour|hr|h)\b",
+    re.I,
+)
 # Words that make it more than a perk: the sentence is then read as before.
 _PERK_NOT = re.compile(r"bonus|equity|stock|\brsu|commission|\bote\b|incentive|variable", re.I)
 # A perk named with no figure before the salary of the same sentence ("wellbeing budget, and
@@ -180,6 +198,28 @@ SALARY_NAMED = re.compile(
     r"|base\b",
     re.I,
 )
+# Holiday and Christmas money (HIR-924). Often named beside a salary as not included in it
+# ("salary range excluding 8% holiday pay is: €53.900—€72.900", job 1157; "zzgl. Urlaubsgeld"):
+# that mention, with no figure of its own, is dropped before NOT_PAY judges the sentence
+# (_without_holiday_beside): after every figure, exclusion mentions always drop and additive
+# mentions drop only when no inclusion word stands after the figures ("including base salary
+# and Christmas bonus" stays refused); before a figure, only exclusion mentions drop, and only
+# when all figures are a year's salary (20,000+ or yearly in their clause) and still called
+# pay without it. In every other position the mention stays so "bonus", "allowance" and
+# holiday-pay labels are never stripped.
+_HOLIDAY_MONEY = (
+    r"urlaubsgeld|weihnachtsgeld|\burlaubs-|\bweihnachts-"
+    r"|\b(?:holiday|christmas|xmas)\s+(?:pay|money|allowance|bonus)\b"
+)
+_HOLIDAY_BESIDE = re.compile(
+    r"(?:(?P<excl>\bexcl\w*\.?|\bexkl\w*\.?|\bnot\s+including|\bwithout|\bohne)"
+    r"|\bzzgl\.?|\bzuzüglich|\bplus|\+|\band|\bund|\bsowie)"
+    r"\s+(?:(?:an?|the|\d+(?:[.,]\d+)?\s?%)\s+)?"
+    r"(?:" + _HOLIDAY_MONEY + r")"
+    r"(?!\s*(?::|\d|[$€£]|\b(?:je|of|von|in\s+h(?:ö|oe)he\s+von|amounting\s+to)\b))",
+    re.I,
+)
+_HOLIDAY_INCL = re.compile(r"\binclu(?:d\w*|sive|sief)\b|\binkl\w*\.?|\bincl\w*\.?", re.I)
 # Money that is not base pay, or pay that says it holds more than base: a figure "including
 # base and variable compensation", a "total cash" range with an incentive share (HIR-689
 # round 1: Tenstorrent, Siemens). The stored salary is base pay.
@@ -205,7 +245,15 @@ NOT_PAY = re.compile(
     # offers of $95k to $154k", "salaries often $95k–$154k after successful completion",
     # "our graduates earn")
     r"|\bjob\s+offers?\s+of\b|\bafter\s+(?:(?:the|a|your|successful)\s+)*(?:program(?:me)?\s+|course\s+|training\s+|bootcamp\s+)?completion\b"
-    r"|\b(?:graduates|alumni|placements?)\s+(?:typically\s+|often\s+|have\s+)?(?:earn|earned|land|landed|receive|received|make|made)\b",
+    r"|\b(?:graduates|alumni|placements?)\s+(?:typically\s+|often\s+|have\s+)?(?:earn|earned|land|landed|receive|received|make|made)\b"
+    # HIR-924: extra pay that is not a salary ("On-call pay: €500 per month", "Overtime pay:
+    # $60 per hour", "Shift differential pay of $3 per hour", "13th month salary: €5,000",
+    # "Urlaubsgeld und Weihnachtsgeld: je 1.500 €", "Referral award: $5,000")
+    r"|\bon[- ]call\b|rufbereitschaft|bereitschafts(?:dienst|zulage|verg|pauschale|geld)"
+    r"|\bovertime\b|(?:ü|ue)berstunden|\boveruren\b"
+    r"|\bshift\s+(?:differential|premium|allowance|pay)|schichtzulage"
+    r"|\b(?:1[34](?:th|de|e|\.)|thirteenth|fourteenth|dreizehnt\w*|vierzehnt\w*|dertiende|veertiende)[\s-]*(?:month|monats|maand|salary|gehalt|salaris)"
+    r"|" + _HOLIDAY_MONEY + r"|\breferral\s+(?:award|bonus|reward|fee|payment)s?\b",
     re.I,
 )
 # Pay that is a total with commission, not base pay (HIR-722, job 3680): "£80,000 - 125,000
@@ -383,6 +431,18 @@ YEAR_FROM = 20_000
 # a figure the job board cut off (job 4209, HIR-822).
 YEAR_MIN = 10_000
 MONTH_RANGE = (1_000, 9_999)
+# No salary paid by the month or the hour is below these, in these currencies (HIR-924): "On-call
+# pay: €500 per month" and "Shift differential pay of $3 per hour" are extras, not a salary. An
+# intern or trainee may be paid less by the month ("Een stagevergoeding van € 350 per maand",
+# job 2206), so a posting for one keeps its small monthly pay.
+MONTH_MIN = 1_000
+HOUR_MIN = 5
+_TRAINEE = re.compile(
+    r"\bintern(?:s|ship|ships)?\b|\btrainees?\b|praktik|werkstudent|working\s+student"
+    r"|stagiair|stagevergoeding|\bstage(?:plaats|periode)\b|apprentice|\bausbildung|\bazubi"
+    r"|stipend",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -399,6 +459,20 @@ def too_small_for_a_year(lo: int | None, hi: int | None, period: str | None) -> 
     per month or per hour is never judged here: an internship at €350 a month is real
     (job 2206)."""
     return period == "year" and any(x is not None and x < YEAR_MIN for x in (lo, hi))
+
+
+def too_small_for_a_salary(
+    lo: int | None, hi: int | None, period: str | None, text: str = ""
+) -> bool:
+    """True when pay said to be per month or per hour has an end too small to be a salary
+    (MONTH_MIN, HOUR_MIN), HIR-924. Small monthly pay in a posting for an intern or trainee
+    (_TRAINEE) is real, so it is never judged too small."""
+    ends = [x for x in (lo, hi) if x is not None]
+    if period == "hour":
+        return any(x < HOUR_MIN for x in ends)
+    if period == "month":
+        return any(x < MONTH_MIN for x in ends) and not _TRAINEE.search(text)
+    return False
 
 
 def too_big_for_period(lo: int | None, hi: int | None, period: str | None) -> bool:
@@ -573,7 +647,10 @@ _ADD_ON_TAIL = re.compile(
     re.I,
 )
 _ADD_ON_EXTRA = re.compile(
-    r"equity|stock|options|\besop\b|\bvsop\b|bonus|benefits|\brsus?\b|shares", re.I
+    r"equity|stock|options|\besop\b|\bvsop\b|bonus|benefits|\brsus?\b|shares"
+    # extra pay on top of base, named with no figure: "$25 per hour plus overtime pay" (HIR-924)
+    r"|\bovertime\b|\bon[- ]call\b|\bshift\s+(?:differential|premium)",
+    re.I,
 )
 _ADD_ON_BLOCK = re.compile(
     r"commission|\bote\b|on[- ]target|variable|incentive|total|includ|inkl|incl", re.I
@@ -599,8 +676,15 @@ def _without_add_on(sentence: str, money: list) -> str:
     extras on top of base pay (_ADD_ON_TAIL, _WITH_TAIL); otherwise the sentence as it is."""
     last = max(a.end for a in money)
     # the top of a range may carry no sign of its own ("CHF 80,000 - 95,000, with bonus")
-    top = next((a for a in _amounts(sentence) if a.start >= last), None)
-    if top is not None and _BETWEEN.fullmatch(sentence[last : top.start]):
+    # ... but only when that signed figure is not itself the top of a range: in "$120,000 -
+    # $150,000 and 200,000 for senior staff" the 200,000 is another figure (HIR-895)
+    found = _amounts(sentence)
+    top = next((a for a in found if a.start >= last), None)
+    signed = next(a for a in money if a.end == last)
+    ends_range = any(
+        b.end <= signed.start and _BETWEEN.fullmatch(sentence[b.end : signed.start]) for b in found
+    )
+    if top is not None and not ends_range and _BETWEEN.fullmatch(sentence[last : top.start]):
         last = top.end
     m = _WITH_TAIL.fullmatch(sentence, last)
     if m and _WITH_EXTRA.search(m.group("extras")) and not _ADD_ON_BLOCK.search(m.group("lead")):
@@ -749,6 +833,7 @@ def _other_money(sentence: str, found: list) -> bool:
         and _PERK_MONEY.search(sentence) is not None
         and _PERK_THING.search(sentence) is not None
         and not _PERK_NOT.search(sentence)
+        and not (_STIPEND.search(sentence) and _TRAINEE_PAY.search(sentence))
     )
 
 
@@ -765,6 +850,54 @@ def _scaled(sentence: str, found: list, a: _Amount) -> bool:
         and _BETWEEN.fullmatch(sentence[a.end : b.start]) is not None
         and _SCALE.match(sentence, b.end) is not None
     )
+
+
+def _is_yearly_statement(sentence: str, a: _Amount, b: _Amount | None) -> bool:
+    """True when `a` (or the range `a`..`b`) is a year's salary: 20,000 or more, or at least
+    YEAR_MIN with a year word in its own clause (HIR-924)."""
+    hi = b.value if b is not None else a.value
+    lo = a.value
+    if hi is None:
+        return False
+    if b is not None and b.k and not a.k and lo is not None and lo < 1000:
+        lo *= 1000
+    if hi >= YEAR_FROM:
+        return True
+    if hi < YEAR_MIN or (lo is not None and lo < YEAR_MIN):
+        return False
+    end = b.end if b is not None else a.end
+    stop = _CLAUSE_END.search(sentence, end)
+    after = sentence[end : stop.start() if stop else len(sentence)]
+    before = sentence[: a.start]
+    cut = [m.end() for m in _CLAUSE_END.finditer(before)]
+    before = before[cut[-1] :] if cut else before
+    year_words = next(words for name, words in PERIOD_WORDS if name == "year")
+    return bool(year_words.search(before) or year_words.search(after))
+
+
+def _without_holiday_beside(judged: str, sentence: str, statements: list, pay_named: bool) -> str:
+    """`judged` (a prefix of `sentence` as NOT_PAY will see it) without holiday money named
+    beside a salary (_HOLIDAY_BESIDE), HIR-924. At or after the last figure, exclusion
+    mentions always drop ("Salary: €4,500 per month, excluding 8% holiday pay"), and additive
+    mentions drop only when no inclusion word stands in `sentence[last:]` ("£25 per hour plus
+    holiday pay", "Gehalt: 4.500 € pro Monat zzgl. Urlaubs- und Weihnachtsgeld" drop;
+    "Salary: €60,000 per year (including base salary and Christmas bonus)" stays). Before a
+    figure, only exclusion mentions drop, and only when all figures are a year's salary
+    (20,000 or more, or a year word in their clause: "The salary range excluding 8% holiday
+    pay is: €53.900—€72.900") and the figures are still called pay without it. In every other
+    position the mention stays."""
+    last = max((b or a).end for a, b in statements)
+    can_drop_before = all(_is_yearly_statement(sentence, a, b) for a, b in statements) and bool(
+        pay_named or PAY_WORDS.search(_HOLIDAY_BESIDE.sub("", sentence))
+    )
+    tail_has_incl = bool(_HOLIDAY_INCL.search(sentence[last:]))
+
+    def _keep_or_drop(m: re.Match) -> str:
+        if m.start() >= last:
+            return "" if (m.group("excl") or not tail_has_incl) else m.group(0)
+        return "" if (m.group("excl") and can_drop_before) else m.group(0)
+
+    return _HOLIDAY_BESIDE.sub(_keep_or_drop, judged)
 
 
 def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word: bool = True):
@@ -799,9 +932,11 @@ def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word
             i += 1
         else:
             i += 1  # a bare number: a year, a count, a street number
-    if not (pay_named or PAY_WORDS.search(sentence) or not need_pay_word) or NOT_PAY.search(
-        _PERK_BARE.sub("", _without_add_on(sentence, money))
-    ):
+    judged = _PERK_BARE.sub(
+        "",
+        _without_holiday_beside(_without_add_on(sentence, money), sentence, statements, pay_named),
+    )
+    if not (pay_named or PAY_WORDS.search(sentence) or not need_pay_word) or NOT_PAY.search(judged):
         return _UNREADABLE
     readings = set()
     for a, b in statements:
@@ -975,6 +1110,8 @@ def read_pay(text: str, places=None) -> Pay | None:
     if states_total_pay(text, quote):
         return None  # "(including base salary and commission)" right after the figures
     lo, hi, currency, period = reading
+    if too_small_for_a_salary(lo, hi, period, text):
+        return None  # an extra, not a salary: "On-call pay: €500 per month" (HIR-924)
     return Pay(lo, hi, currency, period, quote)
 
 

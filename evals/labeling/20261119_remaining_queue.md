@@ -1,4 +1,8 @@
-# What is left for Chandler - eight city batches of 19 Nov
+# What was left for Chandler - eight city batches of 19 Nov
+
+**All answered; nothing here is open.** Every one of the 228 items below has its answer on
+its `DECISION:` line (HIR-410): on 19 Dec 2026 none of the eight `review_queue.md` files
+held a `DECISION: ?` (HIR-1212). This page is kept as the record of what was asked.
 
 Each item lives in its batch's `review_queue.md`; answer it there on its `DECISION:` line.
 Groups run hardest first. Within a group, items are sorted by field, then batch.

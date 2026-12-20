@@ -1,0 +1,18 @@
+About Parallax Audio
+Parallax Audio makes noise-removal software for podcast studios. A recording made next to a building site comes out sounding like a booth.
+
+The role
+You will work on the speech models and on the plug-in that runs them on a laptop without a network connection.
+
+What you'll do
+- Shrink speech models to run on a laptop
+- Build listening tests that match what editors hear
+- Ship plug-in updates every two weeks
+
+What we're looking for
+- PyTorch
+- Python
+
+Overtime pay: $60 per hour.
+
+Send us a short note on something you built and are proud of; a cover letter is not needed.

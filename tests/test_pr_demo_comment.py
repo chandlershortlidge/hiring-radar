@@ -132,3 +132,11 @@ def test_the_spec_writes_its_lists_however_the_run_ends():
     src = SPEC.read_text()
     tail = src[src.index("  try {\n    for (const [name") :]
     assert tail.index("writeFileSync(`${dir}/finished`") < tail.index("} finally {\n    record();")
+
+
+def test_the_comment_step_runs_on_bash_3():
+    # Chandler's Mac runs bash 3.2, which cannot capitalise a variable (HIR-1104).
+    import re
+
+    run = _steps()["Write or update the PR comment"]["run"]
+    assert not re.search(r"\$\{\w+(\^|,,)", run)

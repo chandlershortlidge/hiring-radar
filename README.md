@@ -305,7 +305,7 @@ The tools today:
 | `skill_demand` | the chart: share of open jobs asking for each skill |
 | `related_skills` | the related-skills panel: what else the jobs asking for given skills ask for, with how much more common each is there than overall |
 | `rising_skills` | which skills a larger or smaller share of open jobs asks for: the last 28 days against the 28 before |
-| `match_profile` | open jobs ranked by how much of their ask a given profile covers, as the dashboard's "Best fit" sort |
+| `match_profile` | every open job ranked by how much of its ask a given profile covers, as the dashboard's "Best match" sort |
 
 It also offers the skill list itself, so a client can map its own words to skill names.
 

@@ -15,7 +15,8 @@
 # site can be reached; otherwise a throwaway database of made-up jobs
 # (scripts/seed_demo.py) served on this machine. The comment says which.
 #
-# Does NOT: write to the live site (only GET /api requests are passed through), touch
+# Does NOT: write to the live site (only GET /api requests and two reads sent as a POST
+# are passed through: web/e2e/before-after.spec.js, READ_POSTS), touch
 # data/hiring-radar.db, or leave web/dist changed (both builds go to a temporary folder).
 #
 #   scripts/pr_shots.sh              # pictures in the folder it prints
@@ -46,6 +47,10 @@ ln -s "$ROOT/web/node_modules" "$WORK/base/web/node_modules"
 if [ -n "${SHOT_LIVE:-}" ] && [ -n "${SHOT_AUTH:-}" ] \
    && curl -sf -o /dev/null -u "$SHOT_AUTH" "${SHOT_LIVE%/}/api/jobs?limit=1"; then
   DATA="live data"
+  # Off the live site while the robot visitor is on it: both at once slow the site and fail
+  # the robot on paths that are not broken (HIR-524). This waits only for a robot already
+  # running; a robot starting mid-run cannot see a local run (HIR-1104).
+  python3 "$ROOT/scripts/wait_for_quiet_site.py" --repo "$(gh api repos/:owner/:repo --jq .full_name)" --for robot || true
 else
   echo "No live site (SHOT_LIVE / SHOT_AUTH unset or unreachable): using made-up demo jobs."
   DATA="made-up demo jobs (no live site from this machine)"
@@ -78,39 +83,7 @@ echo "Pictures in $OUT. Changed — desktop: $(changed desktop) | phone: $(chang
 
 [ -n "$PR" ] || exit "$code"
 
-REPO=$(gh api repos/:owner/:repo --jq .full_name)
-SHA=$(git -C "$ROOT" rev-parse --short=7 HEAD)
-DIR="pr-$PR/$SHA-local"
-STORE="$WORK/store"
-git clone -q --depth 1 --branch pr-evidence "https://github.com/$REPO.git" "$STORE"
-rm -rf "$STORE/pr-$PR" && mkdir -p "$STORE/$DIR" && cp -r "$OUT/." "$STORE/$DIR/"
-git -C "$STORE" add -A
-git -C "$STORE" -c core.hooksPath=/dev/null commit -qm "PR #$PR screenshots at $SHA (taken locally)" || true
-for i in 1 2 3 4 5; do
-  git -C "$STORE" push -q origin pr-evidence && break
-  git -C "$STORE" pull -q --rebase --depth 1 origin pr-evidence || true
-  sleep $((i * 2))
-done
-
-base="https://raw.githubusercontent.com/$REPO/pr-evidence/$DIR"
-{
-  echo "### Before / after"
-  echo
-  echo "Taken with \`scripts/pr_shots.sh\` (the screenshot workflow is switched off), from $DATA."
-  echo "Only the views that changed are shown. **Before** = main, **after** = this branch at \`$SHA\`."
-  for p in desktop phone; do
-    views=$(changed $p); [ -n "$views" ] || continue
-    w=$([ "$p" = desktop ] && echo 420 || echo 200)
-    label=$([ "$p" = desktop ] && echo Desktop || echo Phone)
-    echo; echo "**$label**"; echo
-    echo "| | Before | After |"; echo "|---|---|---|"
-    for v in $views; do
-      echo "| $v | <img src=\"$base/$p/$v-before.png\" width=\"$w\"> | <img src=\"$base/$p/$v-after.png\" width=\"$w\"> |"
-    done
-  done
-  if [ -z "$(changed desktop)$(changed phone)" ]; then
-    echo; echo "No visible change on the home, city, compare or job pages, or in the profile panel."
-  fi
-} > "$WORK/body.md"
-gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$WORK/body.md" --jq .html_url
+# Pictures to the pr-evidence branch, then the comment; fails and posts nothing when the
+# pictures could not be saved there (HIR-1104, HIR-1211).
+CODE="$code" DATA="$DATA" ROOT="$ROOT" "$ROOT/scripts/pr_shots_post.sh" "$OUT" "$PR"
 exit "$code"

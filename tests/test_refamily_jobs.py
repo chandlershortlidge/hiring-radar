@@ -630,3 +630,143 @@ def test_hir_999_the_repair_moves_the_ticket_jobs_keeps_the_rest_and_leaves_no_d
     assert families(p) == expected
     assert "dry run: 0 job(s)" in run(p)
     assert invariants.family_drift(db.connect(p)) == []
+
+
+# HIR-1130: the jobs the 2026-12-18 audit names, as stored (id → employer, title), and the
+# ones that stay: 3888 secures AI agents, and the six AI jobs the ticket says to keep.
+HIR_1130_MOVES = {
+    4508: ("Micron Technology", "AI Memory Systems Engineer for Next-Gen AI Accelerators"),
+    4512: ("NexGen Cloud", "Technical Architect - AI Infrastructure Deployment"),
+    1588: ("Fal Ai", "AI Fabric Architect"),
+    4475: ("Madison Reed", "Senior Staff Engineer, E-commerce (AI-Native)"),
+    3880: ("Etched", "AI Hardware Production & Final Assembly Lead Engineer"),
+    2706: ("Etched", "AI Factory Test Infrastructure Engineer"),
+    3762: ("BMO Financial Group", "Senior Application Security Engineer for AI Security Testing"),
+}
+HIR_1130_KEPT = {
+    3888: ("Grafana Labs", "AI Staff Application Security Engineer"),
+    4467: ("Microsoft", "Principal Software Engineer, AI Gateway (Safety, Security & Privacy)"),
+    3053: ("Refractal", "Security Engineer (AI Red Team)"),
+    1333: ("BJAK", "AI Security Engineer"),
+    4515: ("Vinted", "Senior Backend Engineer II, Agentic Engineering"),
+    4491: (
+        "EY",
+        "AI & Distributed Systems Fullstack Engineer - Senior - Consulting - Location OPEN",
+    ),
+    3545: ("IMC Trading", "ML Hardware Architect"),
+}
+
+
+def test_hir_1130_the_repair_moves_the_ticket_jobs_keeps_the_rest_and_leaves_no_drift(tmp_path):
+    from app import invariants
+
+    p = tmp_path / "copy1130.db"
+    c = db.connect(p)
+    db.migrate(c)
+    for job_id, (company, title) in [*HIR_1130_MOVES.items(), *HIR_1130_KEPT.items()]:
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, family,"
+            " first_seen, last_seen) VALUES (?, ?, ?, 'x', 'Berlin', 'jd', 'ai-engineer',"
+            " '2026-12-18T00:00:00Z', '2026-12-18T00:00:00Z')",
+            (job_id, company, title),
+        )
+    c.commit()
+    c.close()
+
+    out = run(p)
+    listed = {line.split(" · ")[0] for line in out.splitlines() if " · " in line}
+    assert listed == {str(i) for i in HIR_1130_MOVES}
+
+    run(p, "--apply")
+    assert families(p) == {i: SWE for i in HIR_1130_MOVES} | {
+        i: "ai-engineer" for i in HIR_1130_KEPT
+    }
+    assert "dry run: 0 job(s)" in run(p)
+    assert invariants.family_drift(db.connect(p)) == []
+
+
+# HIR-1226: the jobs the 2026-12-19 audit names, as stored (id → employer, title, stored
+# family, family after the repair), and the ones the ticket says to keep.
+HIR_1226_MOVES = {
+    4588: ("Intaker", "AI-Powered Paid Acquisition Growth Engineer", "ai-engineer", SWE),
+    4615: ("Reddit", "Learning Architect, AI Readiness", "ai-engineer", SWE),
+    4655: (
+        "DoorDash",
+        "Marketing Web Developer, Organic Search & AI Discovery (Senior Associate)",
+        "ai-engineer",
+        SWE,
+    ),
+    4647: (
+        "Doctolib",
+        "Junior Technical Onboarding Engineer – AI Phone Assistant (x/f/m)",
+        "ai-engineer",
+        SWE,
+    ),
+    4104: (
+        "SIGNAL IDUNA Gruppe",
+        "Produktverantwortlicher (m/w/d) AI Developer Experience und Enablement",
+        "ai-engineer",
+        SWE,
+    ),
+    3934: (
+        "Agency.com",
+        "ML Engineer Specialist - Freelance AI Trainer Project",
+        "ml-engineer",
+        SWE,
+    ),
+    4581: (
+        "Amazon Web Services",
+        "Senior AI Customer Engineer, Physical AI, AWS Prototyping and AI Customer Engineering (PACE)",
+        "ai-engineer",
+        FDE,
+    ),
+}
+HIR_1226_KEPT = {
+    4298: ("Google", "AI Outcome Customer Engineer III, Forward Deployed Engineering", FDE),
+    3680: ("AssemblyAI", "Forward Deployed Engineer, Onboarding", FDE),
+    4078: ("DRW", "AI Enablement Engineer", "ai-engineer"),
+    4430: ("DataCamp", "AI Engineer - Sales and Marketing", "ai-engineer"),
+    4651: ("OpenAI", "Machine Learning Engineer, Growth", "ml-engineer"),
+    1598: (
+        "Nightlet",
+        "Marketing AI Marketing Engineer Remote (EU) or Hamburg office",
+        "ai-engineer",
+    ),
+    4592: (
+        "CDFAM - Computational Design Symposium",
+        "AI Solutions Engineer & Enablement Lead",
+        FDE,
+    ),
+    2127: ("United Media", "AI Engineering, Growth", "ai-engineer"),
+    4421: ("CFO Insights", "AI Engineer, Growth", "ai-engineer"),
+    4426: ("HRtechX", "AI Engineer, Growth", "ai-engineer"),
+    4521: ("Private Equity Insights", "AI Engineer, Growth", "ai-engineer"),
+}
+
+
+def test_hir_1226_the_repair_moves_the_ticket_jobs_keeps_the_rest_and_leaves_no_drift(tmp_path):
+    from app import invariants
+
+    p = tmp_path / "copy1226.db"
+    c = db.connect(p)
+    db.migrate(c)
+    rows = [(i, *v[:3]) for i, v in [*HIR_1226_MOVES.items(), *HIR_1226_KEPT.items()]]
+    for job_id, company, title, family in rows:
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, family,"
+            " first_seen, last_seen) VALUES (?, ?, ?, 'x', 'Berlin', 'jd', ?,"
+            " '2026-12-19T00:00:00Z', '2026-12-19T00:00:00Z')",
+            (job_id, company, title, family),
+        )
+    c.commit()
+    c.close()
+
+    out = run(p)
+    listed = {line.split(" · ")[0] for line in out.splitlines() if " · " in line}
+    assert listed == {str(i) for i in HIR_1226_MOVES}
+
+    run(p, "--apply")
+    expected = {i: v[-1] for i, v in [*HIR_1226_MOVES.items(), *HIR_1226_KEPT.items()]}
+    assert families(p) == expected
+    assert "dry run: 0 job(s)" in run(p)
+    assert invariants.family_drift(db.connect(p)) == []

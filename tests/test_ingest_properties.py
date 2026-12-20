@@ -113,6 +113,40 @@ def test_the_job_after_the_words_ai_or_azure_decides_not_those_words(level, sep,
         assert ingest.family_of(title) == "ai-engineer", title
 
 
+@given(st.sampled_from(("",) + SENIORITY), SEPARATORS, TEAM_WORDS, st.sampled_from(("",) + GENDER))
+@example("Senior ", " - ", "", "")  # HIR-1130: was ai-engineer
+def test_hardware_data_centre_shop_and_application_security_titles_are_not_ai(
+    level, sep, team, gender
+):
+    """HIR-1130: the AI word says what the hardware, site, shop or security check is for,
+    whatever stands around it; the same words with an AI job in that place are AI work."""
+    for title in (
+        f"{level}Application Security Engineer{sep}AI Security Testing {team}{gender}",
+        f"{level}AI Memory Systems Engineer{sep}{team} AI Accelerators{gender}",
+        f"{level}Technical Architect{sep}AI Infrastructure Deployment {team}{gender}",
+        f"{level}AI Fabric Architect{sep}{team}{gender}",
+        f"{level}Engineer, E-commerce (AI-Native){sep}{team}{gender}",
+        f"{level}AI Hardware Production Lead{sep}{team}{gender}",
+        f"{level}AI Factory Test Infrastructure Engineer{sep}{team}{gender}",
+    ):
+        assert ingest.family_of(title) == "software-engineer", title
+    for title in (
+        f"{level}AI Application Security Engineer{sep}{team}{gender}",
+        f"{level}ML Application Security Engineer{sep}{team}{gender}",
+        f"{level}Machine Learning Application Security Engineer{sep}{team}{gender}",
+        f"{level}Application Security Engineer{sep}{team} LLM Agents{gender}",
+        f"{level}Application Security Engineer{sep}AI Security {team}{gender}",
+        f"{level}Application Security Engineer{sep}Applied AI {team}{gender}",
+        f"{level}Application Security Engineer{sep}AI/ML Model Security {team}{gender}",
+        f"{level}Application Security Engineer{sep}AI & Product Security {team}{gender}",
+        f"{level}AI Memory Systems Engineer{sep}{team}{gender}",
+        f"{level}AI Factory Infra Engineer{sep}{team}{gender}",
+        f"{level}ML Hardware Architect{sep}{team}{gender}",
+        f"{level}AI Engineer, E-commerce (AI-Native){sep}{team}{gender}",
+    ):
+        assert ingest.family_of(title) == "ai-engineer", title
+
+
 @given(
     st.sampled_from(ingest.SALES_TITLE_PHRASES),
     st.sampled_from((str.lower, str.upper, str.title)),

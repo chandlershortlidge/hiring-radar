@@ -33,6 +33,7 @@ from tests.test_incubating import (
     incubate_track,
     job_id,
 )
+from tests.test_mcp_server import plain
 from tests.test_queries import NOW, ts
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -296,9 +297,14 @@ def test_spending_reads_the_three_counters_for_the_month_and_names_each_limit(co
     conn.commit()
     model, searches, boards = admin.spend(conn, "2026-10")
     # 1M input at $2 and 100k output at $10 per million is $3.00, €2.79.
-    assert model.used == "at most €2.79 (1 reading)"
+    # No run was ever recorded, so every reading is from before the record: priced the old
+    # way and named as an upper bound (HIR-493).
+    assert model.used == (
+        "€2.79: 0 runs €0.00, plus at most €2.79 (1 reading from before run costs were recorded)"
+    )
     assert "no monthly limit" in model.limit and "€10" in model.limit
-    assert "1 reading came with no token counts" in model.note
+    assert "upper bound" in model.note
+    assert "1 reading of those came with no token counts" in model.note
     assert (searches.used, searches.limit) == (
         "2 requests",
         f"{jsearch.MONTHLY_CAP:,} requests a month",
@@ -309,8 +315,55 @@ def test_spending_reads_the_three_counters_for_the_month_and_names_each_limit(co
 
 def test_spending_with_nothing_recorded_is_all_zeros(conn):
     model, searches, boards = admin.spend(conn, "2026-10")
-    assert model.used == "at most €0.00 (0 readings)" and "no token counts" not in model.note
+    assert model.used == "€0.00 (0 runs)" and "no token counts" not in model.note
+    assert "upper bound" not in model.note
     assert searches.used == "0 requests" and boards.used == "€0.00 (about 0 searches)"
+
+
+def add_reading(conn, created, usage={"input_tokens": 1_000_000, "output_tokens": 100_000}):
+    conn.execute(
+        "INSERT INTO extraction_log (job_id, extractor_version, taxonomy_version, model, created_at,"
+        " raw_output, usage, input_sha256) VALUES (NULL, 'v', 3, 'claude-sonnet-5-5', ?, '{}', ?, 'x')",
+        (created, json.dumps(usage)),
+    )
+
+
+def add_run(conn, started_at, cost, kind="poll"):
+    conn.execute(
+        "INSERT INTO model_run (kind, model, batch, started_at, attempted, readings, input_tokens,"
+        " output_tokens, cache_read_tokens, cache_write_tokens, cost_eur)"
+        " VALUES (?, 'claude-sonnet-5-5', 1, ?, 10, 10, 0, 0, 0, 0, ?)",
+        (kind, started_at, cost),
+    )
+
+
+def test_model_spend_is_the_sum_of_the_months_recorded_runs_once_runs_are_recorded(conn):
+    # Runs recorded since an earlier month: this month's readings all belong to runs, so
+    # the row is the runs' own costs, not the readings priced at the full rate (HIR-493).
+    add_run(conn, "2026-09-20T02:00:00Z", 9.0)  # another month
+    add_run(conn, "2026-10-02T02:00:00Z", 1.25)
+    add_run(conn, "2026-10-31T02:00:00Z", 0.5, kind="re-read")
+    add_run(conn, "2026-11-01T02:00:00Z", 7.0)  # another month
+    add_reading(conn, "2026-10-02T02:05:00Z")  # read inside the first run: not counted twice
+    conn.commit()
+    model, *_ = admin.spend(conn, "2026-10")
+    assert model.used == "€1.75 (2 runs)"
+    assert "at most" not in model.used and "upper bound" not in model.note
+    assert "half rate" in model.note and "Eval runs are not included" in model.note
+
+
+def test_readings_from_before_the_first_recorded_run_are_added_as_an_upper_bound(conn):
+    add_reading(conn, "2026-10-05T08:00:00Z")  # before the record began: €2.79 at full rate
+    add_reading(conn, "2026-10-06T08:00:00Z", {})  # before, with no token counts
+    add_run(conn, "2026-10-10T02:00:00Z", 1.0)  # the first run ever recorded
+    add_reading(conn, "2026-10-10T02:05:00Z")  # belongs to that run: not priced again
+    conn.commit()
+    model, *_ = admin.spend(conn, "2026-10")
+    assert model.used == (
+        "€3.79: 1 run €1.00, plus at most €2.79 (1 reading from before run costs were recorded)"
+    )
+    assert "Readings from before 2026-10-10" in model.note and "upper bound" in model.note
+    assert "1 reading of those came with no token counts" in model.note
 
 
 # --- the page -----------------------------------------------------------------------------
@@ -345,7 +398,7 @@ def test_the_page_shows_the_incubating_city_and_track_and_the_public_site_and_mc
     found = asyncio.run(
         server.call_tool("search_jobs", {"window": "all", "limit": 50})
     ).structured_content
-    assert {j["company"] for j in found["jobs"]} == {"Acme", "Both"}
+    assert {plain(j["company"]) for j in found["jobs"]} == {"Acme", "Both"}
     assert all("Chicago" not in j["places"] for j in found["jobs"])
     assert (
         asyncio.run(server.call_tool("skill_demand", {"window": "all"})).structured_content["total"]

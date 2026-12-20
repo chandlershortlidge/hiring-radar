@@ -1,0 +1,22 @@
+About Harbor & Vane
+Harbor & Vane insures small fishing fleets along the Atlantic coast. We price risk from vessel telemetry instead of from paper forms.
+
+The role
+You will be the second data scientist, working on the pricing models and on the experiments that tell us whether they hold up at sea.
+
+What you'll do
+- Build pricing models from vessel telemetry and claims history
+- Design and read experiments with the underwriting team
+- Explain model behaviour to people who are not statisticians
+
+What we're looking for
+- Excellent SQL
+- Python for analysis and modeling
+
+Nice to have
+- Experience with GCP
+
+What we pay
+Salary: $140,000 – $160,000, and our office is an hour from Manhattan.
+
+We welcome applicants of every background and will adjust the process to what you need.

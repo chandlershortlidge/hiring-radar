@@ -1,0 +1,16 @@
+About Halyard Security
+Halyard Security detects forged shipping documents for customs brokers. Every bill of lading that passes through our customers is scored in under a second.
+
+The role
+You will write and maintain the automated tests for our web application and its public interface, and keep the nightly test run green.
+
+What you'll do
+- Write browser tests for the customer application
+- Maintain the nightly regression run
+- Report flaky tests and fix their causes
+
+What we're looking for
+- TypeScript
+- CI/CD
+
+Send us a short note on something you built and are proud of; a cover letter is not needed.

@@ -2,8 +2,8 @@
 // HIR-563: the rules that keep the browser's profile and saved jobs in step with an account,
 // without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { importNote, profileRefused, syncAccount } from "./account.js";
-import { CLAIM_MS, FIELDS, PROFILE_RETRY_MS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
+import { EDIT_DROPPED, importNote, profileRefused, syncAccount } from "./account.js";
+import { CLAIM_MS, FIELDS, PROFILE_RETRY_MS, RETRY_MS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
@@ -15,7 +15,7 @@ function local({ profile = null, saved = [], archived = [], mark = null, owner =
   l.pending = () => l.kept;
   l.clearPending = () => { l.kept = { profile: null, ops: [] }; };
   l.dropPendingProfile = () => { l.kept = { ...l.kept, profile: null }; };
-  l.settleProfile = (at) => { l.kept = withoutStaleProfile(l.kept, at); l.at = at; };
+  l.settleProfile = (at, profile) => { const was = l.kept; l.kept = withoutStaleProfile(l.kept, at, profile); l.at = at; return Boolean(was.profile?.early && !l.kept.profile); };
   l.rebaseProfile = (at) => { if (l.kept.profile) l.kept = { ...l.kept, profile: { ...l.kept.profile, base: at } }; l.at = at; };
   l.profile = () => l.stored.profile;
   l.saved = () => l.stored.saved;
@@ -263,15 +263,12 @@ describe("sending each change on to the account", () => {
   });
 
   // HIR-1026: two open tabs each sent their own profile, so the older could land last. A
-  // second copy of this file, loaded with its own tab id, stands in for the second tab; both
-  // share the browser's storage, as two real tabs do.
+  // second copy of this file stands in for the second tab; both share the browser's storage,
+  // as two real tabs do (and, as a duplicated tab does, the same sessionStorage: HIR-1057).
   it("with two tabs open, one sends profile changes at a time and the newer profile is the one the account keeps (HIR-1026)", async () => {
     const tick = () => new Promise((r) => setTimeout(r, 0));
-    const tabId = sessionStorage.getItem("hiring-radar.account-sending.v1");
-    sessionStorage.removeItem("hiring-radar.account-sending.v1");
     vi.resetModules();
     const other = await import("./accountSync.js");
-    sessionStorage.setItem("hiring-radar.account-sending.v1", tabId);
     let account = null;   // what the server holds: each send is written when it is answered
     const held = [];
     const fakeServer = () => {
@@ -362,12 +359,53 @@ describe("sending each change on to the account", () => {
 
   it("a star left mid-send by a closed page is sent on the next load (HIR-958)", async () => {
     localStorage.setItem("hiring-radar.account-pending.v1", JSON.stringify({ profile: null, ops: [{ kind: "saved", id: 3, on: true, n: "a" }] }));
-    localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: sessionStorage.getItem("hiring-radar.account-sending.v1"), at: Date.now() }));
+    localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: "closed", at: Date.now(), left: true }));
     setSynced("ada@example.com");
     const api = spy();
     await sendPending(api);
     expect(api.save).toHaveBeenCalledWith(3);
     expect(readPending().ops).toEqual([]);
+  });
+
+  // HIR-1057: "Duplicate tab" copies sessionStorage, where the sending id used to live, so
+  // the copy counted as the same tab and sent at the same time as the original.
+  it("a duplicated tab does not send while the original is sending: an Archive and its Undo still land in order (HIR-1057)", async () => {
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const copy = await (vi.resetModules(), import("./accountSync.js"));   // same sessionStorage, as a duplicate has
+    let archived = false;
+    let answer;
+    const here = { archive: vi.fn(() => new Promise((r) => { answer = () => { archived = true; r({}); }; })), unarchive: vi.fn(async () => { archived = false; return {}; }) };
+    const there = { archive: vi.fn(async () => { archived = true; return {}; }), unarchive: vi.fn(async () => { archived = false; return {}; }) };
+    try {
+      setSynced("ada@example.com"); copy.setSynced("ada@example.com");
+      pushArchived(7, true, here);           // the original: Archive, still out
+      copy.pushArchived(7, false, there);    // the duplicate: Undo
+      await tick();
+      expect(there.unarchive).not.toHaveBeenCalled();   // left to the tab sending
+      answer();
+      await tick(); await tick();
+      expect(here.unarchive).toHaveBeenCalledWith(7);   // sent after the Archive, by the tab sending
+      expect(archived).toBe(false);
+      expect(readPending().ops).toEqual([]);
+    } finally { copy.setSynced(null); }
+  });
+
+  it("a page closed or reloaded mid-send hands its sending over at once, not after it runs out (HIR-1057)", async () => {
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const closing = await (vi.resetModules(), import("./accountSync.js"));
+    closing.setSynced("ada@example.com");
+    closing.pushSaved(3, true, { save: () => new Promise(() => {}) });   // out when the page goes
+    await tick();
+    window.dispatchEvent(new Event("pagehide"));
+    closing.setSynced(null);
+    const reloaded = await (vi.resetModules(), import("./accountSync.js"));
+    const api = spy();
+    try {
+      reloaded.setSynced("ada@example.com");
+      await reloaded.sendPending(api);
+      expect(api.save).toHaveBeenCalledWith(3);
+      expect(readPending().ops).toEqual([]);
+    } finally { reloaded.setSynced(null); }
   });
 
   it("leaves the kept list to another open tab that is sending it, unless that tab has gone quiet (HIR-958)", async () => {
@@ -382,6 +420,27 @@ describe("sending each change on to the account", () => {
     await sendPending(api);
     expect(api.save).toHaveBeenCalledWith(3);
     expect(readPending().ops).toEqual([]);
+  });
+
+  it("a star left to another tab that was sending is sent once that tab is done or gone, with no new click (HIR-1057)", async () => {
+    vi.useFakeTimers();
+    try {
+      localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: "other", at: Date.now() }));
+      setSynced("ada@example.com");
+      const api = spy();
+      pushSaved(4, true, api);
+      await vi.advanceTimersByTimeAsync(RETRY_MS);
+      expect(api.save).not.toHaveBeenCalled();   // the other tab is still sending
+      localStorage.removeItem("hiring-radar.account-sending.v1");   // it is done
+      await vi.advanceTimersByTimeAsync(RETRY_MS);
+      expect(api.save).toHaveBeenCalledWith(4);
+      expect(readPending().ops).toEqual([]);
+      localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: "other", at: Date.now() }));
+      pushSaved(5, true, api);
+      await vi.advanceTimersByTimeAsync(CLAIM_MS + RETRY_MS);   // it closed mid-send: its claim runs out
+      expect(api.save).toHaveBeenCalledWith(5);
+      expect(readPending().ops).toEqual([]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("with the browser's storage full, a star and its undo are still sent, in order (HIR-958)", async () => {
@@ -536,6 +595,173 @@ describe("a profile kept in this browser and a newer one saved on another device
     await tick();
     expect(readPending().profile).toMatchObject({ value: LAPTOP, base: "t1" });
     expect(profileAt()).toBe("t1");
+  });
+
+  // HIR-1057: python is saved, then python+rust; the server writes python, but its answer has
+  // not reached the page when it reloads (or another tab loads). The account's profile has moved
+  // on, but by this browser's own save, so python+rust must not be dropped for it.
+  const RUST = { ...PROFILE, skills: ["python", "rust"] };
+  async function savedTwiceFirstUnanswered() {
+    let account = { profile: PROFILE, at: "t0" };
+    let answer;
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));   // in step at t0
+    setSynced(ADA.email);
+    const api = { putProfile: vi.fn().mockImplementationOnce((p) => new Promise((r) => { account = { profile: p, at: "t1" }; answer = () => r({ profile: p, updated_at: "t1" }); })).mockImplementation(async (p) => { account = { profile: p, at: "t3" }; return { profile: p, updated_at: "t3" }; }) };
+    storeProfile(LAPTOP); pushProfile(LAPTOP, api);
+    storeProfile(RUST); pushProfile(RUST, api);
+    await tick();
+    return { api, account: () => account, answer: () => answer() };
+  }
+
+  it("a newer profile waiting behind an unanswered one survives a reload (HIR-1057)", async () => {
+    const first = await savedTwiceFirstUnanswered();
+    setSynced(null);   // the page reloads
+    const api = await laptopReturns(first.account().profile, first.account().at);
+    expect(api.putProfile).toHaveBeenCalledWith(RUST);
+    expect(loadProfile()).toEqual(RUST);
+    expect(readPending().profile).toBeNull();
+  });
+
+  it("a newer profile waiting behind an unanswered one survives another tab loading, and is sent (HIR-1057)", async () => {
+    const first = await savedTwiceFirstUnanswered();
+    vi.resetModules();
+    const otherTab = await import("./account.js");
+    const otherSync = await import("./accountSync.js");
+    const theirs = { profile: async () => ({ profile: first.account().profile, updated_at: first.account().at }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: vi.fn(async () => ({})) };
+    try {
+      await otherTab.syncAccount(ADA, theirs);
+      expect(readPending().profile).toMatchObject({ value: RUST, base: "t1" });
+      expect(loadProfile()).toEqual(RUST);
+      first.answer();   // the first tab hears back and sends the newer one
+      await tick(); await tick();
+      expect(first.account().profile).toEqual(RUST);
+      expect(readPending().profile).toBeNull();
+    } finally { otherSync.setSynced(null); }
+  });
+
+  it("five saves behind one unanswered save: the fifth survives a reload, rebased and sent (HIR-1057)", async () => {
+    let account = { profile: PROFILE, at: "t0" };
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setSynced(ADA.email);
+    const taps = ["rust", "sql", "docker", "aws", "go"].map((_, i, all) => ({ ...PROFILE, skills: ["python", ...all.slice(0, i + 1)] }));
+    const put = vi.fn().mockImplementationOnce((p) => new Promise(() => { account = { profile: p, at: "t1" }; }));
+    for (const p of taps) { storeProfile(p); pushProfile(p, { putProfile: put }); }
+    await tick();
+    expect(put).toHaveBeenCalledTimes(1);
+    setSynced(null);   // the page reloads; the first save has landed, its answer unread
+    const api = await laptopReturns(account.profile, account.at);
+    expect(api.putProfile).toHaveBeenCalledWith(taps[4]);
+    expect(loadProfile()).toEqual(taps[4]);
+    expect(readPending().profile).toBeNull();
+  });
+
+  // The profile in flight is not always the first saved on its base: here it is the second.
+  const TAPS = ["rust", "sql", "docker", "aws", "go"].map((_, i, all) => ({ ...PROFILE, skills: ["python", ...all.slice(0, i + 1)] }));
+  it("two saves while the account loads, the newest sent and unanswered, three more saves: the last survives a reload, rebased and sent (HIR-1057)", async () => {
+    let account = { profile: PROFILE, at: "t0" };
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setLoading(ADA.email);   // the next visit, its account still loading
+    for (const p of TAPS.slice(0, 2)) { storeProfile(p); pushProfile(p); }
+    const put = vi.fn().mockImplementationOnce((p) => new Promise(() => { account = { profile: p, at: "t1" }; }));
+    const slow = { profile: async () => ({ profile: PROFILE, updated_at: "t0" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: put };
+    expect(await syncAccount(ADA, slow)).toBeNull();
+    setLoading(null); setSynced(ADA.email);
+    sendPending(slow);   // never answers
+    await tick();
+    for (const p of TAPS.slice(2)) { storeProfile(p); pushProfile(p, slow); }
+    await tick();
+    expect(put.mock.calls).toEqual([[TAPS[1]]]);
+    expect(account.profile).toEqual(TAPS[1]);
+    setSynced(null);   // the page reloads; the sent save has landed, its answer unread
+    const api = await laptopReturns(account.profile, account.at);
+    expect(api.putProfile.mock.calls).toEqual([[TAPS[4]]]);
+    expect(loadProfile()).toEqual(TAPS[4]);
+    expect(readPending().profile).toBeNull();
+  });
+
+  it("a save that fails on no connection, the next sent and unanswered, three more saves: the last survives a reload, rebased and sent (HIR-1057)", async () => {
+    let account = { profile: PROFILE, at: "t0" };
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setSynced(ADA.email);
+    const put = vi.fn().mockImplementationOnce(failed).mockImplementationOnce((p) => new Promise(() => { account = { profile: p, at: "t1" }; }));
+    storeProfile(TAPS[0]); pushProfile(TAPS[0], { putProfile: put });
+    await tick();   // the first send has failed; it stays kept and sending stops
+    for (const p of TAPS.slice(1)) { storeProfile(p); pushProfile(p, { putProfile: put }); }
+    await tick();
+    expect(put.mock.calls).toEqual([[TAPS[0]], [TAPS[1]]]);
+    setSynced(null);   // the page reloads; the second save has landed, its answer unread
+    const api = await laptopReturns(account.profile, account.at);
+    expect(api.putProfile.mock.calls).toEqual([[TAPS[4]]]);
+    expect(loadProfile()).toEqual(TAPS[4]);
+    expect(readPending().profile).toBeNull();
+  });
+
+  it("a profile replaced before it was ever sent is not taken for this browser's own save (HIR-1057)", async () => {
+    // Two edits while loading: the first was never sent. The phone meanwhile saved that very
+    // profile; the kept edit was not made on top of the phone's save, so it is dropped and told.
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setLoading(ADA.email);
+    for (const p of TAPS.slice(0, 2)) { storeProfile(p); pushProfile(p); }
+    const api = { profile: async () => ({ profile: TAPS[0], updated_at: "t2" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: vi.fn(async () => ({})) };
+    const note = await syncAccount(ADA, api);
+    setLoading(null); setSynced(ADA.email);
+    await sendPending(api);
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(TAPS[0]);
+    expect(note).toBe(EDIT_DROPPED);
+  });
+
+  it("a newer profile waiting behind an unanswered one is still dropped when another device saved after it (HIR-1057)", async () => {
+    await savedTwiceFirstUnanswered();
+    setSynced(null);
+    const api = await laptopReturns(PHONE, "t2");
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(PHONE);
+  });
+
+  // HIR-1057: the phone saved python+rust since the laptop's last visit; on the laptop, sql is
+  // added in the moment before the account loads. It must not overwrite the phone's change, and
+  // must not vanish without a word.
+  it("a profile edit made while the account loads, after the phone changed it, is not sent over it, and the visitor is told (HIR-1057)", async () => {
+    await laptopVisit(async () => ({ profile: LAPTOP, updated_at: "t1" }));   // the laptop's last visit: in step at t1
+    setLoading(ADA.email);   // the next visit, its account still loading
+    const SQL = { ...LAPTOP, skills: ["python", "sql"] };
+    storeProfile(SQL); pushProfile(SQL);
+    const PHONE_NOW = { ...PROFILE, skills: ["python", "rust"] };
+    const api = { profile: async () => ({ profile: PHONE_NOW, updated_at: "t2" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: vi.fn(async () => ({})) };
+    const note = await syncAccount(ADA, api);
+    setLoading(null); setSynced(ADA.email);
+    await sendPending(api);
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(PHONE_NOW);
+    expect(note).toBe(EDIT_DROPPED);
+  });
+
+  it("a profile edit made while the account loads is sent, with no note, when nothing changed elsewhere (HIR-1057)", async () => {
+    await laptopVisit(async () => ({ profile: LAPTOP, updated_at: "t1" }));
+    setLoading(ADA.email);
+    const SQL = { ...LAPTOP, skills: ["python", "sql"] };
+    storeProfile(SQL); pushProfile(SQL);
+    const api = { profile: async () => ({ profile: LAPTOP, updated_at: "t1" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: vi.fn(async (p) => ({ profile: p, updated_at: "t3" })) };
+    const note = await syncAccount(ADA, api);
+    setLoading(null); setSynced(ADA.email);
+    await sendPending(api);
+    expect(api.putProfile).toHaveBeenCalledWith(SQL);
+    expect(note).toBeNull();
+  });
+
+  it("an edit made while loading that was then sent is not reported as lost on a later load (HIR-1057)", async () => {
+    await laptopVisit(async () => ({ profile: LAPTOP, updated_at: "t1" }));
+    setLoading(ADA.email);
+    const SQL = { ...LAPTOP, skills: ["python", "sql"] };
+    pushProfile(SQL);
+    setLoading(null); setSynced(ADA.email);
+    sendPending({ putProfile: () => new Promise(() => {}) });   // reached the server, answer never read
+    await tick();
+    setSynced(null);   // the tab is closed; the phone saves after it
+    const api = { profile: async () => ({ profile: PHONE, updated_at: "t2" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }) };
+    expect(await syncAccount(ADA, api)).toBeNull();
+    expect(loadProfile()).toEqual(PHONE);
   });
 
   it("a profile saved during the first sign-in's import is kept and sent, and stays kept on the next load", async () => {

@@ -32,7 +32,13 @@
 //   - Bare "spring" is also the season (HIR-1025). For the phrases in SEASON_WORDS, a CV
 //     counts the word only when it starts with a capital and is not next to a season word:
 //     "Java, Spring, Docker" ticks Spring Boot, "from spring" and "Spring 2027" do not.
-//     "Spring Boot" and "Spring Framework" match through their own phrases as before.
+//     "Spring Boot" matches through its own phrase. A Spring product name right after the
+//     word ("Spring Framework", "in Spring MVC", "from Spring Cloud") always counts, season
+//     word before it or not (HIR-1064). A year after it, even past a comma, a bracket or a
+//     curly apostrophe ("Spring ’27", "Spring, 2024", "Spring (2024)"), makes it the season;
+//     a range of years ("Java, Spring, 2019 - 2022") or another number ("Spring, 1000+
+//     users") does not (HIR-1165). "Data" and "Security" are products only when no job word
+//     follows them: "in Spring" then "Data Analyst" is the season (HIR-1165).
 //     CV reading only: the skill list and the reading of job postings are unchanged.
 //
 // Four CV-only rules sit on top of the literal match (HIR-661, from the persona CVs). Each
@@ -43,7 +49,9 @@
 //   - A bare "Go", capitalised, counts when it stands alone as an item of a list
 //     ("Python, Go, SQL"); "Go-live", "go to market" and "Let's Go!" still do not.
 //   - IMPLIES: a skill the CV's words imply ("regression", "classification", scikit-learn
-//     → Machine Learning). "Regression testing" implies nothing.
+//     → Machine Learning). "Regression testing" implies nothing, and neither does
+//     "Regression" in a list of kinds of test ("Testing: Functional, Regression, Smoke",
+//     HIR-1165): a testing word within 40 characters either side cancels it.
 //   - NOT_FOR: phrases that contain a skill's alias but mean something else. "A/B testing"
 //     is not Software Testing.
 
@@ -94,7 +102,21 @@ const SEASON_BEFORE = new Set([
   "in", "from", "by", "since", "until", "till", "this", "next", "last", "early", "late",
   "mid", "during", "starting", "summer", "autumn", "fall", "winter",
 ]);
-const SEASON_AFTER = /^(?:'?\d{2}|\d{4}|semester|term|break|season|intake|of|summer|autumn|fall|winter)$/u;
+const SEASON_AFTER = /^(?:['’‘]?\d{2}|\d{4}|semester|term|break|season|intake|of|summer|autumn|fall|winter)$/u;
+// A year right after the word, past a comma, colon or bracket: "Spring, 2024", "Spring (2024)".
+// A year, not any number: "Spring, 1000+ users" is the framework (HIR-1165).
+const YEAR_AFTER = /^\s*[,:(]?\s*(?:['’‘]\d{2}|(?:19|20)\d{2})(?![\p{L}\p{N}+])/u;
+// A range of years right after the word is the dates of a job that used it: "Java/Spring
+// (2019–2022)", "Java, Spring, 2019 - 2022" (hyphens are spaces by then), "2019 – present".
+const RANGE_AFTER = /^\s*[,:(]?\s*(?:19|20)\d{2}\s*[–—]?\s*(?:(?:19|20)\d{2}|present|now|today|heute)(?![\p{L}\p{N}])/iu;
+// Product names that make the word the framework whatever comes before it (HIR-1064).
+const PRODUCT_AFTER = new Set(["framework", "mvc", "cloud", "boot", "data", "security", "webflux"]);
+// "Data" and "Security" also start a job title or a field: "Exchange in Spring" then "Data
+// Analyst" on the next line, "Winter/Spring Data Science Fellowship" (HIR-1165). With one of
+// these words after them they are not the product, and the season words decide.
+const NOT_PRODUCT_AFTER = new Set(["analyst", "analysts", "analysis", "analytics", "science", "scientist",
+  "scientists", "engineer", "engineers", "engineering", "specialist", "consultant", "manager", "officer",
+  "intern", "internship", "fellow", "fellowship", "architect", "lead", "team", "protection", "researcher"]);
 export const SEASON_WORDS = new Set(["spring"]);
 
 // `word` occurs in `text` (flattened, original case) capitalised, and not as a season.
@@ -103,9 +125,15 @@ export function occursAsNamedTool(text, word) {
   for (const m of text.matchAll(re)) {
     if (m[0][0] === m[0][0].toLowerCase()) continue; // "spring", not "Spring"
     const before = /([\p{L}\p{N}']+) $/u.exec(text.slice(0, m.index));
-    const after = /^ ([\p{L}\p{N}']+)/u.exec(text.slice(m.index + m[0].length));
+    const rest = text.slice(m.index + m[0].length);
+    const after = /^ ([\p{L}\p{N}'’‘]+)(?: ([\p{L}\p{N}]+))?/u.exec(rest);
+    const product = after && PRODUCT_AFTER.has(after[1].toLowerCase())
+      && !NOT_PRODUCT_AFTER.has((after[2] || "").toLowerCase());
+    if (product) return true;
     if (before && SEASON_BEFORE.has(before[1].toLowerCase())) continue;
+    if (RANGE_AFTER.test(rest)) return true;
     if (after && SEASON_AFTER.test(after[1].toLowerCase())) continue;
+    if (YEAR_AFTER.test(rest)) continue;
     return true;
   }
   return false;
@@ -133,12 +161,17 @@ export const CV_PHRASES = {
 const GO_IN_A_LIST = /(?:^|[,;|•·:(])[ \t]*Go[ \t]*(?=$|[,;|•·)])/mu;
 
 // A skill implied by another the CV names, or by words that only describe that skill's work.
-// Matched on the flattened, lower-case text.
+// Matched on the flattened, lower-case text. A word with `notNear` counts only where that
+// pattern is not within NEAR characters of it.
+const NEAR = 40;
+const said = (w, lower) => [...lower.matchAll(new RegExp(w.re.source, "gu"))].some((m) => !w.notNear
+  || !w.notNear.test(lower.slice(Math.max(0, m.index - NEAR), m.index + m[0].length + NEAR)));
 export const IMPLIES = {
   "machine-learning": {
     skills: ["scikit-learn"],
     words: [
-      { say: "regression", re: /(?<![\p{L}\p{N}])regression(?![\p{L}\p{N}])(?! tests?(?![\p{L}]))(?! testing)(?! suites?(?![\p{L}]))/u },
+      { say: "regression", re: /(?<![\p{L}\p{N}])regression(?![\p{L}\p{N}])(?! tests?(?![\p{L}]))(?! testing)(?! suites?(?![\p{L}]))/u,
+        notNear: /(?<![\p{L}\p{N}])(?:tests?|testing|testers?|qa|smoke|sanity|selenium|cypress|e2e)(?![\p{L}\p{N}])/u },
       { say: "classification", re: /(?<![\p{L}\p{N}])classification(?![\p{L}\p{N}])/u },
     ],
   },
@@ -193,7 +226,7 @@ export function matchCvSkills(cvText, skills) {
   for (const [id, rule] of Object.entries(IMPLIES)) {
     const by = rule.skills.find(has);
     if (by) { add(id, known.get(by)?.display || by); continue; }
-    const word = rule.words.find((w) => w.re.test(text));
+    const word = rule.words.find((w) => said(w, lower)); // lower-case, as the patterns are (HIR-1064)
     if (word) add(id, word.say);
   }
 

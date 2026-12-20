@@ -21,11 +21,14 @@ It answers no to:
 - a ticket labelled `attended`, `hands-on` or `parked`;
 - a ticket that has already failed twice (two failures go to Monday's summary, never a
   third try);
-- a ticket that failed earlier today (HIR-934): since a run goes round after round, its
-  second try would otherwise come minutes after its first, against the same red check or
-  the same overloaded machine, and two failures park a ticket. It is tried again
-  tomorrow. The repair for a red check is the exception: while the main branch or the
-  robot visitor is red nothing else may start, so its second try is not put off;
+- a ticket that failed less than FAIL_WAIT_HOURS (12) hours ago (HIR-934, HIR-982):
+  since a run goes round after round, its second try would otherwise come minutes after
+  its first, against the same red check or the same overloaded machine, and two failures
+  park a ticket. The hours are counted from the time of the log comment that holds the
+  failure, not from the date: before HIR-982 a failure at 23:50 was tried again at 00:15.
+  The repair for a red check waits less: while the main branch or the robot visitor is
+  red nothing else may start, so it is only kept from a second try in the same run
+  (`run_started`); the next hourly start tries again;
 - a ticket whose spend is unknown, or would pass what is left of the day's cap. A ticket
   that makes the model re-read the stored jobs (`rereads`) and has no spend of its own is
   priced at the measured cost of a full re-read (`reread_cost`, HIR-1003): the most any
@@ -33,9 +36,12 @@ It answers no to:
   held, and the reason says the measurement is missing, which is the lead agent's to
   fix, not Chandler's;
 - a ticket in a locked area (LOCKED_AREAS: how postings are read, the skill list, the
-  server) where another ticket is already under way (In Progress or In Review) or was
-  picked earlier in this run: those changes cost money or touch the live server, so they
-  run one after the other. Every other area runs as many tickets together as are ready;
+  server) where another ticket is already being worked (a worker is on it, or it has an
+  open pull request not yet merged) or was picked earlier in this run: those changes
+  cost money or touch the live server, so they run one after the other. A ticket under
+  way that is only waiting (for a server run, a check after a deploy, or Chandler's
+  answer) holds nothing (HIR-1020): on 17 Dec such tickets kept whole parts of the code
+  shut for a day. Every other area runs as many tickets together as are ready;
   a clash with main is fixed afterwards by the repair step, as in Chandler's CLI sessions
   (HIR-1021);
 - a ticket that names a likely file (`files`) another ticket under way, or one picked
@@ -94,7 +100,12 @@ branch's checks, the robot visitor); empty when all are green. Both are required
 that did not look must not be read as "nothing waiting, nothing red".
 
 `tickets` holds every ticket in Todo and every ticket under way (In Progress, In Review):
-the ones under way are never picked, but each holds its area. `milestone_rank` is the
+the ones under way are never picked, but each that is being worked holds its area
+(HIR-1020). A ticket under way carries `worker` (true when a run is working on it now)
+and `open_pr` (true when it has an open pull request, not yet merged). Both false: it is
+only waiting, and its area and its likely files are free. Either left out or null: nobody looked, and it holds its area
+as before HIR-1020, because two paid re-reads or two server changes at once cost more
+than a ticket that waits one more round; `held.waited` then names it. `milestone_rank` is the
 ticket's place in the launch-order document (0 = "always on", then 1, 2, ... by
 milestone). `priority` is Linear's (1 Urgent ... 4 Low, 0 none). `est_eur` is the
 model-call spend starting the ticket would cause; null when it cannot be known.
@@ -157,6 +168,8 @@ may be started on, each with `review` (false when the pull request is waiting fo
 Chandler, so no reviewer follows the repair), and `skipped`, each with why. It says no to:
 
 - a pull request whose repair has already failed twice (Monday's, never a third try);
+- a pull request whose repair failed earlier in this run (HIR-982): the next hourly start
+  tries again, not a round minutes later, even when other tickets moved in between;
 - a ticket labelled `hands-on` or `parked`, and one labelled `attended` unless its pull
   request is waiting for Chandler (labelled `needs-chandler`): he is working in the first
   kind, and cannot merge the second while it collides;
@@ -230,6 +243,8 @@ is told about once; and `skipped`, each with why. A pull request is:
 - in `ping` once two of its fixes ended `failed` and he has not been told; once `told`
   it is only skipped. Either way no third fix is started, and its ticket no longer holds
   its area: the pull request stays open, and other work in that part of the code starts;
+- skipped when its last fix failed less than FAIL_WAIT_HOURS hours ago (HIR-982), like a
+  ticket: two fixes minutes apart would meet the same cause;
 - skipped when its pull request is waiting for Chandler (`needs-chandler`), its ticket
   is labelled `attended`, `hands-on` or `parked`, it was sent back and its fixes are
   its ticket's, it also collides with main (the repair comes first), a run may still be
@@ -239,9 +254,23 @@ is told about once; and `skipped`, each with why. A pull request is:
 Every answer has `held` (HIR-985): `areas`, one entry per part of the code a ticket under
 way holds, with what holds it, and `line`, the sentence the log carries every round:
 "Parts of the code held: charts by HIR-881 (pull request #636 has a failed check); ...".
+Since HIR-1020 also `released`, one entry per locked part with a ticket under way that is
+only waiting and so holds nothing, and `waited`: null, or the sentence the log's "Waited"
+line carries, naming every locked part that has a ticket only waiting on it, released or
+(when nobody looked) still held, so such a ticket can never quietly hold a part again.
 And `idle`: null when anything starts in this run or nothing waits in Todo; otherwise
 the sentence for the log's "Needs you", "Nothing started with N tickets in Todo." and
 why: the stop, a red check, or the `held` line.
+
+`log` holds every comment on the log issue, each with `date` and `body`, and with
+`updated` (its last edit, as Linear gives it) or `at` (its creation); `updatedAt` and
+`createdAt` are read too (HIR-982). A failure happened by the time its comment was last
+written, so that time is what the waits above count from. A comment with no time is read
+as the start of its `date`; the command line refuses one that holds a `failed` line,
+because a failure whose time is a guess can be retried too soon or held a day.
+`run_started`, optional, is when this run began, as Linear writes times: the time its first
+round's log comment was posted. A failure in a comment written since then is this run's.
+Left out, a failure in the hour before `now` counts as this run's (RUN_FALLBACK_MINUTES).
 
 The log lines it reads, one per ticket, written by the lead agent:
 
@@ -300,6 +329,15 @@ NEVER_LABELS = ("attended", "hands-on", "parked")
 # A ticket is tried at most this many times; after that it is Monday's, not a retry.
 MAX_FAILURES = 2
 FAILED = "failed"
+# A ticket, or a fix of a pull request's failed check, that failed is tried again only
+# this many hours later (HIR-982; the ticket's "about 12 hours"): a second try minutes
+# after the first meets the same cause, and two failures park it.
+FAIL_WAIT_HOURS = 12
+# With no `run_started`, a failure this recent counts as this run's (HIR-982): about one
+# hourly start ago.
+RUN_FALLBACK_MINUTES = 60
+# Where a log comment's time may be: its last edit first, then its creation.
+LOG_TIME_FIELDS = ("updated", "updatedAt", "at", "createdAt")
 # A ticket in one of these states is being worked: it is never picked, and it holds its
 # area until it merges.
 UNDER_WAY = ("In Progress", "In Review")
@@ -380,11 +418,73 @@ def failures(log):
     return counts
 
 
-def failed_on(log, today):
-    """The tickets a run of `today` ended `failed` on (HIR-934)."""
-    return {
-        ticket for date, ticket, result, _ in read_log(log) if date == today and result == FAILED
-    }
+def logged_time(entry):
+    """When a log comment was last written, as Linear gave it (HIR-982), or None when it
+    carries no readable time."""
+    for name in LOG_TIME_FIELDS:
+        moment = _moment(entry[name]) if entry.get(name) else None
+        if moment is not None:
+            return moment
+    return None
+
+
+def logged_at(entry):
+    """The moment a failure in this log comment is counted from: its time, else the
+    start of its `date`. None when it has neither."""
+    moment = logged_time(entry)
+    if moment is None and entry.get("date"):
+        moment = _moment(entry["date"])
+    return moment
+
+
+def has_failure(entry):
+    """Does this log comment hold a `failed` ticket, repair or check-fix line?"""
+    body = entry.get("body") or ""
+    return (
+        any(result == FAILED for _, _, result, _ in LOG_LINE.findall(body))
+        or any(result == FAILED for _, result in REPAIR_LINE.findall(body))
+        or any(result == FAILED for _, result in CHECK_FIX_LINE.findall(body))
+    )
+
+
+def last_failed(log, pattern=LOG_LINE):
+    """{ticket id, or pull request number for REPAIR_LINE and CHECK_FIX_LINE: the moment
+    of its newest failure} over the log (HIR-982)."""
+    last = {}
+    for entry in log:
+        moment = logged_at(entry)
+        if moment is None:
+            continue
+        for found in pattern.findall(entry.get("body") or ""):
+            if pattern is LOG_LINE:
+                name, result = found[0], found[2]
+            else:
+                name, result = int(found[0]), found[1]
+            if result == FAILED and (name not in last or moment > last[name]):
+                last[name] = moment
+    return last
+
+
+def _retry_at(failed_at):
+    """When a failure at `failed_at` may be tried again, in words (HIR-982)."""
+    when = failed_at + datetime.timedelta(hours=FAIL_WAIT_HOURS)
+    return when.astimezone(datetime.timezone.utc).strftime("%d %b %H:%M UTC")
+
+
+def waits(failed_at, moment):
+    """Is a failure at `failed_at` less than FAIL_WAIT_HOURS before `moment`?"""
+    return failed_at is not None and moment - failed_at < datetime.timedelta(hours=FAIL_WAIT_HOURS)
+
+
+def run_start(run_started, moment):
+    """When this run began (HIR-982): `run_started`, or RUN_FALLBACK_MINUTES before
+    `moment` when it was not handed over. Raises ValueError on one that cannot be read."""
+    if run_started:
+        start = _moment(run_started)
+        if start is None:
+            raise ValueError(f"`run_started` cannot be read as a time: {run_started!r}")
+        return start
+    return moment - datetime.timedelta(minutes=RUN_FALLBACK_MINUTES)
 
 
 def repair_failures(log):
@@ -397,12 +497,15 @@ def repair_failures(log):
     return counts
 
 
-def repairs(collided, log, stop=None, fixes_only=False):
+def repairs(collided, log, stop=None, fixes_only=False, run_from=None):
     """Which pull requests that collide with main may be given a repair worker in this
     run (HIR-305), and why the others may not. The worker only brings main into the
     branch; what it may resolve alone is scripts/collision.py's to say, not this.
-    `fixes_only`: the mode is on (HIR-341), so only a fix is reviewed after its repair."""
+    `fixes_only`: the mode is on (HIR-341), so only a fix is reviewed after its repair.
+    `run_from`: when this run began (`run_start`); a repair that failed since then is not
+    tried again in it (HIR-982). None: not looked at."""
     failed = repair_failures(log)
+    newest = last_failed(log, REPAIR_LINE)
     start, skipped = [], []
     for item in sorted(collided, key=lambda item: item["pr"]):
         labels = {str(name).lower() for name in item.get("labels") or []}
@@ -419,6 +522,8 @@ def repairs(collided, log, stop=None, fixes_only=False):
             why = "its ticket is labelled attended and it is not waiting for his answer; he is working in it"
         elif failed.get(item["pr"], 0) >= MAX_FAILURES:
             why = "its repair failed twice already; it goes to Monday's summary, not a third try"
+        elif run_from is not None and newest.get(item["pr"]) and newest[item["pr"]] >= run_from:
+            why = "its repair failed earlier in this run; the next hourly start tries again"
         elif item.get("live", True):
             why = "a run may still be working on it; the next run looks again"
         else:
@@ -581,7 +686,7 @@ def given_up(failing, log):
     }
 
 
-def check_fixes(failing, log, stop=None, fixes_only=False, collided=None):
+def check_fixes(failing, log, stop=None, fixes_only=False, collided=None, moment=None):
     """Which open pull requests with a failed check and no worker alive get a fresh worker
     to fix the branch in this run (HIR-985), which are told to Chandler, and why the rest
     are neither. Until this a pull request whose check failed after its worker ended was
@@ -590,8 +695,11 @@ def check_fixes(failing, log, stop=None, fixes_only=False, collided=None):
 
     `start`: a worker is started, with `review` false when fixes-only mode leaves the
     pull request open after the fix. `ping`: two fixes failed; no third, Chandler is told
-    once, and its area is free (`given_up`). `skipped`: each with why."""
+    once, and its area is free (`given_up`). `skipped`: each with why. `moment`: the time
+    of the run; a fix that failed less than FAIL_WAIT_HOURS before it waits (HIR-982).
+    None: not looked at."""
     failed = check_fix_failures(log)
+    newest = last_failed(log, CHECK_FIX_LINE)
     colliding = {item["pr"] for item in collided or []}
     start, ping, skipped = [], [], []
     for item in sorted(failing, key=lambda item: item["pr"]):
@@ -626,6 +734,11 @@ def check_fixes(failing, log, stop=None, fixes_only=False, collided=None):
             why = "it was sent back; its fixes go to a worker through its ticket"
         elif item["pr"] in colliding:
             why = "it collides with main; the repair comes first, and the check runs again after it"
+        elif moment is not None and waits(newest.get(item["pr"]), moment):
+            why = (
+                f"its last fix failed less than {FAIL_WAIT_HOURS} hours ago; it is tried "
+                f"again from {_retry_at(newest[item['pr']])}, not minutes later"
+            )
         elif item.get("live", True):
             why = "a run may still be working on it; the next run looks again"
         else:
@@ -648,11 +761,37 @@ def check_fixes(failing, log, stop=None, fixes_only=False, collided=None):
     return {"start": start, "ping": ping, "skipped": skipped}
 
 
+def being_worked(ticket):
+    """Whether a ticket under way is being worked, and so holds its area (HIR-1020): True
+    when a worker is on it or it has an open pull request, False when it is only waiting
+    (for a server run, a check after a deploy, Chandler's answer), None when the state
+    says neither, because nobody looked. None holds the area, as before HIR-1020. Only
+    waiting needs both fields explicitly false: a field left out or null means nobody
+    looked for that one, so the ticket may still have a worker or an open pull request."""
+    worker, open_pr = ticket.get("worker"), ticket.get("open_pr")
+    if worker or open_pr:
+        return True
+    if worker is False and open_pr is False:
+        return False
+    return None
+
+
+def holds_area(ticket, freed=None):
+    """Does this ticket keep every other ticket out of its area in this run?"""
+    return (
+        ticket.get("state") in UNDER_WAY
+        and ticket.get("area") in LOCKED_AREAS
+        and ticket["id"] not in (freed or {})
+        and being_worked(ticket) is not False
+    )
+
+
 def held_areas(tickets, freed=None, failing=None, collided=None):
     """What holds each part of the code at the start of this run (HIR-985): one entry per
     area with a ticket under way, and the sentence the log carries every round, so an idle
     night shows its cause in one line. An area whose pull request was given up on
-    (`freed`) is named as free."""
+    (`freed`) is named as free. A ticket only waiting holds nothing and is named in
+    `released`; `waited` is the "Waited" line's sentence about such tickets (HIR-1020)."""
     freed = freed or {}
     prs = {}
     for item in collided or []:
@@ -661,26 +800,64 @@ def held_areas(tickets, freed=None, failing=None, collided=None):
     for item in failing or []:
         if item.get("ticket"):
             prs.setdefault(item["ticket"], f"pull request #{item['pr']} has a failed check")
-    held, free = [], []
-    seen = set()
-    for ticket in sorted(tickets, key=lambda t: (str(t.get("area")), t["id"])):
+    held, free, released, waited = [], [], [], []
+    under_way = [
+        t
+        for t in sorted(tickets, key=lambda t: (str(t.get("area")), t["id"]))
+        if t.get("state") in UNDER_WAY and t.get("area") in LOCKED_AREAS
+    ]
+    # First who holds each area, then who only waits in it: a waiting ticket frees its
+    # area only when no other ticket holds it, or one log would say both "held" and "free".
+    holder = {}
+    for ticket in under_way:
+        if ticket["id"] not in freed and being_worked(ticket) is not False:
+            holder.setdefault(ticket.get("area"), ticket["id"])
+    for ticket in under_way:
         area = ticket.get("area")
-        if ticket.get("state") not in UNDER_WAY or area not in LOCKED_AREAS or area in seen:
-            continue
         if ticket["id"] in freed:
             free.append(
                 f"{area} ({ticket['id']}'s pull request #{freed[ticket['id']]} is Chandler's)"
             )
             continue
-        seen.add(area)
-        how = prs.get(ticket["id"], ticket.get("state", "").lower())
+        worked = being_worked(ticket)
+        if worked is False:
+            if area in holder:
+                waited.append(
+                    f"{area}: {ticket['id']} is only waiting; the part is held by {holder[area]}"
+                )
+            else:
+                released.append({"area": area, "ticket": ticket["id"]})
+                waited.append(f"{area}: {ticket['id']} is only waiting, so the part is free")
+            continue
+        if holder.get(area) != ticket["id"]:
+            continue
+        if worked is None:
+            waited.append(
+                f"{area}: {ticket['id']} may be only waiting (nobody looked for a worker or "
+                "a pull request), so the part stays held"
+            )
+        how = prs.get(ticket["id"])
+        if how is None:
+            if ticket.get("worker"):
+                how = "a worker is on it"
+            elif ticket.get("open_pr"):
+                how = "its pull request is open"
+            else:
+                how = ticket.get("state", "").lower()
         held.append({"area": area, "ticket": ticket["id"], "how": how})
     line = "Parts of the code held: " + (
         "; ".join(f"{h['area']} by {h['ticket']} ({h['how']})" for h in held) or "none"
     )
     if free:
         line += ". Freed after two failed fixes: " + "; ".join(free)
-    return {"areas": held, "line": line + "."}
+    return {
+        "areas": held,
+        "line": line + ".",
+        "released": released,
+        "waited": "Parts of the code with a ticket only waiting: " + "; ".join(waited) + "."
+        if waited
+        else None,
+    }
 
 
 def idle(result, tickets):
@@ -976,8 +1153,11 @@ def launch_blockers(tickets):
     """The count the run's log carries near its top (HIR-921): every open ticket labelled
     `launch-blocker`, how many are under way and how many wait for Chandler (`attended`)."""
     open_ = [t for t in tickets if is_launch_blocker(t) and t.get("state") not in CLOSED]
-    under_way = sum(1 for t in open_ if t.get("state") in UNDER_WAY)
     waiting = sum(1 for t in open_ if "attended" in _labels(t))
+    # One group per ticket (HIR-981): one waiting for Chandler is not also "in progress".
+    under_way = sum(
+        1 for t in open_ if t.get("state") in UNDER_WAY and "attended" not in _labels(t)
+    )
     return {
         "open": len(open_),
         "in_progress": under_way,
@@ -1037,18 +1217,23 @@ def pick(
     reread_cost=None,
     refused=None,
     failing=None,
+    run_started=None,
+    open_pr_files=None,
 ):
     """The run's answer: what may start, what may not and why. `fixes_only` is the
     setting from config/lead_agent.json (HIR-341); None means there is no such mode. `now`
     is the moment of the run, as Linear writes it; left out, the start of `today`.
     `reread_cost` is the newest re-read cost measurement (`measured_reread`). `failing`:
     the open pull requests with a failed check (HIR-985); left out, none is looked at and
-    no area is freed."""
+    no area is freed. `run_started`: when this run began (HIR-982); left out, an hour
+    before `now`."""
     frozen = fixes.sentence(fixes_only, today)
     freed = given_up(failing, log)
     spent = spent_on(log, today)
     failed = failures(log)
-    failed_today = failed_on(log, today)
+    moment = _now(today, now)
+    run_from = run_start(run_started, moment)
+    newest = last_failed(log)
     alone = [t for t in tickets if t.get("state") == "Todo" and runs_alone(t, failed)]
     result = {
         "stop": None,
@@ -1085,14 +1270,14 @@ def pick(
 
     def done():
         if collided is not None:
-            result["repairs"] = repairs(collided, log, result["stop"], bool(frozen))
+            result["repairs"] = repairs(collided, log, result["stop"], bool(frozen), run_from)
         if sent_back is not None:
             result["rereviews"] = rereviews(sent_back, result["stop"], bool(frozen))
         if refused is not None:
             result["label_refused"] = label_refused(refused, result["stop"], bool(frozen))
         if failing is not None:
             result["check_fixes"] = check_fixes(
-                failing, log, result["stop"], bool(frozen), collided
+                failing, log, result["stop"], bool(frozen), collided, moment
             )
         result["idle"] = idle(result, tickets)
         return result
@@ -1119,24 +1304,41 @@ def pick(
             "Chandler; other work continues"
         )
     left = cap_eur - spent
-    reread_eur, reread_missing = measured_reread(reread_cost, _now(today, now))
+    reread_eur, reread_missing = measured_reread(reread_cost, moment)
     reread_today = reread_started_on(log, today)
-    # Each area holds one ticket at a time: the one under way, or the first picked here.
+    # Each locked area holds one ticket at a time: the one being worked (a worker on it, or
+    # an open pull request; HIR-1020), or the first picked here.
     busy = {}
+    for ticket in tickets:
+        if holds_area(ticket, freed):
+            busy.setdefault(ticket["area"], ticket["id"])
+    # Each likely file holds one ticket at a time, in every area: the one being worked, or
+    # the first picked here (HIR-1020, HIR-1027). Also claim actual changed files from any
+    # open pull request handed over in `open_pr_files` (HIR-1250), unifying collision checks
+    # with the orchestrator so picked tickets do not immediately end `not-started`.
+    claimed = {}
     for ticket in tickets:
         if (
             ticket.get("state") in UNDER_WAY
-            and ticket.get("area") in LOCKED_AREAS
             and ticket["id"] not in freed
+            and being_worked(ticket) is not False
         ):
-            busy.setdefault(ticket["area"], ticket["id"])
-    # Each likely file holds one ticket at a time, in every area (HIR-1027): the one under
-    # way, or the first picked here.
-    claimed = {}
-    for ticket in tickets:
-        if ticket.get("state") in UNDER_WAY and ticket["id"] not in freed:
             for path in likely_files(ticket):
                 claimed.setdefault(path, ticket["id"])
+    for pr_entry in open_pr_files or []:
+        if not isinstance(pr_entry, dict):
+            continue
+        pr_ticket = pr_entry.get("ticket")
+        if pr_ticket and pr_ticket in freed:
+            continue
+        pr_num = pr_entry.get("pr")
+        holder = (
+            f"PR #{pr_num} ({pr_ticket})"
+            if pr_num and pr_ticket
+            else (f"PR #{pr_num}" if pr_num else (pr_ticket or "an open PR"))
+        )
+        for path in likely_files({"files": pr_entry.get("files") or []}):
+            claimed.setdefault(path, holder)
     likely = 0  # picked in this run and likely to add a decision for Chandler
 
     def skip(ticket, why):
@@ -1160,8 +1362,18 @@ def pick(
             skip(ticket, "blocked by an open ticket")
         elif failed.get(ticket["id"], 0) >= MAX_FAILURES:
             skip(ticket, "failed twice already; it goes to Monday's summary, not a third try")
-        elif ticket["id"] in failed_today and not ticket.get("repair"):
-            skip(ticket, "failed earlier today; it is tried again tomorrow, not minutes later")
+        elif ticket.get("repair") and newest.get(ticket["id"]) and newest[ticket["id"]] >= run_from:
+            skip(
+                ticket,
+                "its last try failed earlier in this run; the next hourly start tries again, "
+                "not a round minutes later",
+            )
+        elif not ticket.get("repair") and waits(newest.get(ticket["id"]), moment):
+            skip(
+                ticket,
+                f"failed less than {FAIL_WAIT_HOURS} hours ago; it is tried again from "
+                f"{_retry_at(newest[ticket['id']])}, not minutes later",
+            )
         elif frozen and not fixes.is_fix(labels, ticket.get("repair")):
             skip(
                 ticket,
@@ -1257,6 +1469,20 @@ def main(argv=None):
             f"the state has no {' or '.join(missing)}; a run that did not look must not "
             "be read as nothing waiting and nothing red"
         )
+    undated = [
+        n
+        for n, entry in enumerate(state.get("log", []), 1)
+        if isinstance(entry, dict) and has_failure(entry) and logged_time(entry) is None
+    ]
+    if undated:
+        parser.error(
+            f"log comment {undated[0]} holds a failed line and no time ({', '.join(LOG_TIME_FIELDS)}); "
+            "a failure whose time is a guess can be tried again too soon (HIR-982)"
+        )
+    try:
+        run_start(state.get("run_started"), datetime.datetime.now(datetime.timezone.utc))
+    except ValueError as problem:
+        parser.error(str(problem))
     answer = pick(
         state.get("tickets", []),
         state.get("log", []),
@@ -1279,6 +1505,8 @@ def main(argv=None):
         fixes_only=config.get(fixes.KEY),
         now=state.get("now") or _run_moment(state["today"]),
         reread_cost=state.get("reread_cost"),
+        run_started=state.get("run_started"),
+        open_pr_files=state.get("open_pr_files"),
     )
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 0

@@ -1,0 +1,16 @@
+About Fernweh Mobility
+Fernweh Mobility rents camper vans by the week from six depots in Texas and New Mexico. Our depots run on software we write ourselves.
+
+The role
+You will build the damage-check assistant: a returning van is photographed and the assistant lists every new scratch against the photos from pick-up.
+
+What you'll do
+- Build photo comparison for returned vans
+- Cut false damage claims with better evaluation
+- Roll the assistant out depot by depot
+
+What we're looking for
+- Strong Python skills
+- Computer vision
+
+You can work from home in Texas; we meet at the Austin depot once a month.

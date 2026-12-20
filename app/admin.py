@@ -314,14 +314,19 @@ class Spend:
     note: str = ""
 
 
-def model_reading(conn: sqlite3.Connection, month: str) -> tuple[float, int, int]:
+def model_reading(
+    conn: sqlite3.Connection, month: str, before: str | None = None
+) -> tuple[float, int, int]:
     """(euros, readings priced, readings with no token counts) for the readings stored in
-    `month` (YYYY-MM), each priced at its model's full rate. An upper bound: a reading
-    sent as a batch cost half, and the record does not say which were."""
+    `month` (YYYY-MM) — only those stored before `before` (an ISO time) when it is given —
+    each priced at its model's full rate. An upper bound: a reading sent as a batch cost
+    half, and the record does not say which were. Used only for readings no recorded run
+    covers (HIR-493)."""
     eur, priced, blank = 0.0, 0, 0
-    for row in conn.execute(
-        "SELECT model, usage FROM extraction_log WHERE created_at LIKE ?", (f"{month}-%",)
-    ):
+    sql, args = "SELECT model, usage FROM extraction_log WHERE created_at LIKE ?", [f"{month}-%"]
+    if before is not None:
+        sql, args = sql + " AND created_at < ?", args + [before]
+    for row in conn.execute(sql, args):
         try:
             usage = json.loads(row["usage"])
         except (ValueError, TypeError):
@@ -348,20 +353,49 @@ def search_spend(conn: sqlite3.Connection, month: str) -> float:
 
 
 def spend(conn: sqlite3.Connection, month: str) -> list[Spend]:
-    """This month's use next to each limit we have, read from the counters that exist."""
-    eur, priced, blank = model_reading(conn, month)
+    """This month's use next to each limit we have, read from the counters that exist.
+
+    Model reading is the sum of the month's recorded runs (run_cost, HIR-449), at the
+    batch half rate where it applied, so it agrees with the per-run table (HIR-493).
+    Readings stored before the first run was recorded belong to no run: they are added
+    the old way, at the full rate, and that part is named as an upper bound. Eval runs
+    are left out: they run on a laptop and are listed in their own table."""
+    first = run_cost.first_recorded(conn)
+    recorded = run_cost.runs(conn, f"{month}-01", f"{month}-31") if first else []
+    ran = sum(r.cost_eur for r in recorded)
+    if first is None or first[:7] >= month:  # some (or all) of the month predates the record
+        old, priced, blank = model_reading(conn, month, before=first)
+    else:
+        old, priced, blank = 0.0, 0, 0
+    used = f"€{ran + old:.2f} ({_n(len(recorded), 'run')})"
+    note = "What each recorded run cost, at the batch half rate where it applied."
+    if priced or blank:
+        used = (
+            f"€{ran + old:.2f}: {_n(len(recorded), 'run')} €{ran:.2f}, plus at most €{old:.2f}"
+            f" ({_n(priced, 'reading')} from before run costs were recorded)"
+        )
+        note += (
+            " Readings from before "
+            + (
+                f"{first[:10]}, when run costs began to be recorded,"
+                if first
+                else "run costs were recorded"
+            )
+            + " are priced at the full rate, so that part is an upper bound."
+        )
+        if blank:
+            note += (
+                f" {_n(blank, 'reading')} of those came with no token counts"
+                " and could not be priced."
+            )
+    note += " Eval runs are not included."
     searches = search_spend(conn, month)
     return [
         Spend(
             "Model reading",
-            f"at most €{eur:.2f} ({_n(priced, 'reading')})",
+            used,
             f"no monthly limit; one city launch or bulk read stops above €{MAX_LAUNCH_COST_EUR:.0f}",
-            "Priced at the full rate; readings sent as a batch cost half."
-            + (
-                f" {_n(blank, 'reading')} came with no token counts and could not be priced."
-                if blank
-                else ""
-            ),
+            note,
         ),
         Spend(
             "Google for Jobs searches (JSearch)",
@@ -798,7 +832,7 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
             + _cell(r.bad_calls, "n")
             + _cell(f"{r.empties} empty · {r.refused} refused")
             + f"<td class=wrap>{_e(tel.args_text(r.last_args) or 'no filters')} {_chips(r.error_codes)}</td>"
-            + _cell(f"{r.first_at[5:16].replace('T', ' ')}–{r.last_at[11:16]}")
+            + _cell(loop_when(r.first_at, r.last_at))
             + f"<td><span class='pill {'yes' if r.recovered else 'no'}'>{'Yes' if r.recovered else 'No'}</span></td>"
             + "</tr>"
             for r in t.loops
@@ -931,8 +965,8 @@ shows 12 weeks; a tick marks a week a new release went out.</p>
 <p class=intro>Server time per call, and how each call ended.</p>
 {tools}</section>
 <section><h2>Retry loops</h2>
-<p class=intro>One connection, one tool, {tel.RETRY_CALLS} or more empty, refused or crashed answers within
-{tel.RETRY_MINUTES} minutes. Calls on the newest MCP protocol carry no connection, so they cannot appear here.</p>
+<p class=intro>One connection, one tool, {tel.RETRY_CALLS} or more empty, refused or crashed answers in a row,
+each within {tel.RETRY_MINUTES} minutes of the one before. Calls on the newest MCP protocol carry no connection, so they cannot appear here.</p>
 {loops}</section>
 <div class=pair>
 <section><h2>Clients</h2>
@@ -1051,6 +1085,13 @@ code.chip { font-size: 12px; border: 1px solid var(--line); border-radius: 4px; 
 .pill.ok { background: var(--line); } .pill.bad { background: var(--mark); }
 td.flag { background: var(--mark); } tr.few td { color: var(--muted); }
 """
+
+
+def loop_when(first_at: str, last_at: str) -> str:
+    """A retry loop's span as its row shows it: "07-01 09:00–09:50", with the end's date
+    too when it falls on another day, so a long loop never looks short (HIR-1193)."""
+    end = last_at[11:16] if last_at[:10] == first_at[:10] else last_at[5:16].replace("T", " ")
+    return f"{first_at[5:16].replace('T', ' ')}–{end}"
 
 
 def _cell(value, cls: str = "") -> str:

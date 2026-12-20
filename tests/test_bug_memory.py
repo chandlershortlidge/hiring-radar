@@ -52,6 +52,7 @@ EXPECTED_IDS = {
 }
 HARD_FROM_DIFF = {"HIR-154", "HIR-484", "HIR-615", "HIR-717"}
 MAX_LINES = 50
+SKETCH_LINES = (2, 15)  # the range bug-memory/README.md gives for a minimal diff (HIR-1107)
 
 
 def split(path):
@@ -88,9 +89,25 @@ def test_case_file_is_complete(path):
     assert len(path.read_text().splitlines()) <= MAX_LINES, f"{path.name}: longer than one screen"
 
 
+def sketch_lines(body):
+    m = re.search(r"^```diff\n(.*?)^```", section(body, "Minimal diff") or "", re.S | re.M)
+    return len(m.group(1).splitlines()) if m else 0
+
+
+@pytest.mark.parametrize("path", CASES, ids=lambda p: p.name)
+def test_minimal_diff_length_matches_the_readme(path):
+    low, high = SKETCH_LINES
+    assert f"{low} to {high} lines" in (ROOT / "README.md").read_text(), (
+        "README states another range"
+    )
+    n = sketch_lines(split(path)[1])
+    assert low <= n <= high, f"{path.name}: minimal diff has {n} lines, not {low} to {high}"
+
+
 def test_the_four_hard_cases_stay_marked():
+    # A subset, not equality: a new case may be marked `no` too (HIR-1107).
     hard = {split(p)[0]["id"] for p in CASES if split(p)[0]["detectable_from_diff"] == "no"}
-    assert hard == HARD_FROM_DIFF
+    assert HARD_FROM_DIFF <= hard, f"no longer marked `no`: {sorted(HARD_FROM_DIFF - hard)}"
 
 
 def test_index_lists_every_case():

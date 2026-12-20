@@ -1,0 +1,23 @@
+{
+  "board": "greenhouse:mosaicledger",
+  "company": "Mosaic Ledger",
+  "title": "Junior Machine Learning Engineer",
+  "location": "Boston, MA",
+  "visitor_sees": "A Junior Machine Learning Engineer job at Mosaic Ledger in Boston, junior level, with a salary of $95k–115k per year.",
+  "expect": {
+    "listed": true,
+    "title": "Junior Machine Learning Engineer",
+    "cities": [
+      "Boston"
+    ],
+    "track": "ml-engineer",
+    "seniority": "Junior",
+    "salary": "$95k–115k per year",
+    "company": "Mosaic Ledger",
+    "required": [
+      "Python",
+      "PyTorch"
+    ],
+    "nice_to_have": []
+  }
+}

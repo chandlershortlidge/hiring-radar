@@ -16,10 +16,18 @@ name: Synthetic panel
 #           synthetic-panel/<run id>/, which is also where the next run finds this one for
 #           its before/after; and one comment with the results goes on HIR-417.
 #
-# Money: before asking anything, the run counts the prompt tokens with the services' own
-# counters and estimates the whole run; over €15 it stops there and says so on HIR-417.
-# While it runs, a hard cap of €15 is checked before every model call. `mode: estimate`
-# stops after the estimate (cents), posts nothing, and shows the figure on the run's page.
+# Money: before asking anything, the run probes each model for the settings it refuses,
+# counts the prompt tokens with the services' own counters and estimates the whole run with
+# those settings; over €20 it stops there and says so on HIR-417. While it runs, a hard cap
+# of €20 is checked before every model call. The scoring (embeddings, cents) has its own
+# €0.50 budget, so a run that reaches the cap still scores what it collected and reports it
+# as partial (HIR-1151). `mode: estimate` stops after the estimate (cents), posts nothing,
+# and shows the figure on the run's page.
+#
+# `mode: rescore` with `run_id` (HIR-1151) scores an earlier run's saved answers again and
+# posts the usual comment on HIR-417: no screenshots, no model asked, embeddings only
+# (cents). Needs only OPENAI_API_KEY and LINEAR_API_KEY. The scored files go on
+# `pr-evidence` under synthetic-panel/<run_id>/rescore-<this run's id>/.
 #
 # Needs the repository secrets ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY (the
 # embeddings only), SITE_LOGIN and LINEAR_API_KEY. A missing one fails the run with its name.
@@ -31,10 +39,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "run = the whole panel and the comment on HIR-417; estimate = only the cost figure"
+        description: "run = the whole panel and the comment on HIR-417; estimate = only the cost figure; rescore = score an earlier run's answers again (needs run_id)"
         type: choice
-        options: [run, estimate]
+        options: [run, estimate, rescore]
         default: run
+      run_id:
+        description: "rescore only: the id of the earlier panel run (the number at the end of its page address)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -46,11 +58,12 @@ concurrency:
 env:
   SITE: https://hiringradar.app
   TICKET: HIR-417
-  CAP_EUR: "15"
+  CAP_EUR: "20"
 
 jobs:
   shots:
     name: Screenshots of the live pages
+    if: inputs.mode != 'rescore'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -128,17 +141,8 @@ jobs:
             git init -q store && git -C store checkout -q --orphan pr-evidence
             git -C store remote add origin "$url"
           fi
-          # The newest earlier run that finished; none on the first run.
-          python3 - <<'PY'
-          import json, pathlib, shutil
-          runs = sorted(pathlib.Path("store/synthetic-panel").glob("*/summary.json"),
-                        key=lambda p: int(p.parent.name) if p.parent.name.isdigit() else 0, reverse=True)
-          for p in runs:
-              if json.loads(p.read_text()).get("status") == "complete":
-                  shutil.copy(p, "previous.json"); print(f"previous run: {p.parent.name}"); break
-          else:
-              print("no earlier finished run")
-          PY
+          # The newest earlier run that finished with scores; none on the first run.
+          uv run python -m evals.synthetic_panel.previous --store store/synthetic-panel --out previous.json
 
       - name: Ask the panel
         id: rate
@@ -195,5 +199,115 @@ jobs:
       - name: Red when the panel did not finish
         if: steps.rate.outputs.rc != '0'
         run: |
-          echo "::error::The panel did not finish (see 'Ask the panel'; the comment on $TICKET says why)."
+          if [ -f out/summary.json ]; then
+            echo "::error::The panel did not finish (see 'Ask the panel'; the comment on $TICKET says why)."
+          else
+            echo "::error::The panel stopped without a summary, so nothing was posted on $TICKET (see 'Ask the panel'; any answers are in the panel-out artifact)."
+          fi
+          exit 1
+
+  rescore:
+    name: Score an earlier run again (no model asked)
+    if: inputs.mode == 'rescore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # keep the scored files on the pr-evidence branch
+    env:
+      REPO: ${{ github.repository }}
+      RUN: ${{ github.run_id }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      FROM: ${{ inputs.run_id }}
+    steps:
+      - name: A run id and the two secrets it needs
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+        run: |
+          if ! [[ "$FROM" =~ ^[0-9]+$ ]]; then
+            echo "::error::mode rescore needs run_id: the number at the end of an earlier panel run's page address."
+            exit 1
+          fi
+          missing=""
+          for name in OPENAI_API_KEY LINEAR_API_KEY; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Repository secret(s) not set:$missing. Add them under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+
+      - name: Fetch that run's answers, and the run before it for before/after
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          git clone -q --depth 1 --filter=blob:none --sparse --branch pr-evidence "$url" store
+          git -C store sparse-checkout set synthetic-panel
+          src="store/synthetic-panel/$FROM"
+          if [ ! -f "$src/answers.jsonl" ] || [ ! -f "$src/summary.json" ]; then
+            echo "::error::Run $FROM has no answers.jsonl and summary.json on pr-evidence under synthetic-panel/$FROM."
+            exit 1
+          fi
+          # The newest run with scores older than that one; none if it was the first.
+          uv run python -m evals.synthetic_panel.previous --store store/synthetic-panel \
+            --before "$FROM" --out previous.json
+
+      - name: Score the answers
+        id: rate
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          set +e
+          src="store/synthetic-panel/$FROM"
+          uv run python -m evals.synthetic_panel.rate --mode rescore --answers "$src/answers.jsonl" \
+            --from-summary "$src/summary.json" --from-run "$FROM" --out out
+          echo "rc=$?" >> "$GITHUB_OUTPUT"
+          [ -f out/summary.json ] && jq '{status, rescore}' out/summary.json \
+            | { echo '```json'; cat; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - name: Keep the scored files on pr-evidence
+        if: hashFiles('out/summary.json') != ''
+        run: |
+          dest="store/synthetic-panel/$FROM/rescore-$RUN"
+          mkdir -p "$dest"
+          cp out/summary.json out/answers.jsonl "$dest/"
+          cd store
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A synthetic-panel && git commit -qm "Synthetic panel run $FROM scored again ($RUN)" || exit 0
+          for i in 1 2 3 4 5; do
+            git push -q origin HEAD:pr-evidence && exit 0
+            git pull -q --rebase --depth 1 origin pr-evidence || true
+            sleep $((i * 2))
+          done
+          exit 1
+
+      - name: Post the report on HIR-417
+        if: hashFiles('out/summary.json') != ''
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+        run: |
+          prev=""; [ -f previous.json ] && prev="--previous previous.json"
+          base="https://raw.githubusercontent.com/$REPO/pr-evidence/synthetic-panel/$FROM"
+          uv run python -m evals.synthetic_panel.report --summary out/summary.json $prev \
+            --evidence-base "$base" --answers-url "$base/rescore-$RUN/answers.jsonl" \
+            --run-url "$RUN_URL" --ticket "$TICKET"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: panel-rescore
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Red when the scoring did not finish
+        if: steps.rate.outputs.rc != '0'
+        run: |
+          echo "::error::The scoring did not finish (see 'Score the answers')."
           exit 1

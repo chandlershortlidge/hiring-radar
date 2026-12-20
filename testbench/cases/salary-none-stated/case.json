@@ -1,0 +1,23 @@
+{
+  "board": "greenhouse:mosaicledger",
+  "company": "Mosaic Ledger",
+  "title": "AI Engineer",
+  "location": "Boston, MA",
+  "visitor_sees": "An AI Engineer job at Mosaic Ledger in Boston. The posting states no pay, so the Salary box says \"Not specified\".",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "Boston"
+    ],
+    "track": "ai-engineer",
+    "salary": null,
+    "company": "Mosaic Ledger",
+    "required": [
+      "Python",
+      "SQL"
+    ],
+    "nice_to_have": [
+      "FastAPI"
+    ]
+  }
+}

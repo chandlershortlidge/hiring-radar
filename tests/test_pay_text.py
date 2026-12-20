@@ -10,6 +10,7 @@ from app.pay_text import (
     states_floor,
     states_total_pay,
     too_big_for_period,
+    too_small_for_a_salary,
     too_small_for_a_year,
 )
 
@@ -1419,3 +1420,214 @@ def test_a_year_sized_figure_said_to_be_monthly_or_hourly_gives_nothing(line):
     assert not too_big_for_period(4500, 19999, "month") and not too_big_for_period(
         70000, 90000, "year"
     )
+
+
+# HIR-895: three wordings stored a salary the posting does not clearly state.
+@pytest.mark.parametrize(
+    "text, place",
+    [
+        # a "+" touching the figure is a minimum, whatever follows it
+        ("Salary: $150K+ Bonus", "New York"),
+        ("Salary: $150K+ bonus", "New York"),
+        # a range, then a second, higher figure for another level
+        ("Salary: $120,000 - $150,000 and 200,000 for senior staff, plus equity", "New York"),
+        # an intern's stipend is their pay, not a perk: two pays, so none is stored
+        (
+            "Interns receive a stipend of $8,000 per month plus a travel allowance.\n"
+            "Salary: $120,000 - $150,000 per year.",
+            "New York",
+        ),
+        (
+            "Trainees receive an allowance of €1,500 per month for travel.\n"
+            "Salary: €60,000 - €70,000 per year.",
+            "Berlin",
+        ),
+    ],
+)
+def test_unclear_pay_wordings_give_no_salary(text, place):
+    assert read_pay(text, [place]) is None
+
+
+def test_a_touching_plus_before_a_bonus_is_a_floor():
+    assert states_floor("$150K+ Bonus", 150000)
+    assert states_floor("$150K+ bonus", 150000)
+    assert not states_floor("€90k + equity", 90000)
+
+
+@pytest.mark.parametrize(
+    "text, place, want",
+    [
+        ("Compensation: £99,000–£165,000 + Bonus + Equity", "London", (99000, 165000, "GBP")),
+        ("Salary: €90k + equity", "Berlin", (90000, 90000, "EUR")),
+        ("Salary: CHF 80,000 - 95,000, with bonus", "Zurich", (80000, 95000, "CHF")),
+        (
+            "Salary: €70,000 - €80,000 per year.\n"
+            "Home office budget of €500.\nLearning budget of €1,000 a year.\n"
+            "Lunch allowance of €10 per day.",
+            "Berlin",
+            (70000, 80000, "EUR"),
+        ),
+    ],
+)
+def test_extras_on_top_and_perk_budgets_still_leave_the_salary(text, place, want):
+    pay = read_pay(text, [place])
+    assert pay is not None and (pay.min, pay.max, pay.currency) == want
+
+
+# HIR-895 review: the intern and hourly words make only a stipend or allowance count as
+# pay. Company money and an interns' perk budget still block no salary.
+@pytest.mark.parametrize(
+    "text, place, want",
+    [
+        (
+            "Our platform processes $2 billion in payments per hour.\n"
+            "Salary: €70,000 - €90,000 per year.",
+            "Berlin",
+            (70000, 90000, "EUR", "year"),
+        ),
+        (
+            "Our $50 million Series B funds a new internship programme.\n"
+            "Salary: €70,000 - €90,000 per year.",
+            "Berlin",
+            (70000, 90000, "EUR", "year"),
+        ),
+        (
+            "Interns receive a $500 home office budget.\nCompensation: $8,000 per month.",
+            "New York",
+            (8000, 8000, "USD", "month"),
+        ),
+    ],
+)
+def test_company_money_and_an_interns_perk_budget_still_leave_the_salary(text, place, want):
+    pay = read_pay(text, [place])
+    assert pay is not None and (pay.min, pay.max, pay.currency, pay.period) == want
+
+
+# HIR-924: extra pay that is not a salary was stored as the job's salary when it was the only
+# money in the posting (found on d12270f7: "On-call pay: €500 per month" stored as €500 a month).
+@pytest.mark.parametrize(
+    "line, place",
+    [
+        ("On-call pay: €500 per month", "Berlin"),
+        ("Overtime pay: $60 per hour", "New York"),
+        ("Shift differential pay of $3 per hour", "New York"),
+        ("13th month salary: €5,000", "Berlin"),
+        ("Holiday pay: €2,000 paid in May", "Amsterdam"),
+        ("Urlaubs- und Weihnachtsgeld: je 1.500 €", "Berlin"),
+        ("Weihnachts- und Urlaubsgeld: je 1.500 € Vergütung", "Berlin"),
+        ("Vergütung: Weihnachts- und Urlaubsgeld je 1.500 €", "Berlin"),
+        ("Weekend and holiday pay: $60 per hour", "New York"),
+        # the holiday phrase is the figures' only label, whatever word follows it (review 2)
+        ("Weekend and holiday pay is $60 per hour", "New York"),
+        ("Vacation and holiday pay are $60 per hour", "New York"),
+        ("Weekend and holiday pay rates: $60 per hour", "New York"),
+        ("Holiday and Christmas pay is €1,500", "Berlin"),
+        ("Our holiday and Christmas pay amounts to €1,500", "Berlin"),
+        ("13th salary: €5,000", "Berlin"),
+        (
+            "Attraktive Vergütung: 13. Gehalt, Weihnachts- und Urlaubsgeld in Höhe von 1.500 €",
+            "Berlin",
+        ),
+        ("Urlaubsgeld und Weihnachtsgeld: je 1.500 € Vergütung", "Berlin"),
+        ("Referral award: $5,000 paid after 90 days", "New York"),
+        # review 3: Christmas/holiday bonus or allowance before the sentence's only figure
+        ("We offer a competitive salary and Christmas bonus up to €2,000", "Berlin"),
+        ("Competitive salary plus a holiday bonus (up to $2,000)", "New York"),
+        ("Competitive salary + Christmas bonus (€1,000)", "Berlin"),
+        ("Salary negotiable, plus Christmas bonus (€1,500)", "Berlin"),
+        ("Competitive salary plus holiday bonus worth up to $2,000", "New York"),
+        ("Competitive salary and holiday allowance up to €2,000", "Amsterdam"),
+        # review 3: holiday-money label before a non-yearly figure with an earlier pay word
+        ("Competitive salary, plus weekend and holiday pay at $60 per hour", "New York"),
+        ("Attraktives Gehalt zzgl. Urlaubs- und Weihnachtsgeld (je 1.500 €)", "Berlin"),
+        ("Attraktives Gehalt sowie Urlaubs- und Weihnachtsgeld (jeweils 1.500 €)", "Berlin"),
+        ("Compensation: Weekend and holiday pay is $60 per hour", "New York"),
+        ("Pay: holiday and Christmas pay is €1,500", "Berlin"),
+        # holiday pay alone is still refused even at a yearly-sized figure
+        ("Weekend and holiday pay is €25,000", "Berlin"),
+        # review 3: spelled-out 13th/14th month pay
+        ("Thirteenth month pay: €5,000", "Berlin"),
+        ("Thirteenth-month salary: €5,000", "Berlin"),
+        ("Fourteenth month salary: €5,000", "Berlin"),
+        ("Dreizehntes Monatsgehalt: 5.000 €", "Berlin"),
+        # review 4: total pay including Christmas/holiday bonus, allowance or holiday pay
+        ("Salary: €60,000 per year (including base salary and Christmas bonus)", "Berlin"),
+        ("Salary: €60,000 including base and holiday allowance", "Amsterdam"),
+        ("Salary: $80,000 per year, inclusive of base pay and holiday bonus", "New York"),
+        ("Salary: €60,000 per year, base and Christmas bonus included", "Berlin"),
+        ("Gehalt: 60.000 € pro Jahr (inkl. Grundgehalt und Weihnachtsgeld)", "Berlin"),
+        ("Gehalt: 60.000 € pro Jahr inklusive Grundgehalt und Urlaubsgeld", "Berlin"),
+        ("Salary: €60,000 including base and holiday pay", "Amsterdam"),
+        # review 4: additive Christmas/holiday bonus before a yearly-sized figure
+        ("Annual salary plus Christmas bonus up to €15,000", "Berlin"),
+        ("Annual salary and holiday bonus up to $10,000", "New York"),
+        ("We offer a competitive annual salary and Christmas bonus up to $12,000", "New York"),
+        ("Competitive salary plus Christmas bonus up to $20,000", "New York"),
+        ("Competitive salary and Christmas bonus (€20,000)", "Berlin"),
+    ],
+)
+def test_extra_pay_is_not_the_salary_924(line, place):
+    text = f"Machine Learning Engineer\nWe build AI for logistics.\n{line}\nApply now."
+    assert read_pay(text, [place]) is None
+
+
+@pytest.mark.parametrize(
+    "text, place, want",
+    [
+        ("Salary: €4,500 per month", "Berlin", (4500, 4500, "EUR", "month")),
+        # extra pay named after the figures with no figure of its own comes on top of base
+        ("Pay: $25 per hour plus overtime pay", "New York", (25, 25, "USD", "hour")),
+        # holiday money named beside the salary as not included, or on top, is not the pay
+        ("Gehalt: 4.500 € pro Monat zzgl. Urlaubsgeld", "Berlin", (4500, 4500, "EUR", "month")),
+        (
+            "Gehalt: 4.500 € pro Monat zzgl. Urlaubs- und Weihnachtsgeld",
+            "Berlin",
+            (4500, 4500, "EUR", "month"),
+        ),
+        (
+            "Salary: €4,500 per month, excluding 8% holiday pay",
+            "Amsterdam",
+            (4500, 4500, "EUR", "month"),
+        ),
+        (
+            "The salary range excluding 8% holiday pay is: €53.900—€72.900",
+            "Amsterdam",
+            (53900, 72900, "EUR", "year"),
+        ),
+        (
+            "The annual salary excluding 8% holiday pay is €15,000",
+            "Berlin",
+            (15000, 15000, "EUR", "year"),
+        ),
+        # holiday pay named after the figures comes on top, like overtime
+        ("£25 per hour plus holiday pay", "London", (25, 25, "GBP", "hour")),
+        # an intern's small monthly pay is real (job 2206)
+        ("Internship. Compensation: €800 per month", "Berlin", (800, 800, "EUR", "month")),
+        # a 13-month contract is not a 13th month salary
+        ("Salary: €5,000 per month on a 13 month contract", "Berlin", (5000, 5000, "EUR", "month")),
+    ],
+)
+def test_a_salary_by_the_month_or_hour_still_reads_924(text, place, want):
+    pay = read_pay(text, [place])
+    assert pay is not None and (pay.min, pay.max, pay.currency, pay.period) == want
+
+
+@pytest.mark.parametrize(
+    "text, place",
+    [
+        ("Salary: €500 per month", "Berlin"),
+        ("Pay: $3 per hour", "New York"),
+        ("Salary: €800 - €1,200 per month", "Berlin"),
+    ],
+)
+def test_monthly_or_hourly_pay_too_small_for_a_salary_gives_nothing_924(text, place):
+    assert read_pay(text, [place]) is None
+
+
+def test_too_small_for_a_salary_924():
+    assert too_small_for_a_salary(500, 500, "month")
+    assert too_small_for_a_salary(3, 3, "hour")
+    assert not too_small_for_a_salary(1000, 1000, "month")
+    assert not too_small_for_a_salary(5, 5, "hour")
+    assert not too_small_for_a_salary(350, 350, "month", "Een stagevergoeding van € 350 per maand")
+    assert not too_small_for_a_salary(3, 3, "year")  # judged by too_small_for_a_year

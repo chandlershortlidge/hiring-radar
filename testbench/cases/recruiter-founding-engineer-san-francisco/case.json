@@ -1,0 +1,24 @@
+{
+  "board": "ashby:Clera",
+  "company": "Clera",
+  "title": "Founding AI Engineer",
+  "location": "San Francisco",
+  "bug": "HIR-817",
+  "visitor_sees": "A Founding AI Engineer job in San Francisco, posted by the recruiter Clera for a construction-documents startup, with a salary of $120k–180k per year. It is listed in San Francisco only, and is a different job from Clera's Berlin posting with the same title.",
+  "expect": {
+    "listed": true,
+    "title": "Founding AI Engineer",
+    "cities": [
+      "San Francisco"
+    ],
+    "track": "ai-engineer",
+    "salary": "$120k–180k per year",
+    "separate_from": "recruiter-founding-engineer-berlin",
+    "company": null,
+    "required": [
+      "Python",
+      "Evaluation"
+    ],
+    "nice_to_have": []
+  }
+}

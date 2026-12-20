@@ -28,8 +28,13 @@ def _load_script():
 SCRIPT = _load_script()
 
 
+# One instant for every row the tests write (HIR-1145): reading the clock per row let a job
+# and its own link straddle a second, so the link looked older than its job.
+CLOCK = datetime.now(timezone.utc)
+
+
 def _ago(days):
-    t = datetime.now(timezone.utc) - timedelta(days=days)
+    t = CLOCK - timedelta(days=days)
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -94,10 +99,10 @@ def test_opens_only_the_thin_listings_links_and_names_the_closest_job(tmp_path, 
     assert opened == ["https://board/1542"]
     assert "#1542: Axon · Senior ML Engineer: Sensor Fusion — open" in out
     assert "https://axon/1386" in out  # the original's links are listed, not opened
-    assert "shared with #1386: 100.0%" in out
+    assert "page held by #1386: 99." in out  # all but the page's own header
     # Same employer only, best first: 1386 then 1382; job 7 (another employer) is not listed.
-    closest = out.split("closest open jobs of Axon: ")[1].splitlines()[0]
-    assert closest.startswith("#1386 100.0%") and "#1382" in closest and "#7" not in closest
+    closest = out.split("closest jobs of Axon: ")[1].splitlines()[0]
+    assert closest.startswith("#1386 99.") and "#1382" in closest and "#7" not in closest
     assert "#1542 " not in closest
 
 
@@ -138,3 +143,75 @@ def test_main_writes_nothing_with_or_without_apply(tmp_path, monkeypatch, capsys
 
 def test_the_repair_workflow_accepts_it():
     assert repair_guard.check("compare_thin_listings_hir1005.py") is None
+
+
+def test_a_very_short_job_does_not_outrank_the_full_posting(tmp_path, monkeypatch):
+    """HIR-1184: the score is how much of the page a job holds, so a job of a few words
+    that the page happens to contain no longer scores 100% and comes first."""
+    p = _build(tmp_path, monkeypatch)
+    c = db.connect(str(p))
+    page_words = _words("fusion", 600)
+    c.execute("UPDATE job SET description_text = ? WHERE id = 1386", (_words("fusion", 500),))
+    _add(c, 1390, "Axon", "Stub", " ".join(page_words.split()[:8]), "https://axon/1390")
+    c.commit()
+    c.close()
+    monkeypatch.setattr(SCRIPT.time, "sleep", lambda s: None)
+    conn = db.connect_readonly(p)
+    out = "\n".join(
+        SCRIPT.compare(
+            conn, 1542, 1386, SCRIPT.now_iso(), lambda u: Page(200, f"<p>{page_words}</p>")
+        )
+    )
+    closest = out.split("closest jobs of Axon: ")[1].splitlines()[0]
+    assert closest.startswith("#1386 83.")
+    assert "#1390 1.0% Stub" in closest
+
+
+def test_the_possible_original_is_listed_though_closed_and_named_differently(tmp_path, monkeypatch):
+    """HIR-1184: BaFin's two spellings give two company keys, and 3989 has closed; the
+    closest list still names it."""
+    p = _build(tmp_path, monkeypatch)
+    c = db.connect(str(p))
+    c.execute(
+        "UPDATE job SET company = 'Bundesanstalt für Finanzdienstleistungsaufsicht',"
+        " last_seen = ? WHERE id = 3989",
+        (_ago(200),),
+    )
+    c.execute(
+        "UPDATE job SET company = 'Bundesanstalt für Finanzdienstleistungsaufsicht (BaFin)'"
+        " WHERE id = 2634"
+    )
+    c.commit()
+    c.close()
+    monkeypatch.setattr(SCRIPT.time, "sleep", lambda s: None)
+    conn = db.connect_readonly(p)
+    out = "\n".join(
+        SCRIPT.compare(
+            conn, 2634, 3989, SCRIPT.now_iso(), lambda u: Page(200, f"<p>{_words('bafin')}</p>")
+        )
+    )
+    assert "#3989: " in out and " — closed;" in out
+    closest = out.split("closest jobs of ")[1].splitlines()[0]
+    assert "#3989 100.0% AI Engineer" in closest
+
+
+def test_the_possible_original_stays_listed_when_three_others_hold_more(tmp_path, monkeypatch):
+    """HIR-1184 review: the list is cut to three after sorting; the original is added back
+    at the end when three other jobs of the employer hold more of the page."""
+    p = _build(tmp_path, monkeypatch)
+    c = db.connect(str(p))
+    page_words = _words("fusion", 200)
+    for job_id in (1401, 1402, 1403):
+        _add(c, job_id, "Axon", f"Other {job_id}", page_words, f"https://axon/{job_id}")
+    c.execute("UPDATE job SET description_text = ? WHERE id = 1386", (_words("fusion", 60),))
+    c.commit()
+    c.close()
+    monkeypatch.setattr(SCRIPT.time, "sleep", lambda s: None)
+    conn = db.connect_readonly(p)
+    out = "\n".join(
+        SCRIPT.compare(
+            conn, 1542, 1386, SCRIPT.now_iso(), lambda u: Page(200, f"<p>{page_words}</p>")
+        )
+    )
+    listed = out.split("closest jobs of Axon: ")[1].splitlines()[0].split(", ")
+    assert [x.split()[0] for x in listed] == ["#1403", "#1402", "#1401", "#1386"]

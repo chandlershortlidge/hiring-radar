@@ -31,8 +31,13 @@ def _load_script():
 SCRIPT = _load_script()
 
 
+# One instant for every row the tests write (HIR-1145): reading the clock per row let a job
+# and its own link straddle a second, so the link looked older than its job.
+CLOCK = datetime.now(timezone.utc)
+
+
 def _ago(days):
-    t = datetime.now(timezone.utc) - timedelta(days=days)
+    t = CLOCK - timedelta(days=days)
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 

@@ -83,6 +83,24 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     expect(chip("Language").textContent).toBe("English▾");
   });
 
+  // HIR-1163: Reset a moment after typing a word left the box's text as it was ("" before
+  // and after), so the box was not emptied and wrote the waiting word a moment later.
+  it("Reset clears a word still waiting to be applied", async () => {
+    await open("More filters");
+    await act(async () => option("Degree required").click());
+    await act(async () => {
+      const input = host.querySelector("#jd");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "kube");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await wait(80);
+    await act(async () => host.querySelector(".qmenu-note button").click());
+    expect(page.filters.degree).toBe("any");
+    await wait(350);
+    expect(page.filters.text).toBe("");
+    expect(host.querySelector("#jd").value).toBe("");
+  });
+
   it("holds degree, production experience, time window and the posting text in More", async () => {
     await open("More filters");
     expect([...host.querySelectorAll(".qmore legend")].map((l) => l.textContent))
@@ -256,6 +274,18 @@ describe("on a phone", () => {
     await act(async () => option("Show jobs that require German").click());
     expect(page.filters.german).toBe("any");
     expect(pop()).toBeNull();
+  });
+
+  // HIR-1051: the pick closed the menu and focus fell to the page's start.
+  it("hands focus back to the menu's chip when a pick closes it", async () => {
+    phone(true);
+    await draw(null);
+    await open("Seniority");
+    const junior = option("Junior");
+    junior.focus();
+    await act(async () => junior.click());
+    expect(pop()).toBeNull();
+    expect(document.activeElement).toBe(chip("Seniority"));
   });
 
   it("keeps More open after a pick, since it holds several filters", async () => {

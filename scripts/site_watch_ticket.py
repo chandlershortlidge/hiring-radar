@@ -28,7 +28,9 @@ Kinds:
 
 `--deploy-reached-server yes|no` (HIR-970): whether the failed deploy got as far as the
 server. "no" lets a rollback-not-done ticket say nothing on the server was changed, instead
-of "the site may be half on the new version".
+of "the site may be half on the new version" — but only with `--rollback-reached-server no`
+too, or a rollback refused at login: a rollback that reached the server and then failed
+may have changed it (HIR-1094).
 
 When the deploy failed and the rolled-back site still fails some paths but not all, the
 ordinary per-path tickets are joined by "Site watch: a deploy failed and was rolled back"
@@ -377,6 +379,10 @@ ROLLBACK_PROBLEM = {
     "every try, so nothing was run on it and the old version was not put back.",
     "other": "**The rollback job failed before it finished.** Whether the old version is back is "
     'not known; the "Roll back to the last good version" job in the run below says where it stopped.',
+    # HIR-1033: the version to go back to could not be found before the deploy, so the
+    # rollback stopped at its first check, before it touched the server.
+    "no-target": "**The rollback did not start: it could not find which version to go back to.** "
+    "It stopped before it reached the server, so nothing there was changed by it.",
 }
 
 
@@ -391,12 +397,25 @@ def rollback_not_done_ticket(args, fails: list[dict]) -> dict:
             "The deploy did not finish, so the robot visitor never checked the new version; "
             'the "Deploy" job in the run below says where it stopped.'
         )
-        if args.deploy_reached_server == "no":
+        # The rollback is a second deploy: it may have reached the server even though the
+        # first one did not, and then stopped partway (HIR-1094). A refused login changed
+        # nothing, though the job had already said it was about to reach the server.
+        rollback_left_it = (
+            getattr(args, "rollback_reached_server", "unknown") == "no"
+            or args.rollback_problem == "login"
+        )
+        if args.deploy_reached_server == "no" and rollback_left_it:
             # It stopped before it logged in to the server (HIR-970): nothing there changed.
             live = (
                 "**Nothing on the server was changed:** the deploy stopped before it reached "
                 "the server, so the site is still on the version that was live before. "
                 "**The deploy that failed:**"
+            )
+        elif args.deploy_reached_server == "no":
+            live = (
+                "**The deploy stopped before it reached the server, but the rollback may have "
+                "changed the server before it failed, so the site may be half on the old "
+                "version:** **The deploy that failed:**"
             )
         else:
             live = "**The site may still be on the new version, or half on it:**"
@@ -408,9 +427,12 @@ def rollback_not_done_ticket(args, fails: list[dict]) -> dict:
             f"\n\n{paths}"
         )
         live = "**The site is still on the new version:**"
+    why = ""
+    if args.rollback_problem == "no-target":
+        why = f" Why: {getattr(args, 'rollback_why', None) or 'not recorded; the run log says'}."
     body = (
         f"{opening}\n\n"
-        f"{ROLLBACK_PROBLEM[args.rollback_problem]}\n\n"
+        f"{ROLLBACK_PROBLEM[args.rollback_problem]}{why}\n\n"
         f"{live} {args.change or 'unknown'}\n"
         f"**The rollback would have put back:** {args.rolled_back_to or 'unknown'}\n\n"
         f"{found}\n\nRun: {args.run_url or 'unknown'}\n\n"
@@ -608,6 +630,10 @@ def main(argv=None, linear=None) -> int:
         help="rollback-not-done: why the rollback did not run",
     )
     ap.add_argument(
+        "--rollback-why",
+        help="with --rollback-problem no-target: why no version to go back to was found",
+    )
+    ap.add_argument(
         "--deploy-failed",
         action="store_true",
         help="the deploy itself failed, so the robot never ran on the new version (HIR-760)",
@@ -617,6 +643,12 @@ def main(argv=None, linear=None) -> int:
         choices=["yes", "no", "unknown"],
         default="unknown",
         help="with --deploy-failed: whether the deploy got as far as the server (HIR-970)",
+    )
+    ap.add_argument(
+        "--rollback-reached-server",
+        choices=["yes", "no", "unknown"],
+        default="unknown",
+        help="with --deploy-failed: whether the rollback got as far as the server (HIR-1094)",
     )
     ap.add_argument(
         "--robot-cut-off",

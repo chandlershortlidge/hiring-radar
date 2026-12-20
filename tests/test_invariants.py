@@ -10,7 +10,7 @@ import sqlite3
 
 import pytest
 
-from app import db, invariants
+from app import db, invariants, repair
 from app.extract import Degree, Extraction, German, Mention, Production, Seniority
 from app.ingest import ingest_one
 from app.pipeline import store_extraction
@@ -289,6 +289,47 @@ def test_a_deleted_accounts_rows_left_behind_are_dangling_links(conn):
     raw(conn, "DELETE FROM user WHERE id = 1")
     profile = conn.execute("SELECT rowid FROM user_profile WHERE user_id = 1").fetchone()[0]
     assert profile in invariants.dangling_link(conn)
+
+
+def test_a_job_queued_for_a_re_read_keeps_its_stamps_legal(conn):
+    """HIR-500: 'up to date for' empty with 'read under' set is a queued re-read, not a
+    broken row; the other way round is still caught (the BREAK case above)."""
+    j = new_job(conn)
+    raw(conn, "UPDATE job SET extracted_version=NULL WHERE id=?", (j,))
+    assert invariants.version_stamps_disagree(conn) == []
+    raw(conn, "UPDATE job SET extracted_version='x1', read_version=NULL WHERE id=?", (j,))
+    assert invariants.version_stamps_disagree(conn) == [j]
+
+
+def test_a_company_repair_that_shortens_a_title_breaks_no_stamp_rule(conn):
+    """HIR-500: the repair queues a re-read by clearing 'up to date for' only."""
+    j = new_job(conn)
+    raw(conn, "UPDATE job SET company=NULL, title='ML Engineer | Jamino' WHERE id=?", (j,))
+    repair.repair_companies(conn, fetch_page=_dead)
+    conn.commit()
+    row = conn.execute("SELECT title, read_version, extracted_version FROM job WHERE id=?", (j,))
+    row = row.fetchone()
+    assert row["title"] == "ML Engineer" and row["extracted_version"] is None
+    assert row["read_version"] == "x1"
+    assert invariants.version_stamps_disagree(conn) == []
+
+
+def test_a_job_whose_text_was_replaced_is_not_ungrounded_while_queued(conn):
+    """HIR-1212: new text clears 'up to date for' and queues a re-read; the old quotes stay
+    on show until then and are not a broken row. Once read again, a missing quote counts."""
+    j = new_job(conn)
+    raw(
+        conn,
+        "UPDATE job SET description_text='Rust only.', extracted_version=NULL WHERE id=?",
+        (j,),
+    )
+    assert invariants.ungrounded_quote(conn) == []
+    raw(conn, "UPDATE job SET extracted_version='x1' WHERE id=?", (j,))
+    assert invariants.ungrounded_quote(conn) == [j]
+
+
+def _dead(url):
+    raise OSError("gone")
 
 
 def test_every_rule_holds_on_data_the_app_wrote(conn):

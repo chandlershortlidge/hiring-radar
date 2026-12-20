@@ -6,7 +6,8 @@ services lists the companies using it. The search feeds never link to company AT
 
 Does:
   - build one `site:<address> <query>` search per (board address × query): the addresses
-    are the board systems' in the source registry, the queries are config/discover.json's;
+    are the board systems' in the source registry, the queries are config/discover.json's
+    (for a launch, only the ones that name the launched city, HIR-363);
   - harvest result URLs into distinct (source, token) boards via check.parse_ats_url,
     counting the URLs that are not a board job page;
   - drop boards already in config/feeds.json (enabled or not) or in
@@ -40,6 +41,7 @@ all, rather than adding boards up to the limit: a half-launched city is worse th
 """
 
 import json
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -60,8 +62,22 @@ Board = tuple[str, str]  # (source, token), e.g. ("greenhouse", "intercom")
 BOARD_SOURCES = registry.BOARD_SOURCES
 
 
-def search_queries(config: dict) -> list[str]:
-    return [f"site:{d} {q}" for d in registry.BOARD_SEARCH_SITES for q in config["queries"]]
+def names_city(query: str, city: str) -> bool:
+    """Does the query name the city, as a whole word or phrase ("San Jose", not "Jose")?"""
+    return re.search(rf"(?<!\w){re.escape(city)}(?!\w)", query, re.IGNORECASE) is not None
+
+
+def city_queries(config: dict, city: str | None = None) -> list[str]:
+    """The settings file's queries; with `city`, only those that name it (HIR-363).
+
+    A launch adds a board only for its roles in the launched city, so another city's
+    query cannot find a board the launch adds: it would only spend Brave searches."""
+    return [q for q in config["queries"] if city is None or names_city(q, city)]
+
+
+def search_queries(config: dict, city: str | None = None) -> list[str]:
+    queries = city_queries(config, city)
+    return [f"site:{d} {q}" for d in registry.BOARD_SEARCH_SITES for q in queries]
 
 
 def harvest(urls: list[str]) -> tuple[list[Board], int]:
@@ -164,12 +180,13 @@ def run(
 ) -> Report:
     """search(query) -> list[url]; fetch_board(source, token) -> list[Posting].
 
-    With `city`, a candidate's relevant roles are counted in that city only — what a
-    launch judges boards on.
+    With `city`, only the queries naming that city are searched (HIR-363), and a
+    candidate's relevant roles are counted in that city only — what a launch judges
+    boards on.
     """
     r = Report()
     urls = []
-    for q in search_queries(config):
+    for q in search_queries(config, city):
         hits = search(q)
         r.queries.append((q, len(hits)))
         urls += hits

@@ -122,7 +122,13 @@ def opening_employer(text: str) -> str | None:
         name = m.group("name").strip(" ,")
         # Every word of a name is capitalized; "I'm working with a trading firm that" is none.
         rest = [w for w in name.split() if not w[0].isupper() and not w[0].isdigit()]
-        if name.lower() not in _NO_NAMES and not set(rest) - {"&", "+", "and", "of", "for", "the"}:
+        # Nor a description: "A Stealth Startup is hiring", "Our AI Team is seeking" (HIR-1081).
+        described = employer.is_description(name)
+        if (
+            name.lower() not in _NO_NAMES
+            and not described
+            and not set(rest) - {"&", "+", "and", "of", "for", "the"}
+        ):
             return name
     return employer.employer_in_text(text)
 

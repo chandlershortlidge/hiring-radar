@@ -1,0 +1,16 @@
+About Weissensee AI
+Weissensee AI builds a tutor for apprentices in the electrical trades. Our Lisbon hub adapts it for Portuguese vocational schools.
+
+The role
+You will adapt the tutor's retrieval and answer checking to Portuguese regulations and textbooks, on site in Lisbon.
+
+What you'll do
+- Adapt retrieval to Portuguese regulation texts
+- Build a Portuguese evaluation set with local teachers
+- Run pilots with schools in Lisbon and Porto
+
+What we're looking for
+- Strong Python skills
+- RAG
+
+This role is based in our Lisbon hub and is not open to remote work.

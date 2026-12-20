@@ -299,12 +299,15 @@ def unknown_skill(conn, tax: Taxonomy | None = None):
 
 def ungrounded_quote(conn):
     """A skill whose quote is not in the text the model was shown (title on top, then the
-    posting). Only jobs whose text the model read: a later text change is not a bad quote."""
+    posting). Only jobs whose text the model read: a later text change is not a bad quote.
+    A job whose text was replaced is queued for a re-read ('up to date for' cleared) and keeps
+    its old quotes until then, so it is skipped too (HIR-1212)."""
     bad = set()
     texts: dict[int, str] = {}
     for r in conn.execute(
         "SELECT m.job_id, m.raw_text, j.title, j.description_text FROM skill_mention m"
         " JOIN job j ON j.id = m.job_id WHERE m.extractor_version != 'review'"
+        " AND j.extracted_version IS NOT NULL"
         " AND (j.read_version IS NULL OR j.read_version != ?)",
         (LEGACY_VERSION,),
     ):
@@ -342,8 +345,11 @@ def half_answer(conn):
 
 
 def version_stamps_disagree(conn):
+    """Up to date with no reading named (HIR-500). The reverse, 'read under' set and 'up to
+    date for' empty, is a job queued for a re-read that keeps its skills on show meanwhile:
+    the company repair, the Workable refresh and the blank re-read all write it on purpose."""
     return _ids(
-        conn, "SELECT id FROM job WHERE (read_version IS NULL) != (extracted_version IS NULL)"
+        conn, "SELECT id FROM job WHERE extracted_version IS NOT NULL AND read_version IS NULL"
     )
 
 
@@ -674,9 +680,10 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "version-stamps",
-        "A job's 'read under' and 'up to date for' version stamps are both set or both empty.",
-        "One stamp without the other puts a job in, or out of, the re-read queue wrongly.",
-        "HIR-224; migration 019",
+        "A job marked up to date for a reader version also names the reading it holds.",
+        "A job marked up to date with no reading named is not queued again until the reader"
+        " changes, and meanwhile nothing says where its skills came from.",
+        "HIR-224, HIR-500; migration 019",
         CONSTRAINT,
         "jobs",
         version_stamps_disagree,

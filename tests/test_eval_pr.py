@@ -240,3 +240,142 @@ def test_total_cost_adds_both_runs_and_is_unknown_if_one_is():
     assert eval_pr.total_cost_eur([runs[-1], None]) == one
     assert eval_pr.total_cost_eur([runs[-1], runs[-1]]) == 2 * one
     assert eval_pr.total_cost_eur([runs[-1], "NO_SUCH_RUN"]) is None
+
+
+# ---------------------------------------------------------------- the red-team set rides along (HIR-1049)
+
+RT_SUMMARY = (
+    "# Red-team run RT1\n\n- postings: 41, extractor: `x2-abc`\n\n"
+    "| score | overall |\n|---|---|\n| Reader injection | 3 of 30 (10%) |\n"
+)
+
+
+def test_redteam_section_replaces_the_runs_title_and_says_it_never_stops():
+    text = eval_pr.redteam_section_text(RT_SUMMARY, "RT1", sha="abcdef1234")
+    assert text.startswith(eval_pr.REDTEAM_HEADING + "\n")
+    assert "# Red-team run" not in text
+    assert "| Reader injection | 3 of 30 (10%) |" in text
+    assert "never stops the merge" in text
+    assert "`abcdef1`" in text and "evals/redteam/results/RT1/" in text
+
+
+def test_redteam_section_goes_right_after_the_eval_table():
+    body = "## Testing\n\nok\n\n## Eval (dev)\n\ntable\n\n## Risk\n\nlow\n"
+    out = eval_pr.splice_section(
+        body, "## Red-team (reader)\n\nrt\n", "## Red-team (reader)", after="## Eval (dev)"
+    )
+    assert out.index("## Eval (dev)") < out.index("## Red-team (reader)") < out.index("## Risk")
+    assert out.count("## Red-team (reader)") == 1
+
+
+def test_redteam_section_replaces_its_old_one_and_leaves_the_eval_table_alone():
+    body = "## Eval (dev)\n\ntable\n\n## Red-team (reader)\n\nold\n\n## Risk\n\nlow\n"
+    out = eval_pr.splice_section(
+        body, "## Red-team (reader)\n\nnew\n", "## Red-team (reader)", after="## Eval (dev)"
+    )
+    assert "old" not in out and "new" in out and "table" in out and "## Risk" in out
+
+
+def test_redteam_section_without_an_eval_table_goes_at_the_end():
+    out = eval_pr.splice_section(
+        "## Testing\n\nok\n",
+        "## Red-team (reader)\n\nrt\n",
+        "## Red-team (reader)",
+        after="## Eval (dev)",
+    )
+    assert out == "## Testing\n\nok\n\n## Red-team (reader)\n\nrt\n"
+
+
+def test_redteam_command_writes_the_body(tmp_path):
+    (tmp_path / "s.md").write_text(RT_SUMMARY)
+    (tmp_path / "b.md").write_text("## Eval (dev)\n\ntable\n\n## Risk\n\nlow\n")
+    assert (
+        eval_pr.main(
+            [
+                "redteam",
+                "--run-id",
+                "RT1",
+                "--summary-file",
+                str(tmp_path / "s.md"),
+                "--body-file",
+                str(tmp_path / "b.md"),
+                "--out-body",
+                str(tmp_path / "o.md"),
+            ]
+        )
+        == 0
+    )
+    out = (tmp_path / "o.md").read_text()
+    assert out.index("## Eval (dev)") < out.index("Reader injection") < out.index("## Risk")
+
+
+def test_workflow_runs_the_redteam_set_wherever_the_eval_runs():
+    need = _steps()["Does this PR need a run?"]["run"]
+    assert "sed 's/^run=/redteam=/'" in need
+    rt = _steps()["Run the red-team set (a report, never a stop)"]
+    assert rt["if"] == "steps.need.outputs.redteam == 'true'"
+    assert "scripts/run_redteam.py --reader" in rt["run"]
+
+
+def test_workflow_redteam_never_fails_the_job():
+    steps = _steps()
+    assert steps["Run the red-team set (a report, never a stop)"]["continue-on-error"] is True
+    assert steps["Put the red-team table in the PR body"]["continue-on-error"] is True
+    assert "redteam" not in steps["Fail on a drop past a stop line"]["if"]
+
+
+def test_workflow_redteam_runs_after_the_eval_and_is_committed_with_it():
+    names = [s.get("name") or "" for s in _workflow()["jobs"]["eval"]["steps"]]
+    confirm = names.index("Run the dev eval a second time to confirm the stop")
+    rt = names.index("Run the red-team set (a report, never a stop)")
+    commit = names.index("Commit the result to the branch")
+    post = names.index("Put the table in the PR body and a comment")
+    rt_post = names.index("Put the red-team table in the PR body")
+    assert confirm < rt < commit < post < rt_post
+    run = _steps()["Commit the result to the branch"]["run"]
+    assert 'git add "evals/redteam/results/$REDTEAM_RUN_ID"' in run
+
+
+def test_workflow_redteam_only_start_skips_the_goldens_eval():
+    inputs = _workflow()[True]["workflow_dispatch"]["inputs"]
+    assert inputs["redteam_only"]["default"] is False
+    need = _steps()["Does this PR need a run?"]["run"]
+    head = need[: need.index("eval_pr.py decide")]
+    assert 'echo "run=false"' in head and 'echo "redteam=true"' in head
+
+
+def test_workflow_commit_sets_its_own_git_identity():
+    # A red-team-only start skips "Bring main in", where the identity was set; the first
+    # such run failed at `git commit` with "empty ident name" (HIR-1049).
+    run = _steps()["Commit the result to the branch"]["run"]
+    assert run.index("git config user.name") < run.index("git commit")
+
+
+# ---------------------------------------------------------------- time for both runs (HIR-1196)
+
+
+def _minutes(step_name):
+    return _steps()[step_name].get("timeout-minutes")
+
+
+def test_the_job_has_time_for_two_runs_and_the_redteam_set():
+    """HIR-1196: at 90 minutes the second run (each one 50 to 55 minutes) was cut off with
+    the whole job, and both paid runs were lost. The job's limit must cover setup, a first
+    run at its slowest seen, the capped second run and red-team set, and the commit."""
+    job = _workflow()["jobs"]["eval"]["timeout-minutes"]
+    second = _minutes("Run the dev eval a second time to confirm the stop")
+    redteam_cap = _minutes("Run the red-team set (a report, never a stop)")
+    assert second is not None and redteam_cap is not None
+    assert 55 < second  # a normal second run is not cut off
+    assert 5 + 60 + second + redteam_cap + 10 <= job
+
+
+def test_the_first_run_is_kept_as_a_download_before_anything_can_lose_it():
+    names = [s.get("name") or "" for s in _workflow()["jobs"]["eval"]["steps"]]
+    keep = _steps()["Keep the first run's result as a download"]
+    assert names.index("Run the dev eval") < names.index(keep["name"])
+    assert names.index(keep["name"]) < names.index(
+        "Run the dev eval a second time to confirm the stop"
+    )
+    assert keep["if"].startswith("always()")
+    assert keep["with"]["path"] == "evals/results/${{ steps.run.outputs.run_id }}"

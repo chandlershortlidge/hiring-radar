@@ -533,7 +533,10 @@ _FDE_ROLE = re.compile(
     r"|\bforward[\s-]deploy(?:ed|ment)\b"
     # HIR-823: an AI deployment engineer puts the product to work at customers. Not when the
     # title says "edge": that role puts models onto devices ("Edge AI Deployment Engineer").
-    r"|^(?!.*\bedge\b).*\bai\s+deployment\s+engineer",
+    r"|^(?!.*\bedge\b).*\bai\s+deployment\s+engineer"
+    # HIR-1226: an AI customer engineer builds prototypes with customers. Only the role: a
+    # team called "AI Customer Engineering" does not count.
+    r"|\bai\s+customer\s+engineer\b",
     re.I,
 )
 # 2. A title whose job is not AI/ML work, with an AI word beside it, leaves the AI families
@@ -643,7 +646,32 @@ _NOT_AI_ROLE = re.compile(
     r"|\bai\s+value\s+engineer"
     r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*azure\s+engineer\b"
     r"|\bengineer\s*,\s*ai[\s-]powered\s+release\b(?!\s+\w)"
-    r"|\bai\s+systems\s+engineer\s*[:,|–—-]\s*(?:trusted|secure)\s+execution\b",
+    r"|\bai\s+systems\s+engineer\s*[:,|–—-]\s*(?:trusted|secure)\s+execution\b"
+    # HIR-1130 (audit of 2026-12-18) / HIR-1174: an application security engineer, unless
+    # AI/ML is named before it ("AI Staff Application Security Engineer", "ML Application
+    # Security Engineer") or an AI-security focus after it (HIR-701), except "AI Security
+    # Testing" (job 3762, testing software with AI tools); memory systems for accelerators
+    # (DRAM; agent-memory titles stay); an architect of infrastructure deployment or of the
+    # AI network fabric (data-centre power, cooling and cabling); e-commerce where "AI-Native"
+    # in brackets only says how the team works; hardware production and factory testing.
+    r"|^(?!.*\b(?:ai|ml|machine[\s-]learning|genai|llms?)\b.*\bapplication\s+security)"
+    r".*\bapplication\s+security\s+engineer"
+    r"(?!.*\b(?:applied\s+ai|agent\w*|llms?|genai|ai\s+platform|ai\s+safety"
+    r"|red\s+team\w*|model\s+security|ai\s+security(?!\s+testing\b)"
+    r"|ai\s*(?:&|and|/)\s*(?:\w+\s+)?security)\b)"
+    r"|\bmemory\s+systems?\s+engineer\b.*\baccelerators?\b"
+    r"|\barchitect\b.*\binfrastructure\s+deployment\b|\bai\s+fabric\s+architect"
+    r"|\bengineer\s*,\s*e-?commerce\s*\(\s*ai[\s-]native\s*\)"
+    r"|\bhardware\s+production\b|\bfactory\s+test\s+infrastructure\b"
+    # HIR-1226 (audit of 2026-12-19): buying ads ("Paid Acquisition"); a title that opens
+    # with "Learning Architect" (staff training; "Machine Learning Architect" stays); a
+    # marketing web developer; a technical onboarding engineer (sets a product up at
+    # customers); and a title that opens with "Produktverantwortliche(r)" (product owner).
+    r"|\bpaid\s+acquisition\b"
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*learning\s+architect\b"
+    r"|\bmarketing\s+web\s+developer"
+    r"|\btechnical\s+onboarding\s+engineer"
+    r"|^\W*produktverantwortliche",
     re.I,
 )
 # HIR-938: two titles where forward-deployed (or applied AI) engineering is the team, not the
@@ -682,7 +710,10 @@ _NOT_AI_EVEN_IF_NAMED = re.compile(
     # ("ML Research Engineer PyTorch Expert") or a title that ends in "- PhD" ("ML Research
     # Scientist - PhD"). PhD internships ("(Internship, Masters or PhD)", "2027 Start
     # (PhD)") end in a bracket and stay.
-    r"|\b(?:pytorch|jax|tensorflow)\s+expert\b|\s[-–—]+\s*ph\.?d\.?\s*$",
+    r"|\b(?:pytorch|jax|tensorflow)\s+expert\b|\s[-–—]+\s*ph\.?d\.?\s*$"
+    # HIR-1226: a freelance AI-trainer gig, even when it names the engineer it wants ("ML
+    # Engineer Specialist - Freelance AI Trainer Project").
+    r"|\bfreelance\s+ai[\s-]+trainer\b",
     re.I,
 )
 # HIR-688: MLOps written apart ("ML Ops Engineer") and AI infrastructure reliability roles
@@ -1062,12 +1093,15 @@ def _candidates(
     # has to name every row that could pass it.
     ids = _ids(jobs.could_match(company, title))
     ck = dedup.company_key(company)
-    # A copy retired into another job (HIR-591) is never matched itself, but its text and
-    # title still speak for the job it was folded into (HIR-1068): Cloover's German posting
-    # listed again matches only the German copy, whose kept job is the English text under
-    # another title. A copy whose kept job was itself retired is left out.
+    # A copy retired into another job (HIR-591) is never matched itself, but its text still
+    # speaks for the job it was folded into (HIR-1068): Cloover's German posting listed again
+    # matches only the German copy, whose kept job is the English text under another title.
+    # Marked `retired=True` so `find_match` requires the texts to agree (HIR-1178): a later,
+    # unrelated posting that only shares the retired copy's title must not disappear into the
+    # kept job. A copy whose kept job was itself retired is left out.
     rows = conn.execute(
-        "SELECT coalesce(r.duplicate_of, r.id) AS id, r.company, r.title, r.description_text"
+        "SELECT coalesce(r.duplicate_of, r.id) AS id, r.company, r.title, r.description_text,"
+        " r.duplicate_of IS NOT NULL AS retired"
         " FROM job r LEFT JOIN job k ON k.id = r.duplicate_of WHERE r.company IS NOT NULL"
         " AND (r.duplicate_of IS NULL OR k.duplicate_of IS NULL AND k.id IS NOT NULL)"
         " AND r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id",
@@ -1077,7 +1111,11 @@ def _candidates(
     # matches its own posting arriving as text from another source.
     out = [
         dedup.Candidate(
-            r["id"], r["company"], r["title"], clean_posting_text(r["description_text"])
+            r["id"],
+            r["company"],
+            r["title"],
+            clean_posting_text(r["description_text"]),
+            retired=bool(r["retired"]),
         )
         for r in rows
         if dedup.company_key(r["company"]) == ck or dedup.titles_agree(title, r["title"] or "")

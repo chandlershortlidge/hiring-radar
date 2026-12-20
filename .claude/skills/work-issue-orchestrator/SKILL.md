@@ -74,11 +74,16 @@ Do the same for any Needs-Chandler question. You never answer for him.
 
 **An issue that touches the extractor or the skill list takes longer, and that is the
 gate working.** Its worker runs the dev eval before opening its PR (its skill's step 3a,
-AGENTS.md "The eval gate"): about 60 model calls, a few minutes, cents. Let it finish —
+`.claude/skills/work-issue/eval-gate.md`, AGENTS.md "The eval gate"): about 60 model calls, a few minutes, cents. Let it finish —
 a worker that looks stalled on an extractor issue is usually mid-eval. Two such workers
 running at once is fine; they measure independently. When one of them merges first, the
 other does not re-run its eval (HIR-184): one run per change. What you must not do is
 wave a missing score table through because the batch is slow.
+
+**An issue labelled `live-step-owed`** (HIR-1093) has its code merged already: its
+worker only does the owed step on the live site or a ticket
+(`.claude/skills/work-issue/live-step.md`) and opens no pull request. Nothing to review;
+report it under "Live step".
 
 **Never replace a ticket description** (HIR-124). Anything you put on a Linear issue is a
 comment, or an append through `save_issue`'s `patch`. Two agents overwrote one ticket's
@@ -103,8 +108,8 @@ PR number **and nothing else** (HIR-137). It reads the ticket itself, from the i
 the branch name — do not paste the issue's labels, its "Done when" list, or your own
 account of what the worker did into its prompt. Your framing between the ticket and the
 reviewer is exactly what it is meant to be reading around. The worker inside an
-orchestrator does *not* review its own PR at the end of its run (its skill's step 5c tells
-it to skip that when you started it) — reviewing is yours, so every autopilot PR gets
+orchestrator does *not* review its own PR at the end of its run (its skill's step 5c,
+`.claude/skills/work-issue/review-and-merge.md`, tells it to skip that when you started it) — reviewing is yours, so every autopilot PR gets
 exactly one reviewer at a time.
 
 The reviewer's reply starts with the verdict:
@@ -116,8 +121,8 @@ The reviewer's reply starts with the verdict:
   fixes in the latest `Review: sent back` comment per your skill's 'Fixing a sent-back
   PR', then report." If that worker has finished or is gone, start a fresh one the same
   way as in step 2 with `/work-issue HIR-n` — it finds the open, sent-back PR and fixes it
-  on the same branch. **The second time, always a fresh worker on the strongest model**
-  (`model: "fable"`; the ladder in AGENTS.md if it is unavailable), never the original
+  on the same branch. **The second time, always a fresh worker on Opus**
+  (`model: "opus"`; the ladder in AGENTS.md if it is unavailable), never the original
   one.
   When it reports, start a **fresh** reviewer with the PR number and nothing else. The
   reviewer counts the rounds: a third failure comes back as `NEEDS CHANDLER`, with no
@@ -179,14 +184,14 @@ section before it can merge** (AGENTS.md "The eval gate"). The reviewer checks t
 and you do not overrule it. When a batch produces two or more of them, note in your report
 that each committed its own baseline run, and that the reviewer merges at most one
 re-reads-every-job PR per calendar day — the rest wait, which is not a failure to report
-as one. A flagged metric (down more than 0.02) goes under "Needs you" in Chandler's words,
-with the metric named and the two runs compared.
+as one. A confirmed metric past its stop line (HIR-164, HIR-135, HIR-1034) is `SENT BACK` to the
+author with the table, never routed to Chandler (HIR-610).
 
 **There is no merge queue** — GitHub offers one only on organization-owned repositories
 and this one is personal (HIR-136). The reviewer merges a PR whose checks are already green
-outright; on any other PR it labels it `review-passed` and brings the branch up to date, and
-that one is not merged the moment the reviewer passes it — it merges when the checks on the
-updated branch go green (HIR-157). Treat both "merged" and "set to merge" as done for
+outright; on any other PR it labels it `review-passed`, and that one is not merged the
+moment the reviewer passes it — GitHub's merger brings it up to date in its turn and merges
+it when its checks go green (HIR-157, HIR-1100). Treat both "merged" and "set to merge" as done for
 reporting, and check back once on the second. A PR with a real conflict comes back `SENT
 BACK`, like any other finding: the author resolves it.
 
@@ -214,6 +219,8 @@ One message at the end, written for Chandler:
 - **Not reviewed:** a PR no reviewer could open the ticket for, even with the ticket
   handed over (step 3, `NO TICKET`). PR, issue, and that the next lead-agent run reviews
   it. It is not a failed review and not Chandler's.
+- **Live step:** issue, what was run or posted, and whether the ticket is now Done or
+  still owes a step (and why), from its worker.
 - **Stopped:** issue, the question the decider couldn't answer (already on Linear with an
   @mention).
 - **Re-extract:** whether a merge today has the model re-read the open jobs, yes or no —

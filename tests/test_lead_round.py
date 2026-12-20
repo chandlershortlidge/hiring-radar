@@ -314,6 +314,7 @@ def test_cli_next_answers_and_refuses_a_round_that_was_not_counted(tmp_path, cap
         "unstuck": [],
         "stop": None,
         "usage_limit": False,
+        "now": "2026-12-18T12:00:00Z",
     }
     state = tmp_path / "round.json"
     state.write_text(json.dumps(whole))
@@ -322,7 +323,7 @@ def test_cli_next_answers_and_refuses_a_round_that_was_not_counted(tmp_path, cap
     state.write_text(json.dumps({**whole, "round": "6"}))
     with pytest.raises(SystemExit):  # refused with a message, not a traceback
         lr.main(["next", str(state)])
-    for left_out in ("results", "unstuck"):
+    for left_out in ("results", "unstuck", "now"):
         partial = {key: value for key, value in whole.items() if key != left_out}
         state.write_text(json.dumps(partial))
         with pytest.raises(SystemExit):
@@ -414,11 +415,78 @@ def test_the_lead_agents_procedure_uses_both_rules_and_writes_the_status_line():
     assert "A dry run does step 0.5 and skips step 0.6" in skill
     # A pull request nothing changed on must be handed over as such, or the run spins.
     assert "`unchanged`" in skill
-    # The batch runs six at a time, not the orchestrator's default of three.
-    assert "… max 6`" in skill
+    # The batch runs `workers` at a time from `start`'s answer (HIR-1149: 3 until the plan
+    # resets, then 6), not the orchestrator's default of three or a fixed number.
+    assert "… max N`" in skill and "`workers` number in step 0's `start` answer" in skill
     # HIR-945: six stays until rounds with six workers have been measured.
     assert "rounds with six show no" in skill
     # HIR-948: every edit of the log comment writes its time, and the gaps are read back.
     assert lr.EDITS in skill and "scripts/lead_round.py gaps" in skill
     # The run no longer waits for a clock while tickets can start.
     assert "every 4 hours" not in skill
+
+
+# HIR-1149: half speed and quiet nights until Chandler's plan resets.
+SLOW = {
+    "workers": 6,
+    "slow_workers": 3,
+    "slow_until": "2026-12-24T08:00:00Z",
+    "quiet_hours_utc": [22, 6],
+}
+
+
+def test_a_night_run_before_the_reset_is_quiet():
+    assert lr.pace("2026-12-18T22:30:00Z", SLOW)["quiet"]
+    assert lr.pace("2026-12-19T05:59:00Z", SLOW)["quiet"]
+
+
+def test_a_day_run_before_the_reset_uses_three_workers():
+    assert lr.pace("2026-12-18T09:00:00Z", SLOW) == {"workers": 3, "quiet": None}
+    assert lr.pace("2026-12-19T06:00:00Z", SLOW)["quiet"] is None
+
+
+def test_after_the_reset_six_workers_and_no_quiet_hours():
+    assert lr.pace("2026-12-24T23:00:00Z", SLOW) == {"workers": 6, "quiet": None}
+    assert lr.pace("2026-12-18T23:00:00Z", {**SLOW, "slow_until": None}) == {
+        "workers": 6,
+        "quiet": None,
+    }
+
+
+def test_a_run_started_before_the_quiet_hours_stops_its_rounds_inside_them(
+    tmp_path, capsys, monkeypatch
+):
+    """HIR-1149: a run that began at 21:55 UTC must not start another round at 22:30."""
+    config = {**json.loads(lr.CONFIG.read_text()), **SLOW}
+    fake = tmp_path / "config.json"
+    fake.write_text(json.dumps(config))
+    monkeypatch.setattr(lr, "CONFIG", fake)
+    whole = {
+        "round": 1,
+        "results": ["merged"],
+        "repairs": [],
+        "rereviews": [],
+        "unstuck": [],
+        "stop": None,
+        "usage_limit": False,
+    }
+    state = tmp_path / "round.json"
+    for now, again in (
+        ("2026-12-18T22:30:00Z", False),
+        ("2026-12-18T21:30:00Z", True),
+        ("2026-12-24T22:30:00Z", True),  # after the reset: no quiet hours
+    ):
+        state.write_text(json.dumps({**whole, "now": now}))
+        assert lr.main(["next", str(state)]) == 0
+        answer = json.loads(capsys.readouterr().out)
+        assert answer["again"] is again, now
+        if not again:
+            assert "Quiet hours" in answer["why"]
+
+
+def test_the_real_settings_run_two_workers_until_the_reset():
+    """HIR-1236: Chandler, 19 Dec 11:43, plan at 72% with five days left."""
+    config = json.loads(lr.CONFIG.read_text())
+    assert lr.pace("2026-12-21T10:00:00Z", config) == {"workers": 2, "quiet": None}
+    assert lr.pace("2026-12-21T23:00:00Z", config)["quiet"]
+    assert lr.pace("2026-12-24T10:00:00Z", config)["workers"] == 6

@@ -1,0 +1,23 @@
+{
+  "board": "greenhouse:nordlicht",
+  "company": "Nordlicht",
+  "title": "ML Platform Engineer",
+  "location": "New York, NY",
+  "bug": "HIR-924",
+  "visitor_sees": "An ML Platform Engineer job at Nordlicht in New York. The only money the posting mentions is on-call pay of $500 per month, which is not a salary, so the Salary box says \"Not specified\".",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "New York"
+    ],
+    "track": "ml-platform",
+    "salary": null,
+    "company": "Nordlicht",
+    "required": [
+      "Kubernetes",
+      "Terraform",
+      "Python"
+    ],
+    "nice_to_have": []
+  }
+}

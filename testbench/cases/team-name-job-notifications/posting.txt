@@ -1,0 +1,17 @@
+About Lantern Works
+Lantern Works runs a staffing marketplace for warehouse shifts in the Midwest. Sixty thousand workers get their shifts through our app.
+
+The role
+The Job Notifications team decides which shift alert goes to which worker and when, so that a shift is filled without anyone getting twenty alerts a day.
+
+What you'll do
+- Build ranking models for shift alerts
+- Run experiments on alert timing
+- Keep alert volume per worker under a fixed budget
+
+What we're looking for
+- Python
+- SQL
+- PyTorch
+
+Our interview process is three conversations and a paid half-day working session with the team.

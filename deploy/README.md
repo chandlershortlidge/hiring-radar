@@ -19,7 +19,7 @@ the setup in the 2026-11-01 entry.
 | `hiring-radar-poll-us.service` / `.timer` | The US poll, 07:00 America/New_York (`poll --region us`, HIR-369). |
 | `hiring-radar-backup.service` / `.timer` | The 03:30 Europe/Berlin backup. |
 | `hiring-radar-caretaker.service` / `.timer` | The 10:00 Europe/Berlin caretaker. |
-| `hiring-radar-posting-check.service` / `.timer` | 09:00 Europe/Berlin, after the poll: `python -m app posting-check` opens the posting link of every open job first seen over 7 days ago and closes the job when the page is missing or says the posting is over (HIR-739). The journal lists what it found per job site. |
+| `hiring-radar-posting-check.service` / `.timer` | 09:00 Europe/Berlin, after the poll: `python -m app posting-check` opens the posting link of every open job first seen over 7 days ago, except one a company board or complete feed listed in the last 24 hours (that listing already says it is live; HIR-843), and closes the job when the page is missing or says the posting is over (HIR-739). The journal lists what it found per job site. |
 | `hiring-radar-catch-up.service` / `.timer` | Every hour at half past, unless a poll is running: `python -m app catch-up` reads any job a poll stored but did not read, and fails (reported to Sentry) if a job has been unread for over 6 hours. |
 | `install-units.sh` | Makes the unit files in `/etc/systemd/system` match the ones here. Run by every deploy and by `provision.sh`. |
 | `Caddyfile` | HTTPS in front of the API. Reading (any GET or HEAD) is open, and so are `/mcp`, the pages that tell an agent where it is, sign-in (`/api/auth/*`, `/api/me`, HIR-561), the job list's archived-jobs check (`POST /api/jobs/matching`, HIR-911) and the address Sentry posts error alerts to (`/hooks/sentry`, HIR-764, which acts only on a signed post); the admin page and every write (flagging, unflagging, flag notes) ask for the password (HIR-519). The bcrypt hash is a placeholder. |
@@ -186,8 +186,10 @@ queue by hand: `python -m app read-facts --dry-run` prints the count and cost,
 
 ## Tracing the poll
 
-With `LANGSMITH_API_KEY` set in `/etc/hiring-radar.env`, every extraction run is one trace
-in the LangSmith project `hiring-radar-live`, with a child span per job (HIR-160):
+With `LANGSMITH_API_KEY` set in `/etc/hiring-radar.env`, every extraction run that has
+something to read is one trace in the LangSmith project `hiring-radar-live`, with a child
+span per job (HIR-160). An hourly catch-up that finds nothing waiting sends no trace
+(HIR-1112), so a quiet hour with no trace is not broken tracing:
 
 | Level | What is on it |
 |---|---|
@@ -222,13 +224,15 @@ up by MCP calls, one trace each. Since HIR-724:
   `claude mcp add --transport http hiring-radar https://hiringradar.app/mcp --header "X-Hiring-Radar-Agent: chandler-mac"`.
   Anyone can send the header: it is trusted to skip the trace and for nothing else (the
   rate limit, the usage log and the admin page treat the call like any other);
-- a failed call and a rate-limit refusal are always traced (tags `error`, `rate-limited`);
+- a failed call and a rate-limit refusal are always traced (tags `error`, `rate-limited`),
+  and LangSmith shows them as errors: the error's type and outcome, never its message
+  (HIR-1191);
 - one ordinary call in ten is traced (tag `sampled`, `sample_rate` in its metadata), so a
   count in LangSmith is a tenth of the real one; the admin page's usage table has them all;
 - every trace sent from the server is counted for the calendar month (UTC) in
   `langsmith-traces.db`, beside the job database (`LANGSMITH_BUDGET_FILE` overrides it).
   Once the month's count reaches 4,000, MCP calls are not traced until the 1st; extraction
-  runs always are. Deleting the file resets the month's count.
+  runs are never held back by the count. Deleting the file resets the month's count.
 
 `LANGSMITH_MCP_TRACES=off` still stops MCP traces altogether.
 
