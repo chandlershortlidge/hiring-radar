@@ -1,0 +1,64 @@
+{
+  "base_commit": "0fc84d720bca9f2b5deae733e66fa28d135adf84",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 242,
+  "duration_s": 89,
+  "effort": null,
+  "ended_at": "2026-12-20T06:03:40Z",
+  "files": [
+    "scripts/agent_label.py",
+    "tests/test_agent_label.py"
+  ],
+  "findings": [],
+  "id": "pr815-r3-reviewer-pass-060340",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 815,
+  "previous_findings": [
+    {
+      "claim": "When both labelers marked no groups on a posting with two or more skills, do not mark its grouping settled; either queue one grouping question at label time or leave it unsettled so a later grouping pass still picks it up.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Add a test: two labelers that mark no groups on a posting with two or more skills; the answer key does not say the grouping was checked until that question is decided, and a later grouping pass does not skip the posting.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Update the \"Decisions taken\" line that says marking no groups is agreement, and the Risk section.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Bring main in before pushing: the branch is several hundred commits behind.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-20T06:02:11Z",
+  "tokens": null,
+  "verdict": "pass"
+}
