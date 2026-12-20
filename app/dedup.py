@@ -64,7 +64,8 @@ _GENDER_TAG = re.compile(
     re.I,
 )
 # "Working Student" is the English for "Werkstudent" (HIR-889): one level, written two ways.
-_WORKING_STUDENT = re.compile(r"\bworking\s+students?\b", re.I)
+# Also "Working-Student" (HIR-1177).
+_WORKING_STUDENT = re.compile(r"\bworking[\s-]+students?\b", re.I)
 _SUFFIX = re.compile(r"\b(gmbh|ag|se|inc\.?|ltd\.?|llc|co\.?|kg|ug|b\.?v\.?|s\.?a\.?)\b\.?", re.I)
 _NONWORD = re.compile(r"[^a-z0-9]+")
 
@@ -157,10 +158,28 @@ _LEVELS = {
     "director": "director",
     "distinguished": "distinguished",
 }
+_LEVEL_WORDS = frozenset(_LEVELS.values())
 _ROLE_NOUNS = frozenset(
     "engineer scientist analyst researcher architect developer designer manager consultant "
     "entwickler berater".split()
 )
+
+
+@lru_cache(maxsize=1)
+def _job_word_re() -> re.Pattern[str]:
+    """A word that names a job on its own, with its "s" and "-in" endings: the union of
+    app/titles.py's job-noun list (imported lazily to avoid a titles -> employer -> dedup
+    import cycle, without copying the list) and _ROLE_NOUNS (which also has "designer" and
+    "berater", and itself stays unchanged because it decides when two titles name different
+    kinds of role; HIR-1177)."""
+    from app.titles import _JOB_NOUN
+
+    return re.compile(
+        rf"(?:{_JOB_NOUN}|(?:{'|'.join(sorted(_ROLE_NOUNS))})(?:s|in)?)",
+        re.I,
+    )
+
+
 # Where a title's pieces split: brackets, a comma, a dash or bar with spaces around it, a
 # slash, a colon. "Production-Grade" keeps its hyphen; "AI/UI" splits.
 _PIECE_SPLIT = re.compile(r"[()\[\],/|:;]|\s[-–—]\s")
@@ -168,18 +187,21 @@ _PIECE_SPLIT = re.compile(r"[()\[\],/|:;]|\s[-–—]\s")
 # (HIR-877), "Software Engineer L5" (HIR-966). Only at a piece's end or right after a role
 # noun ("Software Engineer II Backend", HIR-966), so "3D Artist" or "I/O" never count.
 _NUMBERED_LEVELS = frozenset("1 2 3 4 5".split()) | frozenset(f"l{n}" for n in range(1, 10))
-# One word written another way in a title (HIR-967): a Roman numeral as its digit, and the
-# field short forms written out, so "Software Engineer II" / "Software Engineer 2" and
-# "Data Scientist, GenAI" / "Data Scientist, Generative AI" compare as the same title.
+# One word written another way in a title (HIR-967): a Roman numeral as its digit, so
+# "Software Engineer II" / "Software Engineer 2" compare as the same title.
 _SPELLINGS = {
     "i": ("1",),
     "ii": ("2",),
     "iii": ("3",),
     "iv": ("4",),
     "v": ("5",),
-    "ml": ("machine", "learning"),
-    "genai": ("generative", "ai"),
 }
+# A field written out as its short form (HIR-967), so "Data Scientist, GenAI" / "Data
+# Scientist, Generative AI" compare as the same title. Short, not long (HIR-1177): written
+# out, "GenAI" brought in the word "AI", which every AI title has, so "AI Engineer, GenAI"
+# shared a word with "AI Engineer" and lost the rule that keeps a title plus a specialism
+# apart; and "AI/ML" / "AI/NLP" stopped reading as one word swapped for another.
+_SHORT_FORMS = {("machine", "learning"): "ml", ("generative", "ai"): "genai"}
 # A slash between two AI-field short forms ("AI/ML", "ML/AI", "GenAI/LLM") joins one field,
 # not two pieces (HIR-967): split there, "AI/ML Engineer, Growth & Customer Impact" got a
 # piece "AI" it shared with "AI/ML Engineer: Growth Models", and two shared pieces beside a
@@ -187,6 +209,22 @@ _SPELLINGS = {
 _FIELD_SLASH = re.compile(
     r"(?i)\b(ai|ml|genai|llms?|nlp|dl)\s*/\s*(?=(?:ai|ml|genai|llms?|nlp|dl)\b)"
 )
+
+
+def _short_forms(words: list[str]) -> tuple[str, ...]:
+    """`words` with Roman numerals as digits and a written-out field as its short form
+    ("machine learning" -> "ml", "generative ai" -> "genai")."""
+    out: list[str] = []
+    i = 0
+    while i < len(words):
+        pair = tuple(words[i : i + 2])
+        if pair in _SHORT_FORMS:
+            out.append(_SHORT_FORMS[pair])
+            i += 2
+            continue
+        out.extend(_SPELLINGS.get(words[i], (words[i],)))
+        i += 1
+    return tuple(out)
 
 
 def _fold(s: str) -> str:
@@ -277,6 +315,23 @@ def _title_containment(a: str, b: str) -> float:
     return len(wa & wb) / min(len(wa), len(wb))
 
 
+def _spelled_title_containment(a: str, b: str) -> float:
+    """`_title_containment` over the words as the sibling check writes them: "II" as "2",
+    "Generative AI" as "GenAI" (HIR-1177), so a short copy on a job site that also spells
+    the title another way still finds the full posting."""
+    wa, wb = _conflict_words(a), _conflict_words(b)
+    if not wa or not wb:
+        return 0.0
+    return len(wa & wb) / min(len(wa), len(wb))
+
+
+def _same_title(a: str, b: str) -> bool:
+    """The same normalized title, "&" and "and" counted as one (HIR-1177): a recruiter's
+    repost wrote "Research & Product" where the first said "Research and Product"."""
+    ka, kb = title_key(a.replace("&", " and ")), title_key(b.replace("&", " and "))
+    return bool(ka) and ka == kb
+
+
 def language(text: str) -> str | None:
     """ "de", "en", or None when the text is too short or too mixed to say. Offline: counts
     common words of each language, no model call. Used only to recognise a translated twin."""
@@ -329,7 +384,8 @@ def _abbreviates(word: str, piece: list[str]) -> bool:
 def _title_piece_words(title: str, keep_abbreviations: bool = False) -> tuple[tuple[str, ...], ...]:
     """The title's pieces as word lists, in order, gender tags and bracketed work-mode tags
     removed, level words written one way ("Sr." and "Senior" are both "senior", HIR-966),
-    Roman numerals as digits and "ML" / "GenAI" written out (HIR-967), "Working Student"
+    Roman numerals as digits and "Machine Learning" / "Generative AI" as "ML" / "GenAI"
+    (HIR-967, HIR-1177), "Working Student"
     as "Werkstudent" (HIR-889), a slash between
     AI-field short forms ("AI/ML") not splitting, and a one-word piece that only abbreviates the piece before it dropped ("Forward
     Deployed Engineer (FDE)" is one piece, HIR-966) unless `keep_abbreviations`."""
@@ -337,18 +393,16 @@ def _title_piece_words(title: str, keep_abbreviations: bool = False) -> tuple[tu
     s = _WORKING_STUDENT.sub("werkstudent", s)
     s = _FIELD_SLASH.sub(r"\1 ", s)
     pieces: list[tuple[str, ...]] = []
+    before: list[str] = []  # the piece before, as written: "ML" abbreviates "Machine Learning"
     for p in _PIECE_SPLIT.split(s):
         raw = [_LEVELS.get(w, w) for w in _NONWORD.sub(" ", _fold(p)).split()]
         if not raw:
             continue
-        if (
-            not keep_abbreviations
-            and len(raw) == 1
-            and pieces
-            and _abbreviates(raw[0], list(pieces[-1]))
-        ):
+        if not keep_abbreviations and len(raw) == 1 and before and _abbreviates(raw[0], before):
+            before = raw
             continue
-        pieces.append(tuple(x for w in raw for x in _SPELLINGS.get(w, (w,))))
+        before = raw
+        pieces.append(_short_forms(raw))
     return tuple(pieces)
 
 
@@ -373,8 +427,12 @@ def _abbreviation_pieces(title: str) -> frozenset[str]:
 
 
 # Words that do not name a specialism when one title adds them to a piece: "&" written
-# out, or "Team" ("Search & Ranking Team" is "Search Ranking").
-_FILLER = frozenset({"and", "und", "team"})
+# out, or "Team" ("Search & Ranking Team" is "Search Ranking"). HIR-1177: nor does
+# widening a place or a market by a word ("New York City", "San Francisco Bay Area",
+# "Enterprise Customers") or "the" in front ("The Public Sector").
+_FILLER = frozenset(
+    {"and", "und", "team", "the", "city", "bay", "area", "region", "customers", "clients"}
+)
 
 
 def _adds_a_specialism(pa: list[frozenset[str]], pb: list[frozenset[str]]) -> bool:
@@ -410,6 +468,14 @@ def _one_word_swapped(a: frozenset[str], b: frozenset[str]) -> bool:
     return len(a) == len(b) >= 2 and len(a - b) == 1
 
 
+def _names_a_job(piece: frozenset[str]) -> bool:
+    """Does this title piece hold a job noun or a level word, so it is a title of its own
+    rather than a specialism? "KI Ingenieur", "Software Entwicklerin", "Data Berater",
+    "UX Designerin", "Werkstudent KI": yes; "ML Platform", "GenAI": no."""
+    job_word = _job_word_re()
+    return any(job_word.fullmatch(w) or w in _LEVEL_WORDS for w in piece)
+
+
 def titles_conflict(title_a: str, title_b: str) -> bool:
     """Do two non-identical titles at one company name different roles (HIR-776)? True when
     - their level words differ ("Senior" vs "Staff", or "Senior" vs none);
@@ -417,7 +483,9 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
     - their numbered levels differ ("AI Engineer II" vs "III", or "II" vs none; HIR-877;
       also mid-title after a role noun or written "L4", HIR-966);
     - one title's words are all in the other, and the other has a whole piece none of whose
-      words the first has: "- Genomics", "(Pharma)", ", Inference", "/UI", "(Europe)"; or
+      words the first has: "- Genomics", "(Pharma)", ", Inference", "/UI", "(Europe)", or
+      has every piece of the first and a further piece ("…, ML Platform" after "Machine
+      Learning Engineer", HIR-1177); or
     - both have the same number of pieces and the same first piece, and the pieces that
       differ either share no word ("…, Drive" vs "…, Ads") or sit beside at least two
       shared pieces ("…, Life Sciences - Computational Chemistry" vs "… - Computational
@@ -445,9 +513,27 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
     ra, rb = wa & _ROLE_NOUNS, wb & _ROLE_NOUNS
     if ra - rb and rb - ra:
         return True
-    for short, long_words, long_title in ((wa, wb, title_b), (wb, wa, title_a)):
+    for short, long_words, short_title, long_title in (
+        (wa, wb, title_a, title_b),
+        (wb, wa, title_b, title_a),
+    ):
         if short and short < long_words:
-            if any(not (piece & short) for piece in _title_pieces(long_title)):
+            long_pieces = _title_pieces(long_title)
+            if any(not (piece & short) for piece in long_pieces):
+                return True
+            # HIR-1177: every piece of the shorter title is in the longer one, and the
+            # longer adds a piece that names a specialism, repeating the field around a new
+            # word: "Machine Learning Engineer" / "…, ML Platform". An added piece with a
+            # job noun ("Ingenieur", "Specialist", "Entwicklerin") or a level word is a
+            # whole title of its own, the same job named in another language ("Werkstudent
+            # KI / Working Student AI", "KI-Ingenieur / KI Engineer", HIR-117), not this.
+            short_pieces = _title_pieces(short_title)
+            added = [p for p in long_pieces if p not in short_pieces]
+            if (
+                added
+                and all(p in long_pieces for p in short_pieces)
+                and not any(_names_a_job(p) for p in added)
+            ):
                 return True
     pa, pb = _title_pieces(title_a), _title_pieces(title_b)
     if _abbreviation_pieces(title_a) and (
@@ -516,16 +602,15 @@ def is_same_posting(
     if (
         same_title_threshold is not None
         and sim >= same_title_threshold
-        and title_key(title_a)
-        and title_key(title_a) == title_key(title_b)
+        and _same_title(title_a, title_b)
     ):
         return True
     sa, sb = shingles(text_a), shingles(text_b)
     if min(len(sa), len(sb)) < MIN_CONTAINED:
         return False
-    return (
-        containment(text_a, text_b) >= CONTAINED
-        and _title_containment(title_a, title_b) >= TITLE_CONTAINED
+    return containment(text_a, text_b) >= CONTAINED and (
+        _title_containment(title_a, title_b) >= TITLE_CONTAINED
+        or _spelled_title_containment(title_a, title_b) >= TITLE_CONTAINED
     )
 
 
