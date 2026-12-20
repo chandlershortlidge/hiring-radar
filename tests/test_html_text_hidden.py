@@ -207,3 +207,48 @@ def test_a_lever_posting_drops_a_wholly_hidden_list():
         }
     )
     assert SECRET not in text and "Python required." in text
+
+
+@pytest.mark.parametrize(
+    "markup, expected",
+    [
+        (
+            "<p>Intro</p><b hidden>x<p>y</b>Visible requirements</p><p>End</p>",
+            "Intro\nVisible requirements\n\nEnd",
+        ),
+        (
+            '<p>Intro</p><strong style="display:none">x<p>y</strong>Python and SQL</p><p>End</p>',
+            "Intro\nPython and SQL\n\nEnd",
+        ),
+        (
+            '<p>Intro</p><a style="display:none" href="#">x<div>y</a>Apply now</div><p>End</p>',
+            "Intro\nApply now\n\nEnd",
+        ),
+        (
+            "<p>Intro</p><em hidden>x<p>y</em>Visible</p><p>End</p>",
+            "Intro\nVisible\n\nEnd",
+        ),
+    ],
+)
+def test_a_hidden_formatting_tag_closed_across_a_block_keeps_following_text(markup, expected):
+    # HIR-1181 review: HTML adoption agency closes formatting elements (b, strong, a, em, ...)
+    # across an open block, so text after the closing tag stays visible.
+    text, dropped = html_to_text_counted(markup)
+    assert text == expected
+    assert dropped == Dropped(elements=1, chars=2)
+
+
+def test_a_hidden_span_closed_across_a_block_still_hides_following_text():
+    # Unlike formatting elements, a closing </span> across a block is ignored by browsers.
+    text, dropped = html_to_text_counted("<p>Intro</p><span hidden>x<p>y</span>Z</p><p>End</p>")
+    assert text == "Intro"
+    assert dropped == Dropped(elements=1, chars=len("xyZEnd"))
+
+
+def test_a_hidden_block_inside_a_hidden_formatting_tag_stays_hidden_after_closing_tag():
+    text, dropped = html_to_text_counted(
+        f"<p>Intro</p><b hidden><div hidden>x</b>{SECRET}</div><p>End</p>"
+    )
+    assert text == "Intro\n\nEnd"
+    assert SECRET not in text
+    assert dropped == Dropped(elements=1, chars=1 + len(SECRET.replace(" ", "")))

@@ -135,10 +135,11 @@ _ENDED_BY = {
     "th": {"td", "th", "tr"},
     "option": {"option"},
 }
+_ENDS_SOMETHING = frozenset().union(*_ENDED_BY.values())
 # Elements a browser treats as structure ("special" in the HTML standard). A closing tag for
-# anything else (`</span>`, `</b>`) cannot end one of these, so `<span><div hidden>x</span>S`
-# keeps S hidden; and a start tag looking for an element to end passes over anything else
-# (HIR-1181).
+# a non-formatting inline element (`</span>`) cannot end one of these, so
+# `<span><div hidden>x</span>S` keeps S hidden; and a start tag looking for an element to end
+# passes over anything else (HIR-1181).
 _SPECIAL = (
     _BLOCK
     | _SKIP
@@ -164,6 +165,25 @@ _SPECIAL = (
         "title",
     }
 )
+# HTML formatting elements: when closed across a structural element (`<b hidden>x<p>y</b>Z`),
+# a browser runs the adoption agency algorithm and closes the formatting element while leaving
+# the block open, so Z is not swallowed (HIR-1181 review).
+_FORMATTING = {
+    "a",
+    "b",
+    "big",
+    "code",
+    "em",
+    "font",
+    "i",
+    "nobr",
+    "s",
+    "small",
+    "strike",
+    "strong",
+    "tt",
+    "u",
+}
 
 
 def _hides(attrs) -> bool:
@@ -202,26 +222,40 @@ class _Extractor(HTMLParser):
         self._drop_hidden = drop_hidden
         self.parts: list[str] = []
         self._skip = 0
-        self._open: list[str] = []
-        self._hidden_at: int | None = None  # stack position of the outermost hidden element
-        self._hidden_chars = 0  # text in the current hidden element
+        self._open: list[tuple[str, bool]] = []  # (tag, hides_itself)
+        self._hidden_count = 0  # how many entries on self._open hide themselves
+        self._hidden_chars = 0  # text in the current hidden region
         self.dropped = Dropped()
 
+    def _finish_hidden(self):
+        if self._hidden_count == 0 and self._hidden_chars:
+            self.dropped += Dropped(1, self._hidden_chars)
+            self._hidden_chars = 0
+
     def _pop_to(self, depth: int):
+        removed = self._open[depth:]
         del self._open[depth:]
-        if self._hidden_at is not None and len(self._open) <= self._hidden_at:
-            if self._hidden_chars:
-                self.dropped += Dropped(1, self._hidden_chars)
-            self._hidden_at, self._hidden_chars = None, 0
+        for _, hidden in removed:
+            if hidden:
+                self._hidden_count -= 1
+        self._finish_hidden()
+
+    def _remove_at(self, index: int):
+        _, hidden = self._open.pop(index)
+        if hidden:
+            self._hidden_count -= 1
+            self._finish_hidden()
 
     def _end_implied(self, tag):
         # Elements this start tag ends, as a browser does it: `<li>` ends an open `<p>` and
         # then the `<li>` around it; inline elements and a `<p>` in between are passed over
         # (`<p hidden><b>x<li>` ends the hidden one too). It stops at other structure, so a
         # nested list's `<li>` never ends the outer item (HIR-1181).
+        if tag not in _ENDS_SOMETHING:
+            return
         i = len(self._open) - 1
         while i >= 0:
-            top = self._open[i]
+            top = self._open[i][0]
             if tag in _ENDED_BY.get(top, ()):
                 self._pop_to(i)
                 i = len(self._open) - 1
@@ -233,10 +267,11 @@ class _Extractor(HTMLParser):
     def handle_starttag(self, tag, attrs):
         self._end_implied(tag)  # `<hr>` ends a `<p>` too, though it holds nothing itself
         if tag not in _VOID:
-            self._open.append(tag)
-            if self._hidden_at is None and self._drop_hidden and _hides(attrs):
-                self._hidden_at = len(self._open) - 1
-        if self._hidden_at is not None:
+            hidden = self._drop_hidden and _hides(attrs)
+            self._open.append((tag, hidden))
+            if hidden:
+                self._hidden_count += 1
+        if self._hidden_count:
             return
         if tag in _SKIP:
             self._skip += 1
@@ -252,15 +287,23 @@ class _Extractor(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag):
-        # The tag closes a visible element unless that element is the hidden one or sits
-        # inside it. A visible parent that also ends an unclosed hidden child still owes
-        # its own bookkeeping: the skip counter for `</noscript>`, the line break for
-        # `</div>` (HIR-553 review).
-        visible = self._hidden_at is None
-        at = self._match(tag)
+        # The tag closes a visible element unless that element is hidden or sits inside one.
+        # A visible parent that also ends an unclosed hidden child still owes its own
+        # bookkeeping: the skip counter for `</noscript>`, the line break for `</div>`
+        # (HIR-553 review).
+        at, crossed_special = self._match(tag)
         if at is not None:
-            visible = visible or at < self._hidden_at
+            if crossed_special:
+                # Formatting tag closed across a structural element (adoption agency): close
+                # only the formatting element so blocks inside it keep their own hiding state
+                # (HIR-1181 review).
+                self._remove_at(at)
+                return
+            hidden_self = self._open[at][1]
             self._pop_to(at)
+            visible = not hidden_self and self._hidden_count == 0
+        else:
+            visible = self._hidden_count == 0
         if not visible:
             return
         if tag in _SKIP:
@@ -268,18 +311,24 @@ class _Extractor(HTMLParser):
         elif tag in _BLOCK:
             self.parts.append("\n")
 
-    def _match(self, tag) -> int | None:
-        """Stack position this closing tag ends, or None when a browser ignores it: a
-        closing tag for an inline element stops at the first structural element above it."""
+    def _match(self, tag) -> tuple[int | None, bool]:
+        """Stack position this closing tag ends, and whether a structural element sits above
+        it. A closing tag for a non-formatting inline element stops at the first structural
+        element; a formatting element closes across it (adoption agency, HIR-1181 review)."""
+        crossed_special = False
         for at in range(len(self._open) - 1, -1, -1):
-            if self._open[at] == tag:
-                return at
-            if tag not in _SPECIAL and self._open[at] in _SPECIAL:
-                return None
-        return None
+            open_tag = self._open[at][0]
+            if open_tag == tag:
+                return at, crossed_special
+            if open_tag in _SPECIAL:
+                if tag not in _SPECIAL and tag not in _FORMATTING:
+                    return None, False
+                if tag in _FORMATTING:
+                    crossed_special = True
+        return None, False
 
     def handle_data(self, data):
-        if self._hidden_at is not None:
+        if self._hidden_count:
             self._hidden_chars += len("".join(data.split()))
         elif not self._skip:
             self.parts.append(data)
