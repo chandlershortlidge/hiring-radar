@@ -1,0 +1,22 @@
+{
+  "board": "greenhouse:oberbaumanalytics",
+  "company": "Oberbaum Analytics",
+  "title": "Machine Learning Engineer",
+  "location": "Seattle, WA",
+  "bug": "HIR-570",
+  "visitor_sees": "A Machine Learning Engineer job at Oberbaum Analytics in Seattle. The posting gives only a top figure, so the Salary box says \"Up to $170k\" per year.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "Seattle"
+    ],
+    "track": "ml-engineer",
+    "salary": "Up to $170k per year",
+    "company": "Oberbaum Analytics",
+    "required": [
+      "PyTorch",
+      "Python"
+    ],
+    "nice_to_have": []
+  }
+}

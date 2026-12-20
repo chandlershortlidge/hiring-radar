@@ -1,0 +1,17 @@
+About Meridian Desk
+Meridian Desk makes customer-support software used by two thousand online shops. Our research group works on the models behind it.
+
+The role
+The Help Desk Automation team works on agents that carry out a refund, an address change or a reorder by themselves, and on proving they did it correctly.
+
+What you'll do
+- Build agents that complete refunds and address changes
+- Measure how often an automated action had to be undone
+- Work with the payments team on safe limits
+
+What we're looking for
+- Experience with AI agents
+- Python
+- SQL
+
+Applications for the automation team are read by the team itself, usually within a week.

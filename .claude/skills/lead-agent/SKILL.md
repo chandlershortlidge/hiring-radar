@@ -17,10 +17,13 @@ steps 1 to 7 are one round, and step 8 says whether the next round begins at onc
 clock starts a run every hour, every day, as a safety net only; step 0 ends that run in
 seconds when another is already working. There is no number of tickets per day or per
 round: each round starts every ticket that can run without Chandler. Only these slow you
-down, and `scripts/lead_pick.py` enforces each one (step 4): two tickets changing the same
-part of the code, the pile of decisions waiting for him to think about, the day's spending cap, one
+down, and `scripts/lead_pick.py` enforces each one (step 4): two tickets changing one of the
+three parts of the code that run one at a time, while the first is being worked (a ticket
+only waiting holds nothing, HIR-1020), the pile of decisions waiting for him to think about, the day's spending cap, one
 re-read of the stored jobs a day, a red main branch or robot visitor, a ticket that
-has failed twice, and a ticket that failed earlier today (it is tried again tomorrow).
+has failed twice, and a ticket that failed less than 12 hours ago (HIR-982; a failed fix
+for a red main, or a failed repair of a clashing pull request, waits only for the next
+hourly start).
 
 You start with no memory. Everything you know is in Linear, GitHub and this repo. Read
 `AGENTS.md` ("What Chandler is asked", "Who merges", "The lead agent") before step 1.
@@ -48,7 +51,7 @@ under "Needs you" in the log (step 7) as one plain question with a recommendatio
 - Start anything `scripts/lead_pick.py` did not pick (step 4), or a repair it did not
   list under `repairs`. Its answer is not advice.
 - Resolve a collision yourself, or tell a repair worker how to. Its rules are in
-  `/work-issue` "Repairing a collided pull request"; you only start it (step 5).
+  `/work-issue` "Repairing a collided pull request", `.claude/skills/work-issue/repair.md`; you only start it (step 5).
   Carrying a worker's `ASK SENIOR` question to the `senior` agent and its reply back,
   both unchanged, is not telling it (step 5, HIR-401).
 - Run a merge command. A pull request merges through a reviewer (step 3).
@@ -343,8 +346,8 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
   Todo" and set the ticket to Todo. If step 4's script picks it, its worker finds the
   sent-back pull request and fixes it on the same branch.
 - **`review-passed`, not merged, stuck** → start a fresh `reviewer` subagent with the
-  pull request number and nothing else. It brings the branch up to date and merges, or
-  says why not.
+  pull request number and nothing else. It merges, or starts GitHub's merger for it
+  (which brings it up to date in its turn), or says why not.
 - **No review label at all, checks green, stuck, its ticket labelled `autopilot`, and
   no `**Lead agent: label refused**` comment** → its run died before review. Start a
   fresh `reviewer` the same way. Every other unreviewed pull request keeps this 12-hour
@@ -413,6 +416,82 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
     `needs-chandler`, no third commit, and put the script's `line` under "Needs you".
   - `leave` → nothing. Checks that are queued or in progress are slow, not stuck.
 
+## 3a. Do the waiting steps you can do yourself (HIR-1020)
+
+Every round. On 17 Dec four tickets that were only waiting held whole parts of the code
+for a day: two for a dry run on the server nobody started, one for Chandler's yes that
+was never put to him, one for a ticket that had already merged. Since HIR-1020 such a
+ticket no longer holds its part of the code (step 4's `worker` and `open_pr`), but its
+own wait still has to end.
+
+**First, the merged tickets whose live step is owed** (HIR-1093). On 17 and 18 December
+twenty tickets closed on their merge, seconds after it, though their "Done when" still
+asked for a repair run on the live database, a dry run or a posted report; nobody ran
+them. Since HIR-1093 a merge whose ticket still owes such a step puts it back In
+Progress with the label `live-step-owed` and a comment headed **Live step owed** that
+names the items (`.github/workflows/live-step-owed.yml`). Every round, list every open
+ticket with that label: `list_issues` with `label: "live-step-owed"`, any state but Done
+or Canceled. Each goes on the log's "Owed" line (step 7), and is handled before any other
+waiting ticket below. Take the first case that fits:
+
+- **A worker on it now, or an open pull request** → leave it; it is still listed.
+- **Its worker left it waiting**: a comment starting `**Live step waits:**` is newer than
+  the last comment ending "returned to Todo for it" (`/work-issue`'s `live-step.md`, step
+  4) → never return it to Todo for that alone; list it on the "Owed" line with what it
+  waits for, and by the wait:
+  - for Chandler → add `attended` if missing and put its question under "Needs you", as
+    for any question to him (the "An answer from Chandler" bullet below); once an
+    **Answered** comment newer than the wait is on it (step 2a), the comment below and
+    Todo;
+  - for a date or a deploy → once the date has come, or the deploy carrying it has
+    finished (as "A check after a deploy" below), comment "Lead agent: what it waited
+    for has happened; returned to Todo for it" and set it to Todo; until then nothing;
+  - for a dry run → once that dry run's comment is on the ticket, the same comment and
+    Todo; until then nothing.
+- **A repair or a read-only report script on main** (the ticket or its pull request
+  names a file in `scripts/`) and no comment starting
+  `**Repair run (dry run): \`scripts/<that script>\`**` on the ticket since the merge →
+  start its dry run now, exactly as the first bullet below. Its comment is the report,
+  for a script that only reads.
+- **Otherwise** (the dry run's comment is on the ticket, or the owed item is a check on
+  the live site, a comment or report to post, a replay) → comment "Lead agent: live
+  step owed; returned to Todo for it" and set it to Todo. Step 4 picks it like any other
+  ticket; its worker does the owed step, not new code (`/work-issue`, `live-step.md`).
+
+A `live-step-owed` ticket that is Done again without its label removed is not yours to
+reopen: list it under "Needs you" as "HIR-n was closed with its live step still owed".
+
+Then, for every other ticket In Progress or In Review with no worker on it and no open
+pull request (the two fields below, both false), read its status line and newest
+comments, and by what it waits for:
+
+- **A dry run of a repair script on the server** (the script is on main and deployed,
+  AGENTS.md "Repairing stored jobs, step by step") and no comment starting
+  `**Repair run (dry run): \`scripts/<that script>\`**` on the ticket since it asked
+  for one → start it now, a dry run that changes nothing:
+  `gh api -X POST repos/:owner/:repo/actions/workflows/repair.yml/dispatches -f ref=main
+  -f 'inputs[script]=<file in scripts/>' -f 'inputs[ticket]=HIR-n' -f 'inputs[apply]=false'`.
+  Never `apply=true`: that step is the ticket's worker's. Do not wait for it; the
+  workflow posts its output on the ticket. List it under "Unstuck" as "HIR-n: dry run of
+  <script> started".
+- **That dry run's comment is on the ticket** (posted since it asked, whatever it says)
+  → comment on the ticket "Lead agent: the dry run's output is above; returned to Todo
+  for the next step" and set it to Todo. Step 4 then picks it like any other ticket, and
+  its worker compares the list, applies, and checks the site. A workflow that refused or
+  stopped is listed under "Needs you" with the comment's reason in plain words.
+- **A check after a deploy**, and the deploy that carries its change has finished (the
+  newest run of the deploy workflow on main, `conclusion` `success`, started after its
+  pull request merged) → comment "Lead agent: the deploy is done; returned to Todo for
+  the check after it" and set it to Todo.
+- **Another ticket**, now Done → comment "Lead agent: HIR-m is done; returned to Todo"
+  and set it to Todo.
+- **An answer from Chandler** → it must carry the label `attended` (add it if missing)
+  and be under "Needs you" in this round's log, as one plain question with your
+  recommendation, unless an earlier log comment today already lists it. A question put
+  only in a ticket comment, never in the log, is a question he never saw.
+
+Anything else, or a wait you cannot read → leave it, and name it on the "Waited" line.
+
 ## 4. Pick this run's work
 
 **First, the cost of a re-read** (HIR-1003). A ticket that makes the model re-read the
@@ -453,7 +532,13 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   empty the script starts only the repair: fix first, nothing new until green. The one
   exception (HIR-304): a red robot visitor whose open tickets are all labelled
   `attended`, waiting for Chandler, holds nothing back, since only he can unblock it.
-- `log`: every comment on the log issue, as `{"date": "YYYY-MM-DD", "body": ...}`.
+- `log`: every comment on the log issue, as `{"date": "YYYY-MM-DD", "updated": <its
+  updatedAt, as Linear gives it>, "body": ...}`. The script counts a failure's waits from
+  `updated` and refuses a comment with a `failed` line and no time (HIR-982).
+- `run_started`: when this run began: the `createdAt` of its first round's log comment
+  (step 0.6), the same in every round of the run. A failure logged since then is this
+  run's: a failed fix for a red main or a failed repair is not tried again until the
+  next hourly start (HIR-982).
 - `tickets`: every ticket in Todo, In Progress or In Review, and every open ticket
   labelled `launch-blocker` whatever its state (an `attended` one waiting for Chandler may
   sit elsewhere), so the script's launch-blocker count is whole (HIR-921). Step 2 has
@@ -593,6 +678,14 @@ below.
   a spend). In doubt, true; leaving it out counts as true.
 - `repair`: true for every open ticket that fixes what `red` names (for the robot
   visitor, every one it filed), whatever its state.
+- `worker` and `open_pr`, for every ticket In Progress or In Review, never left out
+  (HIR-1020). `worker`: true when an agent is working on it now — a log comment of a run
+  that is still alive (`Status: working`, edited less than `run_alive_minutes` ago) has
+  its line, or its repair or check-fix line, at `result: running`, or its branch had a
+  push in the last hour. `open_pr`: true when a pull request whose branch names it is
+  open (step 1's list). Both false means it is only waiting, and the script lets the
+  next ticket in its part of the code start. Leaving them out keeps the part held, and
+  the log names it as possibly only waiting: never leave them out to hold a part.
 
 ```bash
 uv run python scripts/lead_pick.py <file>
@@ -638,6 +731,8 @@ uv run python scripts/lead_pick.py <file>
   you" in the log. The other reasons need no mention.
 - `held` → copy its `line` unchanged into the log, every round, right under "Needs
   you" (step 7): what holds each part of the code, so an idle night shows its cause.
+  When its `waited` is not null, put that sentence, unchanged, first on the "Waited"
+  line (HIR-1020): every part of the code a ticket that is only waiting was on.
 - `idle` → when it is not null, nothing starts in this round while tickets wait in Todo.
   Put its sentence, unchanged, first under "Needs you" in the log. A round that starts
   nothing never ends with "Needs you: nothing".
@@ -651,8 +746,8 @@ told the next run what it started and what it may have spent.
 ## 5. Run them
 
 Invoke the `work-issue-orchestrator` skill with exactly the picked ids and `max N`,
-where N is the `workers` number in step 0's `start` answer (3 until Chandler's plan
-resets on 24 Dec, 6 after; HIR-1149) (`/work-issue-orchestrator HIR-a HIR-b HIR-c … max N`). It starts one worker per ticket,
+where N is the `workers` number in step 0's `start` answer (read from `config/lead_agent.json`:
+`slow_workers` until `slow_until`, then `workers`; HIR-1149, HIR-1236) (`/work-issue-orchestrator HIR-a HIR-b HIR-c … max N`). It starts one worker per ticket,
 N at a time until all have run (HIR-934, HIR-1149; its own default is three), and reviews and
 merges through the `reviewer`. The number is not yours to raise: it is what one cloud
 session is trusted to run at once. HIR-945 measured it on 17 Dec: in 20 rounds no batch
@@ -679,7 +774,9 @@ and the next run picks it again.
 
 When a ticket ends on a question for Chandler (the orchestrator's "Needs you" or
 "Stopped"), add the label `attended` to the ticket. That is what keeps the next run
-from picking it again before he answers. It is one more on the pile of decisions only
+from picking it again before he answers. Put the question under "Needs you" in this
+round's log at once, as one plain sentence with the recommendation (HIR-1020): a
+question that waits a round to reach the log waits a day to reach him. It is one more on the pile of decisions only
 when it is to think about; a recommendation to approve adds nothing to that pile.
 
 ### Repairing a pull request that collides with main (HIR-305)
@@ -855,16 +952,19 @@ Status: <working | finished>
 Edits (UTC): <HH:MM of the post that created it> <HH:MM of each edit since, in order>
 
 <the script's `launch_blockers.line`, unchanged: "Launch blockers: N open (N in progress, N waiting for you)">
+<the merge pace `line`, unchanged: "Merges into main, last 24 hours: N, about N an hour (…). N of them merged without their checks being run again, …">
+<the token `line`, unchanged: "Tokens this round: lead agent: fresh in N, cache writes N, cache reads N, out N; worker (N): …. Helpers started: N.">
 
 - HIR-n | picked: <the script's reason> | result: <result> | spend: €<0.00>
 - HIR-m | picked: <…> | result: <result> | spend: €<0.00>
 - repair #<n> (HIR-n) | <the script's reason> | result: <result> | spend: €0.00
 - check-fix #<n> (HIR-n) | <the script's reason> | result: <result> | spend: €0.00
 
+Owed: <every open ticket labelled `live-step-owed` (step 3a), each as "HIR-n (<what is owed, in a few words>: <dry run started | returned to Todo | being worked>)"; or "nothing">
 Needs you: <the script's `idle` sentence first when it has one; then one plain sentence per item, or "nothing">
 <the script's `held.line`, unchanged, every round: "Parts of the code held: …">
 Held: <tickets held because 10 decisions are already waiting for Chandler to think about, or "nothing">
-Waited: <every other ticket `skipped` in this round, each as "HIR-n (<the script's reason, in a few words>)", e.g. "HIR-412 (area feeds busy with HIR-860)"; or "nothing">
+Waited: <the script's `held.waited` sentence first when it has one; then every other ticket `skipped` in this round, each as "HIR-n (<the script's reason, in a few words>)", e.g. "HIR-412 (area extractor busy with HIR-860)"; or "nothing">
 Decided for you: <each call the senior agent decided in this run, small calls and recommendations taken for him alike: what, why, how to undo, and "(PR #n)" or "(no PR)"; or "nothing">
 Sorted: <tickets labelled, moved to Todo, closed or canceled in this run, with the label or state and the one-line reason, or "nothing">
 Queue: <how many run-alone tickets are waiting in Todo after this run, and which were pulled in; or "nothing left to pull">
@@ -874,6 +974,20 @@ Pinged Chandler: <only when a message went out in this round: the script's `line
 Usage limit: <only when it was reached: "reached", and what was cut short>
 Design review: <Fridays only, the first run of the day>
 ```
+
+The merge pace line (HIR-1035) comes from `git fetch -q origin main && python3
+scripts/merge_pace.py`, run when you write the log: how many merges landed per hour, and
+how many merged without their checks being run again because they shared no file with
+main. It is read from main's history, so it is right even when GitHub's merger did the
+merging. If the script fails, write "Merge pace: could not be read" and go on.
+
+The token line (HIR-1133) comes from `python3 scripts/token_report.py --since <createdAt
+of this round's log comment>`, run when you write the log: the tokens this round really
+used, from the usage records Claude Code keeps on this machine, per role (lead agent,
+worker, bug hunter, reviewer, decider, senior, other) and the number of helpers started.
+Each reply counts once, and only replies since the round's log comment was posted. It
+reads numbers only, never message text, and it never fails: when the records are missing
+it prints "Tokens this round: not measured (…)", which goes in the log as it is.
 
 `result` is one word from this list and nothing else:
 
@@ -890,6 +1004,10 @@ Design review: <Fridays only, the first run of the day>
   is not `failed`, because no review took place to fail, and the next run's step 3
   reviews it.
 - `running` — only while the run is alive (step 4). A finished run leaves none.
+
+A ticket picked for its owed live step (step 3a, HIR-1093) opens no pull request: its
+result is `merged` when its worker met every owed item and closed it, `waiting` when an
+item still waits (a dry run, Chandler, a later date), `failed` when the step went wrong.
 
 A repair line (`- repair #<n> (HIR-n) | …`, one per pull request the script let you
 repair, HIR-305) takes the same words: `merged` or `merging` when the reviewer passed the
@@ -993,7 +1111,7 @@ step 2a has dealt with its `decide`, and add one comment in this shape:
 
 <the script's `text`, unchanged> Full list: https://linear.app/hiring-radar/team/HIR/label/attended
 
-Talk a question through with Claude by voice, or answer in a comment on the ticket; for "To approve", yes or no is enough. The next run applies it, and the question is not asked again. A question to think about that is still unanswered next Monday is decided as recommended, and reported under "Decided for you".
+Talk a question through by voice, or answer in a comment on the ticket; for "To approve", yes or no is enough. The next run applies it, and the question is not asked again. A question to think about that is still unanswered after 24 hours is decided as recommended, and reported under "Decided for you".
 
 **Yours this week**
 

@@ -28,7 +28,7 @@ from app import mcp_usage
 
 RETENTION_DAYS = 30
 RETRY_CALLS = 3  # bad answers in a row, on one connection and tool, that make a retry loop
-RETRY_MINUTES = 15
+RETRY_MINUTES = 15  # the longest pause between two of them before the loop counts as over
 MIN_CALLS = 50  # per tool and release, before a before/after difference is flagged
 TREND_WEEKS = 12
 BENCHMARK_RELEASES = 5
@@ -196,22 +196,38 @@ class RetryLoop:
 
 
 def retry_loops(conn: sqlite3.Connection, since: str, until: str) -> list[RetryLoop]:
-    """One connection, one tool, RETRY_CALLS or more answers that were empty or refused or
-    broke, within RETRY_MINUTES. A call on the newest protocol has no connection: none here."""
+    """One connection, one tool, RETRY_CALLS or more answers in a row that were empty or refused
+    or broke, each within RETRY_MINUTES of the one before. A good answer, or a longer pause,
+    ends the loop, so a stray bad answer hours later never hides one (HIR-862). A call on the
+    newest protocol has no connection: none here."""
     rows = conn.execute(
-        "WITH bad AS (SELECT session_id, tool, MAX(who) AS client, COUNT(*) AS bad_calls,"
+        # Every call of a connection and tool in order; a bad one starts a new run when the
+        # call before it was good, or came more than RETRY_MINUTES earlier, or there was none.
+        "WITH c AS (SELECT *, CASE WHEN LAG(oc) OVER w IS NULL OR LAG(oc) OVER w = 'success'"
+        # Milliseconds, rounded: julianday's float error put pauses of exactly RETRY_MINUTES
+        # on either side of the line at random (HIR-1193).
+        " OR ROUND((julianday(called_at) - julianday(LAG(called_at) OVER w)) * 86400000)"
+        " > :minutes * 60000"
+        " THEN 1 ELSE 0 END AS starts"
+        f" FROM {_calls(_HUMAN)} WHERE session_id IS NOT NULL"
+        " WINDOW w AS (PARTITION BY session_id, tool ORDER BY called_at, id)),"
+        " r AS (SELECT *, SUM(starts) OVER (PARTITION BY session_id, tool"
+        " ORDER BY called_at, id) AS run FROM c WHERE oc != 'success'),"
+        # The run's last bad call by its id, not its second: a good answer in the same
+        # second as it is not the last call's filters, and does count as recovering (HIR-1193).
+        " l AS (SELECT *, FIRST_VALUE(id) OVER (PARTITION BY session_id, tool, run"
+        " ORDER BY called_at DESC, id DESC) AS last_id FROM r),"
+        " bad AS (SELECT session_id, tool, MAX(who) AS client, COUNT(*) AS bad_calls,"
         " SUM(oc = 'empty_result') AS empties, SUM(oc = 'validation_error') AS refused,"
         " GROUP_CONCAT(DISTINCT error_code) AS error_codes,"
-        " MIN(called_at) AS first_at, MAX(called_at) AS last_at"
-        f" FROM {_calls(_HUMAN)} WHERE session_id IS NOT NULL AND oc != 'success'"
-        " GROUP BY session_id, tool"
-        " HAVING COUNT(*) >= :n"
-        " AND (julianday(MAX(called_at)) - julianday(MIN(called_at))) * 1440 <= :minutes)"
-        " SELECT bad.*,"
-        " (SELECT s.args_json FROM mcp_call s WHERE s.session_id = bad.session_id"
-        "  AND s.tool = bad.tool AND s.called_at = bad.last_at ORDER BY s.id DESC LIMIT 1),"
+        " MIN(called_at) AS first_at, MAX(called_at) AS last_at, MAX(last_id) AS last_id"
+        " FROM l GROUP BY session_id, tool, run HAVING COUNT(*) >= :n)"
+        " SELECT bad.session_id, bad.tool, bad.client, bad.bad_calls, bad.empties,"
+        " bad.refused, bad.error_codes, bad.first_at, bad.last_at,"
+        " (SELECT s.args_json FROM mcp_call s WHERE s.id = bad.last_id),"
         " EXISTS (SELECT 1 FROM mcp_call s WHERE s.session_id = bad.session_id"
-        "  AND s.tool = bad.tool AND s.called_at > bad.last_at"
+        "  AND s.tool = bad.tool AND (s.called_at > bad.last_at"
+        "  OR (s.called_at = bad.last_at AND s.id > bad.last_id))"
         f"  AND {_outcome('s')} = 'success')"
         " FROM bad ORDER BY bad_calls DESC, last_at DESC",
         {**_params(since, until), "n": RETRY_CALLS, "minutes": RETRY_MINUTES},

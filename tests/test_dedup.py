@@ -696,6 +696,39 @@ def test_an_abbreviation_piece_alone_does_not_make_another_role():
         assert dedup.is_same_posting(a, JD, b, JD_REPOST), (a, b)
 
 
+def test_siblings_that_both_carry_an_abbreviation_stay_two_jobs():
+    # HIR-1090: dropping "(FDE)" (HIR-966) left these with two pieces, one shared word in
+    # the second, so they merged; before, "(FDE)" counted as a second shared piece and kept
+    # them apart. Only one title carrying it is still the same job (the test above).
+    fde = "Forward Deployed Engineer (FDE)"
+    for a, b in (
+        (f"{fde} - Healthcare & Life Sciences", f"{fde} - Life Sciences"),
+        (f"{fde} - Data & AI Platform", f"{fde} - Platform"),
+    ):
+        assert dedup.titles_conflict(a, b), (a, b)
+        _stays_two_jobs("OpenAI", a, b)
+    assert not dedup.titles_conflict(
+        "Forward Deployed Engineer (FDE) - Life Sciences",
+        "Forward Deployed Engineer - Life Sciences",
+    )
+
+
+def test_one_posting_that_carries_an_abbreviation_twice_is_still_one_job():
+    # HIR-1090 review: the sibling check above must not reach a reworded headline or a
+    # second spelling of the same piece when both titles carry "(FDE)" / "(MLE)".
+    fde = "Forward Deployed Engineer (FDE)"
+    mle = "Machine Learning Engineer (MLE)"
+    for a, b in (
+        (f"{fde}, Growth & Customer Impact", f"{fde}: Growth Models"),
+        (f"{fde} - Healthcare & Life Sciences", f"{fde} - Healthcare and Life Sciences"),
+        (f"{fde} - Data & AI Platform", f"{fde} - Data and AI Platform"),
+        (f"{mle}, Search Ranking", f"{mle}, Search & Ranking Team"),
+    ):
+        assert not dedup.titles_conflict(a, b), (a, b)
+        cands = [dedup.Candidate(1, "Acme", b, JD)]
+        assert dedup.find_match("Acme", a, JD, cands) is not None, (a, b)
+
+
 def test_one_title_spelled_two_ways_is_one_job():
     # HIR-967: the sibling check compared title words as written, so the same posting from
     # two sources stayed two jobs when one wrote "II" and the other "2", or "GenAI" and
@@ -808,3 +841,142 @@ def test_other_roles_are_still_kept_apart_after_hir_889():
         assert dedup.titles_conflict(a, b), (a, b)
         stored = [dedup.Candidate(1, "Acme", a, JD)]
         assert dedup.find_match("Acme", b, JD, stored) is None, (a, b)
+
+
+# --- HIR-1177: the title rules of HIR-967, HIR-889 and HIR-1090, tightened ----------------
+
+
+def test_a_role_plus_a_field_specialism_stays_two_jobs():
+    # Writing "GenAI" / "ML" out added the word "AI" / "Machine Learning" every such title
+    # already has, so the added piece shared a word and the pair merged on alike texts.
+    for kept, copy in (
+        ("AI Engineer", "AI Engineer, GenAI"),
+        ("AI Engineer", "AI Engineer, Generative AI"),
+        ("Machine Learning Engineer", "Machine Learning Engineer, ML Platform"),
+        ("Software Engineer, GenAI", "Software Engineer, AI Infrastructure & Tools"),
+        ("Software Engineer, AI/ML", "Software Engineer, AI/NLP"),
+        ("Software Engineer, AI/ML", "Software Engineer, AI/LLM"),
+        ("Software Engineer, AI/LLM", "Software Engineer, AI/NLP"),
+        (
+            "Machine Learning Engineer (ML) - Healthcare & Life Sciences",
+            "Machine Learning Engineer (ML) - Life Sciences",
+        ),
+    ):
+        assert dedup.titles_conflict(kept, copy), (kept, copy)
+        _stays_two_jobs("Acme", copy, kept)
+
+
+def test_one_job_spelled_two_ways_is_still_one_job_after_hir_1177():
+    fde = "Forward Deployed Engineer (FDE)"
+    for kept, copy in (
+        (f"{fde} - New York", f"{fde} - New York City"),
+        (f"{fde} - San Francisco", f"{fde} - San Francisco Bay Area"),
+        (f"{fde} - Public Sector", f"{fde} - The Public Sector"),
+        (f"{fde} - Enterprise", f"{fde} - Enterprise Customers"),
+        ("Working Student AI Engineering", "Working-Student AI Engineering Berlin"),
+        ("Werkstudent AI Engineering", "Working-Student AI Engineering"),
+        # Left as one on purpose: an AI role and the same role "AI/ML" read as one job.
+        ("Software Engineer, AI", "Software Engineer, AI/ML"),
+    ):
+        assert not dedup.titles_conflict(kept, copy), (kept, copy)
+        m = dedup.find_match("Acme", copy, JD, [dedup.Candidate(1, "Acme", kept, JD)])
+        assert m is not None and m.job_id == 1, (kept, copy)
+
+
+# A posting of 240 distinct words, so every three-word run in it is its own.
+_LONG = " ".join(
+    f"{w}{i}" for i in range(40) for w in ("build", "rag", "evals", "agents", "ship", "teams")
+)
+
+
+def test_a_short_copy_that_spells_the_title_another_way_finds_the_full_posting():
+    # The snippet path asked for every title word as written, so "II" / "2" or "GenAI" /
+    # "Generative AI" on a job site's short extract kept the copy a second job.
+    short = " ".join(_LONG.split()[:110])
+    assert dedup.similarity(short, _LONG) < dedup.THRESHOLD
+    for kept, copy in (
+        ("Software Engineer II", "Software Engineer 2"),
+        ("Data Scientist, GenAI", "Data Scientist, Generative AI"),
+    ):
+        assert dedup.is_same_posting(copy, short, kept, _LONG), (kept, copy)
+        assert dedup.is_same_posting(kept, _LONG, copy, short), (kept, copy)
+    # Another role is still refused on the same texts.
+    assert not dedup.is_same_posting("Software Engineer 3", short, "Software Engineer II", _LONG)
+
+
+def test_a_recruiter_repost_that_writes_and_for_ampersand_is_one_job():
+    from app.employer import is_recruiter_board
+
+    assert is_recruiter_board("Clera")
+    words = _LONG.split()
+    # About a third of the wording kept: above the recruiter bar, below the general one.
+    reworded = " ".join(words[:120] + [w + "x" for w in words[120:]])
+    sim = dedup.similarity(reworded, _LONG)
+    assert dedup.RECRUITER_SAME_TITLE <= sim < dedup.THRESHOLD, sim
+    kept = dedup.Candidate(1, "Clera", "AI Engineer, Research and Product", _LONG)
+    m = dedup.find_match("Clera", "AI Engineer, Research & Product", reworded, [kept])
+    assert m is not None and m.job_id == 1
+    # Still only under the same title.
+    other = dedup.Candidate(1, "Clera", "AI Engineer, Research", _LONG)
+    assert dedup.find_match("Clera", "AI Engineer, Research & Product", reworded, [other]) is None
+
+
+def test_a_title_written_in_two_languages_is_still_one_job_after_hir_1177():
+    # HIR-1177 review: the added piece is the same job named in the other language, not a
+    # specialism, so the short copy whose text sits inside the long one is still one job.
+    short = " ".join(_LONG.split()[:120])
+    for kept, copy in (
+        ("Werkstudent KI (m/w/d)", "Werkstudent KI / Working Student AI (m/w/d)"),
+        ("AI Engineer (m/w/d)", "KI Engineer / AI Engineer (m/w/d)"),
+        ("Software Engineer (m/w/d)", "Software Entwickler / Software Engineer (m/w/d)"),
+        # Second review: job nouns beyond the short role list, and "-in" endings.
+        ("KI Engineer (m/w/d)", "KI-Ingenieur / KI Engineer (m/w/d)"),
+        ("Software Engineer (m/w/d)", "Software Entwicklerin / Software Engineer (m/w/d)"),
+        ("Data Engineer (m/w/d)", "Data Engineer / Data Ingenieur (m/w/d)"),
+        ("AI Specialist (m/w/d)", "KI Specialist / AI Specialist (m/w/d)"),
+        (
+            "Machine Learning Engineer (m/w/d)",
+            "Machine Learning Ingenieur / Machine Learning Engineer (m/w/d)",
+        ),
+        # Third review: _ROLE_NOUNS words not in _JOB_NOUN ("Berater", "Designer") and their
+        # "-in" endings stay job words in an added piece.
+        ("Data Consultant (m/w/d)", "Data Consultant / Data Berater (m/w/d)"),
+        ("Data Consultant (m/w/d)", "Data Consultant / Data Beraterin (m/w/d)"),
+        ("KI Consultant (m/w/d)", "KI Berater / KI Consultant (m/w/d)"),
+        ("UX Designer (m/w/d)", "UX Designerin / UX Designer (m/w/d)"),
+    ):
+        assert not dedup.titles_conflict(kept, copy), (kept, copy)
+        assert dedup.is_same_posting(kept, short, copy, _LONG), (kept, copy)
+        m = dedup.find_match("Acme", kept, short, [dedup.Candidate(1, "Acme", copy, _LONG)])
+        assert m is not None and m.job_id == 1, (kept, copy)
+    # The ticket's specialism pair still splits.
+    assert dedup.titles_conflict(
+        "Machine Learning Engineer", "Machine Learning Engineer, ML Platform"
+    )
+
+
+# --- retired copies require text agreement (HIR-1178) -----------------------------------
+
+
+def test_retired_candidate_never_matches_on_title_alone():
+    """A retired copy speaks for its kept job only when the texts agree (HIR-1178): an
+    unrelated posting sharing the retired copy's exact title, or only a translated-twin
+    title pair, must not be swallowed into the kept job."""
+    unrelated = (
+        "You will build internal accounting automation and reconciliation pipelines for finance "
+        "teams across Europe, working with SQL, dbt, Airflow and ERP connectors in Munich."
+    )
+    active = [dedup.Candidate(1, "CFO Insights", "AI Engineer", JD)]
+    retired = [dedup.Candidate(1, "CFO Insights", "AI Engineer", JD, retired=True)]
+    assert dedup.find_match("CFO Insights", "AI Engineer", unrelated, active) is not None
+    assert dedup.find_match("CFO Insights", "AI Engineer", unrelated, retired) is None
+    # Translated-twin path is also title-only and must not fire through a retired copy.
+    retired_en = [dedup.Candidate(76, "Cloover", "AI Specialist (on-site)", JD, retired=True)]
+    assert dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired_en) is None
+
+
+def test_retired_candidate_still_matches_when_texts_agree():
+    """A relisted posting whose text matches the retired copy still joins the kept job."""
+    retired = [dedup.Candidate(231, "Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired=True)]
+    match = dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired)
+    assert match is not None and match.job_id == 231

@@ -413,7 +413,8 @@ def _confirm_page(email: str, token: str, next: str) -> HTMLResponse:
     """A link opened in a browser that did not ask for it (HIR-932): sign in only on a press of
     the button, which posts back from this page. It may not be shown inside another site's
     frame, so the press cannot be tricked out of anyone. Above the button it says what the
-    press does: this browser's profile and jobs then go into that account (HIR-959)."""
+    press does: this browser's profile, jobs and last search then go into that account (HIR-959,
+    HIR-1058)."""
     e = html.escape
     return HTMLResponse(
         "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
@@ -422,9 +423,10 @@ def _confirm_page(email: str, token: str, next: str) -> HTMLResponse:
         " browser or on another device.</p>"
         "<p>If you asked for it, sign in here. If you did not, close this page: nothing happens"
         " and nothing from this browser is sent anywhere.</p>"
-        # What the press does with this browser's data (HIR-959): the site then copies it in.
-        "<p>Signing in adds the profile, saved jobs and archived jobs in this browser to that"
-        " account.</p>"
+        # What the press does with this browser's data (HIR-959): the site then copies it in,
+        # the last search too (HIR-1058).
+        "<p>Signing in adds the profile, saved jobs, archived jobs and last search in this browser"
+        " to that account.</p>"
         "<form method=post action='/api/auth/email/callback'>"
         f"<input type=hidden name=token value='{e(token, quote=True)}'>"
         f"<input type=hidden name=next value='{e(safe_next(next), quote=True)}'>"
@@ -534,13 +536,22 @@ def add_routes(
         if mailer is None:
             raise HTTPException(503, "sign-in by email is not set up")
         stamp = now()
-        if links_in_last_hour(conn, email, stamp) >= EMAIL_LINKS_PER_HOUR:
-            raise HTTPException(429, "too many sign-in links; try again in an hour")
-        if not take_address_slot(conn, request.client.host if request.client else "", stamp):
+        # Hold the write lock across both limits and the token insert so simultaneous requests
+        # for one inbox cannot all read 0 and send more than EMAIL_LINKS_PER_HOUR (HIR-1170).
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if links_in_last_hour(conn, email, stamp) >= EMAIL_LINKS_PER_HOUR:
+                conn.rollback()
+                raise HTTPException(429, "too many sign-in links; try again in an hour")
+            if not take_address_slot(conn, request.client.host if request.client else "", stamp):
+                conn.commit()
+                raise HTTPException(429, "too many sign-in links; try again in an hour")
+            token = new_login_link(conn, email, stamp)
             conn.commit()
-            raise HTTPException(429, "too many sign-in links; try again in an hour")
-        token = new_login_link(conn, email, stamp)
-        conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
         asked = [*asked_here(request), token_hash(token)][-EMAIL_LINKS_PER_HOUR:]
         link = f"{settings.site}/api/auth/email/callback?" + urlencode(
             {"token": token, "next": safe_next(body.next)}
@@ -707,11 +718,21 @@ def add_routes(
     @r.post("/api/auth/logout-everywhere", dependencies=[Depends(same_site)])
     def logout_everywhere(request: Request, conn=Depends(conn_dep)):
         """Sign out on all devices (HIR-1031): every session of the signed-in account ends,
-        this one included, so a lost phone or a shared computer is signed out too."""
+        this one included, so a lost phone or a shared computer is signed out too.
+        With no live session here (signed out in another tab, expired) it cannot know whose
+        devices to end, so it ends none and answers 401, never a 200 that reads as done
+        (HIR-1168): someone signing out a lost phone must not believe it worked."""
         user = session_user(conn, request.cookies.get(SESSION_COOKIE), now())
-        if user is not None:
-            end_all_sessions(conn, user["id"])
-            conn.commit()
+        if user is None:
+            resp = JSONResponse(
+                {"detail": "not signed in"}, status_code=401, headers={"Cache-Control": "no-store"}
+            )
+            resp.delete_cookie(
+                SESSION_COOKIE, path="/", secure=secure, httponly=True, samesite="lax"
+            )
+            return resp
+        end_all_sessions(conn, user["id"])
+        conn.commit()
         return signed_out()
 
     @r.get("/api/auth/state")

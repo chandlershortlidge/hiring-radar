@@ -26,6 +26,29 @@ export const METHOD = "These skills show up more often in these jobs than across
   + ` Left out: skills in fewer than ${MIN_CO_JOBS} of these jobs, and skills in more than`
   + ` ${CEILING_PCT}% of all jobs, which say nothing about these ones.`;
 
+// The panel's sentence when it has no rows. Every branch says "the chart counts", never "in
+// view": the job list beside it also counts jobs that may have closed, so "no job in view"
+// could sit next to "1 job" there (HIR-1164). One job, or one matching job, reads singular.
+function emptySentence({ selected_count: sel, total }, what, verb, verbOne) {
+  const nothing = ", so there is nothing to compare.";
+  if (sel === 0) {
+    if (total === 0) return `No job the chart counts ${verbOne} ${what}${nothing}`;
+    if (total === 1) return `The one job the chart counts does not ${verb} ${what}${nothing}`;
+    return `None of the ${total} jobs the chart counts ${verb} ${what}${nothing}`;
+  }
+  // With one matching job no other skill can reach the 5-job cut-off, so only that is named.
+  if (sel === 1) {
+    const subject = total === 1 ? "The one job the chart counts" : `1 of the ${total} jobs the chart counts`;
+    return `${subject} ${verbOne} ${what}: nothing else it asks for can stand out,`
+      + ` as a skill needs at least ${MIN_CO_JOBS} such jobs to show here.`;
+  }
+  // An empty list can also mean the only recurring skills are the very common ones
+  // the server sets aside, so the sentence names both cut-offs (HIR-1059).
+  return `${sel} of the ${total} jobs the chart counts ${verb} ${what}:`
+    + ` nothing else they ask for stands out, as every other skill is in fewer than ${MIN_CO_JOBS} of them`
+    + ` or in more than ${CEILING_PCT}% of all jobs.`;
+}
+
 export default function RelatedSkills({ filters, skillNames, onAdd, data, market = false, example = false, failed = false }) {
   const several = filters.skillIds.length > 1;
   if (!filters.skillIds.length) return null;
@@ -62,17 +85,7 @@ export default function RelatedSkills({ filters, skillNames, onAdd, data, market
             <span className="info-tip" role="img" tabIndex={0} aria-label={METHOD} title={METHOD}><Info size={14} /></span>
           </p>
         ) : (
-          <p>
-            {data.selected_count === 0
-              ? (data.total === 0
-                ? `No job in view ${verbOne} ${names}${together}, so there is nothing to compare.`
-                : `None of the ${data.total} jobs the chart counts ${verb} ${names}${together}, so there is nothing to compare.`)
-              // An empty list can also mean the only recurring skills are the very common ones
-              // the server sets aside, so the sentence names both cut-offs (HIR-1059).
-              : `${data.selected_count} of the ${data.total} jobs the chart counts ${verb} ${names}${together}:`
-                + ` nothing else they ask for stands out, as every other skill is in fewer than ${MIN_CO_JOBS} of them`
-                + ` or in more than ${CEILING_PCT}% of all jobs.`}
-          </p>
+          <p>{emptySentence(data, `${names}${together}`, verb, verbOne)}</p>
         )}
       </div>
       {data.skills.length > 0 && (

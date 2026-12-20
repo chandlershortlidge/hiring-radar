@@ -1,0 +1,10 @@
+{
+  "board": "greenhouse:lumenlegal",
+  "company": "Lumen Legal",
+  "title": "Account Executive, AI Products",
+  "location": "New York, NY",
+  "visitor_sees": "An Account Executive job at Lumen Legal. It is a sales job, not an AI engineering job, so it is not shown anywhere on the site.",
+  "expect": {
+    "listed": false
+  }
+}

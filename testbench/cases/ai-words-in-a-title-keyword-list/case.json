@@ -1,0 +1,22 @@
+{
+  "board": "greenhouse:halyardsecurity",
+  "company": "Halyard Security",
+  "title": "Staff Software Engineer (PyTorch, MLOps, Kubernetes)",
+  "location": "New York, NY",
+  "bug": "HIR-927",
+  "visitor_sees": "A job at Halyard Security in New York whose title is \"Staff Software Engineer (PyTorch, MLOps, Kubernetes)\". It is a machine-learning platform job, so it is in New York's ML Platform list. It must not vanish because the ML words sit in the bracketed keyword list.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "New York"
+    ],
+    "track": "ml-platform",
+    "company": "Halyard Security",
+    "required": [
+      "PyTorch",
+      "MLOps",
+      "Kubernetes"
+    ],
+    "nice_to_have": []
+  }
+}

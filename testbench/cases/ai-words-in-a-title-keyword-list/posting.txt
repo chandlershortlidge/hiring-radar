@@ -1,0 +1,17 @@
+About Halyard Security
+Halyard Security detects forged shipping documents for customs brokers. Every bill of lading that passes through our customers is scored in under a second.
+
+The role
+You will lead the platform that trains and serves our detection models, and set the engineering standards for a team of nine.
+
+What you'll do
+- Lead the model training and serving platform
+- Set standards for testing and release
+- Plan capacity for a tenfold growth in documents
+
+What we're looking for
+- PyTorch
+- MLOps
+- Kubernetes
+
+Our interview process is three conversations and a paid half-day working session with the team.

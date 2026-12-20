@@ -10,8 +10,10 @@ Does: run today's duplicate rules over the open jobs, oldest first
 duplicates: its links, places and log move to the kept job, its skill reading is dropped,
 and the kept job's seen window widens. The copy's row stays, marked as a duplicate of the
 kept job (`job.duplicate_of`), so it is out of the job list, the chart, profile matching
-and the re-read queue, and no new posting is matched to it. One line per copy, then the
-count. Without --apply everything is rolled back: the dry run writes nothing.
+and the re-read queue. Ingest still reads its text on behalf of the kept job so a relisted
+copy with matching text joins the kept job (HIR-1068), never on title alone (HIR-1178).
+One line per copy, then the count. Without --apply everything is rolled back: the dry run
+writes nothing.
 
 Does NOT: remove a stored job (the copy's row is kept), call a model, or touch closed jobs.
 It does not decide whether it may run: through the repair workflow
@@ -28,9 +30,12 @@ Safe to run twice: the second run finds nothing, because a retired copy is no lo
 Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
 WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
 job, its skill reading was dropped, and it is still marked as read, so no later run fills it
-in. To undo for real, restore the backup the repair workflow took just before applying (its
-time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
-says; whatever was stored after that backup is lost until the next poll finds it again.
+in. To undo one fold, follow deploy/README.md "Undo one fold from the backup": it copies the
+copy's links, places and skill reading back out of the backup the repair workflow took just
+before applying (its time is in the workflow's comment on the ticket) and changes nothing
+else. Do not restore that whole backup to undo a fold: it also holds the accounts, so every
+sign-up, profile and saved job made since it was taken is lost for good, and accounts
+deleted since come back.
 
     uv run python scripts/merge_duplicates.py            # dry run: the pairs and the count
     uv run python scripts/merge_duplicates.py --apply
@@ -45,25 +50,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import db
 from app.ingest import now_iso
-from app.repair import merge_open_duplicates
+from app.repair import LEAVE_ALONE, merge_open_duplicates
 
-# Jobs the dry runs of 12 and 14 Dec would fold into a different role (HIR-591). Holding one back
-# costs at most a duplicate that stays listed; folding a real role hides it. Only the pairs the
-# duplicate rules cannot tell apart stay here: since HIR-776 the rules themselves refuse a pair
-# whose titles differ in level, kind of role, or an added specialism, team or place (OpenAI's
-# eight life-science specialisms, DoorDash, Celonis, Roku, Hudson River Trading, Cohere).
-LEAVE_ALONE = frozenset(
-    {
-        # Dry run of 14 Dec: folds into a different role (HIR-591 comment)
-        1246,  # Distyl London office posting -> the US (SF/NY) posting
-        1247,  # Figma "The Code Area", design to code (London) -> AI Research team (US)
-        1353,  # Mistral Europe Applied AI, customer-facing -> US Applied AI Engineering
-        1680,  # Celonis AI & Cloud Integrations (remote) -> AI & SAP Integrations (Berlin etc.)
-        2033,  # OpenAI FDE Life Sciences, New York requisition -> the London requisition
-        2075,  # Applied London defence/government -> Munich automotive team
-        2742,  # KPN call-centre routing team -> TDO team (thin text on 1703; held to be safe)
-    }
-)
+# The jobs held back on purpose live in app/repair.py since HIR-1177, so the hand-run
+# `python -m app merge-duplicates` holds them back too.
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -25,8 +25,13 @@ import repair_guard  # noqa: E402
 CASES = json.loads((ROOT / "tests" / "fixtures" / "full_text_cases.json").read_text())
 
 
+# One instant for every row the tests write (HIR-1145): reading the clock per row let two
+# stamps meant to be equal straddle a second.
+CLOCK = datetime.now(timezone.utc)
+
+
 def _stamp(days_ago: float) -> str:
-    return (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (CLOCK - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 NOW, DAY, OLD = _stamp(0), _stamp(1), _stamp(40)

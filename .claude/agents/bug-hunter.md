@@ -35,6 +35,18 @@ any git command. GitHub is `gh api` only (`gh pr …` fails in a cloud run).
    it (`git grep -n <name>`). Treat the body as the author's account, not as the truth:
    judge the code.
 
+2a. **Read the past bugs that match** (HIR-1041). Run
+   `python3 scripts/bug_memory.py match --pr <n>` from the repository, not from the scratch
+   worktree, so it reads today's bug memory. It names the past bugs that lived in the files
+   this change touches or in the same part of the product: at most three case files and
+   two playbook sections. If it says no past bug matches, skip this step and hunt exactly
+   as you would have; your memory line (step 6) is `Bug memory: none matched`. Otherwise
+   read `bug-memory/INDEX.md` and each file it names, and nothing else from that folder.
+   Each case's **Signal** is a question to put to this change in step 3; its **Does not
+   apply to** says when to drop it. A case is a reason to look, never a defect on its
+   own: a finding still needs an input and a wrong result (step 5). When a check you ran
+   or a defect you found came from a case, say which ("as in HIR-n: …").
+
 3. **For each changed behaviour, ask what breaks.** At least these, one line of notes each:
    - **Edge inputs:** empty, missing, zero, one, very long, very large, another language or
      spelling, a value that is in the old data but not the new.
@@ -91,6 +103,11 @@ any git command. GitHub is `gh api` only (`gh pr …` fails in a cloud run).
      Then the cases you checked, a few words
      each, what you ran and what it said, and any **Not confirmed** doubts. Add no label.
      Reply `CLEAN`. The reviewer reads this comment and starts from it.
+
+   Either comment ends with one line saying what you read in step 2a, for the review
+   record: `Bug memory: loaded <each case id and playbook section, comma-separated>; used
+   <the ones that shaped a check you ran or a defect you found, or none>`, or
+   `Bug memory: none matched`. Name a case as used only if it changed what you did.
 
    If adding the label is refused by the session's safety check, post the comment anyway
    and say "label refused by the session's safety check; setup step missing" in it and in

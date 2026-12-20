@@ -140,6 +140,9 @@ export default function App() {
   // where the list scrolls the opened job into view and back again (JobList, HIR-798).
   const openJob = (id) => { const r = { ...market, jobId: id }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   const closeJob = () => { const r = { ...market, jobId: null }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
+  // An address whose job the server does not have is corrected in place to the job the
+  // pane shows instead (HIR-853): no new history entry, so Back does not return to it.
+  const replaceJob = (id) => { const r = { ...market, jobId: id }; window.history.replaceState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   // One click on a skill chip in the opened job adds that skill to the profile (spec §5,
   // the chip's "+"); a click on a ticked chip takes it out again (removeFromProfile).
   // The page's half of the drawer's "Show my jobs" (spec §7a, HIR-669): the job list of the
@@ -552,7 +555,7 @@ export default function App() {
           </button>}
           <ThemeButton />
           <ConnectPill onOpen={openConnect} />
-          <AccountButton account={account} onSignIn={() => setDrawer("signin")} onOpenAccount={openAccount} />
+          <AccountButton account={account} onSignIn={() => setDrawer("signin")} onOpenAccount={openAccount} onAccountPage={pageAccount} />
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
       <AccountNote text={account.note} onDismiss={account.dismissNote} />
@@ -629,7 +632,7 @@ export default function App() {
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market}
           skillChips={market.view !== "city"} sortPick={sortPick} onSortPick={setSortPick}
-          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} onRemoveFromProfile={removeFromProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel>}
+          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onReplace={replaceJob} onAddToProfile={addToProfile} onRemoveFromProfile={removeFromProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel>}
 
         {/* One place at a time: a comparison of cities has no single market to follow. */}
         {market.view === "city" && !onMarket && (

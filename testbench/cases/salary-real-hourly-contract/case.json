@@ -1,0 +1,21 @@
+{
+  "board": "greenhouse:cinderrobotics",
+  "company": "Cinder Robotics",
+  "title": "Machine Learning Engineer (Contract)",
+  "location": "San Francisco, CA",
+  "visitor_sees": "A contract Machine Learning Engineer job at Cinder Robotics in San Francisco, paid by the hour: $85–110 per hour.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "San Francisco"
+    ],
+    "track": "ml-engineer",
+    "salary": "$85–110 per hour",
+    "company": "Cinder Robotics",
+    "required": [
+      "PyTorch",
+      "Python"
+    ],
+    "nice_to_have": []
+  }
+}

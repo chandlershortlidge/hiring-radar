@@ -1,0 +1,51 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "python",
+        "requirement": "required",
+        "raw_text": "4+ years shipping production Python",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "evaluation",
+        "requirement": "required",
+        "raw_text": "experience with evaluation of language models",
+        "alternative_group": null
+      }
+    ],
+    "seniority": null,
+    "seniority_basis": null,
+    "seniority_signal": null,
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "A founding AI engineer role at a startup whose AI reads construction documents. You build the document pipeline end to end.",
+    "duties": [
+      "Build the document pipeline from parsing to review",
+      "Work with superintendents and project managers",
+      "Set up evaluation on project documents"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": 120000,
+    "salary_max": 180000,
+    "salary_currency": "USD",
+    "salary_period": "year",
+    "salary_signal": "$120,000 – $180,000 per year",
+    "education_field": null,
+    "education_signal": null
+  }
+}

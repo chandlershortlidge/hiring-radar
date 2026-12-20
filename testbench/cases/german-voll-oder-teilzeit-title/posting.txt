@@ -1,0 +1,19 @@
+About Havelwerk
+Havelwerk entwickelt Software für Stadtwerke in Brandenburg. Unsere Kunden lesen damit Zählerstände aus und beantworten Fragen ihrer Kundschaft.
+
+The role
+Du baust den Assistenten, der Fragen zu Abschlägen, Zählerwechsel und Umzug beantwortet, und sorgst dafür, dass jede Antwort zur Satzung des jeweiligen Stadtwerks passt.
+
+What you'll do
+- Entwicklung des Assistenten für Kundenanfragen
+- Aufbau einer Testsammlung mit echten Anfragen
+- Abstimmung mit den Fachabteilungen der Stadtwerke
+
+What we're looking for
+- Sehr gute Kenntnisse in Python
+- Erfahrung mit LLMs
+- Erfahrung mit RAG
+
+Fließende Deutschkenntnisse sind erforderlich.
+
+Wir freuen uns auf deine Bewerbung und melden uns innerhalb von zwei Wochen.

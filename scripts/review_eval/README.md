@@ -20,6 +20,13 @@ uv run python scripts/review_eval/run.py cost   <run_id>
   paying for all twenty.
 - `--reviewer git:origin/main` replays the instructions on main instead of this checkout,
   so the same command measures before and after a change.
+- `--memory` (HIR-1041) hands the replay the bug-memory files `scripts/bug_memory.py`
+  names for the change, which its old checkout does not hold. The change's own bugs are
+  hidden from it, index rows included, or the replay would be handed the answer. A change
+  that matches nothing gets one line saying so. Compare `--agent bug-hunter --memory`
+  with the same run on the hunter's instructions from before it read the memory
+  (`--reviewer git:4b77c539`, main just before HIR-1041); the instructions in this checkout
+  without `--memory` would send the replay looking for a script its checkout lacks.
 - Needs the full git history (`git fetch --unshallow origin main`), `gh` and the `claude`
   command. A finished review or grade is never redone; delete its file to redo it.
 - `prepare` can be run again at any time: it resets each checkout to its commit and
@@ -105,13 +112,31 @@ uv run python scripts/review_eval/run.py spot-check 'live-2026-12-18-r*' --n 8
   **Hunt mode** is the 17 Dec replay, unchanged. `live.json` holds, per case, the live
   verdict (from the final label), round (send-back comments + 1), model and inputs; a
   review recorded by the reviewer itself (HIR-1037) gives its own model, effort and inputs.
+- **Only changes a live review looked at count as live** (HIR-1202). `live.json` marks a
+  change `"reviewed": false` when it has no comment headed `**Review:` and no record of
+  its own: a label alone is not a review (#131 and #167 were labelled for Chandler seconds
+  after opening, by something that was not a reviewer). Those changes (#55, #131, #167,
+  #341, #385) are left out of the live column and of every comparison with it; the
+  replays still grade them.
+- **A later round** in live mode is handed the earlier send-back comments, which
+  `live.json` keeps; where none are on record the prompt says they are missing.
+- **The bug hunter** in live mode (`--agent bug-hunter --mode live`) runs on its own
+  model, from its own file. It did not exist when these changes merged, so it uses this
+  checkout's copy unless `--reviewer` names one.
 - **A catch is for the right reason only**: the grader says the review names this bug,
   from its case file's root cause and signal, and the verdict stopped the merge for it.
   A review that stopped the merge for something else is "blocked, other reason". A person
   checks the grading with `spot-check`, a seeded random sample.
 - **Repeats** are folders `<run_id>-r1 … -rN`; one `--arm` takes them all by a glob. Two
   versions are compared bug by bug: how many bugs each caught more often, and an exact
-  sign test on that split. Below 0.05 it is a difference; otherwise noise.
+  test on the catches (HIR-1202): if both had the same chance on each bug, how likely is a
+  split this uneven, shuffling each bug's runs between the two sides. Below 0.05 it is a
+  difference; otherwise noise. It stays fair when one side has more runs (five replays
+  against one live review): the sign test it replaced called a difference in 26-29% of
+  simulated runs with none there, this one in at most 5% (`tests/test_review_eval_gap.py`).
+  With one run a side the two are the same.
+- **Too little data reads "not settled"**: the line on explanation 1 says "not supported"
+  only when the bugs graded could have shown a fall below 0.05 had there been one.
 - **The live mix**: six clean changes to fourteen buggy is not what a live reviewer sees
   (601 merged, 14 known buggy over the same weeks). Each replay session is independent and
   never sees the others, so the mix cannot prime it; what the mix changes is the cost of
@@ -133,7 +158,7 @@ uv run python scripts/review_eval/run.py spot-check 'live-2026-12-18-r*' --n 8
 - The process checks (labels, CI, commit trailers, merging) are skipped in a dry run, so
   this measures the defect finding only.
 - Until `--repeats` runs exist, one run of each case: a difference of one bug between two
-  runs is noise; the gap report's sign test says so. The December seven, the bugs the
+  runs is noise; the gap report's exact test says so. The December seven, the bugs the
   instructions don't describe and the false alarms are what to watch.
 - The 17 Dec runs were graded before the case files existed, on the answer key alone; the
   gap report reads their grades as they are.

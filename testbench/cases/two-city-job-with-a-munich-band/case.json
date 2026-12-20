@@ -1,0 +1,29 @@
+{
+  "board": "greenhouse:kestrellabs",
+  "company": "Kestrel Labs",
+  "title": "Machine Learning Engineer",
+  "location": "Munich, Germany; Amsterdam, Netherlands",
+  "bug": "HIR-926",
+  "expected_to_fail": "HIR-926",
+  "wrong_today": [
+    "salary"
+  ],
+  "visitor_sees": "A Machine Learning Engineer job at Kestrel Labs, listed in both Munich and Amsterdam. The posting gives one pay band for Europe and a higher one for Munich, so no single salary fits both cities and the job shows no salary. Munich's band must not be shown for the Amsterdam job too.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "Munich",
+      "Amsterdam"
+    ],
+    "track": "ml-engineer",
+    "salary": null,
+    "company": "Kestrel Labs",
+    "required": [
+      "PyTorch",
+      "Python"
+    ],
+    "nice_to_have": [
+      "Rust"
+    ]
+  }
+}

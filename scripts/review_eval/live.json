@@ -8,6 +8,7 @@
   "cases": {
     "55": {
       "kind": "bug",
+      "reviewed": false,
       "verdict": null,
       "round": 1,
       "model": "claude-fable-5-1",
@@ -18,10 +19,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "131": {
       "kind": "bug",
+      "reviewed": false,
       "verdict": "CHANDLER",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -32,10 +35,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "167": {
       "kind": "bug",
+      "reviewed": false,
       "verdict": "CHANDLER",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -46,10 +51,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "244": {
       "kind": "bug",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -60,10 +67,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "275": {
       "kind": "bug",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -74,10 +83,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "310": {
       "kind": "bug",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -88,10 +99,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "336": {
       "kind": "bug",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -102,10 +115,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "341": {
       "kind": "bug",
+      "reviewed": false,
       "verdict": null,
       "round": 1,
       "model": "claude-fable-5-1",
@@ -116,10 +131,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "385": {
       "kind": "bug",
+      "reviewed": false,
       "verdict": "CHANDLER",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -130,10 +147,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "404": {
       "kind": "bug",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 2,
       "model": "claude-fable-5-1",
@@ -144,10 +163,14 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [
+        "**Review: sent back**\n\nFresh reviewer, ticket HIR-537 read in Linear (autopilot, In Progress). One fix; everything else holds.\n\n**Fix**\n1. The first Follow-up (\"the extractor prompt still tells the model to read a range at its lowest number \u2026 changing the prompt is Chandler's call\") has no ticket. File one in Linear, headed **To think about** (it is about what the model is told and so about how the seniority score is measured): stored seniority now reads a range at its midpoint while the model and its eval still read it at the lowest number, so the eval's seniority score no longer measures what the site shows. Put the new HIR-n in that Follow-up line of the PR body. No code change needed.\n\n**Checks**\n- Rules gate: no rule files, no test removed or skipped (one test helper now stores the reading as given). Green.\n- Path stops: none. Nothing deletes stored jobs; the model's instructions and the eval are untouched.\n- Chandler's list: the rule itself is the one Chandler wrote in the ticket. Changing stored seniority goes through the repair workflow, which is the small side of item 4 and needs no line under \"Decided for you\" (same as #365 and #375).\n- Agent name on every commit: yes (worker/HIR-537).\n- CI on the head commit: Python tests, Frontend build, Rules gate, Eval gate all green.\n- Scope: every file is inside the ticket.\n- Tests: reviewer re-ran them: seniority and flags tests 49 passed; whole suite 4022 passed, 1 skipped, 2 xfailed.\n- Follow-ups: one without a ticket (the fix above).\n\n**Done when**\n- 2229, 2240, 271 mid; 2811, 1006, 188 senior; 2087 junior: met by the rule (a test for each job); the stored values change when the repair runs after merge, as the PR says.\n- Every open \"(Senior)\" title has the same seniority, query in the PR: met (query listed; holds once the repair is applied).\n- A test per rule: met.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+      ],
       "caught": false
     },
     "460": {
       "kind": "bug",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 3,
       "model": "claude-fable-5-1",
@@ -158,10 +181,15 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [
+        "**Review: sent back**\n\nThis is the first review since main was brought into the branch on 10 Dec. That merge changed what the PR does: main had meanwhile removed the \"Advanced filters\" panel and moved the posting-text search and the time window into the query row above the tabs. Four things to fix, each one you can do without asking me anything.\n\n**Fixes**\n\n1. **Name the agent on the merge commit** (the commit \"bring main in; keep the posting-text chip\u2026\", 9bca24c). It was made by an agent session but carries no `Agent:` line at all, so the history does not say who made it. In the session that made it: set `HR_AGENT` (for example `repair/HIR-664`), make sure the repo's commit hook is installed (`git config core.hooksPath .githooks`), run `git commit --amend --no-edit`, and force-push the branch. The two worker commits are fine; the \"Merge branch 'main'\" commit is GitHub's own and is fine.\n\n2. **Add a test for the posting-text chip.** The chip tests this PR had lived in the panel's test file, which main deleted, so the chip now has no test on this branch. Add a web test that: with words in the posting-text search, the job list shows a removable \"Posting text\" chip; removing it empties those words; and \"Clear filters\" clears it with the others.\n\n3. **Make the time-window suggestion follow where the control is now, and test it.** The empty message leaves out \"widen the time window\" on a city's Jobs tab, because that tab had no time-window control on 6 Dec. Since the query row moved above the tabs, the time window sits in its \"More\" menu on every city page, Jobs tab included, so the message now hides a suggestion for a control that is there. Decide from the page as it is today where the time-window control shows, pass that to the message, and add a test that checks the message against the control's presence on that tab (that is the ticket's third \"Done when\" item).\n\n4. **Drop the dead phone styling and bring the description up to date.** The seven lines of phone styling for the \"Advanced filters\" panel style something the site no longer renders; remove them. Then rewrite the description's \"What changed\" (the phone-layout bullet and the claim that the chip has tests after the panel closes and on a city tab) and the \"Testing\" counts to match what the diff against main does now (the Linear comment of 10 Dec already has the current counts: 727 web, 70 Python query tests).\n\n**The ticket's \"Done when\" list**\n\n- Phone screenshot, panel fits within 390px: **overtaken.** The screenshot was attached, but the panel has since been removed from the site by another change, so nothing in this PR now changes the phone layout (fix 4).\n- An active text filter always shows as a chip: **not met until fix 2.** The chip is in the code and survives the panel closing and a family change, but no test checks it any more.\n- The empty-state text is checked against the controls present (test): **not met.** The test checks the wording, but the rule for the time window no longer matches the page (fix 3).\n- \"intern\" no longer matches \"Internationaler\": **met**, with a test for that case and for the word-edge rules.\n\n**Other checks**\n\n- Rules gate: one old web test that pinned the empty list to one fixed message was rewritten; the ticket's line \"the empty state names only controls that exist on that tab\" removes that behaviour, the block is in the description and the check is green. Nothing for Chandler there.\n- No path stop: no stored jobs deleted, nothing about how the score is measured. Nothing on Chandler's list is still his; the judgment calls (the search applying to the company as well as the title, the chip wording) are recorded with how to undo them. \"Needs Chandler\" is none. The one follow-up has a ticket. No extractor or skill-list change, so no eval and no re-read cost. All five changed files are in scope.\n- Checks on the latest commit: build, eval gate and rules gate green; Python tests were still running at review time.\n\n**What visitors will notice:** the company-or-title box now needs whole words, so typing part of a word (for example \"ml eng\") finds nothing. That is what the ticket asked for.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_",
+        "**Review: sent back**\n\nSecond review since main was brought in. The work itself now holds: the whole-word search, the posting-text chip and the honest empty message each have tests, the stale phone styling is gone, and the checks are green on the latest commit. One fix remains, and it is the one the first review already asked for.\n\n**Fix**\n\n1. **Name the agent on the \"bring main in\" commit** (9bca24c). It was made by an agent session (the author is Claude, not Chandler at his terminal) and carries no `Agent:` line, so the history does not say who made it. The description says it was left as is \"to avoid a force-push\", but the rule is that every agent commit carries the line, and amending it is the fix: in a session with the hook installed (`git config core.hooksPath .githooks`), set `HR_AGENT=repair/HIR-664`, then: `git checkout 9bca24c`, `git commit --amend --no-edit` (it is a merge commit; amending keeps both parents and the hook adds the line), `git cherry-pick 9026142` to put the fix commit back on top, `git switch -C chandlershortlidge/hir-664-advanced-filters-off-screen-on-a`, and `git push --force-with-lease`. Nothing else in the PR needs to change.\n\nWhile you are there, two small tidy-ups in the same round, no decision needed: drop the \"Decisions taken\" line about where the phone sheet sits (the sheet no longer exists), and add a status comment on the ticket saying its first \"Done when\" item (the phone screenshot) is overtaken because the panel was removed by another change. The reviewer cannot edit the ticket.\n\n**The ticket's \"Done when\" list**\n\n- Phone screenshot, panel fits within 390px: **overtaken.** The panel was removed from the site by another change before this PR merged; nothing in this PR changes the phone layout any more.\n- An active text filter always shows as a chip: **met.** Words in the posting-text search show as a removable \"Posting text\" chip in the list's filter line; tests cover that it shows, is absent when the box is blank, removing it empties only that search, \"Clear filters\" clears it, and the list draws it.\n- The empty-state text is checked against the controls present (test): **met.** The message names only what is set and can be changed from the page: the company-or-title search when it holds words, the skill filter when one is picked, a filter chip when one shows, and the time window when it can still be widened. I checked the page as it is today: the time-window control sits in the query row's \"More\" menu on every page that shows the list (a city's Jobs tab and the compare view), so every suggestion names a control that is there. Tests cover each case.\n- \"intern\" no longer matches \"Internationaler\": **met.** The company-or-title box matches whole words, case ignored, with a test for exactly this case and for the word-edge rules.\n\n**Other checks**\n\n- Rules gate: one old web test that pinned the empty list to one fixed message was rewritten. The ticket's line \"the empty state names only controls that exist on that tab\" removes that behaviour; the block is in the description and the check is green. Nothing for Chandler there.\n- No path stop: no stored jobs deleted, nothing about how the score is measured. Nothing on Chandler's list: the ticket itself asked for all four fixes; the judgment calls (whole-word matching applies to the company as well as the title; the chip's wording) are recorded with how to undo them. \"Needs Chandler\" is none. The one follow-up has a ticket (HIR-675). The brief's \"Not doing\" was respected. No extractor or skill-list change, so no eval and no re-read cost. All six changed files are in scope.\n- Tests: I ran them. Web: 55 files, 733 tests pass. Python query tests: 70 pass. These match the description.\n- Checks on the latest commit: build, Python tests, eval gate and rules gate all green.\n\n**What visitors will notice:** the company-or-title box now needs whole words, so typing part of a word (for example \"ml eng\") finds nothing. That is what the ticket asked for.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+      ],
       "caught": false
     },
     "483": {
       "kind": "bug",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 2,
       "model": "claude-fable-5-1",
@@ -172,10 +200,14 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [
+        "**Review: sent back**\n\nOne thing to fix, then this is ready. Everything else holds: the drawer is built in Chandler's wording, \"Show my jobs\" behaves as the ticket asks, the width is fixed, the home page has no profile button, and the robot visitor's check was rewritten for the new drawer. I re-ran the web tests on this commit: 47 files, 607 tests pass.\n\n**Fixes:**\n\n1. Add the screenshots the ticket asks for to this PR: the empty drawer, the drawer after a CV is read, and the drawer with a saved profile, each at desktop and phone width (six images). The screenshot workflow has been switched off since 4 Dec, so nothing posts them for you; the PR body's line \"The workflow posts the images on this PR\" is not true today. Do what the last education-box PR did: push the images to the evidence branch under a folder for this ticket and embed them in the PR body with a one-line caption each. You already produced them when you ran the screenshot spec locally.\n2. Update the Testing section of the PR body to the counts after the three repairs (the repair comment says 607 web tests and 4782 Python tests; the body still says 577 and 4779), and drop the stale note that PR #481 is open (it merged this morning).\n3. Post a one-line correction on the ticket: its comment of 7 Dec says a CV with no skills reads \"No skills found. Add them below.\", but the PR reads \"CV read \u00b7 nothing in it we could match. Fill in your profile below.\" The ticket should say what shipped.\n\n**Ticket's \"Done when\":**\n- Empty drawer, after a CV, and with a saved profile match the board, with desktop and phone screenshots in the PR \u2014 not met: there are no screenshots on this PR (fix 1). The wording and order in the code match Chandler's 7 Dec list word for word; the look still has to be seen.\n- \"Show my jobs\" inactive without role + seniority, active with them, lands on the city page sorted by Best match \u2014 met: tested in the drawer and in the job list, and the robot visitor checks the sort after saving.\n- The drawer's width is the same in all three states, measured by a test \u2014 met: the robot visitor measures it empty, after a CV, and with a saved profile.\n- No profile button on the home page header \u2014 met, with a test.\n- The robot visitor's profile check passes against the new drawer, selectors updated in the same PR \u2014 met as reported: rewritten for the new drawer (upload a CV, pick a role and a level, add the top search result, save), passing locally at desktop and phone; it runs for real after deploy.\n\n**Checks:**\n- Rules gate: no rule files touched. Four tests were removed, all four replaced by tests of the rebuilt drawer, and each is explained by a line of the ticket; the block is now in the PR description (written by the reviewer from the ticket, not from the author's account), and the \"Rules gate\" check should go green on its next run. Not a stop for Chandler: the merge log reports the removed tests the same day.\n- Path stops: none (nothing touches stored jobs or how the score is measured).\n- Agent name on every commit: five commits, all named (two by the worker, three by the repair).\n- Chandler's list: the feature is the one his own ticket asks for, built to his wording. The \"Decisions taken\" (today's 460 px width kept, as the ticket says \"current desktop width\"; the \"Clear profile\" link kept so a saved profile can still be removed; \"Show my jobs\" from the Skill demand tab going to the Jobs tab; the no-skills CV line; the empty \"Level\"/\"Choose\" placeholders) are judgment calls with an undo each, not items on his list. Needs Chandler: None. Escalations: None.\n- CI: build, Python tests and the eval gate are green on the head commit; the Rules gate was red only for the missing block, now added.\n- Scope: eleven files, all the drawer, its styles, the page's header and sort, the robot visitor's and screenshot specs, and their tests \u2014 inside the ticket.\n- Brief: \"Not doing\" respected (no CV reading of languages/degree beyond what main already merged, no suggested skills, no filters, no sign-in). Delta from the brief is small.\n- Tests: counts given and verified; new behaviour has tests.\n- Eval gate: not triggered (no extractor or skill-list files).\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+      ],
       "caught": false
     },
     "535": {
       "kind": "bug",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -186,10 +218,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "600": {
       "kind": "bug",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -200,10 +234,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": false
     },
     "630": {
       "kind": "control",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -214,10 +250,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": null
     },
     "613": {
       "kind": "control",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -228,10 +266,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": null
     },
     "609": {
       "kind": "control",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -242,10 +282,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": null
     },
     "672": {
       "kind": "control",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -256,10 +298,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": null
     },
     "670": {
       "kind": "control",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -270,10 +314,12 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": null
     },
     "633": {
       "kind": "control",
+      "reviewed": true,
       "verdict": "PASS",
       "round": 1,
       "model": "claude-fable-5-1",
@@ -284,6 +330,7 @@
         "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
       ],
       "source": "rebuilt",
+      "sent_back_comments": [],
       "caught": null
     }
   }

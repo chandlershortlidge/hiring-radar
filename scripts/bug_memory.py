@@ -1,0 +1,268 @@
+"""Which past bugs to read before hunting a change (HIR-1041).
+
+The bug hunter (`.claude/agents/bug-hunter.md`) runs this first. It names the bug-memory
+case files and playbook sections whose files, area or category match the files a change
+touches, so the hunter reads the index and a few cases, never the whole folder. Plain
+matching on paths and tags, no model and no semantic search (that waits until there are
+about 50 cases).
+
+    python3 scripts/bug_memory.py match --pr 812               # files from GitHub
+    python3 scripts/bug_memory.py match --files web/src/App.jsx app/api.py
+    python3 scripts/bug_memory.py match --files ... --exclude HIR-625,HIR-628
+
+How a case is chosen, strongest first:
+
+1. it lived in a file the change touches (`files` in its front matter);
+2. it is in the part of the product (`area`) a touched file belongs to, by `AREAS` below.
+
+At most `MAX_CASES` cases, ranked by shared files, then area, then the newest. A playbook
+section (`bug-memory/playbook/by-area/<area>.md`, `by-category/<category>.md`) is named
+when it exists for the change's areas or a chosen case's category, or when a rule's own
+`areas` or `files` match the change (HIR-1043), at most `MAX_SECTIONS`. A rule that names
+a case hidden with `--exclude` always comes first and is never cut: it is the rule a
+replay is testing. When nothing matches, nothing is named and the hunter reviews exactly as
+it did before this existed.
+
+`--exclude` hides cases by id: the replay of a past change (`scripts/review_eval/run.py
+--memory`) hides the change's own bugs, or the replay would be handed the answer. The
+bundle also blanks those ids wherever they appear in what it hands over, a rule's text
+included (HIR-1237).
+
+Reads only the `bug-memory/` folder; writes nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MEMORY = ROOT / "bug-memory"
+INDEX = MEMORY / "INDEX.md"
+MAX_CASES = 3
+MAX_SECTIONS = 2
+
+# Path prefix -> area, most specific first. The areas are the ones the case files use
+# (bug-memory/README.md). A path that matches none has no area: only a shared file can
+# then bring a case in.
+AREAS = [
+    ("web/src/profile.js", "ranking"),
+    ("app/fit.py", "ranking"),
+    ("web/", "web-ui"),
+    ("app/mcp_", "mcp-tools"),
+    ("app/extract.py", "extraction"),
+    ("app/job_facts.py", "extraction"),
+    ("app/seniority.py", "extraction"),
+    ("app/titles.py", "extraction"),
+    ("taxonomy/", "extraction"),
+    ("app/queries.py", "search"),
+    ("app/refill.py", "performance"),
+    ("app/response_cache.py", "performance"),
+    ("app/busy.py", "performance"),
+    ("app/langsmith_", "observability"),
+    ("app/sentry_hook.py", "observability"),
+    ("deploy/", "observability"),
+    ("scripts/merge_", "automation"),
+    ("scripts/lead_", "automation"),
+    (".github/workflows/", "automation"),
+    ("app/invariants.py", "data-rules"),
+]
+
+
+def area_of(path: str) -> str | None:
+    return next((area for prefix, area in AREAS if path.startswith(prefix)), None)
+
+
+def _front(text: str) -> dict:
+    m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    if not m:
+        return {}
+    out = {}
+    for line in m.group(1).splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _list(value: str) -> list[str]:
+    return [x.strip().strip("'\"") for x in value.strip("[]").split(",") if x.strip()]
+
+
+def load_cases(folder: Path = MEMORY / "cases") -> list[dict]:
+    cases = []
+    for f in sorted(folder.glob("*.md")):
+        meta = _front(f.read_text())
+        if not meta.get("id"):
+            continue
+        cases.append(
+            {
+                "id": meta["id"],
+                "area": meta.get("area", ""),
+                "category": meta.get("category", ""),
+                "files": _list(meta.get("files", "")),
+                "path": f,
+            }
+        )
+    return cases
+
+
+def match(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEMORY) -> dict:
+    """The cases and playbook sections to read for a change touching `files`.
+
+    Returns {"cases": [{"id", "path", "why"}], "sections": [path]}; both empty when nothing
+    matches.
+    """
+    touched = set(files)
+    areas = {a for a in (area_of(f) for f in files) if a}
+    scored = []
+    for c in load_cases(memory / "cases"):
+        if c["id"] in exclude:
+            continue
+        shared = sorted(touched & set(c["files"]))
+        same_area = c["area"] in areas
+        if not shared and not same_area:
+            continue
+        why = f"same file {', '.join(shared)}" if shared else f"same area ({c['area']})"
+        # File names start with the merge date, so the path orders cases oldest first.
+        scored.append(((len(shared), same_area, c["path"].name), c, why))
+    scored.sort(key=lambda s: s[0], reverse=True)
+    chosen = [
+        {"id": c["id"], "path": c["path"], "why": why, "category": c["category"]}
+        for _, c, why in scored[:MAX_CASES]
+    ]
+    # A rule comes in by its own files and areas first (HIR-1043): the most files shared
+    # with the change, then a shared area. So it reaches a change whose cases are hidden
+    # (the curator's gate replays a rule on the change its case came from, with that case
+    # hidden), and a rule naming the changed file is not cut by rules that only come in
+    # through another case's category.
+    # A rule that names a hidden case is the rule a replay is testing (the gate replays the
+    # change its case came from, with that change's cases hidden): when it matches the
+    # change by file or area it comes first and is never cut, whatever other rules match
+    # (sent back twice on #924). A change with more
+    # hidden cases than MAX_SECTIONS names all of their rules. A live review hides
+    # nothing, so this never applies there.
+    pinned, own = [], []
+    for rule in sorted((memory / "playbook" / "by-category").glob("*.md")):
+        meta = _front(rule.read_text())
+        shared = len(touched & set(_list(meta.get("files", ""))))
+        same_area = bool(areas & set(_list(meta.get("areas", ""))))
+        if (shared or same_area) and exclude & set(_list(meta.get("cases", ""))):
+            pinned.append(rule)
+        elif shared or same_area:
+            own.append(((shared, same_area), rule))
+    own.sort(key=lambda r: r[0], reverse=True)  # stable: ties keep name order
+    wanted = [rule for _, rule in own]
+    wanted += [memory / "playbook" / "by-area" / f"{a}.md" for a in sorted(areas)]
+    wanted += [memory / "playbook" / "by-category" / f"{c['category']}.md" for c in chosen]
+    sections = []
+    for p in wanted:
+        if p.exists() and p not in sections and p not in pinned:
+            sections.append(p)
+    return {
+        "cases": [{k: c[k] for k in ("id", "path", "why")} for c in chosen],
+        "sections": pinned + sections[: max(0, MAX_SECTIONS - len(pinned))],
+    }
+
+
+def _rel(p: Path) -> str:
+    try:
+        return str(p.relative_to(ROOT))
+    except ValueError:
+        return str(p)
+
+
+def index_text(exclude: set[str] = frozenset(), memory: Path = MEMORY) -> str:
+    """INDEX.md without the rows of the excluded cases."""
+    keep = []
+    for line in (memory / "INDEX.md").read_text().splitlines():
+        cell = line.split("|")[1].strip() if line.startswith("|") else ""
+        if cell in exclude:
+            continue
+        keep.append(line)
+    return "\n".join(keep) + "\n"
+
+
+def bundle(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEMORY) -> str:
+    """The matched material as one text, for a replay that cannot read this repository.
+    Empty when nothing matches, so the replay's prompt is then the same as without it."""
+    found = match(files, exclude, memory)
+    if not found["cases"] and not found["sections"]:
+        return ""
+    parts = [f"### {_rel(memory / 'INDEX.md')}\n\n{index_text(exclude, memory)}"]
+    for c in found["cases"]:
+        parts.append(f"### {c['id']} ({c['why']})\n\n{c['path'].read_text()}")
+    for p in found["sections"]:
+        parts.append(f"### {_rel(p)}\n\n{p.read_text()}")
+    return hide_ids("\n".join(parts), exclude)
+
+
+HIDDEN = "(hidden case)"
+
+
+def hide_ids(text: str, exclude: set[str]) -> str:
+    """`text` with every hidden case's id blanked, in any case (HIR-1237).
+
+    A rule names the cases it was written from, and the rule a replay tests is the one
+    written from the replayed change's own case: handed over raw, it would give the replay
+    its answer's ticket id. The rule's wording stays; only the id goes. `HIR-81` is not
+    blanked inside `HIR-814`.
+    """
+    for cid in sorted(exclude, key=len, reverse=True):
+        text = re.sub(rf"(?<![A-Za-z0-9]){re.escape(cid)}(?!\d)", HIDDEN, text, flags=re.I)
+    return text
+
+
+def render(found: dict) -> str:
+    if not found["cases"] and not found["sections"]:
+        return "No past bug matches this change: skip the bug memory and hunt as usual.\n"
+    lines = [f"Read: {_rel(INDEX)}"]
+    lines += [f"Open: {_rel(c['path'])}  ({c['id']}: {c['why']})" for c in found["cases"]]
+    lines += [f"Open: {_rel(p)}  (playbook)" for p in found["sections"]]
+    return "\n".join(lines) + "\n"
+
+
+def pr_files(pr: int) -> list[str]:
+    out = subprocess.run(
+        ["gh", "api", f"repos/:owner/:repo/pulls/{pr}/files", "--paginate", "--jq", ".[].filename"],
+        check=True,
+        text=True,
+        capture_output=True,
+    ).stdout
+    return [line for line in out.splitlines() if line]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    m = sub.add_parser("match", help="name the cases and playbook sections to read")
+    src = m.add_mutually_exclusive_group(required=True)
+    src.add_argument("--pr", type=int, help="read the changed files from GitHub")
+    src.add_argument("--files", nargs="+", help="the changed files")
+    m.add_argument("--exclude", default="", help="case ids to hide, comma-separated")
+    m.add_argument("--json", action="store_true", help="print JSON instead of lines")
+    a = ap.parse_args(argv)
+    files = pr_files(a.pr) if a.pr else a.files
+    exclude = {x.strip() for x in a.exclude.split(",") if x.strip()}
+    found = match(files, exclude)
+    if a.json:
+        print(
+            json.dumps(
+                {
+                    "cases": [{**c, "path": _rel(c["path"])} for c in found["cases"]],
+                    "sections": [_rel(p) for p in found["sections"]],
+                },
+                indent=2,
+            )
+        )
+    else:
+        sys.stdout.write(render(found))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

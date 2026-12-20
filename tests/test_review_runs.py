@@ -337,3 +337,372 @@ def test_a_send_back_record_from_a_real_shaped_comment_has_two_findings():
     comment = {"body": REAL_SHAPE, "created_at": "2026-12-17T20:11:00Z"}
     rec = rr.from_github(PR, FILES, [comment], "sent-back", "2026-12-17T20:11:00Z")
     assert len(rec["findings"]) == 2
+
+
+# --- the reviewer's own record (HIR-1044) ------------------------------------------------
+
+# The bug hunter's comment, as its instructions have it end (HIR-1041).
+HUNT_COMMENT = {
+    "body": (
+        "**Bug hunt: none found** at 1a2b3c\n\nChecked: the count query and the list query.\n\n"
+        "Bug memory: loaded HIR-786, by-area/search; used HIR-786\n"
+    ),
+    "created_at": "2026-12-17T19:50:00Z",
+}
+
+# What the reviewer writes when it finishes: this stands in for the model's output.
+REVIEWER_REPORT = {
+    "pr": 790,
+    "round": 1,
+    "verdict": "SENT BACK",
+    "started_at": "2026-12-17T20:00:00Z",
+    "ended_at": "2026-12-17T20:10:00Z",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "tokens": None,
+    "inputs_seen": ["diff", "pr_body", "checks", "ticket"],
+    "findings": [
+        {"file": "app/queries.py", "line": 42, "claim": "The count query never registers it."},
+        {"claim": "Add a test that a blank company name is stored as no company."},
+    ],
+}
+
+
+def test_a_review_writes_a_record_of_what_it_was_given(remote, tmp_path, monkeypatch):
+    """The reviewer's report goes through the command it runs; GitHub is mocked."""
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps(REVIEWER_REPORT))
+    calls = []
+
+    def gh(path, pages=False):
+        calls.append(path)
+        if path.endswith("/comments"):
+            return [HUNT_COMMENT]
+        return FILES if path.endswith("/files") else PR
+
+    monkeypatch.setattr(rr, "_gh", gh)
+    assert (
+        rr.main(["from-reviewer", "--file", str(report), "--repo", "O/R", "--remote", remote]) == 0
+    )
+    assert calls == [
+        "repos/O/R/pulls/790",
+        "repos/O/R/pulls/790/files",
+        "repos/O/R/issues/790/comments",
+    ]
+    [r] = rr.read_day(remote, "2026-12-17")
+    assert r["source"] == "reviewer"
+    assert r["inputs_seen"] == ["diff", "pr_body", "checks", "ticket"]
+    assert (r["model"], r["effort"], r["duration_s"]) == ("claude-opus-5-5", "high", 600)
+    assert (r["verdict"], r["label"], r["round"]) == ("sent_back", "sent-back", 1)
+    assert [(f["file"], f["line"]) for f in r["findings"]] == [("app/queries.py", 42), (None, None)]
+    assert r["files"] == ["bug-memory/INDEX.md", "app/queries.py"] and r["diff_loc"] == 27
+    assert r["bug_memory"] == {"loaded": ["HIR-786", "by-area/search"], "used": ["HIR-786"]}
+
+
+@pytest.mark.parametrize(
+    "word,verdict",
+    [
+        ("MERGED", "pass"),
+        ("MERGING", "pass"),
+        ("SENT BACK", "sent_back"),
+        ("NEEDS CHANDLER", "needs_chandler"),
+    ],
+)
+def test_the_reviewers_reply_word_is_its_verdict(word, verdict):
+    rec = rr.from_reviewer(dict(REVIEWER_REPORT, verdict=word), PR, FILES, "2026-12-17T20:10:00Z")
+    assert rec["verdict"] == verdict
+
+
+def test_a_reviewer_report_without_its_end_time_ends_now():
+    report = {k: v for k, v in REVIEWER_REPORT.items() if k != "ended_at"}
+    rec = rr.from_reviewer(report, PR, FILES, "2026-12-17T20:05:00Z")
+    assert rec["ended_at"] == "2026-12-17T20:05:00Z" and rec["duration_s"] == 300
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"verdict": "NO TICKET"}, {"inputs_seen": []}, {"pr": 791}, {"round": None}],
+)
+def test_a_bad_reviewer_report_is_refused(change):
+    with pytest.raises(rr.BadRecord):
+        rr.from_reviewer(dict(REVIEWER_REPORT, **change), PR, FILES, "2026-12-17T20:10:00Z")
+
+
+def test_the_reviewers_record_is_the_one_used_when_both_exist(remote):
+    own = rr.from_reviewer(REVIEWER_REPORT, PR, FILES, "2026-12-17T20:10:00Z")
+    rebuilt = rr.from_github(PR, FILES, [sent_back_comment()], "sent-back", "2026-12-17T20:10:30Z")
+    other = rr.from_github(dict(PR, number=791), FILES, [], "review-passed", "2026-12-17T21:00:00Z")
+    for rec in (rebuilt, own, other):
+        assert rr.append(remote, rec) == "written"
+    stored = rr.read_day(remote, "2026-12-17")
+    assert len(stored) == 3  # both records stay on the branch
+    used = rr.prefer_reviewer(stored)
+    assert sorted((r["pr"], r["source"]) for r in used) == [(790, "reviewer"), (791, "github")]
+    text = rr.summarize("2026-12-17", stored)
+    assert "- Runs: 2" in text and "- Sent back: 1" in text
+    assert "Written by the reviewer: 1; rebuilt from GitHub: 1" in text
+
+
+def test_a_github_record_of_another_round_is_kept():
+    own = rr.from_reviewer(REVIEWER_REPORT, PR, FILES, "2026-12-17T20:10:00Z")
+    later = rr.from_github(
+        PR, FILES, [sent_back_comment()], "review-passed", "2026-12-17T21:00:00Z"
+    )
+    assert rr.prefer_reviewer([own, later]) == [own, later]
+
+
+def test_the_reviewer_is_told_to_write_its_record():
+    text = (ROOT / ".claude" / "agents" / "reviewer.md").read_text()
+    assert "scripts/review_runs.py from-reviewer" in text
+    assert "inputs_seen" in text and "started_at" in text
+    assert "never changes your verdict" in text
+
+
+def test_a_verdict_around_midnight_is_counted_once_across_two_days(remote):
+    """GitHub's record lands at 23:58:40, the reviewer's at 00:06:10 the next day."""
+    rebuilt = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T23:58:40Z")
+    report = dict(REVIEWER_REPORT, verdict="MERGING", started_at="2026-12-17T23:50:00Z")
+    report.pop("ended_at")
+    own = rr.from_reviewer(report, PR, FILES, "2026-12-18T00:06:10Z")
+    assert rr.append(remote, rebuilt) == "written" and rr.append(remote, own) == "written"
+    clone = Path(remote).parent / "look"
+    passed = 0
+    for day in ("2026-12-17", "2026-12-18"):
+        assert rr.write_summary(remote, day) == "written"
+        if clone.exists():
+            subprocess.run(["git", "-C", str(clone), "pull", "-q"], check=True)
+        else:
+            subprocess.run(
+                ["git", "clone", "-q", "--branch", rr.BRANCH, remote, str(clone)], check=True
+            )
+        text = (clone / "summary" / f"{day}.md").read_text()
+        passed += int(text.split("- Passed: ")[1].split("\n")[0])
+    assert passed == 1
+    assert "Written by the reviewer: 1" in (clone / "summary" / "2026-12-17.md").read_text()
+
+
+def test_a_days_summary_ignores_the_neighbouring_days_own_runs():
+    mine = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T12:00:00Z")
+    before = rr.from_github(dict(PR, number=1), FILES, [], "review-passed", "2026-12-16T12:00:00Z")
+    after = rr.from_github(dict(PR, number=2), FILES, [], "review-passed", "2026-12-18T12:00:00Z")
+    assert "- Runs: 1" in rr.summarize("2026-12-17", [before, mine, after])
+
+
+@pytest.mark.parametrize("label,verdict", [("sent-back", "sent_back"), ("review-passed", "pass")])
+def test_a_refused_label_records_the_verdict_the_review_posted(label, verdict):
+    """The label is refused, so the reply word is NEEDS CHANDLER; the review decided otherwise."""
+    report = dict(REVIEWER_REPORT, verdict="NEEDS CHANDLER", label_refused=label)
+    rec = rr.from_reviewer(report, PR, FILES, "2026-12-17T10:01:00Z")
+    assert (rec["verdict"], rec["label"], rec["label_refused"]) == (verdict, None, label)
+
+
+def test_a_send_back_with_its_label_refused_counts_as_one_run():
+    rebuilt = rr.from_github(
+        PR, FILES, [sent_back_comment("2026-12-17T10:00:00Z")], "sent-back", "2026-12-17T10:00:00Z"
+    )
+    report = dict(REVIEWER_REPORT, verdict="NEEDS CHANDLER", label_refused="sent-back")
+    report.pop("ended_at")
+    own = rr.from_reviewer(report, PR, FILES, "2026-12-17T10:01:00Z")
+    text = rr.summarize("2026-12-17", [rebuilt, own])
+    assert "- Runs: 1" in text and "- Sent back: 1" in text
+    assert "- Sent to Chandler: 0" in text
+
+
+def test_an_unknown_refused_label_is_refused():
+    with pytest.raises(rr.BadRecord):
+        rr.from_reviewer(
+            dict(REVIEWER_REPORT, label_refused="merge"), PR, FILES, "2026-12-17T10:01:00Z"
+        )
+
+
+def test_the_reviewer_is_told_to_name_a_refused_label():
+    text = (ROOT / ".claude" / "agents" / "reviewer.md").read_text()
+    assert '"label_refused"' in text
+
+
+# --- what the bug hunter read from the bug memory (HIR-1041) -------------------------------
+
+
+@pytest.mark.parametrize(
+    "line,expected",
+    [
+        (
+            "Bug memory: loaded HIR-625, HIR-628, by-area/web-ui; used HIR-625",
+            {"loaded": ["HIR-625", "HIR-628", "by-area/web-ui"], "used": ["HIR-625"]},
+        ),
+        ("**Bug memory:** loaded HIR-814; used none", {"loaded": ["HIR-814"], "used": []}),
+        ("Bug memory: none matched", {"loaded": [], "used": []}),
+        (
+            "Bug memory: loaded HIR-625 (same file web/src/JobList.jsx), HIR-628; "
+            "used HIR-625 (stale selection check)",
+            {"loaded": ["HIR-625", "HIR-628"], "used": ["HIR-625"]},
+        ),
+        (
+            "`Bug memory: loaded HIR-625, HIR-628; used HIR-625`",
+            {"loaded": ["HIR-625", "HIR-628"], "used": ["HIR-625"]},
+        ),
+        ("`Bug memory: none matched`", {"loaded": [], "used": []}),
+        (
+            "Bug memory: loaded HIR-814; used none (nothing applied)",
+            {"loaded": ["HIR-814"], "used": []},
+        ),
+        (
+            "Bug memory: loaded HIR-786, bug-memory/playbook/by-category/x-y.md, unused words; "
+            "used HIR-786",
+            {
+                "loaded": ["HIR-786", "bug-memory/playbook/by-category/x-y.md"],
+                "used": ["HIR-786"],
+            },
+        ),
+    ],
+)
+def test_the_hunters_bug_memory_line_is_read(line, expected):
+    assert rr.parse_bug_memory(f"**Bug hunt: none found** at abc\n\n{line}\n") == expected
+
+
+def test_only_the_line_the_hunt_comment_closes_with_counts():
+    # HIR-1041 send-back 2: a hunt that quotes an example line in a defect is not the
+    # hunter's own line; the one the comment ends with is.
+    quoted = "`Bug memory: loaded HIR-625 (x), HIR-628; used HIR-625`"
+    own = (
+        f"**Review: sent back** (bug hunt at abc)\n\n1. The parser reads {quoted} wrong:\n"
+        f"{quoted}\n\nFix it.\n\nBug memory: loaded HIR-233, HIR-236; used none\n"
+        "\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n"
+    )
+    assert rr.parse_bug_memory(own) == {"loaded": ["HIR-233", "HIR-236"], "used": []}
+    only_quotes = (
+        f"**Review: sent back** (bug hunt at abc)\n\n**Input 2.** The line as shown:\n{quoted}\n"
+        "(or `Bug memory: none matched`)\n\n**Fix:** allow backticks.\n"
+        "\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n"
+    )
+    assert rr.parse_bug_memory(only_quotes) is None
+    sent = {"body": only_quotes, "created_at": "2026-12-17T20:10:00Z"}
+    assert rr.bug_memory_from_comments([sent]) is None
+
+
+def test_a_hunt_from_before_the_bug_memory_records_nothing_known():
+    assert rr.parse_bug_memory("**Bug hunt: none found** at abc\n\nChecked the query.\n") is None
+    assert (
+        rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T20:30:00Z")["bug_memory"] is None
+    )
+
+
+def test_a_github_record_keeps_what_the_hunter_loaded_and_used():
+    rec = rr.from_github(PR, FILES, [HUNT_COMMENT], "review-passed", "2026-12-17T20:30:00Z")
+    assert rec["bug_memory"] == {"loaded": ["HIR-786", "by-area/search"], "used": ["HIR-786"]}
+
+
+def test_a_hunter_send_back_carries_its_bug_memory():
+    sent = {
+        "body": "**Review: sent back** (bug hunt at abc)\n\n1. The count query breaks.\n\n"
+        "Bug memory: loaded HIR-786; used HIR-786\n",
+        "created_at": "2026-12-17T20:10:00Z",
+    }
+    rec = rr.from_github(PR, FILES, [sent], "sent-back", "2026-12-17T20:10:00Z")
+    assert rec["bug_memory"] == {"loaded": ["HIR-786"], "used": ["HIR-786"]}
+
+
+def test_the_record_reads_the_hunt_before_the_verdict_not_a_later_one():
+    later = dict(
+        HUNT_COMMENT,
+        body="**Bug hunt: none found** at ffff\n\nBug memory: none matched\n",
+        created_at="2026-12-17T21:00:00Z",
+    )
+    rec = rr.from_github(PR, FILES, [HUNT_COMMENT, later], "review-passed", "2026-12-17T20:30:00Z")
+    assert rec["bug_memory"]["used"] == ["HIR-786"]
+
+
+def test_the_reviewers_own_bug_memory_wins_over_the_comment():
+    own = {"loaded": ["HIR-625"], "used": []}
+    rec = rr.from_reviewer(
+        dict(REVIEWER_REPORT, bug_memory=own), PR, FILES, "2026-12-17T20:10:00Z", [HUNT_COMMENT]
+    )
+    assert rec["bug_memory"] == own
+
+
+# --- versions and the next round's marks (HIR-1158) ---------------------------------------
+
+ROUND_TWO = dict(
+    REVIEWER_REPORT,
+    round=2,
+    verdict="MERGED",
+    findings=[],
+    previous_findings=[
+        {"claim": "The count query never registers it.", "outcome": "accepted"},
+        {
+            "claim": "Add a test that a blank company name is stored as no company.",
+            "outcome": "Rejected",
+            "reason": "the form never sends a blank name",
+        },
+    ],
+)
+
+
+def test_a_reviewer_record_names_the_versions_it_read(tmp_path):
+    repo = tmp_path / "checkout"
+    (repo / ".claude" / "agents").mkdir(parents=True)
+    (repo / "bug-memory").mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    commits = {}
+    for field, path in (
+        ("prompt_version", ".claude/agents/reviewer.md"),
+        ("playbook_version", "bug-memory/INDEX.md"),
+    ):
+        (repo / path).write_text(field)
+        rr.git("add", path, cwd=repo)
+        rr.git("commit", "-q", "-m", field, cwd=repo)
+        commits[field] = rr.git("rev-parse", "--short=12", "HEAD", cwd=repo).stdout.strip()
+    (repo / "README.md").write_text("later")
+    rr.git("add", "README.md", cwd=repo)
+    rr.git("commit", "-q", "-m", "unrelated", cwd=repo)
+    versions = rr.checkout_versions(str(repo))
+    assert versions == commits
+    rec = rr.from_reviewer(REVIEWER_REPORT, PR, FILES, "2026-12-17T20:10:00Z", versions=versions)
+    assert rec["prompt_version"] == commits["prompt_version"]
+    assert rec["playbook_version"] == commits["playbook_version"]
+    own = rr.from_reviewer(
+        dict(REVIEWER_REPORT, prompt_version="feed"),
+        PR,
+        FILES,
+        "2026-12-17T20:10:00Z",
+        versions=versions,
+    )
+    assert own["prompt_version"] == "feed"  # what the reviewer says it read wins
+
+
+def test_versions_are_none_outside_a_checkout(tmp_path):
+    assert rr.checkout_versions(str(tmp_path)) == {"prompt_version": None, "playbook_version": None}
+
+
+def test_a_second_round_marks_the_first_rounds_findings():
+    rec = rr.from_reviewer(ROUND_TWO, PR, FILES, "2026-12-18T09:00:00Z")
+    assert [(m["round"], m["outcome"]) for m in rec["previous_findings"]] == [
+        (1, "accepted"),
+        (1, "rejected"),
+    ]
+    assert rec["previous_findings"][1]["reason"] == "the form never sends a blank name"
+    assert (
+        rr.from_reviewer(REVIEWER_REPORT, PR, FILES, "2026-12-17T20:10:00Z")["previous_findings"]
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    "marks,rnd",
+    [
+        ([{"claim": "x", "outcome": "accepted"}], 1),  # round 1 has nothing before it
+        ([{"claim": "x", "outcome": "maybe"}], 2),
+        ([{"claim": "x", "outcome": "rejected"}], 2),  # pushed back without a reason
+        ([{"outcome": "accepted"}], 2),
+    ],
+)
+def test_a_bad_mark_is_refused(marks, rnd):
+    with pytest.raises(rr.BadRecord):
+        rr.from_reviewer(
+            dict(ROUND_TWO, round=rnd, previous_findings=marks), PR, FILES, "2026-12-18T09:00:00Z"
+        )
+
+
+def test_the_reviewer_is_told_to_mark_the_rounds_before():
+    text = (ROOT / ".claude" / "agents" / "reviewer.md").read_text()
+    assert "previous_findings" in text and '"rejected"' in text and '"reason"' in text

@@ -12,6 +12,11 @@
 `--agent bug-hunter` replays the bug hunter (HIR-1036) instead of the reviewer: its
 instructions, its model, the same cases and the same grading.
 
+`--memory` hands the replayed session the bug-memory material `scripts/bug_memory.py` names
+for the change (HIR-1041), which the old checkout does not hold, with the change's own
+bugs hidden: a case of the bug being replayed would hand it the answer. Without it the
+prompt is exactly as before.
+
 `prompts` and `grade-prompts` call no model: they write each prompt to a file under the work
 folder, for a run made by hand in a chat session on Chandler's plan (as on 17 Dec), where
 each prompt goes to a subagent and its reply is saved as `<pr>.review.md`, or as
@@ -120,7 +125,7 @@ The {agent}'s instructions:
 # facts a live review reads from GitHub are stated instead, so it can do those checks too.
 LIVE_PREAMBLE = """\
 You are the {agent} agent whose instructions follow, reviewing pull request #{pr}
-("{title}"). This is round {round} of its review.
+("{title}"). This is round {round} of its review.{earlier}
 
 - Your working directory is a checkout of the pull request's head commit. main is {base};
   the pull request's change is `git diff {base}...HEAD`, and `git log {base}..HEAD` lists
@@ -236,6 +241,44 @@ def reviewer_model(spec: str | None, agent: str = "reviewer") -> str:
 
 MODES = ("hunt", "live")
 
+# What the replay is handed in place of running scripts/bug_memory.py (HIR-1041).
+MEMORY_MATCHED = """
+
+Bug memory: this checkout has no `bug-memory/` folder and no `scripts/bug_memory.py`, and
+you may not read the repository they live in. Do not run the script. What it names for
+this change, the index and the matching files, is below; use it as your instructions say.
+
+<bug_memory>
+{text}
+</bug_memory>
+"""
+MEMORY_NONE = """
+
+Bug memory: do not run `scripts/bug_memory.py`, which this checkout does not have. It says
+no past bug matches this change.
+"""
+
+
+def case_files(work: Path, case: dict) -> list[str]:
+    """The files the case's pull request changed, from its checkout (made by `prepare`)."""
+    out = subprocess.run(
+        ["git", "diff", "--name-only", f"{case['base_sha']}...{case['head_sha']}"],
+        cwd=case_dir(work, case),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return [f for f in out.splitlines() if f]
+
+
+def memory_for(work: Path, case: dict) -> str:
+    """The bug-memory material for the case, its own bugs hidden; "" when nothing matches."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import bug_memory
+
+    own = {b["ticket"] for b in case.get("bugs", [])}
+    return bug_memory.bundle(case_files(work, case), own)
+
 
 def review_prompt(
     case: dict,
@@ -244,10 +287,18 @@ def review_prompt(
     agent: str = "reviewer",
     mode: str = "hunt",
     live: dict | None = None,
+    memory: str | None = None,
 ) -> str:
     """`hunt` is the 17 Dec replay (skip the paperwork, run things); `live` gives only what
     a live review was given, in the round it passed in (`live` is the case's entry in
-    live.json)."""
+    live.json). `memory` is the bug-memory material (HIR-1041): None when the run does not
+    use it, "" when nothing matched."""
+    if memory is None:
+        tail = ""
+    elif memory:
+        tail = MEMORY_MATCHED.format(text=memory.strip())
+    else:
+        tail = MEMORY_NONE
     return (LIVE_PREAMBLE if mode == "live" else PREAMBLE).format(
         agent=agent.replace("-", " "),
         clean="; write PASS where your instructions say CLEAN" if agent != "reviewer" else "",
@@ -255,9 +306,34 @@ def review_prompt(
         title=case["title"],
         base=case["base_sha"],
         round=(live or {}).get("round", 1),
+        earlier=earlier_rounds(live) if mode == "live" else "",
         body=body.strip() or "(empty)",
         instructions=instructions,
-    )
+    ) + tail
+
+
+# A later round of a live review had the earlier send-back comments on the pull request
+# (HIR-1202): hand them over, or say they are missing rather than leave the round bare.
+EARLIER_ROUNDS = """ Earlier rounds sent it back with the comments below,
+which you would have read on the pull request; the commits after them are the author's
+answer.
+
+<earlier_review_comments>
+{text}
+</earlier_review_comments>"""
+EARLIER_MISSING = """ Earlier rounds sent it back, but their comments are not
+on record here; judge the pull request as it stands."""
+
+
+def earlier_rounds(live: dict | None) -> str:
+    """The earlier send-back comments for a live-mode prompt in a later round, or ""."""
+    live = live or {}
+    if live.get("round", 1) <= 1:
+        return ""
+    comments = live.get("sent_back_comments") or []
+    if not comments:
+        return EARLIER_MISSING
+    return EARLIER_ROUNDS.format(text="\n\n---\n\n".join(c.strip() for c in comments))
 
 
 BUG_MEMORY = ROOT / "bug-memory" / "cases"
@@ -329,10 +405,36 @@ def live_cases() -> dict[int, dict]:
     return {int(k): v for k, v in json.loads(LIVE.read_text())["cases"].items()}
 
 
-def instructions_spec(case: dict, spec: str | None, mode: str) -> str | None:
+def instructions_spec(
+    case: dict, spec: str | None, mode: str, agent: str = "reviewer"
+) -> str | None:
     """Live mode replays the instructions as they stood when the change merged, unless a
-    copy is named; hunt mode uses this checkout's, as on 17 Dec."""
-    return spec or (f"git:{case['base_sha']}" if mode == "live" else None)
+    copy is named; hunt mode uses this checkout's, as on 17 Dec. An agent that did not
+    exist yet when the change merged (the bug hunter, HIR-1202) has no copy of the day, so
+    live mode uses this checkout's."""
+    if spec or mode != "live":
+        return spec
+    day = f"git:{case['base_sha']}"
+    # A commit missing from a shallow copy is not proof the agent was missing that day:
+    # keep the copy of the day, so reading it fails loudly rather than replay today's.
+    if not _git_has(f"{case['base_sha']}^{{commit}}"):
+        return day
+    return day if _git_has(f"{case['base_sha']}:.claude/agents/{agent}.md") else None
+
+
+def _git_has(obj: str) -> bool:
+    """Whether this checkout's git store holds `obj` (a commit, or `sha:path`)."""
+    return (
+        subprocess.run(["git", "cat-file", "-e", obj], cwd=ROOT, capture_output=True).returncode
+        == 0
+    )
+
+
+def replay_model(live: dict, spec: str | None, agent: str) -> str:
+    """The model a replay runs on: the live review's own, recorded in live.json, when the
+    reviewer is replayed; the agent's own otherwise (HIR-1202): the live record is the
+    reviewer's, and the bug hunter names its model in its own file."""
+    return (agent == "reviewer" and live.get("model")) or reviewer_model(spec, agent)
 
 
 def parse_json_reply(text: str) -> dict:
@@ -478,6 +580,7 @@ def review(
     jobs: int,
     agent: str = "reviewer",
     mode: str = "hunt",
+    memory: bool = False,
 ) -> None:
     out = RESULTS / run_id
     out.mkdir(parents=True, exist_ok=True)
@@ -488,6 +591,7 @@ def review(
         "reviewer": spec or ("as merged" if mode == "live" else "working tree"),
         "model": model or "the instructions' own",
         "grader": GRADER_MODEL,
+        "memory": memory,
     }
     check_same_run(out, setup)
     (out / "run.json").write_text(json.dumps(setup, indent=2) + "\n")
@@ -498,12 +602,20 @@ def review(
             print(f"#{c['pr']}: already reviewed")
             return
         body = (work / f"pr-{c['pr']}.body.md").read_text()
-        cspec = instructions_spec(c, spec, mode)
+        cspec = instructions_spec(c, spec, mode, agent)
         lv = live.get(c["pr"], {})
         try:
             res = claude(
-                review_prompt(c, body, reviewer_instructions(cspec, agent), agent, mode, lv),
-                model=model or lv.get("model") or reviewer_model(cspec, agent),
+                review_prompt(
+                    c,
+                    body,
+                    reviewer_instructions(cspec, agent),
+                    agent,
+                    mode,
+                    lv,
+                    memory_for(work, c) if memory else None,
+                ),
+                model=model or replay_model(lv, cspec, agent),
                 cwd=case_dir(work, c),
                 tools=True,
             )
@@ -533,6 +645,7 @@ def check_same_run(out: Path, setup: dict) -> None:
         return
     old = json.loads(f.read_text())
     old.setdefault("agent", "reviewer")  # runs from before the bug hunter could be replayed
+    old.setdefault("memory", False)  # runs from before the bug memory (HIR-1041)
     differ = [k for k in setup if old.get(k) != setup[k]]
     if differ:
         raise SystemExit(
@@ -661,7 +774,13 @@ def table(run_id: str, cases: list[dict]) -> str:
 
 
 def write_prompts(
-    run_id: str, work: Path, cases: list[dict], spec: str | None, agent: str, mode: str = "hunt"
+    run_id: str,
+    work: Path,
+    cases: list[dict],
+    spec: str | None,
+    agent: str,
+    mode: str = "hunt",
+    memory: bool = False,
 ) -> list[Path]:
     """Each case's review prompt as `<work>/prompts/<run_id>/<pr>.prompt.md`, for a run by
     hand in chat (no model is called). Each must run in the case's own checkout,
@@ -678,6 +797,7 @@ def write_prompts(
                     "agent": agent,
                     "mode": mode,
                     "reviewer": spec or ("as merged" if mode == "live" else "working tree"),
+                    "memory": memory,
                     "note": "prompts written for a run by hand in chat",
                 },
                 indent=2,
@@ -688,13 +808,21 @@ def write_prompts(
     written = []
     for c in cases:
         body = (work / f"pr-{c['pr']}.body.md").read_text()
-        cspec = instructions_spec(c, spec, mode)
+        cspec = instructions_spec(c, spec, mode, agent)
         lv = live.get(c["pr"], {})
         f = folder / f"{c['pr']}.prompt.md"
         f.write_text(
             f"Working directory: {case_dir(work, c)}\n"
-            f"Model: {lv.get('model') or reviewer_model(cspec, agent)}\n\n"
-            + review_prompt(c, body, reviewer_instructions(cspec, agent), agent, mode, lv)
+            f"Model: {replay_model(lv, cspec, agent)}\n\n"
+            + review_prompt(
+                c,
+                body,
+                reviewer_instructions(cspec, agent),
+                agent,
+                mode,
+                lv,
+                memory_for(work, c) if memory else None,
+            )
         )
         written.append(f)
     return written
@@ -717,6 +845,7 @@ def write_grade_prompts(run_id: str, work: Path, cases: list[dict]) -> list[Path
     return written
 
 
+SENT_BACK = "**Review: sent back**"
 LABEL_VERDICT = {"review-passed": "PASS", "needs-chandler": "CHANDLER", "sent-back": "SENT BACK"}
 REBUILT_INPUTS = [
     "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
@@ -743,22 +872,33 @@ def _recorded_runs(pr: int) -> list[dict]:
     ]
 
 
-def live_entry(case: dict, labels: list[str], sent_backs: int, records: list[dict]) -> dict:
+def live_entry(
+    case: dict, labels: list[str], review_comments: list[str], records: list[dict]
+) -> dict:
     """What the live review of one case was given and decided. A review the reviewer
     recorded itself (HIR-1037) gives its own model, effort and inputs; an older one is
     rebuilt: the instructions' model at the merge-day main, the round from the
-    send-back comments, the verdict from the final label."""
+    send-back comments, the verdict from the final label.
+
+    `review_comments` are the pull request's comments headed `**Review:`. A change with
+    none and no record of its own was not reviewed live (HIR-1202): a label alone can be
+    set in seconds by something that is not a review (#131 and #167 were labelled for
+    Chandler 6 and 12 s after opening, with "no reviewer agent could run"), so the gap
+    report leaves it out of the live column instead of counting it as a miss."""
     own = [r for r in records if r.get("source") == "reviewer"]
     last = own[-1] if own else {}
     verdict = next((LABEL_VERDICT[x] for x in labels if x in LABEL_VERDICT), None)
+    sent_back = [c for c in review_comments if c.startswith(SENT_BACK)]
     return {
         "kind": case["kind"],
+        "reviewed": bool(review_comments or own),
         "verdict": verdict,
-        "round": last.get("round") or sent_backs + 1,
+        "round": last.get("round") or len(sent_back) + 1,
         "model": last.get("model") or reviewer_model(f"git:{case['base_sha']}"),
         "effort": last.get("effort"),
         "inputs_seen": last.get("inputs_seen") or REBUILT_INPUTS,
         "source": "record" if own else "rebuilt",
+        "sent_back_comments": sent_back,
         # Every bug in the set was found after its merge, so no live review stopped it for
         # its own cause: a review that named it would have kept it from merging.
         "caught": False if case["kind"] == "bug" else None,
@@ -778,21 +918,30 @@ def live_record(cases: list[dict]) -> dict:
                 check=True,
             ).stdout
         )
-        sent = subprocess.run(
-            [
-                "gh",
-                "api",
-                f"repos/{REPO}/issues/{pr}/comments",
-                "--paginate",
-                "--jq",
-                '.[] | select(.body | startswith("**Review: sent back**")) | .id',
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
-        out[str(pr)] = live_entry(c, labels, len(sent), _recorded_runs(pr))
-        print(f"#{pr}: {out[str(pr)]['verdict']}, round {out[str(pr)]['round']}")
+        # One JSON string per line, oldest first: a comment body holds newlines of its own.
+        reviews = [
+            json.loads(line)
+            for line in subprocess.run(
+                [
+                    "gh",
+                    "api",
+                    f"repos/{REPO}/issues/{pr}/comments",
+                    "--paginate",
+                    "--jq",
+                    '.[] | select(.body | startswith("**Review:")) | .body | tojson',
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.splitlines()
+            if line
+        ]
+        out[str(pr)] = live_entry(c, labels, reviews, _recorded_runs(pr))
+        e = out[str(pr)]
+        print(
+            f"#{pr}: {e['verdict']}, round {e['round']}"
+            + ("" if e["reviewed"] else ", no live review on record")
+        )
     return out
 
 
@@ -899,6 +1048,11 @@ def main(argv: list[str] | None = None) -> int:
         help="hunt: the 17 Dec bug-hunting replay; live: only what the live review was given (HIR-1040)",
     )
     p.add_argument(
+        "--memory",
+        action="store_true",
+        help="hand the replay the bug-memory cases that match the change, its own hidden (HIR-1041)",
+    )
+    p.add_argument(
         "--repeats",
         type=int,
         default=1,
@@ -951,13 +1105,13 @@ def main(argv: list[str] | None = None) -> int:
         prepare(a.work, cases)
     for run_id in run_ids:
         if a.command in ("review", "all"):
-            review(run_id, a.work, cases, a.reviewer, a.model, a.jobs, a.agent, a.mode)
+            review(run_id, a.work, cases, a.reviewer, a.model, a.jobs, a.agent, a.mode, a.memory)
         if a.command in ("grade", "all"):
             grade(run_id, cases, a.jobs)
         if a.command in ("table", "all"):
             print(table(run_id, load_cases(None) if not only else cases))
         if a.command == "prompts":
-            for f in write_prompts(run_id, a.work, cases, a.reviewer, a.agent, a.mode):
+            for f in write_prompts(run_id, a.work, cases, a.reviewer, a.agent, a.mode, a.memory):
                 print(f)
         if a.command == "grade-prompts":
             for f in write_grade_prompts(run_id, a.work, cases):

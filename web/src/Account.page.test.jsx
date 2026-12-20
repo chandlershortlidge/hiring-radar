@@ -9,8 +9,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import { useSaved } from "./saved.js";
+import { useProfile } from "./profile.js";
 import { SEARCH_WAIT, setSynced } from "./accountSync.js";
-import { sessionEndedNote } from "./account.js";
+import { EDIT_REFUSED, EDIT_REFUSED_HERE, SESSION_ENDED_BEFORE_IMPORT, sessionEndedNote } from "./account.js";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -18,6 +19,7 @@ const PROFILE_KEY = "hiring-radar.profile.v2";
 const SEARCH_KEY = "hiring-radar.lastSearch.v1";
 const SAVED_KEY = "hiring-radar.saved.v1";
 const MARK = "hiring-radar.account.v1";
+const OWNER = "hiring-radar.account-owner.v1";
 const ARCHIVED_KEY = "hiring-radar.archived.v1";
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
 const ALL_WAYS = { email: true, google: true, github: true };
@@ -28,6 +30,7 @@ const reply = (method, path, body) => {
   sent.push([method, path, body]);
   if (path === "/api/auth/state") return [200, server.state];
   if (path === "/api/auth/email") return [200, { sent: true }];
+  if (path === "/api/auth/logout-everywhere" && !server.state.user) return [401, { detail: "not signed in" }];
   if (path === "/api/auth/logout-everywhere") { server.state = { ...server.state, user: null }; return [200, { signed_in: false }]; }
   if (path === "/api/auth/logout") { server.state = { ...server.state, user: null }; return [200, { signed_in: false }]; }
   if (path === "/api/me/import") { const a = server.importAnswer(body); return a?.__status ? [a.__status, { detail: "refused" }] : [200, a]; }
@@ -290,6 +293,25 @@ describe("signed in", () => {
     expect(byText(".hdr-actions button", "Sign in")).toBeTruthy();
   });
 
+  // HIR-1168: phone and laptop signed in; the laptop signed out in another tab; then Sign out
+  // on all devices from the laptop's old Account page. Nothing was signed out, so it must say so.
+  it("signing out on all devices from a page whose sign-in has ended says nothing was signed out", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    server.profile = PROFILE; server.saved = [7];
+    await mount("/account");
+    expect(byText(".account-page dd", "ada@example.com")).toBeTruthy();
+    server.state = { ...server.state, user: null };   // signed out in another tab
+    await click(byText(".account-page button", "Sign out on all devices"));
+    expect(writes()).toEqual([["POST", "/api/auth/logout-everywhere", undefined]]);
+    expect(window.location.pathname).toBe("/account");
+    expect(host.querySelector('.account-page [role="alert"]').textContent).toBe(
+      "Nothing was signed out, because you were already signed out on this device. Sign in, then press Sign out on all devices again.");
+    expect(host.querySelector(".account-page").textContent).toMatch(/You are not signed in\./);
+    expect(byText(".account-page button", "Sign in")).toBeTruthy();
+    expect(localStorage.getItem(PROFILE_KEY)).toBeNull();   // the ended sign-in's copy leaves too
+    expect(localStorage.getItem(MARK)).toBeNull();
+  });
+
   it("deletes the account only once DELETE is typed", async () => {
     localStorage.setItem(MARK, "ada@example.com");
     server.profile = PROFILE;
@@ -413,6 +435,237 @@ describe("signed in, a change the account has not taken yet", () => {
     await click(host.querySelector(".avatar"));
     await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
     expect(localStorage.getItem("hiring-radar.account-pending.v1")).toBeNull();
+  });
+});
+
+// HIR-1058: a profile the account refused is only in this browser, and signing out deletes it.
+describe("a profile the account refused", () => {
+  const refuse = (body) => (body.profile ? { __status: 422 } : { profile: null, profile_from: null, job_ids: body.saved, skipped: [], archived: [] });
+  const drawerSays = async () => {
+    await click(host.querySelector('[aria-label="Your profile"]'));
+    return host.querySelector(".drawer-head p").textContent;
+  };
+  beforeEach(() => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    server.importAnswer = refuse;
+  });
+
+  it("the Account page says the profile is only in this browser, and warns that signing out deletes it", async () => {
+    await mount("/account");
+    const page = host.querySelector(".account-page");
+    expect(page.textContent).toContain("Your profile could not be added to your account, so it is only in this browser.");
+    expect(page.textContent).not.toContain("Your profile and saved jobs are kept in your account");
+    expect(page.textContent).not.toContain("Your profile and saved jobs stay in your account");
+    expect(page.querySelector(".acct-warn").textContent).toContain("Your profile is only in this browser, so signing out, here or on all devices, deletes it.");
+  });
+
+  it("the menu's Sign out opens the Account page and its warning instead of signing out at once", async () => {
+    await mount("/berlin");
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    expect(writes().filter(([, p]) => p.startsWith("/api/auth/"))).toEqual([]);
+    expect(window.location.pathname).toBe("/account");
+    expect(stored(PROFILE_KEY)).toEqual(PROFILE);
+    expect(host.querySelector(".acct-warn")).toBeTruthy();
+  });
+
+  it("once a corrected profile is taken, the drawer says it is in the account without a reload", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, skills: ["sql"] }));
+    await settle();
+    expect(writes().at(-1)[0]).toBe("PUT");
+    expect(writes().at(-1)[1]).toBe("/api/me/profile");
+    expect(await drawerSays()).toBe("Saved in this browser and in your account.");
+  });
+
+  it("on a later visit the drawer says this browser only while the account loads, and if loading fails", async () => {
+    localStorage.setItem(OWNER, "ada@example.com");  // refused at an earlier sign-in: owned, not marked
+    server.importAnswer = () => ({ __status: 503 });
+    await mount("/berlin");
+    expect(await drawerSays()).toBe("Saved in this browser.");
+  });
+
+  // HIR-1166 from here to the end of this group.
+  it("an accepted correction marks the browser, so a later visit whose load fails no longer warns", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, skills: ["sql"] }));
+    await settle();
+    expect(localStorage.getItem(MARK)).toBe("ada@example.com");
+    act(() => root.unmount()); host.remove();
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname.startsWith("/api/me/") && (init.method || "GET") === "GET") return { ok: false, status: 503, json: async () => ({}) };
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin");
+    expect(await drawerSays()).toBe("Saved in this browser and in your account.");
+    await click(host.querySelector('[aria-label="Close"]') || host.querySelector(".drawer .x"));
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    expect(writes().filter(([, p]) => p === "/api/auth/logout")).toHaveLength(1);
+  });
+
+  it("a correction taken in another tab clears this tab's warning", async () => {
+    await mount("/account");
+    expect(host.querySelector(".acct-warn")).toBeTruthy();
+    localStorage.setItem(MARK, "ada@example.com");   // the other tab's save was taken
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: MARK, newValue: "ada@example.com" })); });
+    await settle();
+    expect(host.querySelector(".acct-warn")).toBeNull();
+    expect(host.querySelector(".account-page").textContent).toContain("Your profile and saved jobs stay in your account");
+  });
+
+  it("the menu's Sign out on the Account page itself signs out", async () => {
+    await mount("/account");
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    expect(writes().filter(([, p]) => p === "/api/auth/logout")).toHaveLength(1);
+  });
+
+  it("a signed-out visit after the refusal says the profile was deleted", async () => {
+    await mount("/berlin");                        // refused at sign-in
+    act(() => root.unmount()); host.remove();
+    server.state = { ...server.state, user: null };
+    await mount("/berlin");                        // her session has ended
+    expect(stored(PROFILE_KEY)).toBeNull();
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(sessionEndedNote(false, true));
+    expect(host.querySelector(".acct-note").textContent).not.toContain("get them back");
+  });
+
+  it("a sign-in that ends in the open tab says the profile was deleted, not that it comes back", async () => {
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname.startsWith("/api/me/saved/")) { server.state = { ...server.state, user: null }; return { ok: false, status: 401, json: async () => ({ detail: "not signed in" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(42));
+    await settle();
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(sessionEndedNote(true, true));
+    expect(host.querySelector(".acct-note").textContent).toContain("so it has been deleted");
+    expect(stored(PROFILE_KEY)).toBeNull();
+  });
+
+  it("a later save refused too says the change stays in this browser, and a reload still has it", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT") { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "unknown skills" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Saver /></>);
+    const edited = { ...PROFILE, seniority: ["senior"] };
+    act(() => save(edited));
+    await settle();
+    expect(sent).toContainEqual(["PUT", "/api/me/profile"]);
+    const note = host.querySelector(".acct-note").textContent.trim();
+    expect(note).toBe(EDIT_REFUSED_HERE);
+    expect(note).not.toContain("shows the profile in your account");
+    act(() => root.unmount()); host.remove();
+    await mount("/berlin");
+    expect(stored(PROFILE_KEY)).toEqual(edited);
+  });
+
+  it("an accepted save after a refused one takes the refused-save note away", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    let puts = 0;
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT" && ++puts === 1) { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "unknown skills" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, seniority: ["senior"] }));
+    await settle();
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(EDIT_REFUSED_HERE);
+    act(() => save({ ...PROFILE, seniority: ["mid"] }));
+    await settle();
+    expect(puts).toBe(2);
+    expect(host.querySelector(".acct-note")).toBeNull();
+  });
+
+  it("the Account page with an accepted profile still says it stays in the account", async () => {
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: "browser", job_ids: body.saved, skipped: [], archived: [] });
+    await mount("/account");
+    const page = host.querySelector(".account-page");
+    expect(page.textContent).toContain("Your profile and saved jobs stay in your account and leave this browser.");
+    expect(page.querySelector(".acct-warn")).toBeNull();
+  });
+});
+
+// HIR-1166: a later profile save the account refuses for the profile itself.
+describe("a profile save the account refuses", () => {
+  beforeEach(() => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.profile = PROFILE;
+    localStorage.setItem(MARK, "ada@example.com");
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT") { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "degree_field must be text of at most 200 characters" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+  });
+
+  it("tells the visitor, and the drawer no longer says it is in the account", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, skills: ["python", "sql"] }));
+    await settle();
+    expect(sent).toContainEqual(["PUT", "/api/me/profile"]);
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(EDIT_REFUSED);
+    await click(host.querySelector('[aria-label="Your profile"]'));
+    expect(host.querySelector(".drawer-head p").textContent).toBe("Saved in this browser.");
+  });
+
+  it("an accepted save after a refused one takes the note away", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    let puts = 0;
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT" && ++puts === 1) { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "degree_field must be text of at most 200 characters" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, skills: ["python", "sql"] }));
+    await settle();
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(EDIT_REFUSED);
+    act(() => save({ ...PROFILE, skills: ["python", "go"] }));
+    await settle();
+    expect(puts).toBe(2);
+    expect(host.querySelector(".acct-note")).toBeNull();
+    await click(host.querySelector('[aria-label="Your profile"]'));
+    expect(host.querySelector(".drawer-head p").textContent).toBe("Saved in this browser and in your account.");
+  });
+});
+
+// HIR-1166: the sign-in ends during the first transfer; nothing is the account's yet, so nothing is cleared.
+describe("a sign-in that ends during the first transfer", () => {
+  it("says the copy was not added, and leaves it in this browser", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[5]");
+    server.importAnswer = () => { server.state = { ...server.state, user: null }; return { __status: 401 }; };
+    await mount("/berlin");
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(SESSION_ENDED_BEFORE_IMPORT);
+    expect(stored(PROFILE_KEY)).toEqual(PROFILE);
+    expect(stored(SAVED_KEY)).toEqual([5]);
   });
 });
 
@@ -662,5 +915,32 @@ describe("a sign-in that has ended", () => {
     await mount("/berlin");
     expect(host.querySelector(".acct-note")).toBeNull();
     expect(stored(SAVED_KEY) || []).toEqual([]);
+  });
+
+  // HIR-1166: another tab's sign-out clears shared storage (including MARK and OWNER); a star
+  // in this still-open tab gets 401 and must say the change was not saved, not "still in this browser".
+  it("after another tab signed out and cleared storage, a star getting 401 says the change was not saved", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.profile = PROFILE; server.saved = [5];
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(OWNER, "ada@example.com");
+    stub((method, path) => method === "PUT" && path === "/api/me/saved/42");
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    await mount("/berlin", <><App /><Star /></>);
+    // Tab A signs out: server session ends and shared storage is cleared.
+    server.state = { ...server.state, user: null };
+    for (const key of [MARK, OWNER, PROFILE_KEY, SAVED_KEY]) {
+      const oldValue = localStorage.getItem(key);
+      localStorage.removeItem(key);
+      await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue: null })); });
+    }
+    act(() => toggle(42));
+    await settle();
+    expect(sent).toContainEqual(["PUT", "/api/me/saved/42"]);
+    const note = host.querySelector(".acct-note").textContent.trim();
+    expect(note).not.toBe(SESSION_ENDED_BEFORE_IMPORT);
+    expect(note).toBe(sessionEndedNote(true));
+    expect(note).toContain("not saved");
   });
 });

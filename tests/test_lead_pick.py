@@ -92,32 +92,97 @@ def test_one_failure_is_retried_two_are_not():
     assert "Monday" in out["skipped"][0]["why"]
 
 
-def test_a_ticket_that_failed_today_waits_for_tomorrow():
+def at(when, body):
+    """A log comment last written at `when` (UTC, "YYYY-MM-DDTHH:MM")."""
+    return {"date": when[:10], "updated": when + ":00Z", "body": body}
+
+
+def test_a_ticket_that_failed_waits_twelve_hours_not_minutes():
     """Rounds follow each other in minutes (HIR-934); a second try that soon would meet
     the same cause, and two failures park a ticket until Monday."""
-    today = [{"date": TODAY, "body": line("HIR-1", "failed")}]
-    out = run([ticket(1), ticket(2)], today)
+    log = [at("2026-11-12T09:00", line("HIR-1", "failed"))]
+    out = run([ticket(1), ticket(2)], log, now="2026-11-12T09:20:00Z")
     assert ids(out["picked"]) == ["HIR-2"]
-    assert "tried again tomorrow" in out["skipped"][0]["why"]
-    yesterday = [{"date": "2026-11-11", "body": line("HIR-1", "failed")}]
-    assert ids(run([ticket(1)], yesterday)["picked"]) == ["HIR-1"]
+    assert out["skipped"][0]["why"] == (
+        "failed less than 12 hours ago; it is tried again from 12 Nov 21:00 UTC, not minutes later"
+    )
+    assert ids(run([ticket(1)], log, now="2026-11-12T21:00:00Z")["picked"]) == ["HIR-1"]
     # A repair of a pull request is not a try of its ticket.
     repair = [
-        {"date": TODAY, "body": "- repair #9 (HIR-1) | collided | result: failed | spend: €0.00"}
+        at("2026-11-12T09:00", "- repair #9 (HIR-1) | collided | result: failed | spend: €0.00")
     ]
-    assert ids(run([ticket(1)], repair)["picked"]) == ["HIR-1"]
+    assert ids(run([ticket(1)], repair, now="2026-11-12T09:20:00Z")["picked"]) == ["HIR-1"]
 
 
-def test_the_repair_for_a_red_check_is_tried_again_the_same_day():
-    """While main is red nothing else starts; putting the repair off would stop all
-    agent work until tomorrow after one failed try."""
-    today = [{"date": TODAY, "body": line("HIR-1", "failed")}]
+def test_a_failure_just_before_midnight_is_not_tried_again_just_after_it():
+    """HIR-982, case 3: "tomorrow" compared dates, so 23:50 was retried at 00:15."""
+    log = [at("2026-11-11T23:50", line("HIR-1", "failed"))]
+    assert run([ticket(1)], log, now="2026-11-12T00:15:00Z")["picked"] == []
+    assert run([ticket(1)], log, now="2026-11-12T11:49:00Z")["picked"] == []
+    assert ids(run([ticket(1)], log, now="2026-11-12T11:50:00Z")["picked"]) == ["HIR-1"]
+
+
+def test_the_newest_failure_and_the_comments_last_edit_count():
+    """A failure happened by the time its comment was last written; the newest one counts."""
+    log = [
+        {
+            "date": "2026-11-11",
+            "at": "2026-11-11T08:00:00Z",
+            "updated": "2026-11-11T20:00:00Z",
+            "body": line("HIR-1", "failed"),
+        },
+    ]
+    assert run([ticket(1)], log, now="2026-11-12T07:00:00Z")["picked"] == []
+    assert ids(run([ticket(1)], log, now="2026-11-12T08:00:00Z")["picked"]) == ["HIR-1"]
+    created_only = [
+        {"date": "2026-11-11", "createdAt": "2026-11-11T08:00:00Z", "body": line("HIR-1", "failed")}
+    ]
+    assert ids(run([ticket(1)], created_only, now="2026-11-11T20:00:00Z")["picked"]) == ["HIR-1"]
+
+
+RED = ["the main branch's checks"]
+
+
+def test_the_fix_for_a_red_main_is_not_tried_twice_in_one_run():
+    """HIR-982, case 1: a failed fix for main counted as a round that moved, and the next
+    round, minutes later, tried it again; two failures and nothing could start until a
+    person fixed main. Its second try is the next hourly start's."""
     tickets = [ticket(1, repair=True), ticket(2), ticket(3)]
-    out = run(tickets, today, red=["the main branch's checks"])
-    assert ids(out["picked"]) == ["HIR-1"]
+    log = [at("2026-11-12T10:20", line("HIR-1", "failed"))]
+    same_run = run(
+        tickets, log, red=RED, now="2026-11-12T10:25:00Z", run_started="2026-11-12T10:00:00Z"
+    )
+    assert same_run["picked"] == []
+    assert same_run["skipped"][0] == {
+        "id": "HIR-1",
+        "why": "its last try failed earlier in this run; the next hourly start tries again, "
+        "not a round minutes later",
+    }
+    # The next hourly start: not held 12 hours, since nothing else may start while main is red.
+    next_run = run(
+        tickets, log, red=RED, now="2026-11-12T11:01:00Z", run_started="2026-11-12T11:00:00Z"
+    )
+    assert ids(next_run["picked"]) == ["HIR-1"]
     # Its two-failures limit still holds.
-    twice = today + [{"date": TODAY, "body": line("HIR-1", "failed")}]
-    assert run(tickets, twice, red=["the main branch's checks"])["picked"] == []
+    twice = log + [at("2026-11-12T11:30", line("HIR-1", "failed"))]
+    assert (
+        run(
+            tickets, twice, red=RED, now="2026-11-12T12:01:00Z", run_started="2026-11-12T12:00:00Z"
+        )["picked"]
+        == []
+    )
+
+
+def test_with_no_run_start_a_failure_in_the_last_hour_counts_as_this_runs():
+    tickets = [ticket(1, repair=True)]
+    log = [at("2026-11-12T10:20", line("HIR-1", "failed"))]
+    assert run(tickets, log, red=RED, now="2026-11-12T11:19:00Z")["picked"] == []
+    assert ids(run(tickets, log, red=RED, now="2026-11-12T11:21:00Z")["picked"]) == ["HIR-1"]
+
+
+def test_a_run_start_that_cannot_be_read_is_an_error():
+    with pytest.raises(ValueError):
+        run([ticket(1)], now="2026-11-12T11:00:00Z", run_started="this morning")
 
 
 def test_only_failed_results_count_as_failures():
@@ -509,6 +574,36 @@ def test_cli_refuses_a_state_that_did_not_look(left_out, tmp_path, capsys):
     with pytest.raises(SystemExit):
         lp.main([str(state)])
     assert left_out in capsys.readouterr().err
+
+
+def test_cli_refuses_a_failure_with_no_time(tmp_path, capsys):
+    """A failure whose time is only a date could be retried too soon or held a day."""
+    whole = {
+        "today": TODAY,
+        "decisions_waiting": 0,
+        "red": [],
+        "tickets": [ticket(1)],
+        "log": [{"date": TODAY, "body": line("HIR-1", "failed")}],
+    }
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps(whole))
+    with pytest.raises(SystemExit):
+        lp.main([str(state)])
+    assert "no time" in capsys.readouterr().err
+    # A comment with no failure needs no time; one with a time is read.
+    whole["log"] = [
+        {"date": TODAY, "body": line("HIR-2", "merged")},
+        at(TODAY + "T00:30", line("HIR-1", "failed")),
+    ]
+    whole["now"] = TODAY + "T13:00:00Z"
+    state.write_text(json.dumps(whole))
+    assert lp.main([str(state)]) == 0
+    assert ids(json.loads(capsys.readouterr().out)["picked"]) == ["HIR-1"]
+    whole["run_started"] = "soon"
+    state.write_text(json.dumps(whole))
+    with pytest.raises(SystemExit):
+        lp.main([str(state)])
+    assert "run_started" in capsys.readouterr().err
 
 
 def test_cli_passes_the_decisions_and_the_red_checks_on(tmp_path, capsys):
@@ -1119,6 +1214,30 @@ def test_one_failed_repair_is_tried_again_two_are_mondays():
     assert "failed twice" in out["skipped"][0]["why"]
 
 
+def test_a_repair_that_failed_in_this_run_waits_for_the_next_hourly_start():
+    """HIR-982, case 2: the promise held only when nothing else in the round moved. Now a
+    later round of the same run never repairs it again, whatever moved."""
+    log = [at("2026-11-12T10:20", repair_line(186, "failed"))]
+    out = repairs(
+        [collided(), collided(190)],
+        log,
+        now="2026-11-12T10:40:00Z",
+        run_started="2026-11-12T10:00:00Z",
+    )
+    assert [r["pr"] for r in out["start"]] == [190]
+    assert out["skipped"] == [
+        {
+            "pr": 186,
+            "ticket": "HIR-186",
+            "why": "its repair failed earlier in this run; the next hourly start tries again",
+        }
+    ]
+    later = repairs(
+        [collided()], log, now="2026-11-12T11:02:00Z", run_started="2026-11-12T11:00:00Z"
+    )
+    assert [r["pr"] for r in later["start"]] == [186]
+
+
 @pytest.mark.parametrize(
     "result", ["merged", "merging", "repaired", "waiting", "not-started", "running"]
 )
@@ -1227,10 +1346,15 @@ def test_the_rule_files_carry_the_repair_of_a_collided_pull_request():
         assert f"`{field}`" in lead, field
     assert "/work-issue HIR-n repair" in lead
     assert "- repair #<n> (HIR-n) |" in lead
-    work = words(".claude", "skills", "work-issue", "SKILL.md")
+    # The steps live in their own file since HIR-1138; the worker's SKILL.md keeps the
+    # heading and sends a repair worker there first.
+    skill = (ROOT / ".claude/skills/work-issue/SKILL.md").read_text()
+    assert "## Repairing a collided pull request" in skill
+    assert "Read `repair.md` in this folder first" in " ".join(skill.split())
+    work = words(".claude", "skills", "work-issue", "repair.md")
     assert (
         "## Repairing a collided pull request"
-        in (ROOT / ".claude/skills/work-issue/SKILL.md").read_text()
+        in (ROOT / ".claude/skills/work-issue/repair.md").read_text()
     )
     for phrase in (
         "scripts/collision.py --apply",
@@ -1769,6 +1893,26 @@ def test_two_failed_fixes_tell_chandler_once_and_free_the_area():
     assert ids(told["picked"]) == ["HIR-7"]
 
 
+def test_a_failed_fix_of_a_check_waits_twelve_hours_before_its_second_try():
+    """Chandler's second look, 18 Dec: both fixes could be used minutes apart in one run,
+    and the pull request was then given up."""
+    log = [at("2026-11-12T10:20", check_fix_line(641, "failed"))]
+    soon = check_fixes([failing()], log, now="2026-11-12T10:40:00Z")
+    assert soon["start"] == [] and soon["ping"] == []
+    assert soon["skipped"][0]["why"] == (
+        "its last fix failed less than 12 hours ago; it is tried again from 12 Nov 22:20 UTC, "
+        "not minutes later"
+    )
+    assert [
+        s["pr"] for s in check_fixes([failing()], log, now="2026-11-12T22:20:00Z")["start"]
+    ] == [641]
+    # After the second failure Chandler is told at once; no wait holds that back.
+    twice = log + [at("2026-11-12T23:00", check_fix_line(641, "failed"))]
+    assert [
+        p["pr"] for p in check_fixes([failing()], twice, now="2026-11-12T23:05:00Z")["ping"]
+    ] == [641]
+
+
 @pytest.mark.parametrize(
     "result", ["merged", "merging", "fixed", "waiting", "not-started", "running"]
 )
@@ -1908,6 +2052,147 @@ def test_no_idle_line_when_anything_starts_or_nothing_waits():
     assert run([ticket(1, state="In Review")])["idle"] is None
     busy = [ticket(9, state="In Review", area="a"), ticket(1, area="a")]
     assert run(busy, failing=[failing(9)])["idle"] is None  # a worker goes to the pull request
+
+
+# --- a ticket that is only waiting holds nothing (HIR-1020) ------------------------------
+
+
+@pytest.mark.parametrize("area", ["extractor", "skill-list", "deploy"])
+@pytest.mark.parametrize("state", ["In Progress", "In Review"])
+def test_a_ticket_only_waiting_frees_its_locked_area(state, area):
+    """Done when 1: 17 Dec, parts held for a day by tickets waiting on a server run."""
+    waiting = ticket(878, state=state, area=area, worker=False, open_pr=False)
+    out = run([waiting, ticket(2, area=area)])
+    assert ids(out["picked"]) == ["HIR-2"]
+    assert out["held"]["areas"] == []
+    assert out["held"]["released"] == [{"area": area, "ticket": "HIR-878"}]
+    # Only one ticket picked in the area: the lock still holds among new ones.
+    two = run([waiting, ticket(2, area=area), ticket(3, area=area)])
+    assert ids(two["picked"]) == ["HIR-2"]
+    why = {entry["id"]: entry["why"] for entry in two["skipped"]}
+    assert why["HIR-3"].startswith("HIR-2 is changing the same area")
+
+
+@pytest.mark.parametrize(
+    "worker, open_pr, how",
+    [
+        (True, False, "a worker is on it"),
+        (False, True, "its pull request is open"),
+        (True, True, "a worker is on it"),
+    ],
+)
+def test_a_live_worker_or_an_open_pull_request_still_holds_the_area(worker, open_pr, how):
+    under_way = ticket(1, state="In Progress", area="extractor", worker=worker, open_pr=open_pr)
+    out = run([under_way, ticket(2, area="extractor")])
+    assert out["picked"] == []
+    assert "HIR-1 is changing the same area (extractor)" in out["skipped"][-1]["why"]
+    assert out["held"]["line"] == f"Parts of the code held: extractor by HIR-1 ({how})."
+    assert out["held"]["waited"] is None
+
+
+def test_a_pull_request_problem_names_how_it_holds_before_the_open_pull_request():
+    under_way = ticket(920, state="In Review", area="extractor", worker=False, open_pr=True)
+    out = run([under_way], failing=[failing(920)])
+    assert out["held"]["line"] == (
+        "Parts of the code held: extractor by HIR-920 (pull request #920 has a failed check)."
+    )
+
+
+def test_a_ticket_nobody_looked_at_still_holds_and_the_waited_line_says_so():
+    """Both fields left out: the old rule, named so it cannot hide (Done when 3)."""
+    unknown = ticket(1, state="In Progress", area="deploy")
+    out = run([unknown, ticket(2, area="deploy")])
+    assert out["picked"] == []
+    assert out["held"]["waited"] == (
+        "Parts of the code with a ticket only waiting: deploy: HIR-1 may be only waiting "
+        "(nobody looked for a worker or a pull request), so the part stays held."
+    )
+
+
+def test_the_waited_line_names_every_part_a_waiting_ticket_was_on():
+    tickets = [
+        ticket(878, state="In Progress", area="extractor", worker=False, open_pr=False),
+        ticket(904, state="In Progress", area="deploy", worker=False, open_pr=False),
+        ticket(456, state="In Progress", area="web-job-list", worker=False, open_pr=False),
+        ticket(1, state="In Progress", area="skill-list", worker=True, open_pr=False),
+    ]
+    out = run(tickets)
+    assert out["held"]["waited"] == (
+        "Parts of the code with a ticket only waiting: deploy: HIR-904 is only waiting, so "
+        "the part is free; extractor: HIR-878 is only waiting, so the part is free."
+    )
+    assert out["held"]["line"] == "Parts of the code held: skill-list by HIR-1 (a worker is on it)."
+
+
+def test_a_waiting_ticket_does_not_hide_a_working_one_in_the_same_area():
+    tickets = [
+        ticket(1, state="In Progress", area="extractor", worker=False, open_pr=False),
+        ticket(2, state="In Review", area="extractor", worker=False, open_pr=True),
+        ticket(3, area="extractor"),
+    ]
+    out = run(tickets)
+    assert out["picked"] == []
+    assert "HIR-2 is changing the same area" in out["skipped"][-1]["why"]
+    assert [h["ticket"] for h in out["held"]["areas"]] == ["HIR-2"]
+    # One log must not call the part both held and free (review of #766).
+    assert out["held"]["released"] == []
+    assert "free" not in out["held"]["waited"]
+    assert out["held"]["waited"] == (
+        "Parts of the code with a ticket only waiting: extractor: HIR-1 is only waiting; "
+        "the part is held by HIR-2."
+    )
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"worker": False}, {"open_pr": False}, {"worker": None, "open_pr": None}],
+    ids=["open_pr-missing", "worker-missing", "both-null"],
+)
+def test_a_ticket_half_looked_at_still_holds_its_part(fields):
+    """Only both fields explicitly false mean only waiting; a missing or null field means
+    nobody looked for it, so the part stays held and is named (review of #766)."""
+    half = ticket(1, state="In Review", area="extractor", **fields)
+    out = run([half, ticket(2, area="extractor")])
+    assert out["picked"] == []
+    assert out["held"]["released"] == []
+    assert [h["ticket"] for h in out["held"]["areas"]] == ["HIR-1"]
+    assert "extractor: HIR-1 may be only waiting" in out["held"]["waited"]
+
+
+def test_the_waiting_fields_come_through_the_command_line(tmp_path):
+    state = {
+        "today": TODAY,
+        "decisions_waiting": 0,
+        "red": [],
+        "tickets": [
+            ticket(878, state="In Progress", area="extractor", worker=False, open_pr=False),
+            ticket(2, area="extractor"),
+        ],
+    }
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(state))
+    import contextlib
+    import io
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert lp.main([str(path), "--cap", "2"]) == 0
+    assert ids(json.loads(buf.getvalue())["picked"]) == ["HIR-2"]
+
+
+def test_a_ticket_only_waiting_frees_its_likely_files_too():
+    """HIR-1020 after HIR-1027: a ticket that holds nothing holds no file either."""
+    waiting = ticket(
+        878, state="In Progress", area="feeds", worker=False, open_pr=False, files=["app/poll.py"]
+    )
+    out = run([waiting, ticket(2, area="feeds", files=["app/poll.py"])])
+    assert ids(out["picked"]) == ["HIR-2"]
+    # Nobody looked: the file stays held, like the area.
+    unknown = ticket(878, state="In Progress", area="feeds", files=["app/poll.py"])
+    out = run([unknown, ticket(2, area="feeds", files=["app/poll.py"])])
+    assert out["picked"] == []
+    why = next(skip["why"] for skip in out["skipped"] if skip["id"] == "HIR-2")
+    assert why.startswith("HIR-878 is likely to change the same file (app/poll.py)")
 
 
 # HIR-1027: two tickets that name the same likely file are not started together.

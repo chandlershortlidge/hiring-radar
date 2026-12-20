@@ -1,0 +1,22 @@
+{
+  "board": "greenhouse:kestrellabs",
+  "company": "Kestrel Labs",
+  "title": "AI Engineer",
+  "location": "New York, NY; San Francisco, CA",
+  "visitor_sees": "An AI Engineer job at Kestrel Labs, listed in both San Francisco and New York, with one salary for both cities: $180k–210k per year.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "San Francisco",
+      "New York"
+    ],
+    "track": "ai-engineer",
+    "salary": "$180k–210k per year",
+    "company": "Kestrel Labs",
+    "required": [
+      "Python",
+      "RAG"
+    ],
+    "nice_to_have": []
+  }
+}

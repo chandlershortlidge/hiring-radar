@@ -3,6 +3,8 @@ sessions, sign-out, the switch that keeps it all off, and the web server letting
 
 import base64
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -233,9 +235,11 @@ def test_a_link_opened_in_another_browser_does_not_sign_it_in(env):
     # The page cannot be put inside another site's frame to trick the press out of anyone.
     assert r.headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
-    # It says, above the button, that signing in copies this browser's data in (HIR-959).
+    # It says, above the button, that signing in copies this browser's data in (HIR-959),
+    # the last search included (HIR-1058).
     warning = (
-        "Signing in adds the profile, saved jobs and archived jobs in this browser to that account."
+        "Signing in adds the profile, saved jobs, archived jobs and last search in this browser"
+        " to that account."
     )
     assert warning in r.text and r.text.index(warning) < r.text.index("<button")
     # Showing the page does not use the link up.
@@ -346,6 +350,36 @@ def test_twenty_links_per_visitor_address_across_both_server_processes(env):
     assert ask(one, "p20@example.com").status_code == 429
     assert ask(two, "p21@example.com").status_code == 429
     assert len(env.mail.sent) == 20
+
+
+def test_thirty_simultaneous_requests_for_one_email_send_five_emails(env):
+    """30 simultaneous requests for one inbox must send 5 emails, not 20 (HIR-1170)."""
+    apps = [
+        create_app(
+            env.path,
+            TAX,
+            {},
+            account_settings=ON,
+            mailer=env.mail,
+            google=env.google,
+            github=env.github,
+        )
+        for _ in range(2)
+    ]
+    clients = [TestClient(apps[i % 2], base_url=SITE, follow_redirects=False) for i in range(30)]
+    barrier = threading.Barrier(len(clients))
+
+    def send(c):
+        barrier.wait()
+        return ask(c, "ada@example.com").status_code
+
+    with ThreadPoolExecutor(max_workers=len(clients)) as pool:
+        statuses = list(pool.map(send, clients))
+
+    assert statuses.count(200) == 5
+    assert statuses.count(429) == 25
+    assert len(env.mail.sent) == 5
+    assert env.conn().execute("SELECT count(*) FROM login_address").fetchone()[0] == 5
 
 
 def test_the_visitor_address_is_stored_only_as_a_hash(env):
@@ -508,7 +542,7 @@ def test_sign_out_everywhere_without_a_session_ends_nothing(env):
     stranger = env.client()
     stranger.cookies.set(SESSION_COOKIE, "made-up", domain="testserver")
     r = stranger.post("/api/auth/logout-everywhere", headers={"Origin": SITE})
-    assert r.status_code == 200 and r.json() == {"signed_in": False}
+    assert r.status_code == 401 and r.json() == {"detail": "not signed in"}
     assert c.get("/api/me").status_code == 200
 
 
@@ -518,8 +552,25 @@ def test_sign_out_everywhere_with_an_expired_session_ends_nothing(env):
     env.clock.move(days=29)
     sign_in_by_email(env, current)
     env.clock.move(days=1)
-    assert old.post("/api/auth/logout-everywhere", headers={"Origin": SITE}).status_code == 200
+    assert old.post("/api/auth/logout-everywhere", headers={"Origin": SITE}).status_code == 401
     assert current.get("/api/me").status_code == 200
+
+
+def test_sign_out_everywhere_from_a_page_whose_sign_in_ended_says_nothing_was_signed_out(env):
+    """HIR-1168: phone and laptop signed in, the laptop signed out in another tab, then Sign
+    out on all devices from the laptop's old page. Nothing can be ended, so the answer is a
+    refusal (as Delete account gives), never a success while the phone stays signed in."""
+    phone, laptop = env.client(), env.client()
+    sign_in_by_email(env, phone)
+    sign_in_by_email(env, laptop)
+    stale = laptop.cookies.get(SESSION_COOKIE)
+    assert laptop.post("/api/auth/logout", headers={"Origin": SITE}).status_code == 200
+    laptop.cookies.set(SESSION_COOKIE, stale, domain="testserver")  # the old tab's cookie
+    r = laptop.post("/api/auth/logout-everywhere", headers={"Origin": SITE})
+    assert r.status_code == 401 and r.json() == {"detail": "not signed in"}
+    assert "max-age=0" in r.headers["set-cookie"].lower()
+    assert phone.get("/api/me").json() == {"email": "ada@example.com"}
+    assert sessions(env) == 1
 
 
 def test_signing_in_again_in_the_same_browser_ends_the_old_session(env):

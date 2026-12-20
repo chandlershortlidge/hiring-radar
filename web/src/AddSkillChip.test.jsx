@@ -87,6 +87,78 @@ describe("the popover on a 390px phone", () => {
   });
 });
 
+// HIR-1160: in a phone browser the unshifted popover widens the page, and window.innerWidth
+// then reads the wider page (580 on a 390px screen in Chrome's phone mode); the root
+// element's width stays the screen's. And a pick keeps the popover open while the new chip
+// moves the button, so the position has to follow the button, not stay as it was on opening.
+describe("the popover follows the screen and the button on a phone", () => {
+  let host, root, chipLeft, POP;
+  const realRect = Element.prototype.getBoundingClientRect;
+  const realWidth = window.innerWidth;
+
+  const draw = (selected) => (
+    <AddSkillChip selected={selected} suggestions={[{ skill_id: "py", display: "Python" }, { skill_id: "go", display: "Go" }]}
+      taxonomy={[]} aliases={{}} onAdd={() => {}} />);
+  const span = () => {
+    const left = chipLeft + parseFloat(host.querySelector(".skill-pop").style.left || "0");
+    return [left, left + POP];
+  };
+
+  // the popover is 340px, or the screen less its 16px margins when that is narrower
+  const open = (screen, page, left, selected = []) => {
+    chipLeft = left;
+    POP = Math.min(340, screen - 32);
+    window.innerWidth = page;
+    Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, get: () => screen });
+    Element.prototype.getBoundingClientRect = function () {
+      if (this.classList.contains("add-skill")) return { left: chipLeft, right: chipLeft + 90, width: 90, top: 0, bottom: 26, height: 26 };
+      if (this.classList.contains("skill-pop")) return { left: chipLeft, right: chipLeft + POP, width: POP, top: 32, bottom: 400, height: 368 };
+      return realRect.call(this);
+    };
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root.render(draw(selected)));
+    act(() => host.querySelector(".chip-add").click());
+  };
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    Element.prototype.getBoundingClientRect = realRect;
+    window.innerWidth = realWidth;
+    delete document.documentElement.clientWidth;
+  });
+
+  it("measures the screen, not the page the popover has widened", () => {
+    // the case found in Chrome: button at 256 with Python chosen, page read as 580 wide
+    open(390, 580, 256, ["py"]);
+    const [left, right] = span();
+    expect(left).toBeGreaterThanOrEqual(16);
+    expect(right).toBeLessThanOrEqual(390 - 16);
+  });
+
+  it("moves back right when a pick wraps the button to the start of the next line", () => {
+    open(390, 390, 256, ["py"]);
+    chipLeft = 33; // the new chip took the button's place; the button wrapped
+    act(() => root.render(draw(["py", "go"])));
+    const [left, right] = span();
+    expect(left).toBeGreaterThanOrEqual(16);
+    expect(right).toBeLessThanOrEqual(390 - 16);
+    expect(host.querySelector(".skill-pop").style.left).toBe(""); // fits unshifted from 33
+  });
+
+  it("moves further left when a pick pushes the button along the row", () => {
+    open(320, 320, 40);
+    expect(span()[1]).toBeLessThanOrEqual(320 - 16);
+    chipLeft = 120;
+    act(() => root.render(draw(["py"])));
+    const [left, right] = span();
+    expect(left).toBeGreaterThanOrEqual(16);
+    expect(right).toBeLessThanOrEqual(320 - 16);
+  });
+});
+
 // HIR-1117: with "Required only" off, the suggestions count jobs that only list a skill as
 // nice-to-have, so the heading must not say they require it.
 describe("the suggestions heading follows Required only", () => {
@@ -110,5 +182,60 @@ describe("the suggestions heading follows Required only", () => {
 
   it("says require when Required only is on", () => {
     expect(headingFor("required")).toBe("Skills these jobs also require");
+  });
+});
+
+// HIR-1069: the query row's filter menus got a Done button and, on a phone, a clear layer a
+// tap outside lands on (HIR-797). "Add skill" had neither: a tap outside it closed it and
+// also went on to the job row behind, opening that job or archiving it.
+describe("closing the popover", () => {
+  let host, root;
+  afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+  const draw = () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root.render(
+      <AddSkillChip selected={[]} suggestions={[{ skill_id: "py", display: "Python" }]} taxonomy={[]} aliases={{}} onAdd={() => {}} />));
+    act(() => host.querySelector(".chip-add").click());
+  };
+
+  it("has a Done button that closes it and hands focus back to the chip", () => {
+    draw();
+    const done = [...host.querySelectorAll(".skill-pop button")].find((b) => b.textContent === "Done");
+    expect(done).toBeTruthy();
+    act(() => done.click());
+    expect(host.querySelector(".skill-pop")).toBeNull();
+    const chip = host.querySelector(".chip-add");
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(chip);
+  });
+
+  it("closes on a tap on the layer outside it, and that tap reaches nothing behind", () => {
+    let behind = 0;
+    const row = document.createElement("button");
+    row.addEventListener("click", () => { behind += 1; });
+    document.body.append(row);
+    draw();
+    const back = host.querySelector(".skill-back");
+    expect(back).not.toBeNull();
+    act(() => {
+      back.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      back.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(host.querySelector(".skill-pop")).toBeNull();
+    expect(host.querySelector(".skill-back")).toBeNull();
+    expect(behind).toBe(0);
+    row.remove();
+  });
+
+  it("puts the layer over the page on a phone only, just under the popover", () => {
+    expect(look(css, [".skill-back"]).display).toBe("none");
+    const phone = css.slice(css.indexOf("@media (hover: none) { .qmenu-back"));
+    const rule = phone.slice(0, phone.indexOf("}"));
+    expect(rule).toContain(".skill-back");
+    expect(rule).toMatch(/position: fixed; inset: 0; z-index: 29/);
+    expect(look(css, [".skill-pop"])["z-index"]).toBe("30");
   });
 });

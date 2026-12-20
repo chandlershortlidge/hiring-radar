@@ -1,0 +1,21 @@
+About Weissensee AI
+Weissensee AI builds a tutor for apprentices in the electrical trades. It explains wiring regulations with the diagrams from the apprentice's own textbook.
+
+The role
+You will work on the retrieval and answer-checking side of the tutor, together with two former vocational teachers.
+
+What you'll do
+- Build retrieval over textbooks and regulation texts
+- Check answers against the regulations before they are shown
+- Run classroom pilots with two vocational schools
+
+What we're looking for
+- Strong Python skills
+- Experience with RAG systems
+
+Nice to have
+- Vector databases
+
+Salary for our Lisbon hub: €40,000 – €55,000.
+
+We review applications in the order they arrive and reply to everyone within two weeks.

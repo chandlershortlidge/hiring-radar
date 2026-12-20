@@ -122,7 +122,13 @@ def opening_employer(text: str) -> str | None:
         name = m.group("name").strip(" ,")
         # Every word of a name is capitalized; "I'm working with a trading firm that" is none.
         rest = [w for w in name.split() if not w[0].isupper() and not w[0].isdigit()]
-        if name.lower() not in _NO_NAMES and not set(rest) - {"&", "+", "and", "of", "for", "the"}:
+        # Nor a description: "A Stealth Startup is hiring", "Our AI Team is seeking" (HIR-1081).
+        described = employer.is_description(name)
+        if (
+            name.lower() not in _NO_NAMES
+            and not described
+            and not set(rest) - {"&", "+", "and", "of", "for", "the"}
+        ):
             return name
     return employer.employer_in_text(text)
 
@@ -363,11 +369,46 @@ def employers(job: Thin) -> list[str]:
     return [n for i, n in enumerate(names) if n and n not in names[:i] and not employer.is_via(n)]
 
 
+# Google's "Anywhere" on a German search (the recorded Berlin search writes a remote ad
+# with no region "Beliebiger Ort   •  über XING"): no town, like "Anywhere" (HIR-1183).
+# A location with no town in it, beyond geo's English filler words: Google's German search
+# writes "Anywhere" as "Beliebiger Ort", Europe as "Europa" and worldwide as "Weltweit".
+# Not geo's region list for titles: that one also names India or the US (HIR-1183).
+_NO_TOWN = frozenset(
+    {"anywhere", "beliebiger ort", "europa", "europaweit", "europäische union", "weltweit"}
+)
+
+
+def _town_outside_europe(raw: str) -> bool:
+    """Does the location name a town we cannot place in Europe ("Bengaluru; Remote",
+    "Dallas, TX; Remote")? Remote words, an EU region or country, and a tracked European
+    city are no such town. With no gazetteer, an untracked European town ("Lisbon") counts
+    as one too: a wrong full text is worse than keeping the summary (HIR-1183)."""
+    for part in re.split(r"[,;|/()]", raw):
+        words = [w for w in re.findall(r"[a-zäöüß0-9]+", part.lower()) if w not in geo._FILLER]
+        if not words or " ".join(words) in _NO_TOWN:
+            continue
+        if geo.names_eu_region(part) or any(w in geo._EU_COUNTRIES for w in words):
+            continue
+        cities = geo._cities_in(part)
+        if cities and all(geo.REGION_OF.get(c) == geo.EUROPE for c in cities):
+            continue
+        return True
+    return False
+
+
 def _place_fits(job: Thin, p: Posting) -> bool:
     found = set(geo.places_of(p.location_raw, p.title, p.description_text, p.url))
-    if found & set(job.places):
-        return True
     raw = re.sub(r"\s*•.*", "", p.location_raw or "")
+    shared = found & set(job.places)
+    # Remote (EU) is what a remote ad naming no country reads as, whatever town it names
+    # (HIR-1183): it is a match only when the ad's own text opens it to Europe or its
+    # location names no town outside Europe. Else the checks below decide, as for any
+    # other remote ad.
+    if shared - {geo.REMOTE_EU} or (
+        shared and (geo.remote_open_to_europe(p.description_text) or not _town_outside_europe(raw))
+    ):
+        return True
     # A place the summary itself names ("based in Tokyo", "Scottsdale; Boston").
     # The word "remote" is no place: "Remote, India" does not fit a summary saying "Remote."
     # Nor is "Anywhere" or "Worldwide" (HIR-1087): "Work from Anywhere in the US" in the
