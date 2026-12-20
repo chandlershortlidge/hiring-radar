@@ -1,0 +1,41 @@
+{
+  "base_commit": "b272aac9c28b9579086ca2f5ba4ffeb11cdcede9",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 498,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T08:25:49Z",
+  "files": [
+    "app/titles.py",
+    "scripts/retrack_cut_ai_titles_hir927.py",
+    "testbench/cases/ai-words-in-a-title-keyword-list/case.json",
+    "testbench/cases/ai-words-in-a-title-keyword-list/model.json",
+    "testbench/cases/ai-words-in-a-title-slogan/case.json",
+    "testbench/cases/team-name-help-center-ai/case.json",
+    "testbench/cases/team-name-help-desk-automation/case.json",
+    "tests/test_retrack_cut_ai_titles_hir927.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr736-r6-reviewer-pass-082549",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 736,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 6,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
