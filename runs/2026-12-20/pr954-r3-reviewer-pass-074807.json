@@ -1,0 +1,49 @@
+{
+  "base_commit": "f68e3bb4f8ea897d7798b3a03474105a0d649aab",
+  "bug_memory": null,
+  "diff_loc": 390,
+  "duration_s": 90,
+  "effort": null,
+  "ended_at": "2026-12-20T07:48:07Z",
+  "files": [
+    "tests/test_account_data.py",
+    "web/src/Account.jsx",
+    "web/src/Account.page.test.jsx",
+    "web/src/App.jsx",
+    "web/src/ProfileDrawer.jsx",
+    "web/src/ProfileDrawer.test.jsx",
+    "web/src/account.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [],
+  "id": "pr954-r3-reviewer-pass-074807",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 954,
+  "previous_findings": [
+    {
+      "claim": "in taken, clear the note when it is EDIT_REFUSED or EDIT_REFUSED_HERE: setNote((n) => (n === EDIT_REFUSED || n === EDIT_REFUSED_HERE ? null : n)). Add a test under \"a profile save the account refuses\": the first PUT returns 422 and the second 200. After the second save, .acct-note must be gone. Add a second test, for an unmarked browser, under \"a profile the account refused\".",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-20T07:46:37Z",
+  "tokens": null,
+  "verdict": "pass"
+}
