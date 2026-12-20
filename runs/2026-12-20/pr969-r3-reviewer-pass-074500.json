@@ -1,0 +1,49 @@
+{
+  "base_commit": "480d2661aa41dc24672abb77c74231a6b269646e",
+  "bug_memory": null,
+  "diff_loc": 485,
+  "duration_s": 85,
+  "effort": null,
+  "ended_at": "2026-12-20T07:45:00Z",
+  "files": [
+    "app/__main__.py",
+    "app/dedup.py",
+    "app/repair.py",
+    "scripts/compare_dedup_pairs_hir1177.py",
+    "scripts/merge_duplicates.py",
+    "tests/test_compare_dedup_pairs_hir1177_script.py",
+    "tests/test_dedup.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [],
+  "id": "pr969-r3-reviewer-pass-074500",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 969,
+  "previous_findings": [
+    {
+      "claim": "an added piece that holds any job noun, in the same sense as app/titles.py's _JOB_NOUN, is a whole title, not a specialism",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-20T07:43:35Z",
+  "tokens": null,
+  "verdict": "pass"
+}
