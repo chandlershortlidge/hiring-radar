@@ -1,0 +1,46 @@
+{
+  "base_commit": "a2ad0609539f308033debe12cdd5a907a9387fbe",
+  "bug_memory": {
+    "loaded": [
+      "HIR-485",
+      "HIR-484",
+      "HIR-783"
+    ],
+    "used": []
+  },
+  "diff_loc": 1067,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T06:54:30Z",
+  "files": [
+    "app/mcp_server.py",
+    "app/mcp_usage.py",
+    "testbench/README.md",
+    "testbench/assistant.py",
+    "tests/test_mcp_server.py",
+    "web/e2e/bench/assistant.spec.js",
+    "web/e2e/bench/assistantTruth.js",
+    "web/e2e/bench/jobPage.js",
+    "web/e2e/bench/known-jobs.spec.js",
+    "web/src/benchAssistant.test.js"
+  ],
+  "findings": [],
+  "id": "pr960-r1-reviewer-pass-065430",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 960,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
