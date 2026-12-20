@@ -8,6 +8,7 @@ import json
 import re
 import sqlite3
 import threading
+import time
 import types
 import typing
 from pathlib import Path
@@ -19,7 +20,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from app import db, geo, mcp_output, mcp_server, queries as q
+from app import db, geo, mcp_output, mcp_server, mcp_usage, queries as q
 from app.api import create_app
 from app.geo import CITIES, REMOTE_EU
 from app.extract import Extraction, Mention, Seniority
@@ -135,6 +136,24 @@ def test_search_jobs_refuses_a_text_of_only_symbols(server):
         search(server, text="rag & python")["total"] == search(server, text="rag python")["total"]
     )
     assert search(server, text="")["total"] == search(server)["total"]  # blank: no text filter
+
+
+def test_a_very_long_text_is_refused_at_once_with_a_clear_error(server):
+    """HIR-1009: the full-text search slows down with every word (80,000 words took 40s on
+    the bench, a 3 MB text never finished), so one request could tie up the server. A text
+    past MAX_TEXT is refused before any search; one at the limit is still searched."""
+    long_text = "word " * (mcp_server.MAX_TEXT // 5 + 1)
+    for tool in ("search_jobs", "search_postings"):
+        started = time.monotonic()
+        with pytest.raises(
+            ToolError, match=f"text must be at most {mcp_server.MAX_TEXT} characters"
+        ):
+            call(server, tool, text=long_text)
+        assert time.monotonic() - started < 1
+    at_limit = ("rag " * (mcp_server.MAX_TEXT // 4))[: mcp_server.MAX_TEXT]
+    assert len(at_limit) == mcp_server.MAX_TEXT
+    assert not call(server, "search_jobs", text=at_limit).is_error
+    assert "text_too_long" in mcp_usage.ERROR_CODES
 
 
 def test_search_jobs_pages(server):

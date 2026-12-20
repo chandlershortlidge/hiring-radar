@@ -41,6 +41,15 @@ CI runs it on every pull request as the check "Test bench (known jobs)".
    cases alone. `safety.spec.js` runs the safety probes. `add-skill-phone.spec.js` checks,
    in Chrome's phone mode at 320px and 390px, that the "Add skill" box stays on screen as
    skills are added (HIR-1160).
+5. **The AI assistant connection.** `web/e2e/bench/assistant.spec.js` (HIR-1009) asks every
+   tool of the "Connect MCP" connection about the known jobs and compares its answers with
+   the written-down ones (`assistantTruth.js` works out the counts from the cases), checks
+   that a handful of jobs read the same through the assistant and on their page, connects
+   with the official MCP client (`testbench/assistant.py connect`), sends bad requests, runs
+   the request limit past its count with one server process and with two, and checks that
+   calling every tool leaves the database as it was (`testbench/assistant.py fingerprint`).
+   A job whose case is marked as a known open bug is left out of the counts that bug could
+   change, the same rule as for its own page.
 
 ## A case
 
