@@ -102,7 +102,7 @@ from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 
-from app import geo
+from app import employer, geo
 
 _INVISIBLE = re.compile("[​‌‍⁠﻿­]")
 # HIR-1129: a private-use character (a web page's icon font) stands where a space was: job
@@ -451,6 +451,21 @@ _LEGAL = re.compile(
 
 def _company_words(name: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", _LEGAL.sub(" ", name)).lower().split())
+
+
+def _other_names(title: str, company: str | None) -> list[str]:
+    """The stored employer's other names that the title holds ("Slalom Consulting" for the
+    stored "Slalom", HIR-1224). Only the names listed in app/employer.py, never a product,
+    and not across a dash or bar: in "at Slalom - Consulting" the last word is a team."""
+    names = employer.title_names(company)
+    if not names:
+        return []
+
+    def words(s: str) -> str:
+        return f" {_company_words(re.sub(r'\s[-–—|·]\s', ' _ ', s))} "
+
+    held = words(title)
+    return [n for n in names if words(n) in held]
 
 
 def _is_company(piece: str, company: str | None) -> bool:
@@ -1083,12 +1098,17 @@ def clean_title(
     keep_places keeps trailing places and work modes; everything else is still removed.
     One pass can uncover more junk (a closed bracket that turns out empty), so the passes
     repeat until nothing changes. company, the stored employer, lets a trailing " - <that
-    company>" go."""
+    company>" go. So does another name of it (_other_names)."""
     if not title:
         return title
     t = _tidy_spaces(title)
+    # The longer names first: the stored "Slalom" would cut the pay after "Slalom Consulting"
+    # and leave the name.
+    names = (*_other_names(t, company), company)
     for _ in range(5):
-        once = _clean_once(t, keep_places, company)
+        once = t
+        for name in names:
+            once = _clean_once(once, keep_places, name)
         if once == t:
             break
         t = once
