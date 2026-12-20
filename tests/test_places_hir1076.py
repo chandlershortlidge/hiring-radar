@@ -100,6 +100,11 @@ def test_a_role_remote_in_europe_for_uk_residents_only_keeps_london_only(text):
         "This role is fully remote within Europe, and candidates can also be based in the UK.",
         "This role is fully remote within Europe, with candidates based in the UK also welcome.",
         "This position is fully remote within the EU, and you may also be based in the UK.",
+        # Same-sentence "UK or <EU/Europe/Germany>" and lowercase "us only" keep Remote (EU)
+        "This role is fully remote within Europe, and candidates must be based in the UK or the EU.",
+        "This role is fully remote within Europe, and candidates must be based in the UK or Europe.",
+        "This role is fully remote within Europe, and candidates must be based in the UK or Germany.",
+        "This role is fully remote within Europe, contact us only via email.",
     ],
 )
 def test_a_role_remote_in_europe_also_open_to_uk_keeps_remote_eu(text):

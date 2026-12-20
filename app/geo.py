@@ -1689,18 +1689,30 @@ def _non_eu_residence_alone(text: str) -> bool:
 # one as an option ("but you must be based in the UK", "UK-only", "US residents"). Used
 # inside a sentence that already names Europe/EU, where declarative "candidates can also be
 # based in the UK" or "with candidates based in the UK also welcome" widens the role rather
-# than narrowing it (HIR-1076 review round 3).
+# than narrowing it (HIR-1076 review round 3). Short country codes are case-sensitive so
+# ordinary words ("contact us only via email") never match.
+_NON_EU_COUNTRY_CASE = (
+    r"(?:(?-i:US|U\.S\.|USA|U\.S\.A\.|LATAM|UK)"
+    r"|United States|Canada|North America|Latin America|India|United Kingdom)(?!\w)"
+)
 _NON_EU_LIMIT = re.compile(
     r"\b(?:must|need to|needs to|required to|should)\s+(?:be\s+)?"
     r"(?:located|based|resid\w*|living|live)\s+in\s+(?:the\s+)?"
-    + _NON_EU_COUNTRY
-    + r"|\bauthori[sz](?:ed|ation) to work in the (?:USA|US|U\.S\.A?\.?|United States)(?!\w)"
+    + _NON_EU_COUNTRY_CASE
+    + r"|\bauthori[sz](?:ed|ation) to work in the (?:(?-i:USA|US|U\.S\.A?\.?)|United States)(?!\w)"
     + r"|\b"
-    + _NON_EU_COUNTRY
+    + _NON_EU_COUNTRY_CASE
     + r"[- ]only\b"
-    + r"|\b(?:US|U\.S\.) (?:citizens?|residents?|persons?)\b",
+    + r"|\b(?-i:US|U\.S\.) (?:citizens?|residents?|persons?)\b",
     re.I,
 )
+
+
+def _non_eu_limit_alone(sentence: str) -> bool:
+    """Does `sentence` limit the hire to a non-EU country without also naming an EU-wide
+    region or Germany after it ("must be based in the UK", not "must be based in the UK or
+    the EU" / "UK or Europe" / "UK or Germany")?"""
+    return any(not _EU_WIDE.search(sentence[lm.end() :]) for lm in _NON_EU_LIMIT.finditer(sentence))
 
 
 def remote_open_to_europe(text: str | None) -> bool:
@@ -1713,7 +1725,7 @@ def remote_open_to_europe(text: str | None) -> bool:
     text = text or ""
     for m in _ROLE_REMOTE_IN_EUROPE.finditer(text):
         sentence = _sentence_around(text, m)
-        if _TIME_PER_YEAR.match(text, m.end()) or _NON_EU_LIMIT.search(sentence):
+        if _TIME_PER_YEAR.match(text, m.end()) or _non_eu_limit_alone(sentence):
             continue
         if _non_eu_residence_alone(text):
             continue
