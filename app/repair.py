@@ -97,9 +97,12 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
     Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
     WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
     job, its skill reading was dropped, and it is still marked as read, so no later run fills it
-    in. To undo for real, restore the backup the repair workflow took just before applying (its
-    time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
-    says; whatever was stored after that backup is lost until the next poll finds it again. (HIR-899)
+    in. To undo one fold, follow deploy/README.md "Undo one fold from the backup": it copies
+    the copy's links, places and skill reading back out of the backup the repair workflow
+    took just before applying (its time is in the workflow's comment on the ticket) and
+    changes nothing else. Do not restore that whole backup to undo a fold: it also holds the
+    accounts, so every sign-up, profile and saved job made since it was taken is lost for
+    good, and accounts deleted since come back. (HIR-899)
 
     The kept row keeps its own reading whole and the duplicate's is dropped. Unioning the
     two left the job carrying skills from both while stamped as read once, so the chart
