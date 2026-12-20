@@ -1057,7 +1057,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .detail .skills .chip, .drawer .chip { height: auto; min-height: 44px; }
   /* a language chip's ✕: 44px square, its sides drawn back so the chip stays as wide */
   .x-chip { width: 44px; height: 44px; margin: 0 -10px; }
-  .detail .meta a, .link.more { display: inline-flex; align-items: center; min-height: 44px; }
+  .detail .meta a, .link.more, .match-box .match-side .how { display: inline-flex; align-items: center; min-height: 44px; }
   .skillbox .chip-add, .opt { min-height: 44px; }
   .field input, .field select { height: 44px; }
 }
