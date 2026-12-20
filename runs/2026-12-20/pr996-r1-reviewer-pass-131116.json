@@ -1,0 +1,35 @@
+{
+  "base_commit": "1e4f2c58bba7544d3bf5d96efb63da51e8aa6397",
+  "bug_memory": null,
+  "diff_loc": 248,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T13:11:16Z",
+  "files": [
+    "app/dedup.py",
+    "decisions/2026-12-20-hir-1235-recruiter-reworded-repost-threshold.md",
+    "tests/fixtures/clera_hir1235.json",
+    "tests/test_dedup_hir965.py",
+    "tests/test_recruiter_pairs_hir965.py",
+    "tests/test_split_recruiter_titles_hir817.py"
+  ],
+  "findings": [],
+  "id": "pr996-r1-reviewer-pass-131116",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 996,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
