@@ -1,0 +1,36 @@
+{
+  "base_commit": "1e4f2c58bba7544d3bf5d96efb63da51e8aa6397",
+  "bug_memory": null,
+  "diff_loc": 236,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T13:14:56Z",
+  "files": [
+    "web/src/AboutData.jsx",
+    "web/src/App.jsx",
+    "web/src/aboutBack.page.test.jsx",
+    "web/src/aboutData.test.jsx",
+    "web/src/routes.js",
+    "web/src/styles.css",
+    "web/src/tapTargets.test.js"
+  ],
+  "findings": [],
+  "id": "pr998-r1-reviewer-pass-131456",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 998,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
