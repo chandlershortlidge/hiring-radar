@@ -1,0 +1,51 @@
+{
+  "base_commit": "40e39cbb1d9ddceef0c7d5ff52b58899539f3399",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 1522,
+  "duration_s": 678,
+  "effort": null,
+  "ended_at": "2026-12-20T12:44:47Z",
+  "files": [
+    ".github/workflows/bug-curator.yml",
+    "scripts/bug_curator.py",
+    "scripts/review_scoreboard.py",
+    "tests/test_bug_curator.py",
+    "tests/test_review_eval.py",
+    "tests/test_review_eval_gap.py"
+  ],
+  "findings": [],
+  "id": "pr955-r4-reviewer-pass-124447",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "hir_1260_ticket",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 955,
+  "previous_findings": [
+    {
+      "claim": "Make test_what_curate_writes_leaves_the_replay_tests_green independent of git history by stubbing the changed-files lookup so it passes in CI shallow clones.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 3
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 4,
+  "source": "reviewer",
+  "started_at": "2026-12-20T12:33:29Z",
+  "tokens": null,
+  "verdict": "pass"
+}
