@@ -20,9 +20,9 @@
         "alternative_group": null
       }
     ],
-    "seniority": null,
-    "seniority_basis": null,
-    "seniority_signal": null,
+    "seniority": "senior",
+    "seniority_basis": "stated",
+    "seniority_signal": "Staff Software Engineer",
     "german": null,
     "german_basis": null,
     "german_signal": null,
