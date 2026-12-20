@@ -87,6 +87,78 @@ describe("the popover on a 390px phone", () => {
   });
 });
 
+// HIR-1160: in a phone browser the unshifted popover widens the page, and window.innerWidth
+// then reads the wider page (580 on a 390px screen in Chrome's phone mode); the root
+// element's width stays the screen's. And a pick keeps the popover open while the new chip
+// moves the button, so the position has to follow the button, not stay as it was on opening.
+describe("the popover follows the screen and the button on a phone", () => {
+  let host, root, chipLeft, POP;
+  const realRect = Element.prototype.getBoundingClientRect;
+  const realWidth = window.innerWidth;
+
+  const draw = (selected) => (
+    <AddSkillChip selected={selected} suggestions={[{ skill_id: "py", display: "Python" }, { skill_id: "go", display: "Go" }]}
+      taxonomy={[]} aliases={{}} onAdd={() => {}} />);
+  const span = () => {
+    const left = chipLeft + parseFloat(host.querySelector(".skill-pop").style.left || "0");
+    return [left, left + POP];
+  };
+
+  // the popover is 340px, or the screen less its 16px margins when that is narrower
+  const open = (screen, page, left, selected = []) => {
+    chipLeft = left;
+    POP = Math.min(340, screen - 32);
+    window.innerWidth = page;
+    Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, get: () => screen });
+    Element.prototype.getBoundingClientRect = function () {
+      if (this.classList.contains("add-skill")) return { left: chipLeft, right: chipLeft + 90, width: 90, top: 0, bottom: 26, height: 26 };
+      if (this.classList.contains("skill-pop")) return { left: chipLeft, right: chipLeft + POP, width: POP, top: 32, bottom: 400, height: 368 };
+      return realRect.call(this);
+    };
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root.render(draw(selected)));
+    act(() => host.querySelector(".chip-add").click());
+  };
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    Element.prototype.getBoundingClientRect = realRect;
+    window.innerWidth = realWidth;
+    delete document.documentElement.clientWidth;
+  });
+
+  it("measures the screen, not the page the popover has widened", () => {
+    // the case found in Chrome: button at 256 with Python chosen, page read as 580 wide
+    open(390, 580, 256, ["py"]);
+    const [left, right] = span();
+    expect(left).toBeGreaterThanOrEqual(16);
+    expect(right).toBeLessThanOrEqual(390 - 16);
+  });
+
+  it("moves back right when a pick wraps the button to the start of the next line", () => {
+    open(390, 390, 256, ["py"]);
+    chipLeft = 33; // the new chip took the button's place; the button wrapped
+    act(() => root.render(draw(["py", "go"])));
+    const [left, right] = span();
+    expect(left).toBeGreaterThanOrEqual(16);
+    expect(right).toBeLessThanOrEqual(390 - 16);
+    expect(host.querySelector(".skill-pop").style.left).toBe(""); // fits unshifted from 33
+  });
+
+  it("moves further left when a pick pushes the button along the row", () => {
+    open(320, 320, 40);
+    expect(span()[1]).toBeLessThanOrEqual(320 - 16);
+    chipLeft = 120;
+    act(() => root.render(draw(["py"])));
+    const [left, right] = span();
+    expect(left).toBeGreaterThanOrEqual(16);
+    expect(right).toBeLessThanOrEqual(320 - 16);
+  });
+});
+
 // HIR-1117: with "Required only" off, the suggestions count jobs that only list a skill as
 // nice-to-have, so the heading must not say they require it.
 describe("the suggestions heading follows Required only", () => {

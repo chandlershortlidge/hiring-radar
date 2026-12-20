@@ -943,6 +943,10 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
      footer stays pinned to the bottom of the sheet, so Done shows as soon as it opens. */
   .qmenu-pop { padding-bottom: 0; }
   .qmenu-foot { position: sticky; bottom: 0; padding-bottom: 10px; background: var(--card); }
+  /* HIR-1163: tabbing through More stopped on fields hidden under that pinned footer. The
+     sheet keeps room for the footer (44px Done, 8px + 10px padding, 6px margin, 1px edge)
+     when it scrolls a focused field into view. */
+  .qmenu-pop { scroll-padding-bottom: 72px; }
   .qb-right { width: 100%; flex-wrap: wrap; gap: 4px 12px; }
   .cmp-cities > .picker, .cmp-cities .qb-btn { width: 100%; }
   .qb-sel, .qb .picker .qb-btn { width: 100%; justify-content: space-between; }
@@ -983,11 +987,21 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .btn.match-go { flex: 1 1 100%; }
   .page .detail { padding: 16px; }
   .drawer { width: 100%; }
-  /* HIR-867: iPhone Safari zooms the page in when a box with text under 16px gets focus,
-     and does not zoom back out. Every text box and dropdown is 16px on a phone; important
-     so the boxes with a size of their own (sign-in email, "Type DELETE", the pickers'
-     search) are raised too. Desktop keeps its sizes; pinch-zoom stays allowed. */
+  /* HIR-1065: at 16px "None / bootcamp" is wider than half the drawer on a 390px phone and
+     was cut off. The degree level and the field of study take a row each. */
+  .deg-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* HIR-867: iPhone Safari zooms the page in when a box with text under 16px gets focus,
+   and does not zoom back out. Every text box and dropdown is 16px on a phone; important
+   so the boxes with a size of their own (sign-in email, "Type DELETE", the pickers'
+   search) are raised too. Desktop keeps its sizes; pinch-zoom stays allowed.
+   HIR-1065: a phone held sideways is wider than 720px (an iPhone is up to 932px), so the
+   rule also covers a touch screen no taller than 500px. iPads and desktops are untouched. */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   input, select, textarea { font-size: 16px !important; }
+  /* HIR-1065: the home page's role picker stays 17px, the size of the city picker beside it */
+  .qbar.landing select.qb-sel { font-size: 17px !important; }
 }
 
 /* narrowest phones (HIR-282): below about 380px the middle marker touches "…% of jobs"
@@ -1026,8 +1040,10 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   /* HIR-1047: a chip's 44px ✕ reaches 9px above and below the 26px chip, and 7px past its
      right end. Where chips wrap, the lines sit 18px apart, so no ✕ reaches a chip on the
      line above or below, nor another ✕; chips side by side sit 8px apart. */
-  .fit-line, .jobs-head.city .r, .jobs-head .jobs-chips, .sel-band { row-gap: 18px; }
-  .fit-line { column-gap: 8px; }
+  /* HIR-1163: only the line with chips to remove; "You have 4 of 15 · missing …" has no ✕
+     and keeps its 4px. */
+  .fit-line.has-x, .jobs-head.city .r, .jobs-head .jobs-chips, .sel-band { row-gap: 18px; }
+  .fit-line.has-x { column-gap: 8px; }
   /* HIR-1051: controls that only show once a visitor does something were still under 44px:
      a menu's Done, "Clear filters", the Undo bar, the open job's buttons, its skills and
      "Saved copy", and the profile panel's controls. Each grows its own box, so its tap
@@ -1036,7 +1052,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .btn.ghost.clear-filters, .btn.ghost.pane-back, .btn.ghost.clear { min-height: 44px; }
   .undo-bar .link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
   .undo-bar .x, .drawer-head .x { width: 44px; height: 44px; }
-  .btn.apply, .btn.save, .btn.add-profile { height: 44px; }
+  .btn.apply, .btn.save, .btn.add-profile, .btn.read-more { height: 44px; } /* read-more: HIR-1163 */
   .btn.match-go { min-height: 44px; }
   .detail .skills .chip, .drawer .chip { height: auto; min-height: 44px; }
   /* a language chip's ✕: 44px square, its sides drawn back so the chip stays as wide */

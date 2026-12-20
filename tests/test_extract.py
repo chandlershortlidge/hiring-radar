@@ -367,6 +367,11 @@ def test_prompt_contains_no_golden_specific_text(tax):
         "agentic ecosystems",
         "deepen this expertise",
         "love to hear from you",
+        # HIR-541: the senior-only and "names it" rules are stated generically, not with
+        # the wording of the postings that motivated them (golden_006, live jobs 2814, 2856).
+        "Senior Level: Several years",
+        "feature management",
+        "tomography",
     ):
         assert phrase not in ex.PRINCIPLES
 
@@ -383,6 +388,8 @@ APPETITE_WORDS = (
     "excited by",
     "hungry to",
     "willing to learn",
+    "ready to learn",
+    "readiness to learn",
     "Interesse an",
     "Lust auf",
 )
@@ -1256,3 +1263,59 @@ def test_the_live_rules_carry_round_3_verbatim_where_the_trial_put_them():
         Path(__file__).parent.parent / "evals/experiments/trials/hir-368-round-3.md"
     ).read_text()
     assert ex.PRINCIPLES.endswith("Do not reply with text.\n\n" + trial.strip() + "\n")
+
+
+# --- senior-only parts, and a skill counts only when named (HIR-541) -------------------
+
+
+def _flat(s):
+    return " ".join(s.replace("*", "").split())
+
+
+def test_hir541_prompt_and_guide_make_a_senior_only_part_nice_to_have():
+    """A skill only a senior must bring counts against a junior if stored as required. The
+    model and the answer keys must follow the same rule, or the case is always a miss."""
+    prompt = _flat(ex.PRINCIPLES)
+    guide = _flat((ROOT / "evals" / "LABELING.md").read_text())
+    block = prompt.split("scoped to a more senior level than the lowest level")[1]
+    assert block.split(".")[0].endswith(
+        'is "nice_to_have": a candidate at the lower level can be hired without it'
+    )
+    assert "also asked for without that scope, that ask decides its label" in block
+    assert "A part scoped to a more senior level counts as optional" in guide
+    assert "keeps that ask's label" in guide.split("scoped to a more senior level")[1]
+
+
+def test_hir541_prompt_says_a_skill_counts_only_when_the_text_names_it():
+    prompt = _flat(ex.PRINCIPLES)
+    guide = _flat((ROOT / "evals" / "LABELING.md").read_text())
+    rule3 = prompt.split("3. Map each skill")[1].split(" 4. ")[0]
+    assert "Report a skill only when the text names it" in rule3
+    for words in (
+        "means something else in the posting",
+        "stands for something else in the posting's field",
+    ):
+        assert words in rule3 and words in guide
+
+
+def test_hir541_readiness_to_learn_in_place_of_experience_is_appetite():
+    prompt = _flat(ex.PRINCIPLES)
+    block = prompt.split("Wanting a skill is not having it")[1].split("Three limits")[0]
+    assert '"knowledge of X or the readiness to learn it"' in block
+    assert "readiness to learn it" in _flat((ROOT / "evals" / "LABELING.md").read_text())
+
+
+def test_hir541_golden_006_senior_level_skills_are_nice_to_have():
+    """Live job 24 (UNITY AG, all levels): RAG, fine-tuning and evaluation are asked only in
+    the "Senior Level:" bullet. The answer key says nice-to-have and quotes the scope."""
+    import json
+
+    g = json.loads((ROOT / "evals" / "goldens" / "golden_006.json").read_text())
+    by_id = {e["skill_id"]: e for e in g["expected"]}
+    for sid in ("rag", "fine-tuning", "evaluation"):
+        assert by_id[sid]["requirement"] == "nice_to_have", sid
+        assert by_id[sid]["raw_text"].startswith("Senior Level:")
+        assert by_id[sid]["raw_text"] in g["job_description"]
+    # Asked of every level, so still required.
+    assert by_id["llms"]["requirement"] == "required"
+    assert [e["skill_id"] for e in g["expected"]] == sorted(by_id)

@@ -11,7 +11,7 @@ import App from "./App.jsx";
 import { useSaved } from "./saved.js";
 import { useProfile } from "./profile.js";
 import { SEARCH_WAIT, setSynced } from "./accountSync.js";
-import { sessionEndedNote } from "./account.js";
+import { EDIT_REFUSED, EDIT_REFUSED_HERE, SESSION_ENDED_BEFORE_IMPORT, sessionEndedNote } from "./account.js";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -488,12 +488,184 @@ describe("a profile the account refused", () => {
     expect(await drawerSays()).toBe("Saved in this browser.");
   });
 
+  // HIR-1166 from here to the end of this group.
+  it("an accepted correction marks the browser, so a later visit whose load fails no longer warns", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, skills: ["sql"] }));
+    await settle();
+    expect(localStorage.getItem(MARK)).toBe("ada@example.com");
+    act(() => root.unmount()); host.remove();
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname.startsWith("/api/me/") && (init.method || "GET") === "GET") return { ok: false, status: 503, json: async () => ({}) };
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin");
+    expect(await drawerSays()).toBe("Saved in this browser and in your account.");
+    await click(host.querySelector('[aria-label="Close"]') || host.querySelector(".drawer .x"));
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    expect(writes().filter(([, p]) => p === "/api/auth/logout")).toHaveLength(1);
+  });
+
+  it("a correction taken in another tab clears this tab's warning", async () => {
+    await mount("/account");
+    expect(host.querySelector(".acct-warn")).toBeTruthy();
+    localStorage.setItem(MARK, "ada@example.com");   // the other tab's save was taken
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: MARK, newValue: "ada@example.com" })); });
+    await settle();
+    expect(host.querySelector(".acct-warn")).toBeNull();
+    expect(host.querySelector(".account-page").textContent).toContain("Your profile and saved jobs stay in your account");
+  });
+
+  it("the menu's Sign out on the Account page itself signs out", async () => {
+    await mount("/account");
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    expect(writes().filter(([, p]) => p === "/api/auth/logout")).toHaveLength(1);
+  });
+
+  it("a signed-out visit after the refusal says the profile was deleted", async () => {
+    await mount("/berlin");                        // refused at sign-in
+    act(() => root.unmount()); host.remove();
+    server.state = { ...server.state, user: null };
+    await mount("/berlin");                        // her session has ended
+    expect(stored(PROFILE_KEY)).toBeNull();
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(sessionEndedNote(false, true));
+    expect(host.querySelector(".acct-note").textContent).not.toContain("get them back");
+  });
+
+  it("a sign-in that ends in the open tab says the profile was deleted, not that it comes back", async () => {
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname.startsWith("/api/me/saved/")) { server.state = { ...server.state, user: null }; return { ok: false, status: 401, json: async () => ({ detail: "not signed in" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(42));
+    await settle();
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(sessionEndedNote(true, true));
+    expect(host.querySelector(".acct-note").textContent).toContain("so it has been deleted");
+    expect(stored(PROFILE_KEY)).toBeNull();
+  });
+
+  it("a later save refused too says the change stays in this browser, and a reload still has it", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT") { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "unknown skills" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Saver /></>);
+    const edited = { ...PROFILE, seniority: ["senior"] };
+    act(() => save(edited));
+    await settle();
+    expect(sent).toContainEqual(["PUT", "/api/me/profile"]);
+    const note = host.querySelector(".acct-note").textContent.trim();
+    expect(note).toBe(EDIT_REFUSED_HERE);
+    expect(note).not.toContain("shows the profile in your account");
+    act(() => root.unmount()); host.remove();
+    await mount("/berlin");
+    expect(stored(PROFILE_KEY)).toEqual(edited);
+  });
+
+  it("an accepted save after a refused one takes the refused-save note away", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    let puts = 0;
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT" && ++puts === 1) { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "unknown skills" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, seniority: ["senior"] }));
+    await settle();
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(EDIT_REFUSED_HERE);
+    act(() => save({ ...PROFILE, seniority: ["mid"] }));
+    await settle();
+    expect(puts).toBe(2);
+    expect(host.querySelector(".acct-note")).toBeNull();
+  });
+
   it("the Account page with an accepted profile still says it stays in the account", async () => {
     server.importAnswer = (body) => ({ profile: body.profile, profile_from: "browser", job_ids: body.saved, skipped: [], archived: [] });
     await mount("/account");
     const page = host.querySelector(".account-page");
     expect(page.textContent).toContain("Your profile and saved jobs stay in your account and leave this browser.");
     expect(page.querySelector(".acct-warn")).toBeNull();
+  });
+});
+
+// HIR-1166: a later profile save the account refuses for the profile itself.
+describe("a profile save the account refuses", () => {
+  beforeEach(() => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.profile = PROFILE;
+    localStorage.setItem(MARK, "ada@example.com");
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT") { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "degree_field must be text of at most 200 characters" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+  });
+
+  it("tells the visitor, and the drawer no longer says it is in the account", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, skills: ["python", "sql"] }));
+    await settle();
+    expect(sent).toContainEqual(["PUT", "/api/me/profile"]);
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(EDIT_REFUSED);
+    await click(host.querySelector('[aria-label="Your profile"]'));
+    expect(host.querySelector(".drawer-head p").textContent).toBe("Saved in this browser.");
+  });
+
+  it("an accepted save after a refused one takes the note away", async () => {
+    let save;
+    function Saver() { const [, s] = useProfile(); save = s; return null; }
+    let puts = 0;
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/profile" && init.method === "PUT" && ++puts === 1) { sent.push(["PUT", u.pathname]); return { ok: false, status: 422, json: async () => ({ detail: "degree_field must be text of at most 200 characters" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    await mount("/berlin", <><App /><Saver /></>);
+    act(() => save({ ...PROFILE, skills: ["python", "sql"] }));
+    await settle();
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(EDIT_REFUSED);
+    act(() => save({ ...PROFILE, skills: ["python", "go"] }));
+    await settle();
+    expect(puts).toBe(2);
+    expect(host.querySelector(".acct-note")).toBeNull();
+    await click(host.querySelector('[aria-label="Your profile"]'));
+    expect(host.querySelector(".drawer-head p").textContent).toBe("Saved in this browser and in your account.");
+  });
+});
+
+// HIR-1166: the sign-in ends during the first transfer; nothing is the account's yet, so nothing is cleared.
+describe("a sign-in that ends during the first transfer", () => {
+  it("says the copy was not added, and leaves it in this browser", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[5]");
+    server.importAnswer = () => { server.state = { ...server.state, user: null }; return { __status: 401 }; };
+    await mount("/berlin");
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(SESSION_ENDED_BEFORE_IMPORT);
+    expect(stored(PROFILE_KEY)).toEqual(PROFILE);
+    expect(stored(SAVED_KEY)).toEqual([5]);
   });
 });
 
@@ -743,5 +915,32 @@ describe("a sign-in that has ended", () => {
     await mount("/berlin");
     expect(host.querySelector(".acct-note")).toBeNull();
     expect(stored(SAVED_KEY) || []).toEqual([]);
+  });
+
+  // HIR-1166: another tab's sign-out clears shared storage (including MARK and OWNER); a star
+  // in this still-open tab gets 401 and must say the change was not saved, not "still in this browser".
+  it("after another tab signed out and cleared storage, a star getting 401 says the change was not saved", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.profile = PROFILE; server.saved = [5];
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(OWNER, "ada@example.com");
+    stub((method, path) => method === "PUT" && path === "/api/me/saved/42");
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    await mount("/berlin", <><App /><Star /></>);
+    // Tab A signs out: server session ends and shared storage is cleared.
+    server.state = { ...server.state, user: null };
+    for (const key of [MARK, OWNER, PROFILE_KEY, SAVED_KEY]) {
+      const oldValue = localStorage.getItem(key);
+      localStorage.removeItem(key);
+      await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue: null })); });
+    }
+    act(() => toggle(42));
+    await settle();
+    expect(sent).toContainEqual(["PUT", "/api/me/saved/42"]);
+    const note = host.querySelector(".acct-note").textContent.trim();
+    expect(note).not.toBe(SESSION_ENDED_BEFORE_IMPORT);
+    expect(note).toBe(sessionEndedNote(true));
+    expect(note).toContain("not saved");
   });
 });

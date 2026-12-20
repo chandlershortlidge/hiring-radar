@@ -144,3 +144,47 @@ def test_hir1129_a_private_use_character_is_read_as_a_space(head, space, icon, t
     raw = head.replace(" ", space + icon + space) + tail
     assert clean_title(raw) == clean_title(head + tail)
     assert clean_title(icon + raw + icon) == clean_title(head + tail)
+
+
+# --- HIR-1260 Layer 2: general idempotence and sole-AI-keyword tail preservation ------------
+
+AI_KEYWORD_TAILS = (
+    "Deploy LLMs & RAG",
+    "LLMs, RAG & Fintech",
+    "Production GenAI, Data Pipelines",
+    "Power AI at Scale",
+    "End-to-End ML Delivery",
+)
+
+
+@given(
+    st.sampled_from(AI_HEADS + OTHER_HEADS),
+    st.lists(
+        st.one_of(
+            st.tuples(st.sampled_from(SEPARATORS), st.sampled_from(TAILS)).map(
+                lambda x: x[0] + x[1]
+            ),
+            st.sampled_from(BOARD_TEXT + JUNK_HIR1129 + PLACES_HIR1129),
+        ),
+        max_size=3,
+    ),
+    st.booleans(),
+)
+def test_hir1260_clean_title_is_idempotent_on_realistic_titles(head, pieces, keep_places):
+    raw = head + "".join(pieces)
+    once = clean_title(raw, keep_places=keep_places)
+    twice = clean_title(once, keep_places=keep_places)
+    assert twice == once, (raw, once, twice)
+
+
+@given(
+    st.sampled_from(OTHER_HEADS),
+    st.sampled_from(SEPARATORS),
+    st.sampled_from(AI_KEYWORD_TAILS),
+)
+def test_hir1260_sole_ai_keyword_in_tail_preserves_ai_track(head, sep, ai_tail):
+    """When the sole AI keyword lives in a slogan/keyword tail, cleaning preserves its AI track."""
+    raw = f"{head}{sep}{ai_tail}"
+    raw_family = family_of(raw)
+    cleaned = clean_title(raw)
+    assert family_of(cleaned) == raw_family, (raw, cleaned, raw_family, family_of(cleaned))

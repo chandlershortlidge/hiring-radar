@@ -555,7 +555,7 @@ export default function App() {
           </button>}
           <ThemeButton />
           <ConnectPill onOpen={openConnect} />
-          <AccountButton account={account} onSignIn={() => setDrawer("signin")} onOpenAccount={openAccount} />
+          <AccountButton account={account} onSignIn={() => setDrawer("signin")} onOpenAccount={openAccount} onAccountPage={pageAccount} />
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
       <AccountNote text={account.note} onDismiss={account.dismissNote} />

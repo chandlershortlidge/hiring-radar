@@ -715,10 +715,34 @@ def test_run_merges_the_head_it_saw_then_starts_the_deploy(monkeypatch):
     gh = FakeGh([pr()])
     monkeypatch.setattr(mr, "_gh", gh)
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
-    merge, deploy = gh.acts
+    merge, deploy, live_step = gh.acts
     assert merge[:2] == ("pr", "merge") and "--match-head-commit" in merge and "abc123" in merge
     assert "--auto" not in merge
     assert deploy[:2] == ("workflow", "run") and "ci.yml" in deploy and "main" in deploy
+    assert (
+        live_step[:2] == ("workflow", "run")
+        and "live-step-owed.yml" in live_step
+        and "main" in live_step
+        and "pr=7" in live_step
+    )
+
+
+def test_run_starts_live_step_owed_check_with_pr_title_and_branch(monkeypatch):
+    # HIR-1093: a merge with GITHUB_TOKEN does not fire pull_request_target: closed, so the
+    # merger dispatches live-step-owed.yml itself with the PR's number, title and branch.
+    item = pr()
+    item["title"] = "HIR-964: add repair script"
+    item["head"]["ref"] = "chandlershortlidge/hir-964-repair"
+    gh = FakeGh([item])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    dispatches = [a for a in gh.acts if a[:3] == ("workflow", "run", "live-step-owed.yml")]
+    assert len(dispatches) == 1
+    call = dispatches[0]
+    assert "--repo" in call and "o/r" in call and "--ref" in call and "main" in call
+    assert "pr=7" in call
+    assert "title=HIR-964: add repair script" in call
+    assert "branch=chandlershortlidge/hir-964-repair" in call
 
 
 def _ticketed_pr():
@@ -733,8 +757,9 @@ def test_run_starts_the_bug_trace_after_the_deploy(monkeypatch):
     gh = FakeGh([_ticketed_pr()])
     monkeypatch.setattr(mr, "_gh", gh)
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
-    merge, deploy, trace = gh.acts
+    merge, deploy, live_step, trace = gh.acts
     assert deploy[:3] == ("workflow", "run", "ci.yml")
+    assert live_step[:3] == ("workflow", "run", "live-step-owed.yml")
     assert trace[:3] == ("workflow", "run", "bug-trace.yml")
     assert "main" in trace and "ticket=HIR-1117" in trace and "pr=7" in trace
 
@@ -756,7 +781,11 @@ def test_a_refused_bug_trace_start_leaves_the_merge_standing(monkeypatch, capsys
 
     monkeypatch.setattr(mr, "_gh", refusing)
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
-    assert [a[:2] for a in gh.acts] == [("pr", "merge"), ("workflow", "run")]
+    assert [a[:3] for a in gh.acts] == [
+        ("pr", "merge", "7"),
+        ("workflow", "run", "ci.yml"),
+        ("workflow", "run", "live-step-owed.yml"),
+    ]
     assert "could not start the bug trace for HIR-1117" in capsys.readouterr().out
 
 

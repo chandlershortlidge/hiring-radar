@@ -36,8 +36,10 @@ Invariants:
   - exit status 0 only when no file is left for the senior agent;
   - the question names which side deleted or created a file and shows every version that
     exists; a collision's context never includes a line of another collision (HIR-905);
-  - a file one side renamed is described as a rename, by that side, with the old name;
-    a side is never said to have deleted or kept a path it never had (HIR-1109).
+  - a file one side renamed is described as a rename, by that side, with the old name,
+    also when both sides then changed the same lines; a file git moved because the other
+    side renamed its folder is described as that move; a side is never said to have
+    deleted or kept a path it never had (HIR-1109, HIR-1212).
 
     python scripts/collision.py            # say what would happen
     python scripts/collision.py --apply    # keep both where that is safe, list the rest
@@ -105,25 +107,62 @@ def verdict(
     if set(stages) != {1, 2, 3}:
         return "senior", missing_side(stages, path, moves)
     if merged is None:
-        return "senior", "git cannot merge this file as text"
-    if not keep_both(merged)[1]:
-        return "senior", "both sides changed the same lines"
-    if not is_prose(path):
-        return "senior", "both sides added lines at the same place in a code or data file"
-    return "keep", ""
+        why = "git cannot merge this file as text"
+    elif not keep_both(merged)[1]:
+        why = "both sides changed the same lines"
+    elif not is_prose(path):
+        why = "both sides added lines at the same place in a code or data file"
+    else:
+        return "keep", ""
+    # A file renamed on one side and changed on both is still told as a rename (HIR-1212).
+    told = [
+        f"{WHO[side]} renamed `{old}` to this file"
+        for side in WHO
+        if (old := renamed_from(path, side, moves or NO_MOVES)) is not None
+    ]
+    return "senior", "; ".join(told + [why])
 
 
-NO_MOVES = {"branch": {"renamed": {}, "deleted": set()}, "main": {"renamed": {}, "deleted": set()}}
+NO_MOVES = {
+    "branch": {"renamed": {}, "deleted": set(), "added": set()},
+    "main": {"renamed": {}, "deleted": set(), "added": set()},
+}
 
 
 WHO = {"branch": "the branch", "main": "main"}
 STAGE = {"branch": 2, "main": 3}
+OTHER = {"branch": "main", "main": "branch"}
+
+
+def renamed_from(path: str, side: str, moves: dict) -> str | None:
+    """The old name of the file `side` renamed to `path`, or None."""
+    return next((o for o, n in moves[side]["renamed"].items() if n == path and o != path), None)
+
+
+def _parent(path: str) -> str:
+    return path.rpartition("/")[0]
+
+
+def folder_moved(path: str, moves: dict) -> tuple[str, str, str, str] | None:
+    """(side that renamed the folder, old folder, new folder, the other side's own path)
+    when the file at `path` is one the other side added inside a folder this side renamed,
+    so git put it under the new folder name (HIR-1212). None otherwise."""
+    for side in WHO:
+        added = moves[OTHER[side]].get("added", set())
+        for old, new in moves[side]["renamed"].items():
+            was, now = _parent(old), _parent(new)
+            if not was or not now or was == now or not path.startswith(now + "/"):
+                continue
+            theirs = f"{was}/{path[len(now) + 1 :]}"
+            if theirs in added:
+                return side, was, now, theirs
+    return None
 
 
 def renamed_side(path: str, stages: dict, moves: dict) -> str | None:
     """The account of a collided file that a rename explains, or None (HIR-1109). `moves`
     is {side: {"renamed": {old: new}, "deleted": {old}}} for "branch" and "main"."""
-    other = {"branch": "main", "main": "branch"}
+    other = OTHER
 
     def fate(side: str, old: str) -> str:
         moved = moves[side]
@@ -134,7 +173,7 @@ def renamed_side(path: str, stages: dict, moves: dict) -> str | None:
         return f"{WHO[side]} kept `{old}`"
 
     def renamed_to_path(side: str) -> str | None:
-        return next((o for o, n in moves[side]["renamed"].items() if n == path and o != path), None)
+        return renamed_from(path, side, moves)
 
     for side in ("branch", "main"):
         old = renamed_to_path(side)
@@ -152,6 +191,13 @@ def renamed_side(path: str, stages: dict, moves: dict) -> str | None:
     if set(stages) == {1} and all(path in moves[side]["renamed"] for side in WHO):
         return "both sides renamed this file: " + ", ".join(
             f"{WHO[side]} to `{moves[side]['renamed'][path]}`" for side in WHO
+        )
+    moved = folder_moved(path, moves)
+    if moved and set(stages) == {STAGE[OTHER[moved[0]]]}:
+        side, was, now, theirs = moved
+        return (
+            f"{WHO[OTHER[side]]} added `{theirs}`; {WHO[side]} renamed the folder `{was}/`"
+            f" to `{now}/`, so git moved {WHO[OTHER[side]]}'s new file here"
         )
     return None
 
@@ -255,9 +301,9 @@ def unmerged(cwd=None) -> dict:
 
 def side_moves(cwd=None) -> dict:
     """What each side of the merge under way renamed and deleted since the common ancestor:
-    {"branch" | "main": {"renamed": {old: new}, "deleted": {path}}}. Empty when there is no
-    merge under way."""
-    moves = {"branch": {"renamed": {}, "deleted": set()}, "main": {"renamed": {}, "deleted": set()}}
+    {"branch" | "main": {"renamed": {old: new}, "deleted": {path}, "added": {path}}}. Empty
+    when there is no merge under way."""
+    moves = {side: {"renamed": {}, "deleted": set(), "added": set()} for side in ("branch", "main")}
     base = _git("merge-base", "HEAD", "MERGE_HEAD", cwd=cwd, check=False)
     if base.returncode:
         return moves
@@ -276,6 +322,8 @@ def side_moves(cwd=None) -> dict:
                 continue
             if status == "D":
                 moves[side]["deleted"].add(fields[i + 1])
+            if status == "A":
+                moves[side]["added"].add(fields[i + 1])
             i += 2
     return moves
 
@@ -352,13 +400,17 @@ def for_senior(cwd=None) -> str:
     out = []
     for item in items:
         stages = files[item["path"]]
-        # A renamed file's history on main is under its old name (HIR-1109).
+        # A renamed file's history on main is under its old name (HIR-1109), and a file
+        # git moved into a renamed folder is under the path its own side gave it (HIR-1212).
         names = {item["path"]} | {
             old
             for side in moves.values()
             for old, new in side["renamed"].items()
             if new == item["path"]
         }
+        moved = folder_moved(item["path"], moves)
+        if moved:
+            names.add(moved[3])
         merged = three_way(stages, cwd) if set(stages) == {1, 2, 3} else None
         commits = _git(
             "log",

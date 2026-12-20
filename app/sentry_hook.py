@@ -19,9 +19,11 @@ record through the database (HIR-849), so a burst spread over them still starts 
 
 Does NOT: file Linear tickets (Sentry's alert rules do), judge or fix anything (the
 scheduled task does), or start issues left waiting by a process that stopped mid-wait, or
-by a start that failed, until the next post arrives (any post, the same issue's included,
-HIR-974): the hourly run is the safety net for those and for a post lost while the app was
-down.
+by a start that was refused, until the next post arrives (any post, the same issue's
+included, HIR-974): the hourly run is the safety net for those and for a post lost while the
+app was down. A start that may have worked (no answer in time once the request was sent) is
+never retried for the same issues (HIR-1192): they count as handled, and the hourly run
+covers them if it did not.
 
 Settings, from the server's environment file (`/etc/hiring-radar.env`, read when the app
 starts, so restart it after pasting):
@@ -39,8 +41,10 @@ import hmac
 import json
 import os
 import re
+import http.client
 import sqlite3
 import time
+import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -110,7 +114,7 @@ def describe(payload: dict) -> dict | None:
     }
 
 
-def post_fire(url: str, token: str, text: str) -> int:
+def post_fire(url: str, token: str, text: str, timeout: float = 20) -> int:
     """Start one run of the scheduled task. Returns the HTTP status."""
     req = urllib.request.Request(
         url,
@@ -123,8 +127,39 @@ def post_fire(url: str, token: str, text: str) -> int:
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status
+
+
+def may_have_started(error: BaseException) -> bool:
+    """True when a failed start may still have started the run (HIR-1192), so its issues
+    must not be started again.
+
+    urllib wraps a network failure while connecting or sending in a URLError: the request
+    never reached the service, so the run did not start. A failure while waiting for the
+    reply is raised as it is: a timeout, a dropped connection or a garbled reply all come
+    after the service had the request and may have accepted it. So does a 504, a gateway
+    saying the service did not answer it in time. Any other HTTP answer is the service
+    refusing, and any other error is a refusal too: a start address urllib cannot even
+    send to (a port that is not a number, a space in the path) raises InvalidURL, which
+    urllib does not wrap, before anything leaves the process."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code == 504
+    if isinstance(error, urllib.error.URLError):
+        return False
+    return isinstance(error, _AFTER_SENDING)
+
+
+# The only errors that can follow a sent request (HIR-1192): the reply did not come in
+# time, the connection dropped, or the reply was garbled. RemoteDisconnected is a
+# ConnectionError already.
+_AFTER_SENDING = (
+    TimeoutError,
+    ConnectionError,
+    http.client.BadStatusLine,
+    http.client.IncompleteRead,
+    http.client.LineTooLong,
+)
 
 
 @dataclass
@@ -181,6 +216,7 @@ class Dispatcher:
         with self._db() as c:
             return c.execute("SELECT last_fire FROM sentry_hook_state WHERE id = 1").fetchone()[0]
 
+    # guardrail: allow HR004: atomic INSERT OR IGNORE precedes SELECT
     def add(self, issue: dict) -> bool:
         """Queue an issue. True while it waits for a run, so the caller schedules a wait;
         False once a run has taken it, by any process.
@@ -270,9 +306,9 @@ class Dispatcher:
         ]
 
     def _release(self, issues: list[dict]) -> None:
-        """Put issues whose run failed to start back in the queue (HIR-974), so the next
-        post starts them. The last run's time stays: a failing endpoint is retried at most
-        once per cooldown."""
+        """Put issues whose run was refused back in the queue (HIR-974), so the next post
+        starts them. The last run's time stays: a failing endpoint is retried at most once
+        per cooldown. Never for a start that may have worked (HIR-1192)."""
         try:
             with self._db() as c:
                 with c:
@@ -315,6 +351,15 @@ class Dispatcher:
         try:
             status = self.fire(url, token, text)
         except Exception as e:  # noqa: BLE001 — the hourly run still picks them up
+            if may_have_started(e):
+                # Kept as handled: starting them again could pay for a second run (HIR-1192).
+                self.log.append(f"start unclear, not retried: {type(e).__name__}: {e}")
+                print(
+                    "sentry hook: no answer from the verdict run's start, which may have"
+                    f" worked; not starting these {len(issues)} issue(s) again:"
+                    f" {type(e).__name__}: {e}"
+                )
+                return None, False
             self.log.append(f"start failed: {type(e).__name__}: {e}")
             print(f"sentry hook: could not start the verdict run: {type(e).__name__}: {e}")
             self._release(issues)

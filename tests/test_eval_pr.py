@@ -349,3 +349,33 @@ def test_workflow_commit_sets_its_own_git_identity():
     # such run failed at `git commit` with "empty ident name" (HIR-1049).
     run = _steps()["Commit the result to the branch"]["run"]
     assert run.index("git config user.name") < run.index("git commit")
+
+
+# ---------------------------------------------------------------- time for both runs (HIR-1196)
+
+
+def _minutes(step_name):
+    return _steps()[step_name].get("timeout-minutes")
+
+
+def test_the_job_has_time_for_two_runs_and_the_redteam_set():
+    """HIR-1196: at 90 minutes the second run (each one 50 to 55 minutes) was cut off with
+    the whole job, and both paid runs were lost. The job's limit must cover setup, a first
+    run at its slowest seen, the capped second run and red-team set, and the commit."""
+    job = _workflow()["jobs"]["eval"]["timeout-minutes"]
+    second = _minutes("Run the dev eval a second time to confirm the stop")
+    redteam_cap = _minutes("Run the red-team set (a report, never a stop)")
+    assert second is not None and redteam_cap is not None
+    assert 55 < second  # a normal second run is not cut off
+    assert 5 + 60 + second + redteam_cap + 10 <= job
+
+
+def test_the_first_run_is_kept_as_a_download_before_anything_can_lose_it():
+    names = [s.get("name") or "" for s in _workflow()["jobs"]["eval"]["steps"]]
+    keep = _steps()["Keep the first run's result as a download"]
+    assert names.index("Run the dev eval") < names.index(keep["name"])
+    assert names.index(keep["name"]) < names.index(
+        "Run the dev eval a second time to confirm the stop"
+    )
+    assert keep["if"].startswith("always()")
+    assert keep["with"]["path"] == "evals/results/${{ steps.run.outputs.run_id }}"

@@ -27,9 +27,15 @@ import os
 import pytest
 from hypothesis import settings
 
-settings.register_profile("ci", derandomize=True, max_examples=200, deadline=None)
+settings.register_profile("ci", derandomize=True, max_examples=50, deadline=None)
+settings.register_profile("nightly", derandomize=False, max_examples=500, deadline=None)
 settings.register_profile("sweep", derandomize=False, max_examples=2000, deadline=None)
-settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
+_fuzz_profile = (
+    "nightly"
+    if os.environ.get("HR_FUZZ_PROFILE") == "nightly"
+    else os.environ.get("HYPOTHESIS_PROFILE", "ci")
+)
+settings.load_profile(_fuzz_profile)
 
 LANGSMITH_VARS = (
     "LANGSMITH_API_KEY",

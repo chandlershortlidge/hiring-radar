@@ -33,6 +33,8 @@ it — but read `.claude/skills/work-issue/SKILL.md` and `AGENTS.md` from `origi
   available, stop and ask the person to paste the issue text; don't guess the scope.
 - If it is **blocked by** an open issue, say so and stop. If it is **In Progress** with a
   status note at the top, continue from where the note says it stopped.
+- Labelled `live-step-owed`: its code is merged and only a live step is left. Read
+  `live-step.md` in this folder and follow it instead of steps 2 to 5 (HIR-1093).
 - Read its comments too (`list_comments`). A comment headed **Answered** is Chandler's
   answer to the ticket's question, as the lead agent recorded it (HIR-277): follow it,
   write it into the decisions log in this PR (a new file in `decisions/`, step 3) where
@@ -201,8 +203,7 @@ did.
 
 ## 5. Pull request
 
-First bring the branch up to date: `git fetch origin main && git merge origin/main`, fix
-any clash, run the tests again (AGENTS.md "First rule", HIR-1022). Then open it at once.
+Open the pull request as soon as the tests are green (AGENTS.md "First rule", HIR-1022):
 
 ```bash
 git push -u origin HEAD
@@ -216,13 +217,13 @@ wrongly reports a bad token, and `gh api` works there and on the Mac. To change 
 later: `gh api -X PATCH repos/:owner/:repo/pulls/<n> -F body=@<file>`. To add a label:
 `gh api -X POST repos/:owner/:repo/issues/<n>/labels -f 'labels[]=<label>'`.
 
-**Do not merge `origin/main` into your branch first** (HIR-124, HIR-136), except once
-before the eval in step 3a when main changed the extractor or the skill list. The reviewer
-brings the branch up to date at the end, once, just before the merge — a branch that is
-behind main is not something to fix before review. Merging main in by hand while other
-sessions were merging is what produced the duplicate edits of 3 Nov. What *is* still yours
-is a real conflict: the reviewer cannot update a branch that conflicts, so it hands the PR
-back to you. Resolve it then, by the rules in `repair.md` in this folder
+**Do not merge `origin/main` into your branch first** (HIR-124, HIR-136, HIR-1100), except once
+before the eval in step 3a when main changed the extractor or the skill list. GitHub's
+merger (`merge-reviewed.yml`) merges behind branches directly when they share no changed
+files with main, or brings them up to date one at a time in order (HIR-1035, HIR-1100) —
+neither the worker nor the reviewer merges main in before review. What *is* still yours
+is a real conflict: the merger cannot update a branch that conflicts, so it comes back
+to you. Resolve it then, by the rules in `repair.md` in this folder
 (HIR-305): they hold for the author exactly as for a repair worker.
 
 **A PR that changes the agents' own rules** (AGENTS.md "The rules gate") needs nothing
@@ -323,7 +324,9 @@ The steps are in `fix-check.md` in this folder (HIR-1138). Read it when started 
 
 - Linear: a comment with the PR link and the same "Needs Chandler" lines as the PR, with
   an @mention if there are any. Status
-  stays In Progress until the PR merges (the GitHub integration closes it).
+  stays In Progress until the PR merges (the GitHub integration closes it). A step left
+  for after the merge (a dry run, a live check, a posted report) stays an unticked "Done
+  when" item: the merge then reopens the ticket as `live-step-owed` (HIR-1093).
 - Reply to the person with: the PR link, the test count, whether the PR is set to merge on
   its own or is waiting and why, and open questions — nothing else. No recap of the steps.
 

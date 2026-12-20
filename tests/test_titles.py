@@ -5,7 +5,7 @@ One test per pattern the ticket names, each on a title seen live (job id in the 
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from app import db
+from app import db, geo
 from app.dedup import title_key
 from app.ingest import family_of, ingest_one
 from app.repair import repair_titles
@@ -1701,6 +1701,120 @@ def test_hir1129_a_private_use_character_counts_as_a_space(raw, want):
     assert stored_title("San Francisco", raw, "Python engineers wanted.") == want
 
 
+# --- HIR-1225: a labelled location, who may apply, "gesucht", a lone star, a hidden character ---
+
+
+@pytest.mark.parametrize(
+    ("location", "raw", "want"),
+    [
+        (  # 4579
+            "Boston, MA",
+            "Data Scientist / Machine Learning Engineer Location : Boston MA or Charlotte",
+            "Data Scientist / Machine Learning Engineer",
+        ),
+        (  # 4591
+            "Los Angeles, CA",
+            "AI Engineer – Agentic AI | USA (PST Candidates Only)",
+            "AI Engineer – Agentic AI",
+        ),
+        (  # 4618, with the control character the live title most likely hides
+            "München",
+            "Senior Software Engineer \x96 Full Stack & AI (m/w/d)",
+            "Senior Software Engineer Full Stack & AI (m/w/d)",
+        ),
+        ("München", "AI & Knowledge Graph Architect*", "AI & Knowledge Graph Architect"),  # 4619
+        (  # 4622
+            "Berlin",
+            "Computer Vision / ML Engineer (m/w/d) gesucht",
+            "Computer Vision / ML Engineer (m/w/d)",
+        ),
+        (  # 3945
+            "Austin, TX",
+            "Lead AI Engineer with MLOps , need locals only",
+            "Lead AI Engineer with MLOps",
+        ),
+        (  # 1640
+            "Boston, MA",
+            "AI Platform Engineer With ROPES ASSESSMENT REQUIRED",
+            "AI Platform Engineer",
+        ),
+    ],
+)
+def test_hir1225_titles_come_out_clean(location, raw, want):
+    assert stored_title(location, raw, "Python engineers wanted.") == want
+    assert clean_title(want) == want
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        (
+            "Software Engineer Location: Berlin | Machine Learning",
+            "Software Engineer | Machine Learning",
+        ),
+        (
+            "Software Engineer, Location: Berlin (Machine Learning)",
+            "Software Engineer (Machine Learning)",
+        ),
+        ("ML Engineer - Location: Berlin - Agentic AI", "ML Engineer - Agentic AI"),
+        ("Data Scientist Location: Berlin (m/w/d)", "Data Scientist (m/w/d)"),
+        # no place after the label, or more than a place: nothing goes
+        (
+            "Solution Engineer - Location: Intelligence Platform",
+            "Solution Engineer - Location: Intelligence Platform",
+        ),
+        (
+            "Software Engineer Location: Berlin, Machine Learning",
+            "Software Engineer Location: Berlin, Machine Learning",
+        ),
+    ],
+)
+def test_hir1225_only_the_place_after_the_location_label_goes(raw, want):
+    assert stored_title("Berlin", raw, "Python engineers wanted.") == want
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+def test_hir1225_a_specialty_after_a_labelled_place_keeps_its_track():
+    raw = "Software Engineer Location: Berlin | Machine Learning"
+    assert family_of(stored_title("Berlin", raw, "Python.")) == "ai-engineer"
+
+
+def test_hir1225_dringend_gesucht_and_a_windows_apostrophe():
+    assert clean_title("ML Engineer (m/w/d) dringend gesucht") == "ML Engineer (m/w/d)"
+    assert clean_title("AI Engineer - Women\x92s Health") == "AI Engineer - Women’s Health"
+
+
+@pytest.mark.parametrize(
+    "hidden", ["\x96", "\x00", "\x7f", "\u200e", "\u202c", "\ue089", "\U000e0041"]
+)
+def test_hir1225_any_hidden_character_leaves_one_space(hidden):
+    assert clean_title(f"Software Engineer {hidden} Full Stack") == "Software Engineer Full Stack"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Senior Data Engineer* / Machine Learning Engineer*",  # 134: a gender star on each noun
+        "Staff Applied Scientist, Location Intelligence",  # 1682: a field, not a label
+        "Forward Deployed Engineer (Audit experience required)",  # 3044
+        "AI FDE Engineer - Banking Client Experience Required",  # 3703
+        "AI Engineer with Risk Assessment",
+    ],
+)
+def test_hir1225_real_parts_of_a_title_stay(title):
+    assert clean_title(title) == title
+
+
+def test_hir1225_a_place_the_place_rules_read_stays():
+    # Location "Remote": without "USA" the job would move to Remote (EU), so it stays.
+    raw = "AI Engineer – Agentic AI | USA (PST Candidates Only)"
+    text = "Python engineers wanted."
+    new = stored_title("Remote", raw, text)
+    assert "USA" in new
+    assert geo.places_of("Remote", new, text) == geo.places_of("Remote", raw, text)
+
+
 # --- HIR-990: a SmartRecruiters page's headline is not the job title -----------------------
 
 SR_URL = (
@@ -1750,3 +1864,165 @@ def test_smartrecruiters_job_is_stored_with_the_title_only_and_repair_fixes_a_st
     conn.execute("UPDATE job SET title = ?", (SR_HEADLINE,))
     assert [(l.old, l.new) for l in repair_titles(conn)] == [(SR_HEADLINE, SR_TITLE)]
     assert [r["title"] for r in conn.execute("SELECT title FROM job")] == [SR_TITLE]
+
+
+# HIR-927: a slogan, keyword list or ":" phrase that is the only part naming AI stays ---------
+
+_HIR927 = [
+    ("Software Engineer — Build AI That Ships", "ai-engineer"),
+    ("Backend Engineer - LLMs, Agentic AI, Python", "ai-engineer"),
+    ("Staff Software Engineer (PyTorch, MLOps, Kubernetes)", "ml-platform"),
+    ("Platform Engineer | You'll Build LLM Agents", "ml-platform"),
+    ("Software Engineer: Lead Our AI Roadmap", "ai-engineer"),
+]
+
+
+@pytest.mark.parametrize(("raw", "family"), _HIR927)
+def test_hir927_the_only_ai_words_are_kept_and_decide_the_family(raw, family):
+    for keep_places in (False, True):
+        tidy = clean_title(raw, keep_places=keep_places)
+        assert tidy == raw
+        assert family_of(tidy) == family
+
+
+@pytest.mark.parametrize(("raw", "family"), _HIR927)
+def test_hir927_ingest_files_the_job_under_its_ai_family(conn, raw, family):
+    res = ingest_one(
+        conn,
+        Posting("greenhouse", "927", "https://x/927", "Acme", raw, "Berlin, Germany", JD),
+        when="2026-12-17T00:00:00Z",
+    )
+    row = conn.execute("SELECT title, family FROM job WHERE id=?", (res.job_id,)).fetchone()
+    assert (row["title"], row["family"]) == (raw, family)
+
+
+def test_hir927_a_place_after_the_ai_slogan_still_goes():
+    raw = "Software Engineer — Build AI That Ships - Berlin"
+    assert clean_title(raw) == "Software Engineer — Build AI That Ships"
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        # nothing in the cut part names AI: still cut
+        ("Software Engineer — Power the Future of Travel", "Software Engineer"),
+        ("Backend Engineer | Join Our Growing Team", "Backend Engineer"),
+        ("Software Engineer: From Prototype to Production", "Software Engineer"),
+        ("Software Engineer: Lead Our Payments Roadmap", "Software Engineer"),
+        ("Platform Engineer - Python, Kubernetes, Terraform", "Platform Engineer"),
+        # the title in front names AI itself: the AI slogan or list still goes
+        ("AI Engineer | Build AI That Ships", "AI Engineer"),
+        ("Spatial AI Engineer: From Vision Breakthroughs to Product", "Spatial AI Engineer"),
+        ("ML Engineer - LLMs, Agentic AI, Python", "ML Engineer"),
+        ("AI Engineering Manager: Lead Production-Ready AI", "AI Engineering Manager"),
+    ],
+)
+def test_hir927_other_slogans_and_lists_still_go(raw, want):
+    assert clean_title(raw) == want
+
+
+# HIR-1224 (bug hunt): the stored company is the employer's short name, and a title can still
+# end in the longer one the feed gave.
+@pytest.mark.parametrize("shape", ["{} at {}", "{} - {}", "{} | {}", "{} at {} Chicago, IL"])
+@pytest.mark.parametrize(
+    "longer, stored",
+    [
+        ("Slalom Consulting", "Slalom"),
+        ("IMC Trading", "IMC"),
+        ("Visa U.S.A. Inc.", "Visa"),
+        ("General Motors (GM)", "General Motors"),
+        ("Amazon Web Services (AWS)", "Amazon Web Services"),
+        ("PricewaterhouseCoopers GmbH WPG", "PwC"),
+        ("SIGNAL IDUNA Krankenversicherung a. G.", "SIGNAL IDUNA"),
+        ("United", "United Airlines"),
+        ("E-Solutions, Inc.", "via E-Solutions"),
+    ],
+)
+def test_the_employers_longer_name_goes_from_the_title_too(longer, stored, shape):
+    assert clean_title(shape.format("AI Engineer", longer), company=stored) == "AI Engineer"
+
+
+@pytest.mark.parametrize(
+    "title, company",
+    [
+        ("AI Engineer - Slalom Consulting", "Acme"),
+        ("AI Engineer - Consulting", "Slalom"),
+        ("Research Scientist - Applied", "Applied Intuition"),
+        ("ML Engineer - Robotics", "via Robotics Technologies"),
+        # A product or a brand is not the employer's own name (the second bug hunt).
+        ("AI Engineer - Kimchi", "Cast AI"),
+        ("AI Engineer - Facebook", "Meta"),
+        ("AI Engineer - AWS", "Amazon Web Services"),
+        ("AI Engineer - Builders", "Superpower Hub"),
+        ("AI Engineer - Shield", "Shield AI"),
+        # The second word of a longer name on its own is a team.
+        ("AI Engineer at Slalom - Consulting", "Slalom"),
+        ("Software Engineer at IMC - Trading", "IMC"),
+        ("Software Engineer - Engineering", "Pinterest"),
+        ("AI Engineer - United Club", "United Airlines"),
+        ("AI Engineer | Price", "PwC"),
+    ],
+)
+def test_a_title_piece_that_is_not_the_employers_other_name_stays(title, company):
+    assert clean_title(title, company=company) == title
+
+
+@pytest.mark.parametrize(
+    "company, stored",
+    [
+        ("Slalom Consulting", "Slalom"),
+        ("IMC Trading", "IMC"),
+        ("Anduril Industries", "Anduril"),
+        ("Hyatt Hotels Corporation", "Hyatt"),
+    ],
+)
+def test_ingest_cleans_the_feeds_longer_name_and_keeps_one_job(conn, company, stored):
+    other = "We build search for shops in Python. You own the ranking models and their tests."
+    first = ingest_one(
+        conn, Posting("greenhouse", "1", "https://x/1", company, "AI Engineer", "Berlin", JD)
+    )
+    for n, title in enumerate((f"AI Engineer - {company}", f"AI Engineer at {company}"), 2):
+        again = ingest_one(
+            conn, Posting("jsearch", str(n), f"https://y/{n}", company, title, "Berlin", other)
+        )
+        assert again.job_id == first.job_id
+    rows = conn.execute("SELECT company, title FROM job").fetchall()
+    assert [tuple(r) for r in rows] == [(stored, "AI Engineer")]
+
+
+def test_repair_cleans_a_stored_title_that_kept_the_longer_name(conn):
+    conn.execute(
+        "INSERT INTO job (company, title, title_key, city, location_raw, description_text, family,"
+        " first_seen, last_seen) VALUES ('Slalom', 'AI Engineer at Slalom Consulting', 'x',"
+        " 'Berlin', 'Berlin', ?, 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+        (JD,),
+    )
+    assert [line.new for line in repair_titles(conn)] == ["AI Engineer"]
+    assert repair_titles(conn) == []
+
+
+@pytest.mark.parametrize("company, brand", [("Cast AI", "Kimchi"), ("Meta", "Facebook")])
+def test_ingest_keeps_a_products_job_apart_from_the_employers_other_job(conn, company, brand):
+    other = (
+        f"You run inference serving for {brand}: GPU autoscaling, request routing and a "
+        "control plane in Go. You own latency and cost for every model we host."
+    )
+    for n, (title, text) in enumerate((("AI Engineer", JD), (f"AI Engineer - {brand}", other)), 1):
+        ingest_one(
+            conn, Posting("greenhouse", str(n), f"https://x/{n}", company, title, "Berlin", text)
+        )
+    rows = conn.execute("SELECT company, title FROM job ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == [
+        (company, "AI Engineer"),
+        (company, f"AI Engineer - {brand}"),
+    ]
+
+
+@pytest.mark.parametrize("keep", [True, False])
+@pytest.mark.parametrize(
+    "title",
+    ["AI Engineer - United States", "AI Engineer (United Kingdom)", "AI Engineer, United States"],
+)
+def test_united_airlines_titles_read_a_country_as_any_employers_do(title, keep):
+    want = clean_title(title, keep_places=keep, company="Acme")
+    assert clean_title(title, keep_places=keep, company="United Airlines") == want

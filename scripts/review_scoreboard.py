@@ -25,9 +25,13 @@ What it counts, from records only (no model is called, nothing is changed):
 - Versions: the reviewer's instructions in force when a change merged (the last edit to
   `.claude/agents/reviewer.md` or `bug-hunter.md` before it), and the bug memory's (the
   last edit under `bug-memory/` before it), or "not read by the reviewer" while the
-  reviewer's instructions do not mention it.
+  reviewer's instructions do not mention it. The area and kind tables are split by these
+  versions too, and every table marks a group provisional by the same rule (HIR-1204).
+- Weeks: 11 by default, the fewest for which a Monday run still has one week judged at 60
+  days (HIR-1204).
 - Findings accepted: from the review records (`review-runs` branch, HIR-1037), by each
-  finding's `outcome`. While no finding has one, the comment says so instead of a number.
+  finding's `outcome`, or the mark the next round's record gives it (`previous_findings`,
+  HIR-1158). While no finding has either, the comment says so instead of a number.
 - The live gap: live catch rate against each replay of the same bugs (HIR-1040), from
   `scripts/review_eval/live.json` and its results folders.
 
@@ -62,6 +66,9 @@ MEMORY_PATH = "bug-memory"
 NOT_READ = "not read by the reviewer"
 RUNS_REF = "refs/remotes/origin/review-runs"
 WINDOWS = (30, 60)
+# The fewest weeks for which a Monday run still has one week judged at the longest window:
+# the oldest week's Sunday is 7 * (weeks - 1) - 6 days old on a Monday (HIR-1204).
+WEEKS = (WINDOWS[-1] + 6 + 6) // 7 + 1
 KNOWN_SHARE = 0.8  # kinds are shown once this share of the changes' tickets was read
 ACCEPTED = ("accepted", "fixed")
 MERGE_BRANCH = re.compile(r"^Merge pull request #\d+ from (\S+)")
@@ -187,6 +194,12 @@ def monday(iso):
     return d - timedelta(days=d.weekday())
 
 
+def judged(week, today, window=WINDOWS[-1]):
+    """True once `window` days have passed since the last day (Sunday) of the week starting
+    on Monday `week`. The one age rule every table uses (HIR-1204)."""
+    return (today - (week + timedelta(days=6))).days >= window
+
+
 def per(n, d, scale):
     return f"{scale * n / d:.1f}" if d else "–"
 
@@ -222,8 +235,7 @@ def cohort_table(changes, bugs, linear, today):
             txt = f"{n} ({per(n, len(cs), 100)} per 100)"
             if missing:
                 txt = f"cannot tell: {missing} bug(s) with no found date"
-            age = (today - (wk + timedelta(days=6))).days
-            cells.append(txt if age >= w else f"provisional: {txt}")
+            cells.append(txt if judged(wk, today, w) else f"provisional: {txt}")
         undated += missing
         so_far = f"{len(mine)} ({per(len(mine), len(cs), 100)} per 100)"
         lines.append(f"| {wk:%d %b %Y} | {len(cs)} | {cells[0]} | {cells[1]} | {so_far} |")
@@ -235,50 +247,112 @@ def cohort_table(changes, bugs, linear, today):
     return "\n".join(lines)
 
 
-def split_table(changes, bugs, key, header, today):
-    """Bugs per 100 changes and per 1,000 lines, one row per value of `key(change)`, newest
-    first."""
+def mark(cs, today):
+    """' (provisional)' unless every change's week is judged at the longest window."""
+    return "" if all(judged(monday(c["merged"]), today) for c in cs) else " (provisional)"
+
+
+def by_version(changes, version_of):
+    """{version: [changes]}, newest version first."""
     groups = defaultdict(list)
     for c in changes:
-        groups[key(c)].append(c)
+        groups[version_of(c)].append(c)
+    order = sorted(groups, key=lambda v: max(c["merged"] for c in groups[v]), reverse=True)
+    return {v: groups[v] for v in order}
+
+
+def split_table(changes, bugs, key, header, today, version_of=None):
+    """Bugs per 100 changes and per 1,000 lines, one row per value of `key(change)`, newest
+    first; with `version_of`, one block of rows per version (HIR-1204)."""
+    blocks = by_version(changes, version_of) if version_of else {None: changes}
+    lead = "| Reviewer instructions / bug memory " if version_of else ""
     lines = [
-        f"| {header} | Changes | Changed lines | Bugs so far | Per 100 changes | Per 1,000 lines |",
-        "| -- | -- | -- | -- | -- | -- |",
+        f"{lead}| {header} | Changes | Changed lines | Bugs so far | Per 100 changes "
+        "| Per 1,000 lines |",
+        ("| -- " if version_of else "") + "| -- | -- | -- | -- | -- | -- |",
     ]
-    for k in sorted(groups, key=lambda k: max(c["merged"] for c in groups[k]), reverse=True):
-        cs = groups[k]
-        prs = {c["pr"] for c in cs}
-        n = sum(1 for b in bugs if b["pr"] in prs)
-        loc = sum(sum(c["lines"].values()) for c in cs)
-        young = any((today - monday(c["merged"])).days < WINDOWS[-1] for c in cs)
-        mark = " (provisional)" if young else ""
-        lines.append(
-            f"| {k}{mark} | {len(cs)} | {loc} | {n} | {per(n, len(cs), 100)} | {per(n, loc, 1000)} |"
-        )
+    for v, block in blocks.items():
+        groups = defaultdict(list)
+        for c in block:
+            groups[key(c)].append(c)
+        vcell = f"| {v}{mark(block, today)} " if version_of else ""
+        for k in sorted(groups, key=lambda k: max(c["merged"] for c in groups[k]), reverse=True):
+            cs = groups[k]
+            prs = {c["pr"] for c in cs}
+            n = sum(1 for b in bugs if b["pr"] in prs)
+            loc = sum(sum(c["lines"].values()) for c in cs)
+            kcell = f"{k}{mark(cs, today)}" if not version_of else k
+            lines.append(
+                f"{vcell}| {kcell} | {len(cs)} | {loc} | {n} | {per(n, len(cs), 100)} "
+                f"| {per(n, loc, 1000)} |"
+            )
     return "\n".join(lines)
 
 
-def area_table(changes, bugs):
-    prs = {c["pr"] for c in changes}
-    loc, n = defaultdict(int), defaultdict(int)
-    for c in changes:
-        for a, k in c["lines"].items():
-            loc[a] += k
-    for b in bugs:
-        if b["pr"] in prs:
-            n[bug_area(b)] += 1
-    lines = ["| Area | Changed lines | Bugs so far | Per 1,000 lines |", "| -- | -- | -- | -- |"]
-    for a in sorted(set(loc) | set(n), key=lambda a: -loc[a]):
-        lines.append(f"| {a} | {loc[a]} | {n[a]} | {per(n[a], loc[a], 1000)} |")
+def area_table(changes, bugs, today, version_of):
+    """Bugs per 1,000 changed lines by area, one block of rows per version (HIR-1204)."""
+    lines = [
+        "| Reviewer instructions / bug memory | Area | Changed lines | Bugs so far "
+        "| Per 1,000 lines |",
+        "| -- | -- | -- | -- | -- |",
+    ]
+    for v, block in by_version(changes, version_of).items():
+        prs = {c["pr"] for c in block}
+        loc, n = defaultdict(int), defaultdict(int)
+        for c in block:
+            for a, k in c["lines"].items():
+                loc[a] += k
+        for b in bugs:
+            if b["pr"] in prs:
+                n[bug_area(b)] += 1
+        for a in sorted(set(loc) | set(n), key=lambda a: -loc[a]):
+            lines.append(
+                f"| {v}{mark(block, today)} | {a} | {loc[a]} | {n[a]} | {per(n[a], loc[a], 1000)} |"
+            )
     return "\n".join(lines)
+
+
+def _claim_key(text):
+    """A claim compared loosely: case, markup and spacing ignored."""
+    return " ".join(re.sub(r"[`*_]", "", str(text or "")).lower().split())
+
+
+def _version(r):
+    return (r.get("prompt_version") or "not recorded", r.get("playbook_version") or "not recorded")
 
 
 def findings_section(records):
     recs = prefer_reviewer(records)
+    # A finding's outcome is written by the next round's record, as `previous_findings`
+    # (HIR-1158): records are never edited. Join each mark to the finding it judges by
+    # pull request, round, role and claim; a mark whose finding cannot be found still counts,
+    # under the version of the round it judges (or "not recorded" when that round has no
+    # record), so no judgement is lost.
+    marks = defaultdict(list)
+    for r in recs:
+        for m in r.get("previous_findings") or []:
+            rnd = m.get("round") or r["round"] - 1
+            marks[(r["pr"], rnd, r.get("role") or "reviewer")].append(m)
     groups = defaultdict(list)
     for r in recs:
-        v = (r.get("prompt_version") or "not recorded", r.get("playbook_version") or "not recorded")
-        groups[v].extend(r.get("findings") or [])
+        key = (r["pr"], r["round"], r.get("role") or "reviewer")
+        left = marks.pop(key, [])
+        for f in r.get("findings") or []:
+            hit = next(
+                (
+                    m
+                    for m in left
+                    if not f.get("outcome") and _claim_key(m["claim"]) == _claim_key(f["claim"])
+                ),
+                None,
+            )
+            if hit:
+                left.remove(hit)
+                f = dict(f, outcome=hit["outcome"])
+            groups[_version(r)].append(f)
+        groups[_version(r)].extend({"claim": m["claim"], "outcome": m["outcome"]} for m in left)
+    for left in marks.values():
+        groups[_version({})].extend({"claim": m["claim"], "outcome": m["outcome"]} for m in left)
     total = sum(len(f) for f in groups.values())
     judged = sum(1 for fs in groups.values() for f in fs if f.get("outcome"))
     if not recs:
@@ -340,7 +414,14 @@ def render(repo, ref_sha, today, changes, bugs, linear, records, gap_text, versi
     with_ticket = [c for c in changes if c["ticket"]]
     known = sum(1 for c in with_ticket if c["ticket"] in linear)
     kind_text = (
-        split_table(changes, bugs, lambda c: kind_of(c["ticket"], linear), "Kind of change", today)
+        split_table(
+            changes,
+            bugs,
+            lambda c: kind_of(c["ticket"], linear),
+            "Kind of change",
+            today,
+            version_of,
+        )
         if with_ticket and known >= KNOWN_SHARE * len(with_ticket)
         else f"Cannot be computed on this run: the labels of only {known} of the "
         f"{len(with_ticket)} changes' tickets could be read (it needs the Linear key)."
@@ -375,11 +456,12 @@ def render(repo, ref_sha, today, changes, bugs, linear, records, gap_text, versi
         "",
         split_table(changes, bugs, version_of, "Reviewer instructions / bug memory", today),
         "",
-        "**Bugs per 1,000 changed lines, by area** (tests and notes left out).",
+        "**Bugs per 1,000 changed lines, by area** (tests and notes left out), for each "
+        "version as above.",
         "",
-        area_table(changes, bugs),
+        area_table(changes, bugs, today, version_of),
         "",
-        "**By kind of change** (the ticket's label).",
+        "**By kind of change** (the ticket's label), for each version as above.",
         "",
         kind_text,
         "",
@@ -498,7 +580,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", default="chandlershortlidge/hiring-radar")
     ap.add_argument("--ref", default="origin/main")
-    ap.add_argument("--weeks", type=int, default=10, help="how many weeks of merges to count")
+    ap.add_argument("--weeks", type=int, default=WEEKS, help="how many weeks of merges to count")
     ap.add_argument("--linear-json", help="ticket facts from a file instead of Linear")
     ap.add_argument("--today", help="YYYY-MM-DD; default: today (UTC)")
     mode = ap.add_mutually_exclusive_group(required=True)
@@ -513,7 +595,9 @@ def main(argv=None):
         "--diff-merges=first-parent",
         "--numstat",
         "--format=@@%H%x00%s%x00%cI",
-        f"--since={since.isoformat()}",
+        # A bare date means that date at the current time of day, so ask from midnight UTC
+        # a day early; the week filter below makes the exact cut (HIR-1204).
+        f"--since={(since - timedelta(days=1)).isoformat()}T00:00:00Z",
         a.ref,
     )
     changes = [c for c in parse_log(log) if monday(c["merged"]) >= since]

@@ -8,16 +8,29 @@ import { DEGREE_NAMES, SENIORITIES, cap } from "./format.js";
 import { EMPTY } from "./profile.js";
 import { pickSuggestions, suggestFilters } from "./suggest.js";
 
+// What the account takes in the profile's free-text fields (app/account_data.py: LANGUAGES_MAX,
+// LANGUAGE_CHARS, DEGREE_FIELD_CHARS). A profile past them is refused whole, so the drawer
+// keeps inside them (HIR-1166).
+export const LANGUAGES_MAX = 30;
+export const LANGUAGE_CHARS = 60;
+export const DEGREE_FIELD_CHARS = 200;
+
 // "English, German" → ["English", "German"]: split on commas, trimmed, blanks and repeats
 // (in any case) dropped, first spelling kept. What "+ Add a language" adds when a visitor
-// types several at once.
+// types several at once. Each name is cut to LANGUAGE_CHARS, and at most LANGUAGES_MAX are kept.
 export function parseLanguages(text) {
   const out = [];
   for (const raw of text.split(",")) {
-    const name = raw.trim();
+    const name = raw.trim().slice(0, LANGUAGE_CHARS).trim();
     if (name && !out.some((l) => l.toLowerCase() === name.toLowerCase())) out.push(name);
   }
-  return out;
+  return out.slice(0, LANGUAGES_MAX);
+}
+
+// The profile as the drawer saves it: its free text inside what the account takes, whatever
+// filled it (typing, or a CV). Pure.
+export function withinLimits(p) {
+  return { ...p, languages: parseLanguages((p.languages || []).join(",")), degree_field: (p.degree_field || "").slice(0, DEGREE_FIELD_CHARS) };
 }
 
 const ROLES = ["AI engineer", "ML engineer", "Data scientist", "LLM / applied scientist", "Other"];
@@ -126,7 +139,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   const [flash, setFlash] = useState(null);   // { id, before: [ids] }
   useEffect(() => {
     if (!flash) return undefined;
-    const t = setTimeout(() => setFlash(null), FLASH_MS);
+    const t = setTimeout(() => setFlash(null), FLASH_MS); // guardrail: allow HR003: added-skill highlight flash timer
     return () => clearTimeout(t);
   }, [flash]);
 
@@ -190,7 +203,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
     : [];
 
   const ready = Boolean(p.role && p.seniority.length);
-  const showJobs = () => { if (!ready) return; save(p); onShowJobs?.(); onClose(); };
+  const showJobs = () => { if (!ready) return; save(withinLimits(p)); onShowJobs?.(); onClose(); };
   const addedFromCv = p.skills.filter((id) => fromCv.has(id)).length;
   // After a CV is read, role and seniority are the fields still to answer, and the only
   // ones in colour while they are unanswered (the CV can't tell us either).
@@ -312,14 +325,14 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
 
       <div className="field">
         <span className="label" id="deg-label">5 · Degree{cvMarks.degree && <small className="cvmark">from CV</small>}</span>
-        <div className="grid2">
+        <div className="grid2 deg-row">
           <select id="deg" aria-label="Degree level" value={p.degree || (degreePicked ? "none" : "")}
             onChange={(e) => { setDegreePicked(true); onDegree({ degree: e.target.value === "none" ? "" : e.target.value }); }}>
             <option value="" disabled hidden>Level</option>
             <option value="none">None / bootcamp</option>
             {Object.entries(DEGREE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <input id="dfield" type="text" placeholder="Field" aria-label="Field of study" value={p.degree_field}
+          <input id="dfield" type="text" placeholder="Field" aria-label="Field of study" maxLength={DEGREE_FIELD_CHARS} value={p.degree_field}
             onChange={(e) => onDegree({ degree_field: e.target.value })} />
         </div>
       </div>

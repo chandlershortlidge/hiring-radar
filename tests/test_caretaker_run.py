@@ -430,6 +430,16 @@ def test_without_a_search_key_it_says_so_and_does_not_search(conn):
     assert not any(f.action == "switch" for f in found)
 
 
+def test_without_a_search_key_a_quiet_board_is_reported_not_paused(conn):
+    """HIR-1188: the board the run with a search pauses (the test above) is only reported
+    when nothing was searched: "no new board was found" would be untrue."""
+    poll_today(conn, feeds_doc()["feeds"])
+    found = morning(conn, search=None)
+    pipedrive = [(f.finding, f.action) for f in found if f.subject == "lever:pipedrive"]
+    assert pipedrive == [("search_failed", "report")]
+    assert not any(f.action == "pause" for f in found)
+
+
 def test_one_failed_search_is_logged_and_the_rest_of_the_morning_goes_on(conn):
     """HIR-859: a search that raises (a 429 from Brave) used to crash the whole morning,
     so nothing was logged and no note, summary, ticket or re-run followed."""
@@ -858,6 +868,7 @@ def _check(conn, at, stamp, dry_run, rerun=None):
         fetch_board,
         now=datetime(2026, 11, 16, at, tzinfo=timezone.utc),
         backup_stamp=stamp,
+        look=dry_run,
     )
     posted = []
     run.report(
@@ -929,3 +940,97 @@ def test_a_costly_model_run_a_look_saw_first_still_reaches_the_note(conn, monkey
     _check(conn, 7, None, dry_run=True)
     [note] = _check(conn, 9, None, dry_run=False)
     assert "One model run cost €12.50." in note
+
+
+# --- a look changes nothing a later real run reads (HIR-1189) ----------------------------
+
+YESTERDAY = "2026-11-15"
+
+
+def _morning_on(conn, day, look, search=None):
+    run.morning(conn, day, feeds_doc(), set(), search, fetch_board, now=NOW, look=look)
+    run.report(
+        conn, day, None if look else (lambda t, b: "HIR-907"), log=lambda *_: None, dry_run=look
+    )
+
+
+@pytest.mark.parametrize("with_look", [False, True])
+def test_two_missed_collections_are_urgent_with_or_without_a_look_between(conn, with_look):
+    _morning_on(conn, YESTERDAY, look=False)  # yesterday's collection did not run
+    poll_today(conn, feeds_doc()["feeds"], day=YESTERDAY)  # then it was re-run
+    if with_look:
+        _morning_on(conn, YESTERDAY, look=True)  # a look at 15:00 sees it fine
+    [note] = _check(conn, 9, None, dry_run=False)  # today's did not run either
+    assert "The job collection has failed two days running." in note
+
+
+@pytest.mark.parametrize("with_look", [False, True])
+def test_a_costly_run_a_look_saw_yesterday_still_reaches_todays_note(conn, monkeypatch, with_look):
+    class Costly:
+        id, kind, cost_eur = 42, "reread", 12.5
+
+        def words(self):
+            return "One model run cost €12.50."
+
+    finished = []  # the costly run finishes after yesterday's real check
+    # Only the mornings' two-day windows see it; the Monday summary's week does not.
+    monkeypatch.setattr(
+        run.run_cost,
+        "runs",
+        lambda c, a, b: [Costly()] if finished and a in ("2026-11-14", YESTERDAY) else [],
+    )
+    monkeypatch.setattr(run.run_cost, "over_alert", lambda rs: rs)
+    poll_today(conn, feeds_doc()["feeds"], day=YESTERDAY)
+    _morning_on(conn, YESTERDAY, look=False)
+    finished.append(1)
+    if with_look:
+        _morning_on(conn, YESTERDAY, look=True)  # 18:00: logs it, sends nothing
+    poll_today(conn, feeds_doc()["feeds"])
+    [note] = _check(conn, 9, None, dry_run=False)
+    assert "One model run cost €12.50." in note
+
+
+def test_a_looks_searches_do_not_use_up_the_real_runs_daily_cap(conn):
+    run.write_log(
+        conn,
+        [
+            Finding("caretaker", "morning_run", "none", "A look ran.", {"look": True}),
+            Finding("caretaker", "spend", "none", "Spent.", {"eur": 0.5}),  # the whole cap
+        ],
+        DAY,
+    )
+    assert run.spent_on(conn, DAY, looks=False) == 0
+    assert run.spent_on(conn, DAY) == 0.5  # a second look still counts the first one's
+    poll_today(conn, feeds_doc()["feeds"])
+    searched = []
+    found = run.morning(
+        conn,
+        DAY,
+        feeds_doc(),
+        set(),
+        lambda q: searched.append(q) or moved_board_search(q),
+        fetch_board,
+        now=NOW,
+    )
+    assert searched and "spend_cap" not in {f.finding for f in found}
+
+
+def _marker(look):
+    return Finding("caretaker", "morning_run", "none", "Ran.", {"look": True} if look else {})
+
+
+def test_the_monday_summary_leaves_out_what_only_a_look_saw(conn):
+    missing = Finding("collection", "collection_missing", "rerun_collection", "Did not run.")
+    run.write_log(conn, [_marker(True), missing], "2026-11-11")  # 04:00, before the collection
+    run.write_log(conn, [_marker(False)], "2026-11-11")  # 09:00: everything worked
+    run.write_log(conn, [_marker(True), missing], "2026-11-12")  # a look with no real run after
+    assert run.weekly_text(conn, "2026-11-09", "2026-11-15").endswith(
+        "Every source worked all week."
+    )
+
+
+def test_a_looks_rows_end_with_its_day(conn):
+    failed = Finding("lever:pipedrive", "board_error", "report", "Pipedrive failed.")
+    run.write_log(conn, [_marker(True)], "2026-11-11")
+    run.write_log(conn, [failed], "2026-11-12")  # logged without a marker of its own
+    assert "Pipedrive failed." in run.weekly_text(conn, "2026-11-09", "2026-11-15")
