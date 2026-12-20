@@ -31,6 +31,7 @@ web/shots-out/
 web/watch-out/
 web/bench-out/
 web/panel-out/
+web/verify-out/
 
 # Hypothesis's local store of failing inputs (HYPOTHESIS_PROFILE=sweep writes it)
 .hypothesis/
