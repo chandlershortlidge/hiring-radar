@@ -1,0 +1,53 @@
+{
+  "base_commit": "7c7f4609dd9db184f27233ae0a126aa829afd596",
+  "bug_memory": null,
+  "diff_loc": 545,
+  "duration_s": 74,
+  "effort": null,
+  "ended_at": "2026-12-20T06:31:35Z",
+  "files": [
+    "app/employer.py",
+    "app/titles.py",
+    "tests/test_employer.py",
+    "tests/test_fix_employer_names.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr945-r3-reviewer-pass-063135",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "pr_comments"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 945,
+  "previous_findings": [
+    {
+      "claim": "An employer whose name ends in \"\u2026e Solutions\" is no longer recognised on a recruiter's or \"Confidential\" posting.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "A title that ends in a company's product loses it, and two different jobs become one.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-20T06:30:21Z",
+  "tokens": null,
+  "verdict": "pass"
+}
