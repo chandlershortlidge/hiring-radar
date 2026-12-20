@@ -1,0 +1,35 @@
+{
+  "base_commit": "8562191fac4036119bac0b7e73ce8791e781567a",
+  "bug_memory": null,
+  "diff_loc": 579,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T11:49:58Z",
+  "files": [
+    ".gitignore",
+    "process/FEATURE_MAP.md",
+    "tests/test_feature_map.py",
+    "web/e2e/verify-ui.spec.js",
+    "web/package.json",
+    "web/playwright.verify.config.js"
+  ],
+  "findings": [],
+  "id": "pr994-r1-reviewer-pass-114958",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 994,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
