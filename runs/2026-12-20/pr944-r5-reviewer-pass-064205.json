@@ -1,0 +1,35 @@
+{
+  "base_commit": "cc7d7eeb2566ff3b079f95be191802760177ce27",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 647,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T06:42:05Z",
+  "files": [
+    "app/geo.py",
+    "scripts/fix_places_hir1227.py",
+    "tests/test_places_hir1227.py"
+  ],
+  "findings": [],
+  "id": "pr944-r5-reviewer-pass-064205",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 944,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 5,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
