@@ -31,6 +31,7 @@ anything, or keep more than one answer per key. A background recompute that fail
 leaves the stored answer in place; the next request after it tries again.
 """
 
+import asyncio
 import dataclasses
 import os
 import sqlite3
@@ -124,18 +125,46 @@ class ResponseCache:
         self._inflight: dict[Hashable, _Inflight] = {}
         self._seq = 0
 
+    def get_if_fresh(self, key: Hashable) -> tuple[bool, Any]:
+        """Fast cache-hit check with `fingerprint()` read outside the lock. Returns
+        `(True, value)` on a hit (spawning a background refresh if stale and `stale_ok`),
+        or `(False, None)` when the caller should fall through to `get(key)`."""
+        fp = self._fingerprint()
+        refresh = None
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return False, None
+            value, made_with, made_at, _cost = entry
+            stale = made_with != fp or self._clock() - made_at > self._max_age
+            if stale and not self._stale_ok:
+                return False, None
+            if stale:
+                refresh = self._claim(key)
+            self._entries.move_to_end(key)
+        if refresh is not None:
+            self._spawn(lambda: self._fill_quietly(key, refresh))
+        return True, value
+
+    async def aget(self, key: Hashable) -> Any:
+        """Async read: returns fresh hits on the event loop without touching the threadpool,
+        and offloads misses (or exact-mode refreshes) to a worker thread."""
+        hit, value = self.get_if_fresh(key)
+        if hit:
+            return value
+        return await asyncio.to_thread(self.get, key)
+
     def get(self, key: Hashable) -> Any:
         """The answer for `key`: the stored one when there is one, else worked out now."""
         arrived = None  # (claims made so far, database version) when this visitor first waited
         while True:
             refresh = None
+            fp = self._fingerprint()
             with self._lock:
                 entry = self._entries.get(key)
                 if entry is not None:
                     value, made_with, made_at, _cost = entry
-                    stale = (
-                        made_with != self._fingerprint() or self._clock() - made_at > self._max_age
-                    )
+                    stale = made_with != fp or self._clock() - made_at > self._max_age
                     if stale and not self._stale_ok:
                         self._drop(key)
                         entry = None
@@ -151,7 +180,7 @@ class ResponseCache:
                         waiting = self._new_inflight(key)
                         break
                     if arrived is None:
-                        arrived = (self._seq, self._fingerprint())
+                        arrived = (self._seq, fp)
             if entry is not None:
                 if refresh is not None:
                     self._spawn(lambda: self._fill_quietly(key, refresh))

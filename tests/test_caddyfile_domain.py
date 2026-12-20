@@ -50,17 +50,21 @@ def test_the_old_address_appears_nowhere_but_its_own_block():
     assert "sslip" not in "\n".join(v for k, v in sites().items())
 
 
-def test_compression_and_immutable_assets_are_confined_to_public_reads():
+def test_hashed_assets_are_served_directly_by_caddy_before_public_proxy():
     site = sites()["hiringradar.app"]
-    public = site.split("handle @public {", 1)[1].split("reverse_proxy", 1)[0]
-    archived = site.split("handle @archived_check {", 1)[1].split("reverse_proxy", 1)[0]
-    assert site.count("encode ") == 2
-    assert public.count("encode gzip") == archived.count("encode gzip") == 1
-    assert site.count("immutable") == public.count("immutable") == 1
-    assert 'Cache-Control "no-cache"' in public and "header Content-Type text/html*" in public
-    pattern = public.split("@hashed path_regexp ", 1)[1].splitlines()[0]
-    assert "status 200" in public.split("header @hashed {", 1)[1]
-    for path in ("/assets/index-Bc_12-a3.js", "/assets/index-ABcd1234.css"):
-        assert re.fullmatch(pattern, path)
-    for path in ("/assets/index.js", "/assets/index-ABcd1234.html", "/other-Bc_12-a3.js"):
-        assert not re.fullmatch(pattern, path)
+    assert site.index("handle @assets {") < site.index("handle @public {")
+    block = re.search(r"handle @assets \{(.*?)\}", site, re.S)
+    assert block
+    body = block.group(1)
+    assert "root * /opt/hiring-radar/app/web/dist" in body
+    assert "@existing file" in body
+    assert 'header @existing Cache-Control "public, max-age=31536000, immutable"' in body
+    assert "file_server" in body
+
+
+def test_site_enables_zstd_and_low_cpu_gzip_compression():
+    site = sites()["hiringradar.app"]
+    block = re.search(r"encode \{(.*?)\}", site, re.S)
+    assert block
+    lines = [line.strip() for line in block.group(1).splitlines() if line.strip()]
+    assert lines == ["zstd", "gzip 1"]

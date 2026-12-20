@@ -86,6 +86,7 @@ def bench_caddyfile(source: str, public_port: int, app_port: int, password_hash:
     block = block.replace("hiringradar.app {", f"http://127.0.0.1:{public_port} {{", 1)
     block = block.replace("127.0.0.1:8000", f"127.0.0.1:{app_port}")
     block = block.replace("REPLACE_WITH_BCRYPT_HASH", password_hash)
+    block = block.replace("/opt/hiring-radar/app/web/dist", f'"{ROOT / "web" / "dist"}"')
     # A deploy's "wait up to 30s for the app to come back" would only slow a failing bench.
     block = re.sub(r"lb_try_duration \d+s", "lb_try_duration 2s", block)
     return "{\n\tadmin off\n\tauto_https off\n}\n\n" + block + "\n"

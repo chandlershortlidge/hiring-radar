@@ -17,8 +17,11 @@ tests/fixtures/migration_sha256.json; a new migration is recorded there with
 `uv run python scripts/record_migration_hashes.py`.
 """
 
+import os
 import re
 import sqlite3
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
@@ -26,7 +29,9 @@ LOCK_WAIT_S = 60  # how long a write waits for another process's write (see `con
 _NAME = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")
 
 
-def connect(path: str | Path, same_thread: bool = True) -> sqlite3.Connection:
+def connect(
+    path: str | Path, same_thread: bool = True, *, setup_wal: bool = True
+) -> sqlite3.Connection:
     """same_thread=False is for the HTTP layer, where a request's connection is opened and
     closed on different threadpool threads but never used concurrently.
 
@@ -37,7 +42,8 @@ def connect(path: str | Path, same_thread: bool = True) -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=same_thread, timeout=LOCK_WAIT_S)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
+    if setup_wal:
+        conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
@@ -55,6 +61,53 @@ def connect_readonly(path: str | Path, same_thread: bool = True) -> sqlite3.Conn
     )
     conn.row_factory = sqlite3.Row
     return conn
+
+
+_connect_readonly_default = connect_readonly
+_ro_local = threading.local()
+
+
+@contextmanager
+def readonly(path: str | Path):
+    """One persistent read-only connection per thread, keyed by (resolved path, inode) so a
+    replaced database file reopens cleanly. Tuned with in-memory temp tables, 64 MB mmap,
+    and a 16 MB page cache. Delegates to `connect_readonly` when tests monkeypatch it."""
+    if connect_readonly is not _connect_readonly_default:
+        c = connect_readonly(path, same_thread=False)
+        try:
+            yield c
+        finally:
+            c.close()
+        return
+    resolved = os.fspath(Path(path).resolve())
+    try:
+        ident = (resolved, os.stat(resolved).st_ino)
+    except FileNotFoundError:
+        c = _connect_readonly_default(path, same_thread=False)
+        try:
+            yield c
+        finally:
+            c.close()
+        return
+    conns = getattr(_ro_local, "conns", None)
+    if conns is None:
+        conns = _ro_local.conns = {}
+    conn = conns.get(ident)
+    if conn is None:
+        for key in [k for k in conns if k[0] == resolved]:
+            conns.pop(key).close()
+        conn = _connect_readonly_default(resolved, same_thread=True)
+        conn.execute("PRAGMA temp_store = MEMORY")
+        conn.execute("PRAGMA mmap_size = 67108864")
+        conn.execute("PRAGMA cache_size = -16000")
+        conns[ident] = conn
+    try:
+        yield conn
+    except sqlite3.Error:
+        bad = conns.pop(ident, None)
+        if bad is not None:
+            bad.close()
+        raise
 
 
 def pending_migrations(

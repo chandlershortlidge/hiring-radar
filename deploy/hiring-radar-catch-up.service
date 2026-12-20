@@ -13,6 +13,6 @@ Group=hiring-radar
 WorkingDirectory=/opt/hiring-radar/app
 EnvironmentFile=/etc/hiring-radar.env
 Environment=PYTHONUNBUFFERED=1
-# Not while a poll is running: the poll reads its own jobs. A skipped run is not a failure.
-ExecCondition=/bin/sh -c 'for u in hiring-radar-poll hiring-radar-poll-us; do s=$(systemctl is-active $u.service); if [ "$s" = activating ] || [ "$s" = active ]; then exit 1; fi; done; exit 0'
+# Not while a poll or the morning caretaker is running. A skipped run is not a failure.
+ExecCondition=/bin/sh -c 'for u in hiring-radar-poll hiring-radar-poll-us hiring-radar-caretaker; do s=$(systemctl is-active $u.service); if [ "$s" = activating ] || [ "$s" = active ]; then exit 1; fi; done; exit 0'
 ExecStart=/opt/hiring-radar/app/.venv/bin/python -m app catch-up

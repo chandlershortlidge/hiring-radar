@@ -34,7 +34,7 @@ from threading import BoundedSemaphore
 from typing import Literal
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -86,13 +86,33 @@ KEPT_SKILLS = (EVERY_CITY_SKILLS[0], DRAWER_SKILLS, *EVERY_CITY_SKILLS[1:])
 ANSWERS_MAX_BYTES = int(os.environ.get("HIRING_RADAR_ANSWERS_MB", "32")) * 1024 * 1024
 
 
+PUBLIC_CACHE = {"Cache-Control": "public, max-age=60, stale-while-revalidate=300"}
+
+
 def _json_bytes(body) -> bytes:
     """Cached readers already return JSON values. Serialize once without copying the tree."""
     return JSONResponse(body).body
 
 
-def _json(body: bytes) -> Response:
-    return Response(content=body, media_type="application/json")
+def _json(body: bytes, *, headers: dict[str, str] | None = PUBLIC_CACHE) -> Response:
+    return Response(content=body, media_type="application/json", headers=headers)
+
+
+def _canonical_filters(f: q.Filters) -> q.Filters:
+    """Canonicalize filter order/whitespace for cache keys so equivalent queries share one entry."""
+    return q.Filters(
+        cities=tuple(sorted(f.cities)),
+        seniorities=tuple(sorted(f.seniorities)),
+        families=tuple(sorted(f.families)),
+        requirement=f.requirement,
+        window=f.window,
+        german=f.german,
+        degree=f.degree,
+        production=f.production,
+        skill_ids=tuple(sorted(f.skill_ids)),
+        query=f.query.strip(),
+        text=f.text.strip(),
+    )
 
 
 def _legal_page(name: str):
@@ -217,11 +237,8 @@ def create_app(
     def answer(key) -> bytes:
         """Work one kept answer out: `key` is (which read, its filters, its other arguments)."""
         kind, f, extra = key
-        c = db.connect_readonly(db_path, same_thread=False)
-        try:
+        with db.readonly(db_path) as c:
             return _json_bytes(readers[kind](c, f, *extra))
-        finally:
-            c.close()
 
     # Many distinct cold queries competing for SQLite and Python time slow down even
     # short reads. Limit only the work after same-key requests have been coalesced.
@@ -275,7 +292,8 @@ def create_app(
         db_path.parent.mkdir(parents=True, exist_ok=True)
         # No migrating here (HIR-757): the start did it. On a deploy the new code reaches the
         # disk minutes before the restart, and the old app must not apply its changes.
-        c = db.connect(db_path, same_thread=False)
+        # WAL mode was already enabled at startup, so skip per-request PRAGMA journal_mode.
+        c = db.connect(db_path, same_thread=False, setup_wal=False)
         try:
             yield c
         finally:
@@ -322,50 +340,54 @@ def create_app(
     # --- reads ----------------------------------------------------------------------
 
     @app.get("/api/stats")
-    def get_stats():
-        return _json(answers.get(("stats", None, ())))
+    async def get_stats():
+        return _json(await answers.aget(("stats", None, ())))
 
     @app.get("/api/skills")
-    def get_skills(f: q.Filters = Depends(filters)):
-        if f in KEPT_SKILLS:
-            return _json(kept.get(f))
-        return _json(answers.get(("skills", f, ())))
+    async def get_skills(f: q.Filters = Depends(filters)):
+        cf = _canonical_filters(f)
+        if cf in KEPT_SKILLS:
+            return _json(await kept.aget(cf))
+        return _json(await answers.aget(("skills", cf, ())))
 
     @app.get("/api/skills/related")
-    def get_related_skills(f: q.Filters = Depends(filters)):
+    async def get_related_skills(f: q.Filters = Depends(filters)):
         """What the jobs listing every `skill` also list. Same filters as /api/skills;
         at least one `skill` is required, and several mean AND."""
         if not f.skill_ids:
             raise HTTPException(422, "skill is required")
-        return _json(answers.get(("related", f, ())))
+        return _json(await answers.aget(("related", _canonical_filters(f), ())))
 
     @app.get("/api/skills/together")
-    def get_skills_together(f: q.Filters = Depends(filters)):
+    async def get_skills_together(f: q.Filters = Depends(filters)):
         """The profile drawer's suggestions (HIR-672): the most-asked skills under these
         filters and how often each is asked beside every other skill. Unranked: the
         browser ranks them against the profile, which is never sent. `skill` is ignored:
         the job set behind the chart never narrows by it either."""
-        return _json(answers.get(("together", f, ())))
+        return _json(await answers.aget(("together", _canonical_filters(f), ())))
 
     @app.get("/api/skills/rising")
-    def get_rising_skills(f: q.Filters = Depends(filters)):
+    async def get_rising_skills(f: q.Filters = Depends(filters)):
         """What's rising (HIR-232): skills whose share of open jobs moved between the last
         4 weeks and the 4 before. Reads `city`, `family` and `requirement` only; the other
         filters are ignored, so the two periods always have the most jobs behind them."""
-        only = q.Filters(cities=f.cities, families=f.families, requirement=f.requirement)
-        return _json(answers.get(("rising", only, ())))
+        only = _canonical_filters(
+            q.Filters(cities=f.cities, families=f.families, requirement=f.requirement)
+        )
+        return _json(await answers.aget(("rising", only, ())))
 
     @app.get("/api/skills/tree")
-    def get_skill_tree(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
+    def get_skill_tree(f: q.Filters = Depends(filters)):
         """The radial skill tree over the filtered job set. Same filters as /api/skills,
         except that `requirement` and `skill` are ignored: every node carries both the
         required and the mentioned share, and the tree always maps the whole market."""
         # The display names go in, not on: a label's width decides the layout, so the
         # tree cannot place anything without knowing what will be written.
-        return skill_tree(conn, f, now_iso(), {k: v.display for k, v in tax.skills.items()})
+        with db.readonly(db_path) as conn:
+            return skill_tree(conn, f, now_iso(), {k: v.display for k, v in tax.skills.items()})
 
     @app.get("/api/jobs")
-    def get_jobs(
+    async def get_jobs(
         f: q.Filters = Depends(filters),
         sort: str = "newest",
         limit: int = Query(20, ge=1, le=200),
@@ -374,13 +396,16 @@ def create_app(
     ):
         if sort not in q.SORTS:
             raise HTTPException(422, f"bad sort {sort!r}")
-        return _json(answers.get(("jobs", f, (sort, limit, offset, requirements_only))))
+        return _json(
+            await answers.aget(
+                ("jobs", _canonical_filters(f), (sort, limit, offset, requirements_only))
+            )
+        )
 
     @app.post("/api/jobs/matching")
     def post_jobs_matching(
         f: q.Filters = Depends(filters),
         job_ids: list[int] = Body(..., embed=True, max_length=account_data.ARCHIVED_MAX),
-        conn=Depends(conn_dep),
     ):
         """Which of these jobs the job list holds under these filters (HIR-788): the list
         hides a visitor's archived jobs and takes them off its count. Stores nothing and
@@ -388,45 +413,47 @@ def create_app(
         With a city filter, `by_city` names them per chosen city too, so compare mode can
         take them off each city's number (HIR-766)."""
         stamp = now_iso()
-        found = {"job_ids": q.matching_job_ids(conn, f, stamp, job_ids)}
-        if f.cities:
-            found["by_city"] = q.matching_job_ids_by_city(conn, f, stamp, job_ids)
+        with db.readonly(db_path) as conn:
+            found = {"job_ids": q.matching_job_ids(conn, f, stamp, job_ids)}
+            if f.cities:
+                found["by_city"] = q.matching_job_ids_by_city(conn, f, stamp, job_ids)
         return found
 
     @app.post("/api/jobs/by-ids")
     def post_jobs_by_ids(
         job_ids: list[int] = Body(..., embed=True, max_length=account_data.ARCHIVED_MAX),
-        conn=Depends(conn_dep),
     ):
         """These jobs in the job list's short form (HIR-869): the Saved and Archived views
         load every kept job in one request, not one full job each. No filter applies; a
         job the public may not see, or that is gone, is left out. Stores nothing and is
         the same for anyone, so it needs no account; the ids come from the browser."""
-        jobs = q.jobs_by_ids(conn, job_ids, now_iso())
-        flagged = flags.flagged_job_ids(conn, [j["id"] for j in jobs])  # as jobs_response
+        with db.readonly(db_path) as conn:
+            jobs = q.jobs_by_ids(conn, job_ids, now_iso())
+            flagged = flags.flagged_job_ids(conn, [j["id"] for j in jobs])  # as jobs_response
         for j in jobs:
             j["flagged"] = j["id"] in flagged
         return JSONResponse({"jobs": jobs})
 
     @app.get("/api/jobs/counts")
-    def get_job_counts(f: q.Filters = Depends(filters)):
+    async def get_job_counts(f: q.Filters = Depends(filters)):
         """The city page's filter menus (HIR-671): the list's count, its count with the
         menus cleared, and the count under each option of each menu."""
-        return _json(answers.get(("counts", f, ())))
+        return _json(await answers.aget(("counts", _canonical_filters(f), ())))
 
     @app.get("/api/jobs/places")
-    def get_job_places(f: q.Filters = Depends(filters)):
+    async def get_job_places(f: q.Filters = Depends(filters)):
         """The city picker's numbers (HIR-833): the job list's count in each place under
         these filters, and its count for the given cities together, each job once."""
-        return _json(answers.get(("places", f, ())))
+        return _json(await answers.aget(("places", _canonical_filters(f), ())))
 
     @app.get("/api/jobs/{job_id}")
-    def get_job(job_id: int, conn=Depends(conn_dep)):
-        d = q.job_detail(conn, job_id, now_iso())
-        if d is None:
-            raise HTTPException(404, "no such job")
-        d["skills"] = with_display(d["skills"])
-        d["flagged"] = bool(flags.flagged_job_ids(conn, [job_id]))
+    def get_job(job_id: int):
+        with db.readonly(db_path) as conn:
+            d = q.job_detail(conn, job_id, now_iso())
+            if d is None:
+                raise HTTPException(404, "no such job")
+            d["skills"] = with_display(d["skills"])
+            d["flagged"] = bool(flags.flagged_job_ids(conn, [job_id]))
         return d
 
     # --- "this job doesn't belong here" (HIR-226) --------------------------------------
@@ -494,10 +521,11 @@ def create_app(
         return Response(taxonomy_bytes, media_type="application/json", headers=taxonomy_headers)
 
     @app.get("/api/proposed")
-    def get_proposed(status: str = "pending", conn=Depends(conn_dep)):
+    def get_proposed(status: str = "pending"):
         if status not in ("pending", "accepted", "rejected"):
             raise HTTPException(422, "bad status")
-        return {"groups": q.proposed_skills(conn, status)}
+        with db.readonly(db_path) as conn:
+            return {"groups": q.proposed_skills(conn, status)}
 
     # --- sign-in (HIR-561, app/accounts.py) --------------------------------------------
     # Only when accounts are switched on; off, these addresses are unknown like any other.
@@ -506,7 +534,16 @@ def create_app(
 
     acc = account_settings if account_settings is not None else accounts.Settings.from_env()
     if acc.enabled:
-        accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google, github=github)
+        accounts.add_routes(
+            app,
+            acc,
+            conn_dep,
+            lambda: now_iso(),
+            mailer,
+            google,
+            github=github,
+            ro_conn=lambda: db.readonly(db_path),
+        )
         # The profile and saved jobs kept per account (HIR-562, app/account_data.py).
         account_data.add_routes(app, acc, conn_dep, lambda: now_iso(), tax.skills, filters)
         # The robot visitor's door to its one test account, only with its secret (HIR-565).
@@ -572,27 +609,40 @@ def create_app(
 
     # --- how an agent finds the MCP server (HIR-480, app/discovery.py) ----------------
     # Open without the password, like /mcp itself (deploy/Caddyfile, tests/test_discovery.py).
+    # Built once on first request and cached as bytes (static for the lifetime of this process).
+
+    card_bytes: bytes | None = None
+    catalog_bytes = _json_bytes(discovery.catalog())
+    llms_bytes: bytes | None = None
 
     async def get_server_card():
-        return JSONResponse(
-            await discovery.server_card(mcp),
-            media_type=discovery.CARD_TYPE,
-            headers=discovery.CARD_HEADERS,
+        nonlocal card_bytes
+        if card_bytes is None:
+            card_bytes = _json_bytes(await discovery.server_card(mcp))
+        return Response(
+            content=card_bytes, media_type=discovery.CARD_TYPE, headers=discovery.CARD_HEADERS
         )
 
     for card_path in discovery.CARD_PATHS:
         app.add_api_route(card_path, get_server_card, methods=["GET"], include_in_schema=False)
 
     @app.get(discovery.CATALOG_PATH, include_in_schema=False)
-    def get_ai_catalog():
-        return JSONResponse(
-            discovery.catalog(), media_type=discovery.CATALOG_TYPE, headers=discovery.CARD_HEADERS
+    async def get_ai_catalog():
+        return Response(
+            content=catalog_bytes,
+            media_type=discovery.CATALOG_TYPE,
+            headers=discovery.CARD_HEADERS,
         )
 
     @app.get(discovery.LLMS_PATH, include_in_schema=False)
     async def get_llms_txt():
-        return PlainTextResponse(
-            await discovery.llms_txt(mcp), headers={"Cache-Control": "public, max-age=3600"}
+        nonlocal llms_bytes
+        if llms_bytes is None:
+            llms_bytes = (await discovery.llms_txt(mcp)).encode("utf-8")
+        return Response(
+            content=llms_bytes,
+            media_type="text/plain; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=3600"},
         )
 
     # --- legal pages (HIR-476) -------------------------------------------------------
@@ -661,7 +711,7 @@ def create_app(
                 is_site_file = False
             if is_site_file:
                 return FileResponse(target)
-            return FileResponse(WEB_DIST / "index.html")
+            return FileResponse(WEB_DIST / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 
