@@ -216,6 +216,31 @@ def test_hr004_catches_stripped_begin_immediate_on_real_bucket_and_sentry_tables
     assert any("sentry_hook_issue" in f.message for f in findings)
 
 
+@pytest.mark.parametrize(
+    ("rel_path", "expected_table"),
+    [
+        ("app/mcp_server.py", "bucket"),
+        ("app/sentry_hook.py", "sentry_hook_issue"),
+        ("app/langsmith_live.py", "sent"),
+        ("app/accounts.py", "login_token"),
+    ],
+)
+def test_hr004_mutation_stripping_begin_immediate_catches_all_four_real_files(
+    tmp_path, rel_path, expected_table
+):
+    """Mutation regression: stripping BEGIN IMMEDIATE from copies of all 4 real rate-limit /
+    shared-state modules in app/ must trip HR004 on each file."""
+    original = (ROOT / rel_path).read_text(encoding="utf-8")
+    assert "BEGIN IMMEDIATE" in original, f"expected BEGIN IMMEDIATE in {rel_path}"
+    mutated = original.replace("BEGIN IMMEDIATE", "BEGIN DEFERRED")
+    copy_path = _write(tmp_path, rel_path, mutated)
+
+    findings = gl.check_hr004([copy_path], root=tmp_path)
+    assert findings, f"HR004 failed to catch stripped BEGIN IMMEDIATE in {rel_path}"
+    assert all(f.rule == "HR004" for f in findings)
+    assert any(expected_table in f.message for f in findings), findings
+
+
 # --- CLI and full repository check ----------------------------------------------------------
 
 

@@ -553,23 +553,57 @@ def check_hr003(js_files: list[Path], root: Path) -> list[Finding]:
 # --- HR004: SQLite non-atomic counter/rate-limit check-then-write ---------------------------
 
 
+def _extract_str_bindings(stmts: list[ast.stmt]) -> dict[str, str]:
+    """Extract simple string constant assignments (`NAME = "..."` or `NAME: str = "..."`)."""
+    bindings: dict[str, str] = {}
+    for stmt in stmts:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+            target = stmt.targets[0]
+            if isinstance(target, ast.Name):
+                val = _extract_literal_pattern(stmt.value)
+                if val is not None:
+                    bindings[target.id] = val
+        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
+            if stmt.value is not None:
+                val = _extract_literal_pattern(stmt.value)
+                if val is not None:
+                    bindings[stmt.target.id] = val
+    return bindings
+
+
 def _collect_scope_strings_and_calls(
     body: list[ast.stmt],
-) -> tuple[list[tuple[int, str]], set[str]]:
-    """Collect (lineno, string_value) and called function names in a scope without nested defs."""
+    module_consts: dict[str, str],
+    class_consts: dict[str, dict[str, str]],
+    class_name: str | None,
+) -> tuple[list[tuple[int, str]], dict[str, int]]:
+    """Collect (lineno, string_value) and called function lines in a scope without nested defs."""
     strings: list[tuple[int, str]] = []
-    calls: set[str] = set()
+    calls: dict[str, int] = {}
 
     def visit(node: ast.AST) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             return
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             strings.append((getattr(node, "lineno", 1), node.value))
+        elif isinstance(node, ast.Name) and node.id in module_consts:
+            strings.append((getattr(node, "lineno", 1), module_consts[node.id]))
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            owner = node.value.id
+            if owner in ("self", "cls") and class_name and class_name in class_consts:
+                val = class_consts[class_name].get(node.attr)
+                if val is not None:
+                    strings.append((getattr(node, "lineno", 1), val))
+            elif owner in class_consts:
+                val = class_consts[owner].get(node.attr)
+                if val is not None:
+                    strings.append((getattr(node, "lineno", 1), val))
         elif isinstance(node, ast.Call):
+            lineno = getattr(node, "lineno", 1)
             if isinstance(node.func, ast.Name):
-                calls.add(node.func.id)
+                calls.setdefault(node.func.id, lineno)
             elif isinstance(node.func, ast.Attribute):
-                calls.add(node.func.attr)
+                calls.setdefault(node.func.attr, lineno)
         for child in ast.iter_child_nodes(node):
             visit(child)
 
@@ -578,20 +612,29 @@ def _collect_scope_strings_and_calls(
     return strings, calls
 
 
-def _iter_scopes(tree: ast.Module) -> list[tuple[str, int, list[ast.stmt]]]:
-    """Return (scope_name, start_line, body_stmts) for module body and all functions/methods."""
-    scopes: list[tuple[str, int, list[ast.stmt]]] = [("<module>", 1, tree.body)]
+def _iter_scopes(
+    tree: ast.Module,
+) -> tuple[
+    list[tuple[str, int, list[ast.stmt], str | None]],
+    dict[str, str],
+    dict[str, dict[str, str]],
+]:
+    """Return (scopes, module_consts, class_consts) for a parsed module."""
+    module_consts = _extract_str_bindings(tree.body)
+    class_consts: dict[str, dict[str, str]] = {}
+    scopes: list[tuple[str, int, list[ast.stmt], str | None]] = [("<module>", 1, tree.body, None)]
 
-    def walk_defs(stmts: list[ast.stmt]) -> None:
+    def walk_defs(stmts: list[ast.stmt], cur_class: str | None) -> None:
         for stmt in stmts:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                scopes.append((stmt.name, stmt.lineno, stmt.body))
-                walk_defs(stmt.body)
+                scopes.append((stmt.name, stmt.lineno, stmt.body, cur_class))
+                walk_defs(stmt.body, cur_class)
             elif isinstance(stmt, ast.ClassDef):
-                walk_defs(stmt.body)
+                class_consts[stmt.name] = _extract_str_bindings(stmt.body)
+                walk_defs(stmt.body, stmt.name)
 
-    walk_defs(tree.body)
-    return scopes
+    walk_defs(tree.body, None)
+    return scopes, module_consts, class_consts
 
 
 def check_hr004(
@@ -608,56 +651,104 @@ def check_hr004(
         if tree is None or not _HR004_TABLE_RE.search(src):
             continue
 
-        scopes = _iter_scopes(tree)
+        scopes, module_consts, class_consts = _iter_scopes(tree)
         scope_data = {
-            (name, start): _collect_scope_strings_and_calls(body) for name, start, body in scopes
-        }
-        # Local helpers that start a BEGIN IMMEDIATE transaction (e.g. context managers).
-        immediate_helpers = {
-            name
-            for (name, _), (strings, _) in scope_data.items()
-            if name != "<module>" and any(_BEGIN_IMMEDIATE_RE.search(s) for _, s in strings)
+            (name, start): _collect_scope_strings_and_calls(
+                body, module_consts, class_consts, cls_name
+            )
+            for name, start, body, cls_name in scopes
         }
 
-        for name, start_line, body in scopes:
-            strings, calls = scope_data[(name, start_line)]
-            if not strings:
-                continue
-            touches_table = False
-            has_select = False
+        # Summarize each scope's direct SQL reads/writes on HR004_TABLES and transaction state.
+        direct_summary: dict[
+            tuple[str, int], tuple[set[str], set[str], bool, int | None, bool, bool]
+        ] = {}
+        immediate_helpers: set[str] = set()
+        helper_reads: dict[str, set[str]] = {}
+        helper_writes: dict[str, set[str]] = {}
+
+        for name, start_line, body, _ in scopes:
+            strings, _ = scope_data[(name, start_line)]
+            read_tables: set[str] = set()
+            write_tables: set[str] = set()
+            has_any_select = False
             write_line: int | None = None
             has_begin_immediate = False
 
             for lineno, text in strings:
                 if _BEGIN_IMMEDIATE_RE.search(text):
                     has_begin_immediate = True
-                is_sql = bool(_SQL_SELECT_RE.search(text) or _SQL_WRITE_RE.search(text))
-                if is_sql and _HR004_TABLE_RE.search(text):
-                    touches_table = True
                 if _SQL_SELECT_RE.search(text):
-                    has_select = True
-                if _SQL_WRITE_RE.search(text) and _HR004_TABLE_RE.search(text):
-                    if write_line is None:
-                        write_line = lineno
+                    has_any_select = True
+                    for m in _HR004_TABLE_RE.finditer(text):
+                        read_tables.add(m.group(1).lower())
+                if _SQL_WRITE_RE.search(text):
+                    matched_writes = [m.group(1).lower() for m in _HR004_TABLE_RE.finditer(text)]
+                    if matched_writes:
+                        write_tables.update(matched_writes)
+                        if write_line is None:
+                            write_line = lineno
 
-            if not (touches_table and has_select and write_line is not None):
-                continue
-            if has_begin_immediate or bool(calls & immediate_helpers):
-                continue
             header_end = getattr(body[0], "lineno", start_line) if body else start_line
-            if _has_allow_comment(lines, start_line, header_end, "HR004") or _has_allow_comment(
-                lines, write_line, write_line, "HR004"
-            ):
+            is_allowed = _has_allow_comment(lines, start_line, header_end, "HR004") or (
+                write_line is not None
+                and _has_allow_comment(lines, write_line, write_line, "HR004")
+            )
+            direct_summary[(name, start_line)] = (
+                read_tables,
+                write_tables,
+                has_any_select,
+                write_line,
+                has_begin_immediate,
+                is_allowed,
+            )
+            if name != "<module>":
+                if has_begin_immediate:
+                    immediate_helpers.add(name)
+                elif not is_allowed:
+                    if read_tables:
+                        helper_reads.setdefault(name, set()).update(read_tables)
+                    if write_tables:
+                        helper_writes.setdefault(name, set()).update(write_tables)
+
+        for name, start_line, _, _ in scopes:
+            _, calls = scope_data[(name, start_line)]
+            (
+                read_tables,
+                write_tables,
+                has_any_select,
+                write_line,
+                has_begin_immediate,
+                is_allowed,
+            ) = direct_summary[(name, start_line)]
+
+            eff_reads = set(read_tables)
+            eff_writes = set(write_tables)
+            eff_write_line = write_line
+
+            for callee, call_line in calls.items():
+                if callee == name:
+                    continue
+                if callee in helper_reads:
+                    eff_reads.update(helper_reads[callee])
+                if callee in helper_writes:
+                    eff_writes.update(helper_writes[callee])
+                    if eff_write_line is None:
+                        eff_write_line = call_line
+
+            has_direct_check_then_write = bool(write_tables and has_any_select)
+            has_shared_table_rw = bool(eff_reads & eff_writes)
+            if not (has_direct_check_then_write or has_shared_table_rw) or eff_write_line is None:
+                continue
+            if has_begin_immediate or bool(set(calls) & immediate_helpers) or is_allowed:
                 continue
 
-            tables = sorted(
-                {m.group(1).lower() for _, s in strings for m in _HR004_TABLE_RE.finditer(s)}
-            )
+            tables = sorted((eff_reads & eff_writes) or eff_writes)
             findings.append(
                 Finding(
                     rule="HR004",
                     path=rel,
-                    line=write_line,
+                    line=eff_write_line,
                     message=(
                         f"SQLite check-then-write on {', '.join(tables)} in `{name}` without "
                         "`BEGIN IMMEDIATE`"
