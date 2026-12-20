@@ -46,6 +46,8 @@ Did you authorize these?
         "scripts/merge_reviewed.py",
         "scripts/eval_gate.py",
         "scripts/eval_table.py",
+        "scripts/guardrail_lint.py",
+        "tests/test_guardrail_lint.py",
     ],
 )
 def test_the_watched_paths_trip_the_gate(path):

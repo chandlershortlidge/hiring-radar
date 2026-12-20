@@ -1546,7 +1546,7 @@ def _leading_list(clause: str) -> str:
 # for each city the hire may work in. The city must end right at its state code.
 _PAY_LINE = re.compile(r",\s*(?-i:[A-Z]{2})\s*:\s*\$\s?\d")
 _AMAZON_PAY_LINE = re.compile(
-    r"^[ \t*•·-]*([^\n,]{2,40}),\s*(?-i:[A-Z]{2}),\s*(?:USA|US|United States)\s*[-–—:]\s*"
+    r"^[ \t*•·-]*([^\n,]{2,40}),\s*(?-i:[A-Z]{2}),\s*(?:(?-i:USA|US)|United States)\s*[-–—:]\s*"
     r"\$?\s?\d[\d,.]*\s*(?:USD)?\s*(?:annually|per\s+year|/\s*y(?:ea)?r|hourly|per\s+hour)\b",
     re.I | re.M,
 )
@@ -1554,7 +1554,7 @@ _AMAZON_PAY_LINE = re.compile(
 # The same lines with the country first (HIR-1131: "USA, NY, New York - 158,100.00 -
 # 213,800.00 USD annually", AWS, job 4493).
 _AMAZON_PAY_LINE_US_FIRST = re.compile(
-    r"^[ \t*•·-]*(?:USA|US|United States),\s*(?-i:[A-Z]{2}),\s*([^\n,]{2,40}?)\s+[-–—]\s*"
+    r"^[ \t*•·-]*(?:(?-i:USA|US)|United States),\s*(?-i:[A-Z]{2}),\s*([^\n,]{2,40}?)\s+[-–—]\s*"
     r"\$?\s?\d[\d,.]*(?:\s*[-–—]\s*\$?\s?\d[\d,.]*)?\s*(?:USD)?\s*"
     r"(?:annually|per\s+year|/\s*y(?:ea)?r|hourly|per\s+hour)\b",
     re.I | re.M,

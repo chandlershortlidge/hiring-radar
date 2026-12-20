@@ -1,0 +1,211 @@
+"""Unit tests for the deterministic guardrail linter (scripts/guardrail_lint.py, HIR-1260)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+_spec = importlib.util.spec_from_file_location(
+    "guardrail_lint", ROOT / "scripts" / "guardrail_lint.py"
+)
+gl = importlib.util.module_from_spec(_spec)
+sys.modules["guardrail_lint"] = gl
+_spec.loader.exec_module(gl)
+
+
+def _write(root: Path, rel: str, text: str) -> Path:
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+# --- HR001: Case-insensitive short country tokens -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        'import re\nP = re.compile(r"\\bUS\\b", re.I)\n',
+        'import re\nP = re.compile(r"\\b(?:U\\.S\\.|USA)\\b", re.IGNORECASE)\n',
+        'import re\nP = re.compile(r"\\bUK\\b", flags=re.I | re.M)\n',
+    ],
+)
+def test_hr001_catches_unguarded_short_country_tokens(tmp_path, code):
+    _write(tmp_path, "app/sample.py", code)
+    findings = gl.lint_repo(root=tmp_path)
+    assert len(findings) == 1
+    assert findings[0].rule == "HR001"
+    assert findings[0].path == "app/sample.py"
+    assert "(?-i:" in findings[0].fix
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        'import re\nP = re.compile(r"\\b(?-i:US|U\\.S\\.|USA|UK)\\b", re.I)\n',
+        'import re\nP = re.compile(r"\\bUS\\b")\n',
+        'import re\nP = re.compile(r"\\b(?:focus|status|custom|ukulele)\\b", re.I)\n',
+        'import re\nP = re.compile(r"\\bUS\\b", re.I)  # guardrail: allow HR001: intentional test\n',
+        'import re\nP = re.compile(r"(?-i)\\bUS\\b", re.I)\n',
+    ],
+)
+def test_hr001_allows_guarded_or_case_sensitive_or_unrelated_patterns(tmp_path, code):
+    _write(tmp_path, "app/sample.py", code)
+    assert gl.lint_repo(root=tmp_path) == []
+
+
+# --- HR002: Module import boundaries --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import scripts.eval_gate\n",
+        "from tools import helper\n",
+        "def run():\n    import scripts.rules_gate\n",
+    ],
+)
+def test_hr002_forbids_app_importing_scripts_or_tools(tmp_path, code):
+    _write(tmp_path, "app/bad.py", code)
+    findings = gl.lint_repo(root=tmp_path)
+    assert len(findings) == 1
+    assert findings[0].rule == "HR002"
+    assert findings[0].path == "app/bad.py"
+
+
+def test_hr002_catches_top_level_circular_imports(tmp_path):
+    _write(tmp_path, "app/__init__.py", "")
+    _write(tmp_path, "app/alpha.py", "from app import beta\n")
+    _write(tmp_path, "app/beta.py", "import app.alpha\n")
+    findings = gl.lint_repo(root=tmp_path)
+    assert len(findings) == 1
+    assert findings[0].rule == "HR002"
+    assert "circular import" in findings[0].message
+    assert "app.alpha -> app.beta -> app.alpha" in findings[0].message
+
+
+def test_hr002_allows_type_checking_and_deferred_imports(tmp_path):
+    _write(tmp_path, "app/__init__.py", "")
+    _write(
+        tmp_path,
+        "app/alpha.py",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app import beta\n",
+    )
+    _write(
+        tmp_path,
+        "app/beta.py",
+        "from app import alpha\ndef use():\n    import app.alpha\n",
+    )
+    assert gl.lint_repo(root=tmp_path) == []
+
+
+# --- HR003: Raw setTimeout in web/src/ ------------------------------------------------------
+
+
+def test_hr003_catches_raw_settimeout_in_ui_component(tmp_path):
+    _write(
+        tmp_path,
+        "web/src/Panel.jsx",
+        "export function Panel() {\n  setTimeout(() => {}, 100);\n}\n",
+    )
+    findings = gl.lint_repo(root=tmp_path)
+    assert len(findings) == 1
+    assert findings[0].rule == "HR003"
+    assert findings[0].path == "web/src/Panel.jsx"
+    assert findings[0].line == 2
+
+
+def test_hr003_allows_approved_helpers_tests_comments_and_inline_allow(tmp_path):
+    _write(
+        tmp_path,
+        "web/src/api.js",
+        "export const wait = (ms) => new Promise((r) => setTimeout(r, ms));\n",
+    )
+    _write(
+        tmp_path,
+        "web/src/accountSync.js",
+        "export const retry = () => setTimeout(() => {}, 500);\n",
+    )
+    _write(tmp_path, "web/src/Panel.test.js", "setTimeout(() => {}, 10);\n")
+    _write(
+        tmp_path,
+        "web/src/Clean.jsx",
+        (
+            "// setTimeout(() => {}, 10)\n"
+            "/* setTimeout(() => {}, 10) */\n"
+            "const t = setTimeout(() => {}, 250); // guardrail: allow HR003: debounce\n"
+        ),
+    )
+    assert gl.lint_repo(root=tmp_path) == []
+
+
+# --- HR004: SQLite non-atomic check-then-write ----------------------------------------------
+
+
+@pytest.mark.parametrize("table", gl.HR004_TABLES)
+def test_hr004_catches_check_then_write_without_begin_immediate(tmp_path, table):
+    _write(
+        tmp_path,
+        "app/limiter.py",
+        (
+            "def consume(conn, key):\n"
+            f'    row = conn.execute("SELECT n FROM {table} WHERE k = ?", (key,)).fetchone()\n'
+            f'    conn.execute("INSERT INTO {table} (k, n) VALUES (?, ?)", (key, 1))\n'
+        ),
+    )
+    findings = gl.lint_repo(root=tmp_path)
+    assert len(findings) == 1
+    assert findings[0].rule == "HR004"
+    assert table in findings[0].message
+    assert "BEGIN IMMEDIATE" in findings[0].fix
+
+
+def test_hr004_allows_begin_immediate_read_only_and_allow_comment(tmp_path):
+    _write(
+        tmp_path,
+        "app/limiter_ok.py",
+        (
+            "def consume_atomic(conn, key):\n"
+            '    conn.execute("BEGIN IMMEDIATE")\n'
+            '    conn.execute("SELECT n FROM rate_limit WHERE k = ?", (key,))\n'
+            '    conn.execute("UPDATE rate_limit SET n = n + 1 WHERE k = ?", (key,))\n'
+            '    conn.execute("COMMIT")\n'
+            "\n"
+            "def peek_only(conn, key):\n"
+            '    return conn.execute("SELECT n FROM sign_in_limit WHERE k = ?", (key,)).fetchone()\n'
+            "\n"
+            "def consume_exempt(conn, key):  # guardrail: allow HR004: single-writer batch\n"
+            '    conn.execute("SELECT n FROM shared_counts WHERE k = ?", (key,))\n'
+            '    conn.execute("UPDATE shared_counts SET n = n + 1 WHERE k = ?", (key,))\n'
+        ),
+    )
+    assert gl.lint_repo(root=tmp_path) == []
+
+
+# --- CLI and full repository check ----------------------------------------------------------
+
+
+def test_cli_paths_and_json_output(tmp_path, capsys):
+    bad = _write(tmp_path, "app/bad.py", 'import re\nP = re.compile(r"\\bUS\\b", re.I)\n')
+    good = _write(tmp_path, "app/good.py", 'import re\nP = re.compile(r"\\b(?-i:US)\\b", re.I)\n')
+
+    rc_good = gl.main(["--root", str(tmp_path), "--paths", str(good)])
+    assert rc_good == 0
+    assert "0 violations" in capsys.readouterr().out
+
+    rc_bad = gl.main(["--root", str(tmp_path), "--paths", str(bad), "--json"])
+    assert rc_bad == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload) == 1
+    assert payload[0]["rule"] == "HR001"
+    assert payload[0]["path"] == "app/bad.py"
+
+
+def test_repository_passes_guardrail_lint_cleanly():
+    assert gl.lint_repo(root=ROOT) == []

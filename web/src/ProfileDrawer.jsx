@@ -139,7 +139,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   const [flash, setFlash] = useState(null);   // { id, before: [ids] }
   useEffect(() => {
     if (!flash) return undefined;
-    const t = setTimeout(() => setFlash(null), FLASH_MS);
+    const t = setTimeout(() => setFlash(null), FLASH_MS); // guardrail: allow HR003: added-skill highlight flash timer
     return () => clearTimeout(t);
   }, [flash]);
 

@@ -435,3 +435,70 @@ def test_a_german_company_word_never_hides_a_germany_wide_rule():
     ):
         text = f"{work} ist {company} {where}."
         assert geo.germany_only_remote("AI Engineer", text), text
+
+
+# --- HIR-1260 Layer 2: prose preservation, non-EU-only limits, and ReDoS latency guard ------
+
+import time  # noqa: E402
+
+BENIGN_PROSE_TAILS = (
+    "Please contact us only via our careers portal.",
+    "Join us to build next-generation AI tools.",
+    "Reach out to us if you have questions about the process.",
+    "We operate across European hubs (e.g. Berlin, Amsterdam, Munich).",
+    "We host quarterly offsites in major hubs, e.g. Berlin or Paris.",
+    "Contact us for reasonable accommodations during interviews.",
+)
+
+NON_EU_ONLY_CLAUSES = (
+    "Candidates must be based in the UK.",
+    "This role is US-only.",
+    "Applicants must reside in the United States.",
+    "Remote (UK only).",
+    "Must be located in Canada to apply.",
+    "Remote (US only).",
+)
+
+
+@given(
+    st.sampled_from(ROLES),
+    st.lists(st.sampled_from(BENIGN_PROSE_TAILS), min_size=1, max_size=3),
+)
+def test_hir1260_benign_english_prose_never_strips_remote_eu(role, tails):
+    """Appending lowercase 'contact us only' or 'e.g. Berlin' prose to a Europe-remote
+    Berlin posting never strips Remote (EU)."""
+    text = "Fully remote across Europe (EU timezone). Our HQ is in Berlin.\n" + "\n".join(tails)
+    places = geo.places_of("Remote (EU)", role, text)
+    assert geo.REMOTE_EU in places, (role, text, places)
+
+
+@given(
+    st.sampled_from(ROLES),
+    st.sampled_from(NON_EU_ONLY_CLAUSES),
+    st.sampled_from(("Remote", "Anywhere", "")),
+)
+def test_hir1260_explicit_non_eu_only_residence_limits_never_yield_remote_eu(
+    role, clause, location
+):
+    """Explicit non-EU-only residence limits without an EU alternative never yield Remote (EU)."""
+    text = f"Fully remote engineering role. {clause}"
+    assert geo.REMOTE_EU not in geo.places_of(location, role, text), (location, role, text)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "remote " * 200,
+        "not " * 200,
+        "U.S. " * 200,
+        "only " * 200,
+        "Remote (US, " * 100 + ")",
+        "Berlin, " * 200,
+    ],
+)
+def test_hir1260_redos_latency_guard_places_of_under_50ms(payload):
+    """Pathological repeated strings complete geo.places_of in < 50ms (no catastrophic backtracking)."""
+    t0 = time.perf_counter()
+    geo.places_of(payload, payload, payload)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert elapsed_ms < 50.0, f"geo.places_of took {elapsed_ms:.1f}ms on pathological input"
