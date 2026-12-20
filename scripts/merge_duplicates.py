@@ -10,8 +10,10 @@ Does: run today's duplicate rules over the open jobs, oldest first
 duplicates: its links, places and log move to the kept job, its skill reading is dropped,
 and the kept job's seen window widens. The copy's row stays, marked as a duplicate of the
 kept job (`job.duplicate_of`), so it is out of the job list, the chart, profile matching
-and the re-read queue, and no new posting is matched to it. One line per copy, then the
-count. Without --apply everything is rolled back: the dry run writes nothing.
+and the re-read queue. Ingest still reads its text on behalf of the kept job so a relisted
+copy with matching text joins the kept job (HIR-1068), never on title alone (HIR-1178).
+One line per copy, then the count. Without --apply everything is rolled back: the dry run
+writes nothing.
 
 Does NOT: remove a stored job (the copy's row is kept), call a model, or touch closed jobs.
 It does not decide whether it may run: through the repair workflow

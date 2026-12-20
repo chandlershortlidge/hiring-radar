@@ -46,15 +46,23 @@ export default function AddSkillChip({ selected, suggestions, taxonomy, aliases,
 
   // The popover hangs from the chip's left edge. A chip in the middle of a phone-width row
   // would push it off the right of the screen, so it moves left just enough to fit.
-  useLayoutEffect(() => {
-    if (!open) { setShift(0); return; }
-    const place = () => {
-      if (!box.current || !pop.current) return;
-      const chipLeft = box.current.getBoundingClientRect().left;
-      const width = pop.current.getBoundingClientRect().width;
-      setShift(popShift(chipLeft, width, window.innerWidth));
-    };
-    place();
+  //
+  // HIR-1160: two things kept it off screen anyway. The screen is the root element's width:
+  // on a phone the popover, laid out unshifted first, widens the page, and window.innerWidth
+  // then reads that wider page, so the shift came out far too small. And it is placed again
+  // after every render while open, not only on opening: a pick keeps it open while the new
+  // chip moves the button along the row or wraps it to the next line, and a stale shift
+  // pushed it off the right edge, or off the left one where nothing scrolls to it.
+  const place = () => {
+    if (!box.current || !pop.current) return;
+    const chipLeft = box.current.getBoundingClientRect().left;
+    const width = pop.current.getBoundingClientRect().width;
+    const screen = document.documentElement.clientWidth || window.innerWidth;
+    setShift(popShift(chipLeft, width, screen));
+  };
+  useLayoutEffect(() => { if (open) place(); else setShift(0); });
+  useEffect(() => {
+    if (!open) return;
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, [open]);

@@ -167,8 +167,35 @@ def log_rows(conn: sqlite3.Connection, since: str, until: str) -> list[dict]:
     return [{**dict(r), "data": json.loads(r["data"]), "done": bool(r["done"])} for r in rows]
 
 
-def spent_on(conn: sqlite3.Connection, day: str) -> float:
-    return sum(r["data"].get("eur", 0) for r in log_rows(conn, day, day) if r["finding"] == "spend")
+def spent_on(conn: sqlite3.Connection, day: str, looks: bool = True) -> float:
+    """What the morning runs of `day` spent on searches. `looks=False` leaves out a look's
+    spend (HIR-1189): a look must not use up the real run's daily cap."""
+    rows = log_rows(conn, day, day)
+    return sum(
+        r["data"].get("eur", 0)
+        for r in (rows if looks else without_looks(rows))
+        if r["finding"] == "spend"
+    )
+
+
+def _is_look(r: dict) -> bool:
+    return r["finding"] == "morning_run" and bool(r["data"].get("look"))
+
+
+def without_looks(rows: list[dict]) -> list[dict]:
+    """`rows` less everything a look that posts nothing logged (HIR-1189): from its marker
+    to the next morning's marker, or to the end of its day. A look must change nothing a
+    real run reads later: yesterday's findings, a cost already reported, the Monday
+    summary, the day's spend."""
+    out, look_day = [], None
+    for r in rows:
+        if r["finding"] == "morning_run":
+            look_day = r["day"] if _is_look(r) else None
+        elif look_day is not None and r["day"] != look_day:
+            look_day = None
+        if look_day is None:
+            out.append(r)
+    return out
 
 
 def newest_morning(rows: list[dict]) -> list[dict]:
@@ -198,10 +225,11 @@ def cost_findings(conn: sqlite3.Connection, day: str) -> list[Finding]:
     collection can finish either side of midnight; the run id keeps it from being reported
     twice."""
     # Only an earlier day's report counts (HIR-1089): a look earlier today logged it but
-    # sent nothing, and the real run's urgent note reads its own run's findings alone.
+    # sent nothing, and the real run's urgent note reads its own run's findings alone. A
+    # look on an earlier day sent nothing either (HIR-1189).
     seen = {
         r["data"].get("run_id")
-        for r in log_rows(conn, _day(day, ct.FEED_HISTORY_DAYS), _day(day, 1))
+        for r in without_looks(log_rows(conn, _day(day, ct.FEED_HISTORY_DAYS), _day(day, 1)))
         if r["finding"] == "run_over_cost"
     }
     return [
@@ -229,12 +257,14 @@ def morning(
     fetch_board=None,
     now: datetime | None = None,
     backup_stamp: Path | None = None,
+    look: bool = False,
 ) -> list[Finding]:
     """Judge `day`'s collection and log the findings. `search(query) -> [url]` is the Brave
     search, None when there is no key; `fetch_board(source, token)` fetches a board. Both are
     injected so tests never reach the network. `backup_stamp` is the file the nightly backup
     writes when it succeeds (BACKUP_STAMP on the server); None skips the backup check.
-    Returns what was logged."""
+    `look` is the command line's look that posts nothing (HIR-1189): its rows are marked,
+    and no later real run, nor the Monday summary, reads them. Returns what was logged."""
     fetch_board = fetch_board or ct.default_fetch_board
     now = now or datetime.now(timezone.utc)
     runs = load_runs(conn, _day(day, ct.FEED_HISTORY_DAYS), day)
@@ -242,7 +272,8 @@ def morning(
     # The US collection runs at 07:00 New York, after this check (HIR-369): a feed only that
     # run fetches is judged on its run from yesterday, so US searches are checked a day late.
     yesterday = latest_today(runs, _day(day, 1))
-    budget = Budget(spent=spent_on(conn, day))
+    # A look's searches count against a look's cap, never the real run's (HIR-1189).
+    budget = Budget(spent=spent_on(conn, day, looks=look))
     start_spent = budget.spent
     known = {(f["type"], f["token"].lower()) for f in feeds_doc["feeds"] if f.get("token")}
 
@@ -308,10 +339,15 @@ def morning(
             )
         )
     # The marker first, even when nothing was found: it is where this run's findings start
-    # (newest_morning, HIR-1089). Not returned: it is not a finding.
-    write_log(
-        conn, [Finding("caretaker", "morning_run", "none", "The morning check ran.")] + found, day
+    # (newest_morning, HIR-1089). Not returned: it is not a finding. A look says so in it.
+    marker = Finding(
+        "caretaker",
+        "morning_run",
+        "none",
+        "A look that posts nothing ran." if look else "The morning check ran.",
+        {"look": True} if look else {},
     )
+    write_log(conn, [marker] + found, day)
     return found
 
 
@@ -330,7 +366,8 @@ def urgent_now(conn: sqlite3.Connection, day: str) -> list[str]:
     before = _day(day, 1)
     return ct.urgent(
         _as_findings(newest_morning(rows)),
-        _as_findings(newest_morning(log_rows(conn, before, before))),
+        # Yesterday's real run, never a look after it (HIR-1189).
+        _as_findings(newest_morning(without_looks(log_rows(conn, before, before)))),
     )
 
 
@@ -350,7 +387,12 @@ def weekly_due(conn: sqlite3.Connection, day: str) -> tuple[str, str] | None:
 def weekly_text(conn: sqlite3.Connection, start: str, end: str) -> str:
     # The week before too (HIR-1088): a fix filed then and still waiting is not "needs you"
     # because this week's search for the same board failed. Only this week is listed.
-    rows = [r for r in log_rows(conn, _day(start, 7), end) if r["finding"] not in BOOKKEEPING]
+    # A look's findings are left out (HIR-1189): a problem only a look saw was not there.
+    rows = [
+        r
+        for r in without_looks(log_rows(conn, _day(start, 7), end))
+        if r["finding"] not in BOOKKEEPING
+    ]
     week = [r for r in rows if r["day"] >= start]
     # A week logged entirely before acting was switched on is still reported as
     # "would have": nothing in it was filed or re-run.

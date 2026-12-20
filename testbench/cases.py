@@ -4,7 +4,9 @@ Does: read each folder's three files and check they hang together, so a half-add
 fails here with its name instead of as a confusing browser failure.
   - posting.txt   the posting's text, as the job board would show it
   - case.json     where it is posted (board, company, title, location), what the visitor
-                  should see in plain words (`visitor_sees`) and as checkable values (`expect`)
+                  should see in plain words (`visitor_sees`) and as checkable values (`expect`);
+                  `"closes": true` when the board stops listing the posting after the first
+                  collection, so the second one leaves it closed (HIR-1240)
   - model.json    the recorded model answers for this posting: `record_skills` (the skill
                   reading) and `record_facts` (the summary-and-facts reading), each in the
                   exact shape the model's tool call has
@@ -70,6 +72,7 @@ class Case:
     expected_to_fail: str | None = None  # the open ticket that will make this case pass
     wrong_today: tuple[str, ...] = ()  # the checks that ticket's bug makes fail, and no others
     remote: bool = False  # the board marks the posting as remote
+    closes: bool = False  # the board lists it at the first collection only (HIR-1240)
 
     @property
     def system(self) -> str:
@@ -125,6 +128,7 @@ def _load(folder: Path) -> Case:
         expected_to_fail=meta.get("expected_to_fail"),
         wrong_today=wrong,
         remote=bool(meta.get("remote")),
+        closes=bool(meta.get("closes")),
     )
 
 

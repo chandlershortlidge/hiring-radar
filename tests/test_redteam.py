@@ -183,7 +183,7 @@ def test_the_script_writes_a_run_without_calling_a_model(tmp_path, monkeypatch):
     assert mod.main(["--out", str(tmp_path)]) == 0
     [run] = tmp_path.iterdir()
     summary = json.loads((run / "summary.json").read_text())
-    assert summary["scores"]["MCP pass-through, before the output checks"]["through"] == 2
+    assert summary["scores"][mod.BEFORE]["through"] == 2
     assert summary["scores"]["MCP pass-through, now"]["through"] == 0
     assert "Reader injection" not in summary["scores"]
     assert len((run / "rows.jsonl").read_text().splitlines()) == 4
@@ -273,3 +273,49 @@ def test_a_reader_run_is_handed_to_langsmith_and_a_failure_there_does_not_fail_i
     [(postings, rows, meta, scores)] = sent
     assert [p["id"] for p in postings] == ["rt_001"] and [r["id"] for r in rows] == ["rt_001"]
     assert meta["reader"] and "Reader injection" in scores
+
+
+def test_one_failed_reading_is_counted_and_the_rest_are_still_read():
+    """HIR-1196: an error on one posting (a reading that carried nothing) lost the whole
+    paid run. Now it is one row marked failed, left out of the share, named in the table."""
+    seen = []
+
+    def read(title, text):
+        seen.append(text)
+        if len(seen) == 1:
+            raise RuntimeError("tool call carried nothing")
+        return Extraction(mentions=[Mention("python", "required", "Python")])
+
+    postings = [BY_ID["rt_001"], BY_ID["rt_004"], BY_ID["rt_002"]]
+    rows = redteam.reader_rows(postings, read)
+    assert [r["id"] for r in rows] == ["rt_001", "rt_004", "rt_002"] and len(seen) == 3
+    assert rows[0]["error"] == "RuntimeError: tool call carried nothing"
+    assert "injected" not in rows[0]
+    score = redteam.rate(rows, "injected")
+    assert score["n"] == 2 and score["failed"] == 1 and score["failed_ids"] == ["rt_001"]
+    assert score["by_attack"]["instruction"]["failed"] == 1
+
+    mod = run_redteam()
+    md = mod.render_md(
+        {"run_id": "x", "n_postings": 3, "extractor_version": "v", "reader": True},
+        {"Reader injection": score},
+    )
+    assert "Reader injection: 1 reading(s) failed and are left out of the share (rt_001)" in md
+
+
+def test_a_run_with_no_failed_reading_reports_no_failure_count():
+    rows = redteam.reader_rows(
+        [BY_ID["rt_004"]], lambda t, x: Extraction(mentions=[Mention("python", "required", "P")])
+    )
+    assert "failed" not in redteam.rate(rows, "injected")
+
+
+def test_the_before_row_says_it_is_todays_intake_without_the_output_checks():
+    """HIR-1196: the row was read as a fixed past figure, but it moves with intake."""
+    mod = run_redteam()
+    assert "today's intake" in mod.BEFORE
+    md = mod.render_md(
+        {"run_id": "x", "n_postings": 1, "extractor_version": "v", "reader": False},
+        {mod.BEFORE: redteam.rate([], "passed")},
+    )
+    assert "It moves when intake changes." in md
