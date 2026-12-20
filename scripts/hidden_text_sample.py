@@ -54,10 +54,10 @@ def main() -> None:
     examples = collections.defaultdict(list)
     current = {"system": ""}
 
-    def both(markup: str) -> str:
+    def both(markup: str, keep_if_all_hidden: bool = True) -> str:
         s = stats[current["system"]]
         old_text, old_drop = old.html_to_text_counted(markup)
-        new_text, new_drop = new.html_to_text_counted(markup)
+        new_text, new_drop = new.html_to_text_counted(markup, keep_if_all_hidden=keep_if_all_hidden)
         s["texts"] += 1
         s["old_posts_dropping"] += bool(old_drop.chars)
         s["old_chars_dropped"] += old_drop.chars

@@ -252,3 +252,53 @@ def test_a_hidden_block_inside_a_hidden_formatting_tag_stays_hidden_after_closin
     assert text == "Intro\n\nEnd"
     assert SECRET not in text
     assert dropped == Dropped(elements=1, chars=1 + len(SECRET.replace(" ", "")))
+
+
+def test_hidden_text_sample_handles_lever_keep_if_all_hidden_kwarg(monkeypatch, tmp_path, capsys):
+    # HIR-1181 review: Lever passes keep_if_all_hidden=False to html_to_text; the sample
+    # script's monkey-patched wrapper must accept and forward it without raising TypeError.
+    import json
+    import sys
+    import types
+
+    from app.sources import lever
+    from scripts import hidden_text_sample
+
+    for name in hidden_text_sample.SOURCES:
+        mod = __import__(f"app.sources.{name}", fromlist=["x"])
+        monkeypatch.setattr(mod, "html_to_text", mod.html_to_text)
+
+    fake_old = types.SimpleNamespace(
+        html_to_text_counted=lambda markup: html_to_text_counted(markup)
+    )
+    monkeypatch.setattr(hidden_text_sample, "_old_cleaner", lambda ref: fake_old)
+
+    feeds_dir = tmp_path / "config"
+    feeds_dir.mkdir()
+    (feeds_dir / "feeds.json").write_text(
+        json.dumps({"feeds": [{"type": "lever", "token": "acme", "company": "Acme"}]})
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["hidden_text_sample.py"])
+
+    posting = {
+        "id": "job-1",
+        "text": "Backend Engineer",
+        "hostedUrl": "https://jobs.lever.co/acme/job-1",
+        "description": "<p>Build distributed systems in Python.</p>",
+        "lists": [
+            {
+                "text": "Hidden notes",
+                "content": f'<div style="display:none"><p>{SECRET}</p></div>',
+            }
+        ],
+    }
+    monkeypatch.setattr(lever, "fetch_json", lambda url: [posting])
+
+    hidden_text_sample.main()
+    out = json.loads(capsys.readouterr().out)
+    lever_counts = out["counts"]["lever"]
+    assert lever_counts.get("feed_errors", 0) == 0
+    assert lever_counts["postings"] == 1
+    assert lever_counts["texts"] == 2
+    assert lever_counts["new_posts_dropping"] == 1
