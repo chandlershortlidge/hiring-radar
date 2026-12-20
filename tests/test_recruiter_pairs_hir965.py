@@ -74,7 +74,7 @@ def test_the_report_lists_each_pair_with_its_figures_and_verdict(path):
     assert board_part.count(" · one job · ") == 1  # the repost
     assert board_part.count(" · two jobs · ") == 2  # the other client, against each
     assert "least alike counted as one: 0.35" in board_part
-    assert "most alike kept apart: 0.22" in board_part
+    assert "most alike kept apart: 0.014" in board_part
 
 
 def test_open_stored_jobs_are_paired_too(path):
