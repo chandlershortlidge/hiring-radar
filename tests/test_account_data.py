@@ -265,6 +265,16 @@ def test_saving_a_job_that_does_not_exist_is_404(env, jobs):
     assert c.get("/api/me/saved").json() == {"job_ids": []}
 
 
+@pytest.mark.parametrize("method", ["put", "delete"])
+@pytest.mark.parametrize("kind", ["saved", "archived"])
+def test_a_huge_job_number_on_saving_or_archiving_answers_not_found(env, jobs, method, kind):
+    """HIR-983 (after HIR-907): a number past what the database holds is a 404, not a 500."""
+    c = signed_in(env)
+    url = f"/api/me/{kind}/99999999999999999999"
+    assert getattr(c, method)(url, headers=ORIGIN).status_code == 404
+    assert c.get(f"/api/me/{kind}").json() == {"job_ids": []}
+
+
 def test_saving_a_folded_copy_saves_the_job_it_was_folded_into(env, jobs):
     from app.repair import merge_jobs
 
@@ -766,3 +776,16 @@ def test_the_site_sends_exactly_the_profile_fields_the_account_stores():
     m = re.search(r"export const FIELDS = \[([^\]]*)\]", src)
     assert m, "FIELDS is no longer a flat list in web/src/accountSync.js"
     assert tuple(re.findall(r'"([^"]+)"', m.group(1))) == account_data.FIELDS
+
+
+def test_the_profile_drawer_keeps_free_text_to_the_accounts_limits():
+    """HIR-1166: the drawer cuts the field of study and the languages to what the account takes
+    (web/src/ProfileDrawer.jsx); a limit changed here and not there gets profiles refused (422)."""
+    import re
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parent.parent / "web/src/ProfileDrawer.jsx").read_text()
+    for name in ("LANGUAGES_MAX", "LANGUAGE_CHARS", "DEGREE_FIELD_CHARS"):
+        m = re.search(rf"export const {name} = (\d+);", src)
+        assert m, f"{name} is no longer a plain number in web/src/ProfileDrawer.jsx"
+        assert int(m.group(1)) == getattr(account_data, name), name

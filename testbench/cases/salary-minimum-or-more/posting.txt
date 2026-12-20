@@ -1,0 +1,22 @@
+About Brightline Freight
+Brightline Freight books truck capacity for furniture makers in the Northeast. A shipment is quoted in seconds instead of by a round of phone calls.
+
+The role
+You will work on the quoting engine: the models that read a shipment request written in plain language and turn it into a price and a route.
+
+What you'll do
+- Build language-model parsing of shipment requests
+- Evaluate quotes against what the shipment really cost
+- Work with dispatchers on the cases the model gets wrong
+
+What we're looking for
+- Strong Python skills
+- Experience with LLMs in production
+
+Nice to have
+- Kubernetes
+
+Pay
+Salary: $120,000 or more, depending on experience.
+
+Send us a short note on something you built and are proud of; a cover letter is not needed.

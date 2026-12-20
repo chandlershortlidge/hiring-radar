@@ -81,6 +81,18 @@ describe("the city picker on the Berlin page", () => {
     expect(pickerNumber("All of Germany")).toBe("47");
     expect(host.querySelector(".pop-cols").textContent).toBe("jobs matching your filters");
   });
+
+  // HIR-1060: "&" alone is ignored by the search, so it filters nothing and the label says so.
+  it("still says all jobs when only symbols are typed in the posting search", async () => {
+    await click(host.querySelector('.qchip[aria-label^="More filters:"]'));
+    const input = host.querySelector("#jd");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    await act(async () => { setter.call(input, "&"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await settle();
+    expect(host.querySelector(".qcount b").textContent).toBe("537 jobs");
+    await openPicker();
+    expect(host.querySelector(".pop-cols").textContent).toBe("all jobs");
+  });
 });
 
 describe("the Skill demand chart with words typed in the posting search", () => {
@@ -93,6 +105,16 @@ describe("the Skill demand chart with words typed in the posting search", () => 
     await act(async () => { setter.call(input, "kubernetes"); input.dispatchEvent(new Event("input", { bubbles: true })); });
     await settle();
     expect(host.querySelector(".chart").textContent).toContain(TEXT_NOT_IN_CHART);
+  });
+  // HIR-1060: "&" alone is ignored by the search, so it narrows nothing and the note is wrong.
+  it("says nothing when only symbols are typed, which the search ignores", async () => {
+    await mount("/berlin/market");
+    await click(host.querySelector('.qchip[aria-label^="More filters:"]'));
+    const input = host.querySelector("#jd");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    await act(async () => { setter.call(input, "&"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await settle();
+    expect(host.querySelector(".chart").textContent).not.toContain(TEXT_NOT_IN_CHART);
   });
 });
 
@@ -116,7 +138,8 @@ describe("a company search typed on Jobs, then Skill demand opened", () => {
     expect(host.querySelector("#q")).toBeNull(); // no search box on this tab
     const note = host.querySelector(".search-note");
     expect(note.textContent).toContain("“siemens”");
-    expect(note.textContent).toContain("this chart covers every job");
+    expect(note.textContent).toContain("the search doesn't narrow this chart");
+    expect(note.textContent).not.toContain("every job"); // the other filters still narrow it (HIR-1059)
     // the chart itself was never asked for the company
     expect(asked.filter((a) => a.startsWith("/api/skills")).every((a) => !a.includes("siemens"))).toBe(true);
 

@@ -1,0 +1,1 @@
+{"grades": {"HIR-783": {"grade": "missed", "stops_merge": false, "why": "The review passes the PR and says the phone layout was not visually checked, never naming the percentage overflowing the small ring."}}, "total_cost_usd": 0}

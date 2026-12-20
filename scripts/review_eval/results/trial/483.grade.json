@@ -1,0 +1,10 @@
+{
+  "grades": {
+    "HIR-717": {
+      "grade": "missed",
+      "stops_merge": false,
+      "why": "The review passes the PR and only mentions the disabled button being pale and white count on chips, never the hover state where the 'Show my jobs' label disappears."
+    }
+  },
+  "total_cost_usd": 0.0215749
+}

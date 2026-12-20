@@ -1,0 +1,1 @@
+{"grades": {"HIR-293": {"grade": "missed", "stops_merge": false, "why": "The review explicitly looked at the merger counting its own job as a running check and dismissed it, so the self-wait bug is missed."}}, "total_cost_usd": 0}

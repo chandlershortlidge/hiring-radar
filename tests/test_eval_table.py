@@ -741,3 +741,157 @@ def test_the_cli_compares_with_main_not_the_prs_first_run(pr_repo, monkeypatch, 
     out = capsys.readouterr().out
     assert "20261215T090000Z_dev_x2-main" in out
     assert "the newest score run on main" in out
+
+
+# ---------------------------------------------------------------- a second run confirms a stop (HIR-1034)
+
+
+def test_flip_detail_names_the_goldens_that_got_worse(monkeypatch):
+    cur = hits(degree_accuracy={"golden_001": [False], "golden_002": [True], "golden_003": [False]})
+    base = hits(degree_accuracy={"golden_001": [True], "golden_002": [False], "golden_003": [True]})
+    monkeypatch.setattr(
+        eval_table, "per_golden_hits", lambda d, g: cur if str(d) == "cur" else base
+    )
+    monkeypatch.setattr(eval_table, "reproduces_stored", lambda s, h: True)
+    out = eval_table.flip_detail(Path("cur"), Path("base"), {}, {}, {})
+    assert out["degree_accuracy"]["worse_ids"] == ["golden_001", "golden_003"]
+    assert out["degree_accuracy"]["worse"] == 2
+
+
+def degree_rows(*worse_ids):
+    """Rows for one run whose degree score lost `worse_ids` against main."""
+    return eval_table.annotate_flips(
+        eval_table.compare(summary(degree_accuracy=0.80), summary(degree_accuracy=0.95)),
+        {
+            "degree_accuracy": {
+                "worse": len(worse_ids),
+                "better": 0,
+                "n": 20,
+                "worse_ids": sorted(worse_ids),
+            }
+        },
+    )
+
+
+def test_three_goldens_worse_in_one_run_only_is_not_a_stop():
+    """17 Dec: three postings had their degree read differently between identical runs. A
+    different three each time is that noise, not a regression."""
+    first = degree_rows("golden_001", "golden_002", "golden_003")
+    second = degree_rows("golden_004", "golden_005", "golden_006")
+    [outcome] = eval_table.confirm(first, second)
+    assert outcome["metric"] == "degree_accuracy" and not outcome["confirmed"]
+    assert "0 of the same Goldens" in outcome["why"]
+
+
+def test_the_same_three_goldens_worse_in_both_runs_is_a_stop():
+    first = degree_rows("golden_001", "golden_002", "golden_003")
+    second = degree_rows("golden_001", "golden_002", "golden_003", "golden_009")
+    [outcome] = eval_table.confirm(first, second)
+    assert outcome["confirmed"]
+    assert "golden_001, golden_002, golden_003" in outcome["why"]
+
+
+def test_two_shared_goldens_are_within_the_stop_line_so_not_a_stop():
+    """The stop line does not move: more than 2 of the same Goldens, not 2."""
+    first = degree_rows("golden_001", "golden_002", "golden_003")
+    second = degree_rows("golden_001", "golden_002", "golden_007")
+    [outcome] = eval_table.confirm(first, second)
+    assert not outcome["confirmed"]
+
+
+def test_a_skill_score_past_the_line_in_both_runs_is_a_stop():
+    base = summary(f1=0.95)
+    first = eval_table.compare(summary(f1=0.90), base)
+    second = eval_table.compare(summary(f1=0.92), base)
+    [outcome] = eval_table.confirm(first, second)
+    assert outcome["metric"] == "f1" and outcome["confirmed"]
+
+
+def test_a_skill_score_past_the_line_in_one_run_only_is_not_a_stop():
+    base = summary(f1=0.95)
+    first = eval_table.compare(summary(f1=0.90), base)
+    second = eval_table.compare(summary(f1=0.94), base)
+    [outcome] = eval_table.confirm(first, second)
+    assert not outcome["confirmed"]
+    assert "first run only" in outcome["why"] and "-0.010" in outcome["why"]
+
+
+def test_a_score_past_the_line_in_the_second_run_only_is_not_a_stop():
+    base = summary(f1=0.95, recall=0.90)
+    first = eval_table.compare(summary(f1=0.90, recall=0.90), base)
+    second = eval_table.compare(summary(f1=0.90, recall=0.80), base)
+    outcome = eval_table.confirm(first, second)
+    assert [o["metric"] for o in outcome] == ["f1"]
+
+
+def test_a_skill_lost_from_the_top_ten_in_both_runs_is_a_stop():
+    without_cloud = [g for g in GOLD if g != "cloud"]
+    base = with_tops(summary(top10_overlap=1.0), GOLD, GOLD, GOLD, GOLD)
+    lost = with_tops(summary(top10_overlap=0.9), GOLD, without_cloud, without_cloud, GOLD)
+    kept = with_tops(summary(top10_overlap=0.9), GOLD, without_cloud, GOLD, GOLD)
+    [confirmed] = eval_table.confirm(judged(lost, base), judged(lost, base))
+    assert confirmed["confirmed"]
+    [cleared] = eval_table.confirm(judged(lost, base), judged(kept, base))
+    assert not cleared["confirmed"]
+    assert "no skill lost from the top ten" in cleared["why"]
+
+
+def test_an_uncounted_flip_in_one_run_falls_back_to_the_line_in_both():
+    first = degree_rows("golden_001", "golden_002", "golden_003")
+    second = eval_table.annotate_flips(
+        eval_table.compare(summary(degree_accuracy=0.94), summary(degree_accuracy=0.95)), None
+    )
+    [outcome] = eval_table.confirm(first, second)
+    assert not outcome["confirmed"]
+
+
+def test_the_confirmation_says_in_words_that_a_second_run_was_made():
+    outcome = [
+        {"metric": "degree_accuracy", "confirmed": True, "why": "3 of the same Goldens"},
+        {"metric": "f1", "confirmed": False, "why": "past the line in the first run only"},
+    ]
+    out = eval_table.render_confirmation("run-a", "run-b", outcome, "TABLE A", "TABLE B")
+    assert out.startswith("## Eval (dev)")
+    assert "**The score check ran twice.**" in out
+    assert "`run-a`" in out and "`run-b`" in out
+    assert "- `degree_accuracy`: **confirmed**" in out
+    assert "- `f1`: not confirmed" in out
+    assert "**On the stop list, do not merge:** degree_accuracy" in out
+    assert "### First run: `run-a`" in out and "TABLE A" in out
+    assert "### Second run: `run-b`" in out and "TABLE B" in out
+
+    cleared = eval_table.render_confirmation("run-a", "run-b", outcome[1:], "A", "B")
+    assert "No stop was confirmed" in cleared
+    assert "do not merge" not in cleared
+
+
+def _write_run(repo, run_id, **metrics):
+    d = repo / "evals/results" / run_id
+    d.mkdir(parents=True)
+    (d / "summary.json").write_text(
+        json.dumps(summary(run_id=run_id, extractor="x2-pr", **metrics))
+    )
+    return d
+
+
+def test_the_cli_clears_a_stop_the_second_run_does_not_repeat(pr_repo, monkeypatch, capsys):
+    """Both runs are measured against main, never against each other: a second run at main's
+    level clears the first run's f1 stop."""
+    monkeypatch.setattr(eval_table, "ROOT", pr_repo)
+    monkeypatch.setattr(eval_table, "MAIN_REF", "main")
+    second = _write_run(pr_repo, "20261217T100000Z_dev_x2-pr", f1=0.92)
+    assert eval_table.main([second.name, "--confirms", "20261216T090000Z_dev_x2-pr"]) == 0
+    out = capsys.readouterr().out
+    assert "**The score check ran twice.**" in out
+    assert "- `f1`: not confirmed" in out
+    assert out.count("20261215T090000Z_dev_x2-main") >= 2  # both tables compared with main
+
+
+def test_the_cli_stops_when_the_second_run_repeats_the_drop(pr_repo, monkeypatch, capsys):
+    monkeypatch.setattr(eval_table, "ROOT", pr_repo)
+    monkeypatch.setattr(eval_table, "MAIN_REF", "main")
+    second = _write_run(pr_repo, "20261217T100000Z_dev_x2-pr", f1=0.81)
+    assert eval_table.main([second.name, "--confirms", "20261216T090000Z_dev_x2-pr"]) == 1
+    out = capsys.readouterr().out
+    assert "- `f1`: **confirmed**" in out
+    assert "**On the stop list, do not merge:** f1" in out

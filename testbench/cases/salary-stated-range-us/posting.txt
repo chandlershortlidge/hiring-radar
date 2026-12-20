@@ -1,0 +1,22 @@
+About Lumen Legal
+Lumen Legal gives small law firms a research assistant that cites its sources. Three hundred firms use it to prepare for hearings.
+
+The role
+As a senior AI engineer you will own the citation checker, the part of the product that proves every sentence the assistant writes is backed by a real case.
+
+What you'll do
+- Own the citation-checking service end to end
+- Lead design reviews for new retrieval features
+- Mentor two engineers who are new to language models
+
+What we're looking for
+- Strong Python skills
+- Three or more years building with LLMs
+
+Nice to have
+- Experience with LangChain
+
+Compensation
+The base salary range for this role is $190,000 – $230,000 per year.
+
+Our interview process is three conversations and a paid half-day working session with the team.

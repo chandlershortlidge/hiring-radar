@@ -45,7 +45,8 @@ from pathlib import Path
 CLIENTS = ("claude", "chatgpt", "gemini", "other", "unknown")
 UNKNOWN_TOOL = "(unknown tool)"
 # Our own health check (web/e2e/mcp-watch.spec.js) connects under this name. Its calls are
-# left out of every number on the admin page but the robot benchmark (HIR-750).
+# left out of the admin page's assistant-call section but the robot benchmark; the daily
+# usage table and the Monday summary still count them (HIR-750).
 ROBOT = "hiring-radar robot visitor"
 OUTCOMES = ("success", "empty_result", "validation_error", "runtime_error")
 
@@ -411,6 +412,7 @@ ERROR_CODES = (
     "unknown_job",
     "missing_skills",
     "missing_text",
+    "text_too_long",
     "limit_range",
     "offset_range",
     "salary_range",

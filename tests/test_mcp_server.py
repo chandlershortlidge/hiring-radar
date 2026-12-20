@@ -5,8 +5,10 @@ real MCP client over HTTP and covers every tool at once."""
 
 import asyncio
 import json
+import re
 import sqlite3
 import threading
+import time
 import types
 import typing
 from pathlib import Path
@@ -18,7 +20,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from app import db, geo, mcp_server, queries as q
+from app import db, geo, mcp_output, mcp_server, mcp_usage, queries as q
 from app.api import create_app
 from app.geo import CITIES, REMOTE_EU
 from app.extract import Extraction, Mention, Seniority
@@ -63,9 +65,28 @@ def server(db_path):
     return mcp_server.build_server(db_path, TAX, lambda: NOW)
 
 
+def plain(value):
+    """`value` with the untrusted marker taken off every company name and title (HIR-1048),
+    so a test can compare the names themselves. tests/test_mcp_output.py checks the marker."""
+    if isinstance(value, str):
+        prefix, suffix = f"{mcp_output.NAME_BEGIN} ", f" {mcp_output.NAME_END}"
+        if value.startswith(prefix) and value.endswith(suffix):
+            return value[len(prefix) : -len(suffix)]
+        return value
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    return value
+
+
 def call(server, tool: str, **args):
-    """Call a tool the way the MCP server does, minus the transport."""
-    return asyncio.run(server.call_tool(tool, args))
+    """Call a tool the way the MCP server does, minus the transport; company names and
+    titles come back without their untrusted marker (`plain`)."""
+    result = asyncio.run(server.call_tool(tool, args))
+    if result.structured_content is not None:
+        result.structured_content = plain(result.structured_content)
+    return result
 
 
 def search(server, **args) -> dict:
@@ -115,6 +136,24 @@ def test_search_jobs_refuses_a_text_of_only_symbols(server):
         search(server, text="rag & python")["total"] == search(server, text="rag python")["total"]
     )
     assert search(server, text="")["total"] == search(server)["total"]  # blank: no text filter
+
+
+def test_a_very_long_text_is_refused_at_once_with_a_clear_error(server):
+    """HIR-1009: the full-text search slows down with every word (80,000 words took 40s on
+    the bench, a 3 MB text never finished), so one request could tie up the server. A text
+    past MAX_TEXT is refused before any search; one at the limit is still searched."""
+    long_text = "word " * (mcp_server.MAX_TEXT // 5 + 1)
+    for tool in ("search_jobs", "search_postings"):
+        started = time.monotonic()
+        with pytest.raises(
+            ToolError, match=f"text must be at most {mcp_server.MAX_TEXT} characters"
+        ):
+            call(server, tool, text=long_text)
+        assert time.monotonic() - started < 1
+    at_limit = ("rag " * (mcp_server.MAX_TEXT // 4))[: mcp_server.MAX_TEXT]
+    assert len(at_limit) == mcp_server.MAX_TEXT
+    assert not call(server, "search_jobs", text=at_limit).is_error
+    assert "text_too_long" in mcp_usage.ERROR_CODES
 
 
 def test_search_jobs_pages(server):
@@ -397,6 +436,110 @@ def test_a_nice_to_have_group_is_one_item_in_every_job_tool(nice_grouped_server)
     # The score is untouched: a nice-to-have group never counts as a requirement.
     ranked = call(server, "match_profile", skills=["python"], limit=50).structured_content["jobs"]
     assert next(j for j in ranked if j["company"] == "Cobalt")["total"] == 1
+
+
+# A snake_case name read as a tool: one with a tool verb in front (get_, search_, ...), or
+# any snake_case name where the text uses it as a tool: "use X", "call X", "as X", "than X",
+# "X tool", "X(", "X's". Field names in a list ("required_skills and
+# nice_to_have_skills") are none of these, so they are not taken for tools (HIR-1109: the
+# verb prefix alone missed "Use top_skills for ...", and three of the seven real tools,
+# related_skills, rising_skills and skill_demand, have no such verb).
+_SNAKE = r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+"
+_TOOL_NAME = re.compile(
+    rf"\b(?:get|search|list|match|find|fetch|read)_[a-z_]+\b"
+    rf"|\b(?:use|call|try|see|as|as in|than|via)\s+({_SNAKE})\b"
+    rf"|\b({_SNAKE})(?=\(|'s\b|\s+tool\b)",
+    re.IGNORECASE,
+)
+
+
+def tool_names_in(text: str) -> set[str]:
+    """The snake_case names a description uses as tool names."""
+    return {next((g for g in m.groups() if g), m.group(0)) for m in _TOOL_NAME.finditer(text)}
+
+
+def test_tool_names_in_reads_a_name_used_as_a_tool_and_not_a_field():
+    # HIR-1109: a name with no tool verb in front is still a tool name when the text calls it.
+    assert tool_names_in("Use top_skills for the ranking.") == {"top_skills"}
+    assert tool_names_in("the same filters as skill_demnd, with") == {"skill_demnd"}
+    assert tool_names_in('Example: top_skills(city=["Berlin"])') == {"top_skills"}
+    assert tool_names_in("never count toward top_skills's score") == {"top_skills"}
+    assert tool_names_in("call get_taxonomy first") == {"get_taxonomy"}
+    assert tool_names_in("the top_skills tool ranks them") == {"top_skills"}
+    # Field names listed or defined are not tool names.
+    assert tool_names_in("url, required_skills and nice_to_have_skills, german") == set()
+    assert tool_names_in("- salary_n and median_salary_mid: as above") == set()
+    assert tool_names_in("how many of the selected_count jobs list it") == set()
+
+
+def test_descriptions_only_name_tools_the_server_offers(server):
+    # HIR-864: match_profile told assistants to call get_taxonomy, a dashboard route that
+    # is not a tool here, so following it earned an "unknown tool" refusal. Any name a
+    # tool or resource description uses as a tool must be a registered tool.
+    tools = asyncio.run(server.list_tools())
+    resources = asyncio.run(server.list_resources())
+    offered = {t.name for t in tools}
+    texts = [t.description or "" for t in tools] + [r.description or "" for r in resources]
+    named = set().union(*(tool_names_in(text) for text in texts))
+    assert named, "the pattern should find tool names in the descriptions"
+    # Tools with no verb in front are recognised too, not only get_/search_/match_.
+    assert {"skill_demand", "search_jobs", "get_job", "match_profile"} <= named
+    assert named <= offered, f"descriptions name tools the server lacks: {named - offered}"
+    match = next(t for t in tools if t.name == "match_profile").description
+    assert mcp_server.SKILLS_URI in match
+
+
+# Every snake_case name the descriptions use that is neither a tool nor a tool's input: the
+# fields of the answers and their status words. Written out, so a new name in a description
+# has to be put here or be a real tool (HIR-1212: the pattern above missed 8 of 31 tool
+# mentions, such as "like top_skills;" and "top_skills is one snapshot").
+NOT_TOOLS = {
+    "base_pct", "by_city", "by_family", "current_count", "current_share",
+    "description_text", "few_jobs", "few_skills_listed", "first_seen", "gated_by",
+    "last_seen", "median_salary_mid", "missing_required", "new_city",
+    "nice_to_have_skills", "not_enough_data", "not_read_yet", "not_required", "open_jobs",
+    "previous_count", "previous_share", "rank_score", "ready_from", "required_skills",
+    "salary_n", "selected_count", "skill_id", "window_days",
+}  # fmt: skip
+
+
+def _inputs(schema) -> set[str]:
+    """Every property name anywhere in a tool's input schema."""
+    if isinstance(schema, dict):
+        own = (
+            set(schema.get("properties", {}))
+            if isinstance(schema.get("properties"), dict)
+            else set()
+        )
+        return own.union(*(_inputs(v) for v in schema.values()))
+    if isinstance(schema, list):
+        return set().union(*(_inputs(v) for v in schema))
+    return set()
+
+
+def test_every_snake_case_name_in_a_description_is_a_tool_an_input_or_a_known_field(server):
+    tools = asyncio.run(server.list_tools())
+    resources = asyncio.run(server.list_resources())
+    offered = {t.name for t in tools}
+    inputs = set().union(*(_inputs(t.input_schema) for t in tools))
+    texts = [t.description or "" for t in tools] + [r.description or "" for r in resources]
+    known = offered | inputs | NOT_TOOLS
+
+    def unknown(text: str) -> set[str]:
+        return set(re.findall(rf"\b{_SNAKE}\b", text)) - known
+
+    used = set().union(*(re.findall(rf"\b{_SNAKE}\b", text) for text in texts))
+    missing = set().union(*(unknown(text) for text in texts))
+    assert not missing, f"not a tool here; a field? add it to NOT_TOOLS: {sorted(missing)}"
+    assert NOT_TOOLS <= used - offered - inputs, "NOT_TOOLS lists a name no longer used"
+    # Every real tool mention, whatever sentence it sits in, is caught once misnamed.
+    mentions = 0
+    for text in texts:
+        for m in re.finditer(rf"\b{_SNAKE}\b", text):
+            if m.group(0) in offered:
+                mentions += 1
+                assert unknown(text[: m.start()] + "top_skills" + text[m.end() :]), m.group(0)
+    assert mentions >= 31
 
 
 def test_the_job_tools_describe_nice_to_have_groups(server):
@@ -1092,8 +1235,7 @@ def match_db(tmp_path, monkeypatch):
     c.execute(
         "UPDATE job SET german='required', german_basis='stated', german_signal='Deutsch' WHERE company='German'"
     )
-    # Every job is still being advertised today, so the 30-day rule, not the open window,
-    # is what leaves Stale out.
+    # Every job is still being advertised today, so all of them, Stale too, are open.
     c.execute("UPDATE job SET last_seen=?", (ts(0),))
     c.execute("UPDATE job_source SET last_seen=?", (ts(0),))
     c.commit()
@@ -1121,12 +1263,21 @@ def test_match_profile_ranks_by_the_match_percentage_as_the_site_does(match_serv
     # first, and a failed hard ask does not move a job. German, Nice and Plain: 2 of 2,
     # 100%, newest first, German first although German is required. Alpha 3 of 4, 75%.
     # Senior 2 of 4, 50%, though the title names another level. Munich 2 of 5, 40%.
-    # Unknown lists no required skill: last.
-    assert companies_of(r) == ["German", "Nice", "Plain", "Alpha", "Senior", "Munich", "Unknown"]
-    assert r["ranked"] == 7
-    # Stale is open, but first seen 31 days ago: left out, as Best fit leaves it out.
+    # Unknown lists no required skill: last. Stale, first seen 31 days ago, is 2 of 2 too:
+    # ranked like any open job, as the site's Best match has no age limit (HIR-1066).
+    assert companies_of(r) == [
+        "German",
+        "Nice",
+        "Plain",
+        "Stale",
+        "Alpha",
+        "Senior",
+        "Munich",
+        "Unknown",
+    ]
+    assert r["ranked"] == 8
     assert "Stale" in [j["company"] for j in search(match_server)["jobs"]]
-    alpha = r["jobs"][3]
+    alpha = r["jobs"][4]
     assert (alpha["covered"], alpha["total"], alpha["score"]) == (3, 4, 0.75)
     assert alpha["missing_required"] == ["docker"] and alpha["gated_by"] == []
     assert (
@@ -1145,7 +1296,7 @@ def test_match_profile_ranks_by_the_match_percentage_as_the_site_does(match_serv
 def test_match_profile_profile_fields_lift_the_gates(match_server):
     r = match(match_server, skills=["python", "rag", "llms"], german=True)
     assert all(j["gated_by"] == [] for j in r["jobs"])  # no level given: no seniority gate
-    assert companies_of(r)[:4] == ["German", "Nice", "Plain", "Alpha"]
+    assert companies_of(r)[:5] == ["German", "Nice", "Plain", "Stale", "Alpha"]
 
 
 def test_match_profile_lists_missing_skills_most_asked_for_first(match_server):
@@ -1159,8 +1310,9 @@ def test_match_profile_since_and_filters_narrow_what_is_ranked(match_server):
     assert companies_of(match(match_server, **MID, since=ts(2)[:10])) == ["German", "Alpha"]
     assert companies_of(match(match_server, **MID, city=["Munich"])) == ["Munich"]
     assert "Munich" not in companies_of(match(match_server, **MID, family=["ai-engineer"]))
-    # A date further back than 30 days changes nothing: the stale job stays out.
+    # A date before every job changes nothing; one after Stale's first day leaves it out.
     assert match(match_server, **MID, since=ts(60)[:10]) == match(match_server, **MID)
+    assert "Stale" not in companies_of(match(match_server, **MID, since=ts(30)[:10]))
     assert len(match(match_server, **MID, limit=2)["jobs"]) == 2
 
 
@@ -1171,8 +1323,8 @@ def test_match_profile_reads_past_one_page_of_jobs(match_server, monkeypatch):
 
 
 def test_match_profile_order_matches_the_dashboard_best_fit(match_db, match_server):
-    """The dashboard's Best match: /api/jobs newest first, the last 30 days, ordered by
-    web/src/profile.js orderByMatch. app/fit.py gives profile.js's answers (tests/test_fit_cases.py), so
+    """The dashboard's Best match: /api/jobs newest first, every job it returns (no age
+    limit since HIR-604, HIR-1066), ordered by web/src/profile.js orderByMatch. app/fit.py gives profile.js's answers (tests/test_fit_cases.py), so
     running it over /api/jobs is the dashboard's ranking."""
     from app import fit
 
@@ -1189,7 +1341,7 @@ def test_match_profile_order_matches_the_dashboard_best_fit(match_db, match_serv
             "production": False,
             "degree": "",
         }
-        dashboard = [j["id"] for j in fit.rank_jobs(profile, fit.recent_jobs(api["jobs"], NOW))]
+        dashboard = [j["id"] for j in fit.rank_jobs(profile, api["jobs"])]
         assert [j["id"] for j in match(match_server, **MID, city=city or None)["jobs"]] == dashboard
 
 
@@ -1453,7 +1605,9 @@ def test_an_mcp_client_calls_search_jobs_over_http(db_path):
         "match_profile",
     ]
     assert not result.is_error
-    assert [j["company"] for j in result.structured_content["jobs"]] == ["Acme"]
+    assert [j["company"] for j in result.structured_content["jobs"]] == [
+        f"{mcp_output.NAME_BEGIN} Acme {mcp_output.NAME_END}"
+    ]
     assert resources == [mcp_server.SKILLS_URI]
     (content,) = skills.contents
     assert [s["id"] for s in json.loads(content.text)["skills"]] == sorted(TAX.skills)
@@ -1483,20 +1637,22 @@ def test_an_older_mcp_client_keeps_one_connection_through_the_rate_limit(db_path
 
     result = asyncio.run(run())
     assert not result.is_error
-    limit = route.app
-    ((tokens, _),) = limit.sessions.buckets.values()  # one connection, however many requests
+    with sqlite3.connect(route.app.sessions.shared.path) as c:  # the count both processes read
+        rows = c.execute("SELECT kind, tokens FROM bucket").fetchall()
+    ((tokens,),) = [(n,) for kind, n in rows if kind == "connection"]  # one, however many requests
     assert tokens <= mcp_server.BURST - 4  # initialize, initialized, list_tools, call_tool
-    assert len(limit.new_sessions.buckets) == 1
+    assert [kind for kind, _ in rows].count("new_connections") == 1
 
 
 # The rate limit (HIR-444): per connection (MCP session), with a ceiling per address and a
 # cap on new connections per address.
 
 
-def limiter(**numbers):
+def limiter(t=None, **numbers):
     """A RateLimit over an app that answers 200, a clock to move by hand, and `hit(ip, session,
-    version, method)` -> (status, the response's headers as a dict)."""
-    t = [0.0]
+    version, method)` -> (status, the response's headers as a dict). Pass `t` to share one
+    clock between two limiters, and `shared=` to count in a shared file."""
+    t = t if t is not None else [0.0]
 
     async def app(scope, receive, send):
         await send(
@@ -1632,11 +1788,210 @@ def test_rate_limit_holds_the_sessionless_protocol_version_to_the_address_ceilin
     assert not limit.sessions.buckets and not limit.new_sessions.buckets
 
 
+def full_table(monkeypatch, cap=5):
+    """Buckets(burst 3, 1 a second) with a cap of `cap` visitors and a clock to move by hand;
+    'hammer' has used its whole allowance and `cap - 1` others one request each, so the
+    table is full and no visitor in it is idle."""
+    monkeypatch.setattr(mcp_server, "_MAX_VISITORS", cap)
+    t = [0.0]
+    b = mcp_server.Buckets(3, 1.0, lambda: t[0])
+    for _ in range(3):
+        assert b.take("hammer") == 0
+    assert b.take("hammer") > 0
+    for i in range(cap - 1):
+        t[0] += 0.01
+        assert b.take(f"v{i}") == 0
+    return b, t
+
+
+def test_a_full_visitor_table_keeps_a_refused_visitor_refused(monkeypatch):
+    # HIR-863: a new visitor at the cap used to wipe the table when nobody was idle,
+    # handing a refused visitor a full allowance.
+    b, _ = full_table(monkeypatch)
+    assert b.take("newcomer") == 0
+    assert "hammer" in b
+    assert b.take("hammer") > 0
+
+
+def test_a_full_visitor_table_forgets_only_the_oldest_when_nobody_is_idle(monkeypatch):
+    b, _ = full_table(monkeypatch)
+    assert b.take("newcomer") == 0
+    assert "v0" not in b
+    assert all(k in b for k in ("hammer", "v1", "v2", "v3", "newcomer"))
+
+
+def test_a_full_visitor_table_forgets_idle_visitors_first(monkeypatch):
+    b, t = full_table(monkeypatch)
+    t[0] += 2.5  # the others are full again; hammer has 2.5 of its 3 back
+    assert b.take("newcomer") == 0
+    assert set(b.buckets) == {"hammer", "newcomer"}
+
+
+def test_a_visitor_table_of_only_refused_visitors_grows_rather_than_forget_one(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_MAX_VISITORS", 2)
+    b = mcp_server.Buckets(1, 1.0, lambda: 0.0)
+    assert b.take("a") == 0 and b.take("b") == 0  # both now at 0: refused
+    assert b.take("c") == 0
+    assert all(k in b for k in "abc")
+    assert b.take("a") > 0
+
+
 def test_rate_limit_answers_405_to_a_listening_stream():
     """A client holding a session id may open a GET stream; the stateless server has nothing to push."""
     _, _, hit = limiter()
     status, headers = hit("1.1.1.1", connect(hit), method="GET")
     assert status == 405 and headers["allow"] == "POST"
+
+
+# One count for every server process (HIR-933): the live site runs two, and with the
+# buckets in each one's memory a visitor got about twice the allowance.
+
+
+def two_copies(tmp_path, **numbers):
+    """Two RateLimits, each with its own connection to one shared file, as the two server
+    processes have; one clock. -> (copy A's hit, copy B's hit, the clock)."""
+    t = [1_000_000.0]
+    path = tmp_path / "radar-mcp-limit.db"
+    _, _, a = limiter(t, shared=mcp_server.SharedCounts(path), **numbers)
+    _, _, b = limiter(t, shared=mcp_server.SharedCounts(path), **numbers)
+    return a, b, t
+
+
+def test_two_server_copies_refuse_new_connections_at_the_stated_limit_not_double(tmp_path):
+    """The ticket's test: requests alternate between the copies, as the live site's do, and
+    the 61st new connection a minute from one address is refused, not the 121st."""
+    a, b, _ = two_copies(tmp_path, new_burst=60, new_rate=1.0)
+    statuses = [(a if i % 2 else b)("1.1.1.1")[0] for i in range(120)]
+    assert statuses == [200] * 60 + [429] * 60
+
+
+def test_two_server_copies_share_one_connections_allowance(tmp_path):
+    a, b, t = two_copies(tmp_path, burst=4, rate=1.0)
+    s = connect(a)  # one of its 4
+    assert [b("1.1.1.1", s)[0], a("1.1.1.1", s)[0], b("1.1.1.1", s)[0]] == [200] * 3
+    assert a("1.1.1.1", s)[0] == 429 and b("1.1.1.1", s)[0] == 429
+    t[0] += 1.0
+    assert b("1.1.1.1", s)[0] == 200
+
+
+def test_a_connection_opened_on_one_copy_is_known_to_the_other(tmp_path):
+    """A connection's later requests that land on the other process are not charged as new
+    connections: with two new connections allowed, three requests on one connection pass."""
+    a, b, _ = two_copies(tmp_path, new_burst=1, new_rate=0.001)
+    s = connect(a)
+    assert [b("1.1.1.1", s)[0] for _ in range(3)] == [200] * 3
+    assert b("1.1.1.1")[0] == 429  # and the address's one new connection is spent on both
+
+
+def test_the_shared_file_keeps_no_visitor_address(tmp_path):
+    a, _, _ = two_copies(tmp_path)
+    connect(a, "203.0.113.7")
+    raw = (tmp_path / "radar-mcp-limit.db").read_bytes()
+    raw += (tmp_path / "radar-mcp-limit.db-wal").read_bytes()
+    assert b"203.0.113.7" not in raw
+
+
+def test_a_wall_clock_set_back_does_not_drain_a_shared_allowance(tmp_path):
+    a, _, t = two_copies(tmp_path, burst=3, rate=1.0)
+    s = connect(a)
+    t[0] -= 3600
+    assert [a("1.1.1.1", s)[0] for _ in range(3)] == [200, 200, 429]
+
+
+def test_the_rate_limit_counts_in_its_own_memory_when_the_shared_file_is_unusable(tmp_path, capsys):
+    """A file that cannot be opened must not take the assistant down: the limit still
+    holds, per process, and the log says why."""
+    _, _, hit = limiter(new_burst=2, new_rate=0.001, shared=mcp_server.SharedCounts(tmp_path))
+    assert [hit("1.1.1.1")[0] for _ in range(3)] == [200, 200, 429]
+    assert "shared counts unusable" in capsys.readouterr().err
+
+
+def test_after_a_brief_lock_the_rate_limit_returns_to_the_shared_count(tmp_path, capsys):
+    """A brief SQLite lock makes a process fall back to its own memory safely, and once the
+    lock clears it returns to the shared count by itself without a restart (HIR-1170)."""
+    t = [1_000_000.0]
+    path = tmp_path / "radar-mcp-limit.db"
+    _, _, a = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=4, new_rate=0.001
+    )
+    _, _, b = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=4, new_rate=0.001
+    )
+    # Copy A creates the shared file and spends 1 of the 4 shared new-connection tokens.
+    assert a("1.1.1.1")[0] == 200
+
+    # Hold a write lock past copy B's timeout: B falls back to in-memory counting safely.
+    locker = sqlite3.connect(path, isolation_level=None)
+    locker.execute("BEGIN IMMEDIATE")
+    try:
+        assert b("1.1.1.1")[0] == 200
+    finally:
+        locker.execute("ROLLBACK")
+        locker.close()
+    assert "shared counts unusable" in capsys.readouterr().err
+
+    # Once the lock clears and the retry pause passes, B returns to the shared count:
+    # only the 3 remaining shared tokens are left across A and B combined.
+    t[0] += mcp_server._SHARED_RETRY_S
+    assert [b("1.1.1.1")[0], a("1.1.1.1")[0], b("1.1.1.1")[0]] == [200, 200, 200]
+    assert b("1.1.1.1")[0] == 429
+    assert a("1.1.1.1")[0] == 429
+
+
+def test_a_persistent_write_lock_logs_once_and_keeps_fallback_sessions_recognized(tmp_path, capsys):
+    """While a WAL-mode shared file stays write-locked across retry intervals, fallback logs
+    only once on stderr and sessions created during fallback are not mischarged as new
+    connections (HIR-1170)."""
+    t = [1_000_000.0]
+    path = tmp_path / "radar-mcp-limit.db"
+    _, _, a = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=2, new_rate=0.001
+    )
+    _, _, b = limiter(
+        t, shared=mcp_server.SharedCounts(path, timeout=0.05), new_burst=2, new_rate=0.001
+    )
+    # Copy A creates the WAL-mode shared file before the lock begins.
+    assert a("2.2.2.2")[0] == 200
+
+    locker = sqlite3.connect(path, isolation_level=None)
+    locker.execute("BEGIN IMMEDIATE")
+    try:
+        s1 = connect(b, "1.1.1.1")
+        t[0] += mcp_server._SHARED_RETRY_S
+        assert b("1.1.1.1", s1)[0] == 200
+        t[0] += mcp_server._SHARED_RETRY_S
+        assert b("1.1.1.1", s1)[0] == 200
+    finally:
+        locker.execute("ROLLBACK")
+        locker.close()
+
+    assert capsys.readouterr().err.count("shared counts unusable") == 1
+
+    # Once the lock clears, the next write recovers the shared file and persists s1 there.
+    t[0] += mcp_server._SHARED_RETRY_S
+    assert b("1.1.1.1", s1)[0] == 200
+    assert a("1.1.1.1", s1)[0] == 200
+
+
+def test_the_served_rate_limit_counts_in_one_shared_file_per_database(db_path, tmp_path):
+    app = create_app(db_path, TAX)
+    (route,) = [r for r in app.router.routes if getattr(r, "path", None) == "/mcp"]
+    shared = route.app.sessions.shared
+    assert shared is route.app.addresses.shared is route.app.new_sessions.shared
+    # The file a second process over the same database opens.
+    assert shared.path == str(mcp_server.SharedCounts.path_for(db_path))
+    assert mcp_server.SharedCounts.path_for(tmp_path / "other.db") != Path(shared.path)
+
+
+def test_the_shared_file_lives_in_memory_not_on_disk(tmp_path):
+    """The privacy policy: a visitor's address is used only briefly in memory to limit
+    requests. On the server the file is on the RAM disk; without one, the temp folder."""
+    ram = tmp_path / "shm"
+    ram.mkdir()
+    assert mcp_server.SharedCounts.path_for("x.db", ram).parent == ram
+    assert mcp_server.SharedCounts.path_for("x.db", tmp_path / "none").parent == Path(
+        mcp_server.tempfile.gettempdir()
+    )
 
 
 # The refusal (HIR-218): a JSON-RPC error the client hands its model, saying which limit,

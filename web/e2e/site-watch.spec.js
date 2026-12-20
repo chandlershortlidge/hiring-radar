@@ -249,6 +249,69 @@ test.describe("touch screen only", () => {
     await page.getByRole("button", { name: "View jobs →" }).tap();
     await expect(page).toHaveURL(/\/hamburg(\/|$)/);
   });
+
+  // HIR-1047: the 44px tap areas of HIR-800 reached over their neighbours. A row's Archive
+  // lay over the match pill under a one-line title, so a tap on the pill archived the job;
+  // a skill chip's ✕ reached into the chip on the line above, so a tap there removed the
+  // wrong skill. At 390px with a profile (kept in this browser's storage only): no row's
+  // Archive area meets its pill, a real tap on the pill's top edge opens the job, and with
+  // the chips on two lines no ✕ area meets another chip. The ✕s and Archive stay 44px.
+  test("the match pill opens its job, and a chip's ✕ reaches no other chip (390px)", async ({ page, problems }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => localStorage.setItem("hiring-radar.profile.v2", JSON.stringify({
+      role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true,
+      skills: ["python", "sql", "docker", "aws", "pytorch", "kubernetes", "git"] })));
+    await openBusiestCity(page);
+    const city = page.url();
+    const box = (loc) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+    const rows = page.locator(".jobs .row.can-archive:has(.fit)");
+    await expect(rows.first(), "a row with a match pill").toBeVisible();
+    const n = Math.min(await rows.count(), 8);
+    for (let i = 0; i < n; i++) {
+      const arch = await box(rows.nth(i).locator(".row-archive"));
+      expect(arch.bottom - arch.top, "Archive's tap area is 44px tall").toBeGreaterThanOrEqual(44);
+      expect(meet(arch, await box(rows.nth(i).locator(".fit"))), `row ${i + 1}: Archive's tap area lies over the match pill`).toBe(false);
+    }
+    const row = rows.first();
+    const id = await row.getAttribute("data-job");
+    await row.scrollIntoViewIfNeeded();
+    const pill = await row.locator(".fit").boundingBox();
+    await page.touchscreen.tap(pill.x + pill.width / 2, pill.y + 1);
+    await expect(page).toHaveURL(new RegExp(`/jobs/${id}$`));
+    await expect(page.locator(".undo-bar"), "a tap on the pill archived the job").toHaveCount(0);
+
+    // Skill chips until they wrap onto a second line, found by name in Add skill's search
+    // and picked with Enter (the list stays open after a pick). Long names wrap sooner.
+    await page.goto(city);
+    await expectJobs(page);
+    const chips = page.locator(".jobs-head.city .chip-filter");
+    await page.locator(".jobs-head.city .chip-add").tap();
+    const names = ["Python", "Azure Data Lake Storage", "Docker", "Kubernetes", "PyTorch", "TypeScript", "Retrieval-augmented generation", "SQL"];
+    for (const name of names) {
+      const tops = new Set(await chips.evaluateAll((cs) => cs.map((c) => Math.round(c.getBoundingClientRect().top))));
+      if (tops.size >= 2) break;
+      const had = await chips.count();
+      await page.locator("#add-skill-q").fill(name);
+      await expect(page.locator(".skill-pop .pop-row").first()).toBeVisible();
+      await page.locator("#add-skill-q").press("Enter");
+      await expect(chips).toHaveCount(had + 1);
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".skill-pop")).toHaveCount(0);
+    const all = await chips.evaluateAll((cs) => cs.map((c) => {
+      const r = c.getBoundingClientRect(), b = c.querySelector("button").getBoundingClientRect();
+      return { name: c.textContent.trim(), chip: { top: r.top, bottom: r.bottom, left: r.left, right: r.right },
+               x: { top: b.top, bottom: b.bottom, left: b.left, right: b.right } };
+    }));
+    expect(new Set(all.map((c) => Math.round(c.chip.top))).size, "the chips wrap onto two lines").toBeGreaterThanOrEqual(2);
+    for (const a of all) {
+      expect(a.x.bottom - a.x.top, `${a.name}: the ✕ is 44px tall`).toBeGreaterThanOrEqual(44);
+      expect(a.x.right - a.x.left, `${a.name}: the ✕ is 44px wide`).toBeGreaterThanOrEqual(44);
+      for (const b of all) if (b !== a) expect(meet(a.x, b.chip), `${a.name}'s ✕ reaches into ${b.name}`).toBe(false);
+    }
+  });
 });
 
 test("compare mode with a second city", async ({ page, problems }) => {
@@ -439,4 +502,45 @@ test("Connect Claude: the pill opens the connect page, and its address answers",
   await page.locator("a.pill.connect").click();
   await expect(page).toHaveURL(/\/connect$/);
   await expect(page.locator("#connect-title")).toBeVisible();
+});
+
+// Night mode (HIR-555): a first visit opens in the device's setting (the "dark" projects
+// set the device to dark), the header's sun/moon switch flips the page, and a reload keeps
+// the visitor's pick. The pick lives in this test browser's storage only; nothing is sent.
+test("night mode: opens in the device's setting, the switch flips it, a reload keeps it", async ({ page, problems }, info) => {
+  const device = info.project.use.colorScheme === "dark" ? "dark" : "light";
+  const other = device === "dark" ? "light" : "dark";
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  // The page's own background, as drawn: dark means a dim ground, light a bright one.
+  const ground = () => page.evaluate(() => {
+    const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number);
+    return (r + g + b) / 3 < 128 ? "dark" : "light";
+  });
+
+  await page.goto("/");
+  await expect(page.locator(".hero .picker .qb-btn").first()).toBeVisible();
+  expect(await theme()).toBe(device);
+  expect(await ground()).toBe(device);
+
+  await page.locator("button.theme-btn").click();
+  expect(await theme()).toBe(other);
+  expect(await ground()).toBe(other);
+
+  await page.reload();
+  await expect(page.locator(".hero .picker .qb-btn").first()).toBeVisible();
+  expect(await theme()).toBe(other);
+  expect(await ground()).toBe(other);
+
+  // The Impressum is the server's own page, not the app's; it keeps the pick too. It opens
+  // in a second tab, so the checks at the end of the test still look at the app.
+  const legal = await page.context().newPage();
+  try {
+    await legal.goto("/impressum");
+    await expect(legal.locator("#deutsch")).toBeAttached();
+    const legalGround = await legal.evaluate(() => {
+      const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number);
+      return (r + g + b) / 3 < 128 ? "dark" : "light";
+    });
+    expect(legalGround, "the Impressum ignores the visitor's pick").toBe(other);
+  } finally { await legal.close(); }
 });

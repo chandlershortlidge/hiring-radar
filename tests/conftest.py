@@ -55,5 +55,18 @@ def own_full_text_dir(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def own_mcp_limit_dir(monkeypatch, tmp_path_factory):
+    """The MCP rate limit's shared counts (HIR-933), never in the machine's /dev/shm."""
+    monkeypatch.setenv("HIRING_RADAR_MCP_LIMIT_DIR", str(tmp_path_factory.mktemp("mcp-limit")))
+
+
+@pytest.fixture(autouse=True)
 def no_sending_checks(monkeypatch):
     monkeypatch.setenv("HIRING_RADAR_SEND_CHECKS", "0")
+
+
+@pytest.fixture(autouse=True)
+def own_langsmith_budget(monkeypatch, tmp_path_factory):
+    """The month's LangSmith trace count (HIR-724), never the real one beside data/."""
+    path = tmp_path_factory.mktemp("langsmith-budget") / "langsmith-traces.db"
+    monkeypatch.setenv("LANGSMITH_BUDGET_FILE", str(path))

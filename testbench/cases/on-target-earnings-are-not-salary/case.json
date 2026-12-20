@@ -1,0 +1,23 @@
+{
+  "board": "greenhouse:brightlinefreight",
+  "company": "Brightline Freight",
+  "title": "Forward Deployed Engineer, AI",
+  "location": "Chicago, IL",
+  "bug": "HIR-722",
+  "visitor_sees": "A Forward Deployed Engineer job at Brightline Freight in Chicago. The posting gives only on-target earnings including commission (\"$180,000 – $240,000 OTE\"), which is not base pay, so the Salary box says \"Not specified\".",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "Chicago"
+    ],
+    "track": "forward-deployed-engineer",
+    "salary": null,
+    "company": "Brightline Freight",
+    "required": [
+      "Python",
+      "SQL",
+      "LLMs"
+    ],
+    "nice_to_have": []
+  }
+}

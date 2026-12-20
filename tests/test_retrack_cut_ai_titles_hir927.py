@@ -117,21 +117,26 @@ def test_a_board_title_that_differs_otherwise_is_reported_not_changed(conn):
 
 
 @pytest.mark.parametrize(
-    "board",
+    ("stored", "board"),
     [
-        "Software Engineering Manager, Machine Learning",
-        "Software Engineer II, Machine Learning Infrastructure",
+        ("Software Engineer", "Software Engineering Manager, Machine Learning"),
+        ("Software Engineer", "Software Engineer II, Machine Learning Infrastructure"),
+        # Second send-back: added AI pieces the old tidy-up never cut are renames too.
+        ("Software Engineer", "Software Engineer - Machine Learning"),
+        ("Software Engineer", "Software Engineer (AI Infrastructure)"),
+        ("Backend Engineer", "Backend Engineer: AI Platform"),
     ],
 )
-def test_a_renamed_posting_is_reported_not_changed(conn, board):
-    """Review of PR 736: the board's title starting with the stored text is not enough. A
-    rename ("Engineer" → "Engineering Manager", or a comma subtitle the tidy-up never cut)
-    is left alone; only a piece after a separator, ":" or "(" that alone names AI is taken."""
-    job_id = _stored(conn, "25", "Software Engineer")
+def test_a_renamed_posting_is_reported_not_changed(conn, stored, board):
+    """Review of PR 736: a board title is only accepted when the added piece is one the old
+    tidy-up cut (a slogan, keyword list, or ":" lead phrase) and HIR-927 now keeps. Employer
+    renames — including "- Machine Learning", "(AI Infrastructure)", and ": AI Platform" — are
+    reported and left alone."""
+    job_id = _stored(conn, "25", stored)
     lines = _script().retrack(conn, [FEED], fetch=lambda feed: [_posting("25", board)])
     assert _row(conn, job_id) == (
-        "Software Engineer",
-        title_key("Software Engineer"),
+        stored,
+        title_key(stored),
         "software-engineer",
     )
     assert any("left alone" in line and "job " in line for line in lines)

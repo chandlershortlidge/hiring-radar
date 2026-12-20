@@ -222,6 +222,24 @@ def test_a_renamed_listing_that_replaced_the_old_one_still_merges(conn):
     assert (r.new, r.reposts) == (0, 1)
 
 
+def test_two_alike_roles_listed_side_by_side_on_one_board_stay_two_jobs(conn):
+    """HIR-951: the examples above are kept apart by other rules too, so they still pass
+    with the side-by-side rule off. Here the two postings have the same text and titles
+    alike enough to merge; only being listed together under different titles keeps them
+    apart. Merged, one job would vanish and the other show both cities."""
+    beside = _gh(
+        "9999999999",
+        "Senior Forward Deployed Engineer - Healthcare",
+        "Austin, Texas",
+        "As a Forward Deployed Engineer (FDE)",
+    )
+    r = ingest(conn, [HEALTH_BOSTON, beside], when="2026-11-20T06:00:00Z")
+    jobs = {row["title"]: row["id"] for row in conn.execute("SELECT id, title FROM job")}
+    assert (r.new, len(jobs)) == (2, 2)
+    assert _places_of_job(conn, jobs[HEALTH_BOSTON.title]) == {"Boston"}
+    assert _places_of_job(conn, jobs[beside.title]) == {"Austin"}
+
+
 def test_2020_clera_per_city_copies_of_one_role_still_merge(conn):
     """Clera's board lists "Forward Deployed Engineer" once per city; under HIR-289 the job
     counts under each. Left as it is (2020 keeps Berlin and Munich)."""

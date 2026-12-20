@@ -6,10 +6,13 @@ issues start nothing; browser issues wait for the hourly run, and titles reach t
 as untrusted data (HIR-848). The web server lets the post through without the password.
 """
 
+import asyncio
 import hashlib
 import hmac
 import json
 import re
+import sqlite3
+import threading
 import time
 
 import pytest
@@ -280,7 +283,10 @@ def test_one_issue_on_two_processes_is_queued_once(two_processes):
     a, b, fires, now, _ = two_processes
     issue = sentry_hook.describe(issue_post())
     assert a.add(issue) is True
-    assert b.add(issue) is False  # "unresolved" landing on the other process
+    # "unresolved" landing on the other process: still waiting, so that process schedules
+    # a wait too (HIR-974), but the issue is one row and starts one run.
+    assert b.add(issue) is True
+    assert [i["id"] for i in b.pending] == ["101"]
     a.flush()
     now[0] += 10_000
     assert b.add(issue) is False
@@ -306,3 +312,262 @@ def test_the_record_survives_a_restart(two_processes):
     now[0] += 10_000
     restarted = sentry_hook.Dispatcher(db_path=path, fire=fires, clock=lambda: now[0])
     assert restarted.add(sentry_hook.describe(issue_post())) is False
+
+
+# --- the quick start is not lost after a restart or a brief failure (HIR-974) ------------
+
+
+def test_an_issue_left_waiting_by_a_restart_starts_on_its_next_post(two_processes):
+    a, _, fires, now, path = two_processes
+    issue = sentry_hook.describe(issue_post())
+    assert a.add(issue) is True  # the process stops during the wait: nothing starts
+    restarted = sentry_hook.Dispatcher(
+        db_path=path, fire=fires, clock=lambda: now[0], delay=0.0, cooldown=300
+    )
+    assert restarted.add(issue) is True  # Sentry posts the same issue again
+    asyncio.run(restarted.schedule())
+    assert len(fires.calls) == 1 and "issues/101/" in fires.calls[0][2]
+
+
+def test_a_failed_database_read_during_the_wait_does_not_stop_later_runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALERT_ROUTINE_FIRE_URL", "u")
+    monkeypatch.setenv("ALERT_ROUTINE_TOKEN", "t")
+    fires = Fires()
+    d = _dispatcher(tmp_path, fire=fires, clock=lambda: 0.0, delay=0.0)
+    d.add(sentry_hook.describe(issue_post(issue_id="1")))
+    real = d._flush
+    calls = [0]
+
+    def flaky():
+        calls[0] += 1
+        if calls[0] == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real()
+
+    d._flush = flaky
+    asyncio.run(d.schedule())  # the read fails: logged, no run
+    assert fires.calls == [] and d.scheduled is False and "database is locked" in d.log[-1]
+    assert d.add(sentry_hook.describe(issue_post(issue_id="1"))) is True  # the next alert
+    asyncio.run(d.schedule())
+    assert len(fires.calls) == 1
+
+
+def test_a_failed_read_of_the_last_run_still_waits_and_starts(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALERT_ROUTINE_FIRE_URL", "u")
+    monkeypatch.setenv("ALERT_ROUTINE_TOKEN", "t")
+    fires = Fires()
+    d = _dispatcher(tmp_path, fire=fires, clock=lambda: 0.0, delay=0.0)
+    d.add(sentry_hook.describe(issue_post()))
+
+    def broken():
+        raise sqlite3.OperationalError("disk I/O error")
+
+    d.wait_seconds = broken
+    asyncio.run(d.schedule())
+    assert len(fires.calls) == 1 and d.scheduled is False
+
+
+def test_an_issue_whose_start_failed_starts_on_the_next_alert(two_processes):
+    a, _, fires, now, _ = two_processes
+    issue = sentry_hook.describe(issue_post())
+
+    def broken(*_):
+        raise OSError("network down")
+
+    a.fire = broken
+    a.add(issue)
+    now[0] += 20
+    assert a.flush() is None and "start failed" in a.log[-1]
+    assert [i["id"] for i in a.pending] == ["101"]  # back in the queue, not marked handled
+    a.fire = fires
+    assert a.add(issue) is True  # the same issue posted again
+    assert a.flush() is None  # the failed attempt still counts for the cooldown
+    now[0] += 300
+    assert a.flush() == 200 and "issues/101/" in fires.calls[0][2]
+
+
+def test_the_webhook_answers_at_once_even_when_the_database_is_locked(hook):
+    client, d, fires, _ = hook
+    gate = threading.Event()
+    real = d.add
+
+    def slow_add(issue):
+        assert gate.wait(5)  # the database is locked until the test lets go
+        return real(issue)
+
+    d.add = slow_add
+    body = json.dumps(issue_post()).encode()
+    sig = hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
+    r = client.post(
+        sentry_hook.PATH,
+        content=body,
+        headers={"Sentry-Hook-Signature": sig, "Sentry-Hook-Resource": "issue"},
+    )
+    assert r.status_code == 204 and fires.calls == []  # answered before the issue was queued
+    gate.set()
+    settle(client)
+    assert len(fires.calls) == 1
+
+
+def test_a_post_the_database_refuses_is_logged_not_lost_silently(hook):
+    client, d, fires, _ = hook
+
+    def locked(_):
+        raise sqlite3.OperationalError("database is locked")
+
+    d.add = locked
+    assert send(client, issue_post()).status_code == 204
+    assert fires.calls == [] and "could not queue issue 101" in d.log[-1]
+    assert "database is locked" in d.log[-1]
+
+
+def test_a_later_issue_after_a_burst_on_both_processes_gets_the_full_wait(two_processes):
+    a, b, fires, now, _ = two_processes
+    a.add(sentry_hook.describe(issue_post(issue_id="1")))
+    b.add(sentry_hook.describe(issue_post(issue_id="2")))
+    now[0] += 20
+    assert a.flush() == 200  # a started the burst
+    # b's wait ends a moment later and finds nothing left: it stops, rather than waiting
+    # out the cooldown and starting whatever arrives just before that ends.
+    assert b._flush() == (None, False)
+    now[0] += 295  # a new issue, 5 s before the cooldown ends
+    b.add(sentry_hook.describe(issue_post(issue_id="3")))
+    assert b.wait_seconds() == 20  # the normal wait, so its ticket exists first
+
+
+# HIR-1192: a start that may have worked is never started again; a refused one still is.
+
+
+def _first_start_raises(a, error):
+    def broken(*_):
+        raise error
+
+    a.fire = broken
+
+
+def test_a_start_with_no_reply_in_time_is_not_started_again(two_processes):
+    a, b, fires, now, _ = two_processes
+    issue = sentry_hook.describe(issue_post())
+    _first_start_raises(a, TimeoutError("timed out"))
+    a.add(issue)
+    now[0] += 20
+    assert a.flush() is None and "start unclear, not retried" in a.log[-1]
+    assert a.pending == []  # still counted as handed to a run
+    a.fire = b.fire = fires
+    now[0] += 300
+    assert a.add(issue) is False and b.add(issue) is False  # the same issue alerts again
+    assert a.flush() is None and b.flush() is None and fires.calls == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionResetError("reset after the request went out"),
+        sentry_hook.http.client.RemoteDisconnected("closed without a reply"),
+        sentry_hook.urllib.error.HTTPError(
+            "https://example.test/fire", 504, "Gateway Timeout", {}, None
+        ),
+    ],
+)
+def test_other_unclear_starts_are_not_started_again(two_processes, error):
+    a, _, fires, now, _ = two_processes
+    _first_start_raises(a, error)
+    a.add(sentry_hook.describe(issue_post()))
+    now[0] += 20
+    assert a.flush() is None and a.pending == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        sentry_hook.urllib.error.URLError(ConnectionRefusedError("refused")),
+        sentry_hook.urllib.error.URLError(TimeoutError("connect timed out")),
+        sentry_hook.urllib.error.HTTPError(
+            "https://example.test/fire", 503, "Unavailable", {}, None
+        ),
+        sentry_hook.urllib.error.HTTPError(
+            "https://example.test/fire", 401, "Unauthorized", {}, None
+        ),
+    ],
+)
+def test_a_refused_start_is_still_tried_again(two_processes, error):
+    a, _, fires, now, _ = two_processes
+    issue = sentry_hook.describe(issue_post())
+    _first_start_raises(a, error)
+    a.add(issue)
+    now[0] += 20
+    assert a.flush() is None and "start failed" in a.log[-1]
+    assert [i["id"] for i in a.pending] == ["101"]
+    a.fire = fires
+    now[0] += 300
+    assert a.add(issue) is True and a.flush() == 200 and len(fires.calls) == 1
+
+
+def _silent_server():
+    """A local server that takes the request and never answers it."""
+    import socket
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen()
+    held = []
+
+    def serve():
+        try:
+            conn, _ = srv.accept()
+            held.append(conn)
+            conn.recv(65536)
+        except OSError:
+            pass
+
+    threading.Thread(target=serve, daemon=True).start()
+    return srv, held
+
+
+def test_the_real_start_call_sorts_its_failures():
+    srv, held = _silent_server()
+    port = srv.getsockname()[1]
+    try:
+        with pytest.raises(Exception) as late:
+            sentry_hook.post_fire(f"http://127.0.0.1:{port}/fire", "tok", "x", timeout=0.5)
+        assert sentry_hook.may_have_started(late.value)  # sent, then no reply in time
+    finally:
+        for c in held:
+            c.close()
+        srv.close()
+    # The port is closed now: the request never reaches anything.
+    with pytest.raises(Exception) as refused:
+        sentry_hook.post_fire(f"http://127.0.0.1:{port}/fire", "tok", "x", timeout=0.5)
+    assert not sentry_hook.may_have_started(refused.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://127.0.0.1:44x/fire", "http://127.0.0.1:1/a b/fire"],
+    ids=["port-not-a-number", "space-in-path"],
+)
+def test_a_start_address_that_cannot_be_sent_is_a_refusal(two_processes, url):
+    """A typo in the start address fails before anything is sent: it is retried, and the
+    log names the real error instead of a slow service."""
+    with pytest.raises(Exception) as bad:
+        sentry_hook.post_fire(url, "tok", "x", timeout=2)
+    assert not sentry_hook.may_have_started(bad.value)
+    a, _, _, now, _ = two_processes
+    a.fire = lambda *_: sentry_hook.post_fire(url, "tok", "x", timeout=2)
+    a.add(sentry_hook.describe(issue_post()))
+    now[0] += 20
+    assert a.flush() is None
+    assert "start failed" in a.log[-1] and "InvalidURL" in a.log[-1]
+    assert [i["id"] for i in a.pending] == ["101"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        sentry_hook.http.client.BadStatusLine("garbled"),
+        sentry_hook.http.client.IncompleteRead(b"par"),
+        sentry_hook.http.client.LineTooLong("header line"),
+    ],
+)
+def test_a_garbled_reply_may_have_started(error):
+    assert sentry_hook.may_have_started(error)

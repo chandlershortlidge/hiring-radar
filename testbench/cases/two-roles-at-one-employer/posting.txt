@@ -1,0 +1,16 @@
+About Riverbend Robotics
+Riverbend Robotics builds picking arms for fruit packing houses. Our arms pack forty tonnes of apples a day without bruising one.
+
+The role
+You will own the vision models that grade each fruit for size, colour and blemishes before the arm decides where it goes.
+
+What you'll do
+- Train grading models for six kinds of fruit
+- Calibrate cameras under packing-house lighting
+- Cut grading errors that send good fruit to juice
+
+What we're looking for
+- PyTorch
+- Computer vision experience
+
+Tell us about a vision system you shipped; we answer within ten days.

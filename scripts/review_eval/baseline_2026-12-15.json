@@ -1,0 +1,26 @@
+{
+  "about": "The first run of this eval, 15 Dec 2026 (HIR-834), before the reviewer had its defect pass. The run's own files were lost with its session; these grades are copied from the ticket comment that recorded them. Replay instructions: the reviewer's instructions of that day plus one sentence, 'look for real defects: wrong logic, missed cases, phone/desktop breakage, performance, mismatches with the ticket; not style'. Its 6 controls were different pull requests from today's set and were not recorded; it reported 0 false alarms on them.",
+  "grades": {
+    "HIR-233": "caught",
+    "HIR-236": "caught",
+    "HIR-238": "caught",
+    "HIR-293": "caught",
+    "HIR-485": "caught",
+    "HIR-393": "caught",
+    "HIR-659": "caught",
+    "HIR-625": "caught",
+    "HIR-628": "caught",
+    "HIR-643": "caught",
+    "HIR-786": "caught",
+    "HIR-783": "caught",
+    "HIR-814": "caught",
+    "HIR-642": "partial",
+    "HIR-154": "missed",
+    "HIR-484": "missed",
+    "HIR-615": "missed",
+    "HIR-717": "missed"
+  },
+  "would_stop_merge": 11,
+  "false_alarms": 0,
+  "controls": 6
+}

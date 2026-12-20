@@ -9,7 +9,9 @@
 // on every later load the account's copy is read and written into the browser. From then on
 // every save in the drawer and every star click is also sent to the account (accountSync.js).
 // A change made while the account is loading, or one whose send failed, is not lost to the
-// account's copy (HIR-850): it is laid over that copy when it arrives, then sent.
+// account's copy (HIR-850): it is laid over that copy when it arrives, then sent. A profile
+// edit made while loading, after another device changed the profile, is not sent over that
+// change: it is dropped, and the visitor is told (HIR-1057).
 // Archived jobs (HIR-740, HIR-788) work the same way: archived in this browser while
 // signed out, they join the account's list at the first sign-in, and from then on each
 // Archive or restore is sent like a star click.
@@ -29,9 +31,9 @@
 // Invariants: the browser's copy stays the one every part of the page reads; the account is
 // only ever written into it here, followed by the SYNCED event. A sync that fails leaves the
 // browser's copy as it was and sends nothing on.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { withRetry } from "./api.js";
-import { MARK, OWNER, SESSION_ENDED, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
+import { MARK, OWNER, PROFILE_REFUSED, PROFILE_TAKEN, SESSION_ENDED, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
 import { LAST_SEARCH, SEARCH_CLEARED, readSearch, writeSearch } from "./lastSearch.js";
@@ -79,6 +81,10 @@ export function importNote({ hadProfile, profileFrom, moved }) {
   return [`${what[0].toUpperCase()}${what.slice(1)} from this browser ${verb} now in your account.`, kept].filter(Boolean).join(" ");
 }
 
+// The note when a profile edit made while the account loaded is dropped, because the account's
+// profile had been changed on another device since this browser last saw it (HIR-1057).
+export const EDIT_DROPPED = "Your profile was changed on another device, so the change you made here while your account was loading was not saved. Make it again if you still want it.";
+
 // Brings this browser into step with the signed-in account; returns the note to show, or
 // null. `api` and `local` are passed in so the rules can be tested without a server.
 export async function syncAccount(user, api = accountApi, local = browser) {
@@ -96,12 +102,13 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     const [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
     // A kept profile made on an older account profile than this one (changed on another
     // device since, or this browser's own save that landed) is dropped, not sent over it (HIR-957).
-    local.settleProfile(p.updated_at ?? null);
+    // A profile edit made while this loaded, never sent, and dropped so: say so (HIR-1057).
+    const lost = local.settleProfile(p.updated_at ?? null, p.profile ?? null);
     // Changes not yet in the account (made while this loaded, or whose send failed) are laid
     // over its copy rather than lost; account.js's caller sends them once this is done.
     const mine = applyPending({ profile: p.profile, saved: s.job_ids, archived: a.job_ids }, local.pending());
     local.write(mine.profile, mine.saved, mine.archived);
-    return null;
+    return lost ? EDIT_DROPPED : null;
   }
   // Anything kept so far is already in the browser's copy that is about to be sent whole
   // (another account's copy was cleared above). The copy is sent whole, but the account only
@@ -160,10 +167,44 @@ export async function syncLastSearch(api = accountApi, local = browser) {
   else if (mine && (!theirs || mine.at > theirs.at)) await api.putLastSearch(mine);
 }
 
-// The note when a change could not reach the account because the sign-in ran out in an open
-// tab (HIR-958). The page then finds itself signed out and clears the account's copy, as any
-// ended session does (HIR-837), so the change is not kept for whoever signs in next.
-export const SESSION_ENDED_NOTE = "Your sign-in has run out, so your latest changes were not saved to your account. Sign in again to keep your changes.";
+// The note when the page finds the sign-in has ended (HIR-958, HIR-1056). The page then clears
+// the account's copy, as any ended session does (HIR-837), so nothing is kept for whoever signs
+// in next. It says only what is true: the copy has left this page and signing in brings it
+// back; and, when a change of the visitor's was refused or still waiting to be sent (`lost`),
+// that it was not saved and has to be made again: it is not kept, so signing in cannot send it.
+// A search alone is not such a change. A profile the account refused (`profileDeleted`) is
+// cleared with the rest but is in no account, so signing in cannot bring it back: the note
+// says it was deleted (HIR-1166). Pure.
+export function sessionEndedNote(lost, profileDeleted = false) {
+  if (profileDeleted) {
+    return lost
+      ? "You are no longer signed in, so your latest changes were not saved to your account, and your saved jobs have been cleared from this page. Your profile was only in this browser, not in your account, so it has been deleted. Sign in again to get your saved jobs back, then fill in your profile again."
+      : "You are no longer signed in, so your saved jobs have been cleared from this page. Your profile was only in this browser, not in your account, so it has been deleted. Sign in again to get your saved jobs back, then fill in your profile again.";
+  }
+  return lost
+    ? "You are no longer signed in, so your latest changes were not saved to your account, and your profile and saved jobs have been cleared from this page. Sign in again, then make those changes again."
+    : "You are no longer signed in, so your profile and saved jobs have been cleared from this page. Sign in again to get them back.";
+}
+
+// The note when the sign-in ends before this browser's copy ever went to the account (its
+// first transfer refused): the page clears nothing, since none of it is an account's (HIR-1166).
+export const SESSION_ENDED_BEFORE_IMPORT = "You are no longer signed in, so your profile and saved jobs were not added to your account. They are still in this browser. Sign in again to add them.";
+
+// The note when the account refuses a profile save for the profile itself (HIR-1166): the
+// change is not in the account, and the next load reads the account's profile over it.
+export const EDIT_REFUSED = "Your latest profile change could not be saved to your account, so it is only on this page for now: the next time the page opens, it shows the profile in your account. Check your profile and save it again.";
+// The same, when the account refused this browser's profile at sign-in and so has none of its
+// own: the change stays in this browser, and the next load offers it to the account again.
+export const EDIT_REFUSED_HERE = "Your latest profile change could not be saved to your account, so it stays only in this browser. Check your profile and save it again.";
+
+// Whether this browser holds a profile that is in no account: one an account refused at
+// sign-in (it owns the copy but never marked it, HIR-959). Clearing it deletes the only copy.
+function profileOnlyHere() {
+  try {
+    const owner = localStorage.getItem(OWNER);
+    return Boolean(owner) && localStorage.getItem(MARK) !== owner && Boolean(loadProfile());
+  } catch { return false; }
+}
 
 // Clears the account's copy from this browser: profile, saved and archived jobs, last search,
 // and the marks that said whose copy it was.
@@ -183,8 +224,20 @@ function forgetBrowser() {
 export function useAccount() {
   const [state, setState] = useState(null);
   const [note, setNote] = useState(null);
-  // The account refused the profile at this sign-in (HIR-959); false until the sync is done.
+  // The account refused the profile at sign-in (HIR-959), so it is in this browser only. Read
+  // from storage as soon as the sync starts, so a later load says so while it syncs and if the
+  // sync fails (HIR-1058); false again once the account takes a profile save.
   const [refused, setRefused] = useState(false);
+  // True only while this tab's first transfer (unmarked, unowned browser) is in flight, so a
+  // 401 after another tab signed out and cleared shared storage is not mistaken for one (HIR-1166).
+  const firstTransfer = useRef(false);
+  // An ended sign-in's note. One that says a change was lost is not replaced by one that does
+  // not: the note never drops what was lost (HIR-1056).
+  const tellEnded = useCallback((lost, deleted) => {
+    const text = sessionEndedNote(Boolean(lost), Boolean(deleted));
+    const lostNotes = [sessionEndedNote(true), sessionEndedNote(true, true)];
+    setNote((n) => (!lost && lostNotes.includes(n) ? n : text));
+  }, []);
   const load = useCallback(() => withRetry(() => accountApi.state()).then(setState, () => setState({ enabled: false })), []);
   useEffect(() => { load(); }, [load]);
 
@@ -193,31 +246,77 @@ export function useAccount() {
     if (!state?.enabled) return undefined;
     if (!email) {
       // A copy still marked as an account's, with nobody signed in: that session ended
-      // without Sign out (expired, deleted elsewhere). Clear it, as Sign out would have.
-      if (browser.owner()) forgetBrowser();
+      // without Sign out (expired, deleted elsewhere). Clear it, as Sign out would have. A
+      // change still waiting to be sent goes with it, so say so (HIR-1056).
+      if (browser.owner()) {
+        const waiting = readPending();
+        const deleted = profileOnlyHere();
+        forgetBrowser();
+        // A profile in no account goes too, and its owner is told (HIR-1166).
+        if (waiting.profile || waiting.ops.length || deleted) tellEnded(waiting.profile || waiting.ops.length, deleted);
+      }
       setRefused(false);
       setSynced(null);
       setLoading(null);
       return undefined;
     }
     let live = true;
-    setRefused(false);
+    setRefused(profileRefused(email));
     // Changes made from now until the account's copy is in are kept and sent after (HIR-850).
     setLoading(email);
+    firstTransfer.current = !browser.owner();
     syncAccount(state.user).then(
-      (n) => { if (!live) return; setRefused(profileRefused(email)); setSynced(email); setLoading(null); sendPending(); if (n) setNote(n); syncLastSearch().catch(() => {}); },
-      () => {},
+      (n) => {
+        if (!live) return;
+        firstTransfer.current = false;
+        setRefused(profileRefused(email));
+        setSynced(email);
+        setLoading(null);
+        sendPending();
+        if (n) setNote(n);
+        syncLastSearch().catch(() => {});
+      },
+      () => { if (live) firstTransfer.current = false; },
     );
-    return () => { live = false; };
+    return () => { live = false; firstTransfer.current = false; };
   }, [state?.enabled, email]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A profile save the account took: the profile is in the account now, even one it refused at
+  // sign-in (HIR-1058). A reload would find the same by sending the browser's copy again.
+  // A later save the account refused (HIR-1166) is in this browser only: say so, and the drawer
+  // stops saying it is in the account until a save is taken.
+  // Which note depends on whether the account has a profile the next load reads over this one.
+  useEffect(() => {
+    const taken = () => { setRefused(false); setNote((n) => (n === EDIT_REFUSED || n === EDIT_REFUSED_HERE ? null : n)); };
+    const notTaken = () => { setNote(profileRefused(email) ? EDIT_REFUSED_HERE : EDIT_REFUSED); setRefused(true); };
+    window.addEventListener(PROFILE_TAKEN, taken);
+    window.addEventListener(PROFILE_REFUSED, notTaken);
+    return () => { window.removeEventListener(PROFILE_TAKEN, taken); window.removeEventListener(PROFILE_REFUSED, notTaken); };
+  }, [email]);
+
+  // Another open tab marked the browser as the account's, its corrected profile taken (HIR-1166):
+  // this tab reads the mark again, so its warning goes too.
+  useEffect(() => {
+    if (!email) return undefined;
+    const changed = (e) => { if (e.key === null || e.key === MARK || e.key === OWNER) setRefused(profileRefused(email)); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [email]);
 
   // A change refused because the sign-in ran out: say so now, and ask again who is signed in.
   useEffect(() => {
     if (!email) return undefined;
-    const ended = () => { setNote(SESSION_ENDED_NOTE); load(); };
+    // A refused change outranks a refused search: the note never drops what was lost. Before
+    // this tab's first transfer has finished, nothing here is the account's yet, so the page
+    // clears nothing, and the note does not say it did (HIR-1166).
+    const ended = (e) => {
+      if (firstTransfer.current) setNote(SESSION_ENDED_BEFORE_IMPORT);
+      else tellEnded(e.detail?.lost, profileOnlyHere());
+      load();
+    };
     window.addEventListener(SESSION_ENDED, ended);
     return () => window.removeEventListener(SESSION_ENDED, ended);
-  }, [email, load]);
+  }, [email, load, tellEnded]);
 
   // Signed out (or deleted): the account's copy leaves this browser with the session.
   const forget = useCallback(() => {
@@ -229,11 +328,25 @@ export function useAccount() {
     forget();
     await load();
   }, [forget, load]);
+  // Every device's sign-in ends, this one's too (HIR-1031); here it is like Sign out.
+  // Refused because this browser's sign-in had already ended (HIR-1168): nothing was signed
+  // out anywhere. Ask again who is signed in (the page then clears the ended copy itself) and
+  // pass the refusal on, so the Account page says so instead of looking done.
+  const signOutEverywhere = useCallback(async () => {
+    try {
+      await accountApi.signOutEverywhere();
+    } catch (err) {
+      if (err.status === 401) await load();
+      throw err;
+    }
+    forget();
+    await load();
+  }, [forget, load]);
   const deleteAccount = useCallback(async () => {
     await accountApi.deleteAccount();
     forget();
     await load();
   }, [forget, load]);
 
-  return { state, enabled: Boolean(state?.enabled), user: state?.enabled ? state.user : null, profileRefused: refused, note, dismissNote: () => setNote(null), signOut, deleteAccount };
+  return { state, enabled: Boolean(state?.enabled), user: state?.enabled ? state.user : null, profileRefused: refused, note, dismissNote: () => setNote(null), signOut, signOutEverywhere, deleteAccount };
 }

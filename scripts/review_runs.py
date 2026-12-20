@@ -1,0 +1,638 @@
+"""Review runs: one permanent record per live review, and a daily summary (HIR-1037).
+
+AGENTS.md says the reviewer decides; this module only writes down what happened, so a bug
+that got through can be traced to the review that passed it. It never changes a verdict,
+a label or a merge, and it calls no model.
+
+Where the records live: the `review-runs` branch of this repository, one small JSON file
+per run under `runs/<day>/`, never edited. The repository is public, so the files and the
+daily summary (`summary/<day>.md`, `summary/latest.md`) can be read without logging in to
+the server. A file that already exists is never overwritten: a second write of the same run
+is reported as `exists` and changes nothing.
+
+One verdict usually gets two records, one from each source below. Both are kept; whatever
+reads them uses the reviewer's own when there is one (`prefer_reviewer`, HIR-1044).
+
+A record comes from one of two places (`source`):
+
+- `reviewer`: the reviewer wrote it when it finished, with what it was actually given
+  (`inputs_seen`), its model, effort and tokens (`from-reviewer`, HIR-1044).
+- `github`: built afterwards from what GitHub shows (labels, the "Review: sent back"
+  comment, the pull request's files). It cannot know what the reviewer was given, so
+  `inputs_seen` says so. This is what gives every run a record from day one.
+
+`role` is `reviewer` today. The reviewer is to be split into a bug hunter and a script check
+(HIR-1036): any lowercase word is accepted, so a second role needs no change here.
+
+    python3 scripts/review_runs.py from-github --repo O/R --pr 790 --label review-passed \\
+        --at 2026-12-17T20:30:00Z --remote https://x-access-token:$TOKEN@github.com/O/R.git
+    python3 scripts/review_runs.py summary --day 2026-12-17 --remote ...
+    python3 scripts/review_runs.py from-reviewer --file /tmp/review-790.json   # the reviewer
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+BRANCH = "review-runs"
+BOT = [
+    "-c",
+    "user.name=github-actions[bot]",
+    "-c",
+    "user.email=41898283+github-actions[bot]@users.noreply.github.com",
+]
+VERDICTS = ("pass", "sent_back", "needs_chandler")
+LABEL_VERDICT = {
+    "review-passed": "pass",
+    "sent-back": "sent_back",
+    "needs-chandler": "needs_chandler",
+}
+SENT_BACK_HEADER = "**Review: sent back**"
+REQUIRED = ("id", "pr", "round", "role", "verdict", "ended_at", "source", "inputs_seen", "findings")
+UNKNOWN_INPUTS = ["unknown: recorded from GitHub, not by the reviewer"]
+# How the next round judged a finding sent back (HIR-1158): fixed by the author, or pushed
+# back with a reason. One neither fixed nor argued is not marked: it is sent back again.
+OUTCOMES = ("accepted", "rejected")
+# What the reviewer reads, by record field: its instructions (with the bug hunter's) and the
+# bug memory. The version is the last commit that changed them in the checkout it ran in.
+VERSION_PATHS = {
+    "prompt_version": (".claude/agents/reviewer.md", ".claude/agents/bug-hunter.md"),
+    "playbook_version": ("bug-memory",),
+}
+
+
+class BadRecord(ValueError):
+    pass
+
+
+def validate(rec: dict) -> dict:
+    """Raise BadRecord unless `rec` has what a record needs; return it unchanged."""
+    for key in REQUIRED:
+        if key not in rec or rec[key] in (None, ""):
+            if key == "findings" and rec.get(key) == []:
+                continue
+            raise BadRecord(f"record lacks '{key}'")
+    if not re.fullmatch(r"[a-z][a-z_]*", str(rec["role"])):
+        raise BadRecord(f"role must be a lowercase word, got {rec['role']!r}")
+    if rec["verdict"] not in VERDICTS:
+        raise BadRecord(f"verdict must be one of {VERDICTS}, got {rec['verdict']!r}")
+    if rec["source"] not in ("reviewer", "github"):
+        raise BadRecord(f"source must be reviewer or github, got {rec['source']!r}")
+    if not isinstance(rec["pr"], int) or not isinstance(rec["round"], int) or rec["round"] < 1:
+        raise BadRecord("pr and round must be whole numbers, round from 1")
+    if not isinstance(rec["inputs_seen"], list) or not rec["inputs_seen"]:
+        raise BadRecord("inputs_seen must be a list: what the reviewer was given")
+    for f in rec["findings"]:
+        if not f.get("claim"):
+            raise BadRecord("every finding needs a claim")
+    marks = rec.get("previous_findings") or []
+    if marks and rec["round"] < 2:
+        raise BadRecord("a first round has no earlier findings to mark")
+    for m in marks:
+        if not m.get("claim"):
+            raise BadRecord("every marked earlier finding needs its claim")
+        if m.get("outcome") not in OUTCOMES:
+            raise BadRecord(
+                f"an earlier finding is marked one of {OUTCOMES}, got {m.get('outcome')!r}"
+            )
+        if m["outcome"] == "rejected" and not m.get("reason"):
+            raise BadRecord("a rejected earlier finding needs the author's reason")
+    return rec
+
+
+def _stamp(ts: str) -> datetime:
+    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def record_path(rec: dict) -> str:
+    """runs/<day>/pr<N>-r<round>-<role>-<verdict>-<HHMMSS>.json, from the run's end time."""
+    end = _stamp(rec["ended_at"])
+    return f"runs/{end:%Y-%m-%d}/pr{rec['pr']}-r{rec['round']}-{rec['role']}-{rec['verdict']}-{end:%H%M%S}.json"
+
+
+def make_record(**kw) -> dict:
+    """A full record: the named fields plus null for everything not known."""
+    rec = {
+        "pr": None,
+        "round": None,
+        "started_at": None,
+        "ended_at": None,
+        "role": "reviewer",
+        "model": None,
+        "effort": None,
+        "limits": None,
+        "prompt_version": None,
+        "playbook_version": None,
+        "inputs_seen": None,
+        "base_commit": None,
+        "diff_loc": None,
+        "files": [],
+        "verdict": None,
+        "label": None,
+        "label_refused": None,
+        "duration_s": None,
+        "tokens": None,
+        "findings": [],
+        "bug_memory": None,
+        "previous_findings": [],
+        "source": "reviewer",
+    }
+    rec.update(kw)
+    if rec["started_at"] and rec["ended_at"] and rec["duration_s"] is None:
+        rec["duration_s"] = int(
+            (_stamp(rec["ended_at"]) - _stamp(rec["started_at"])).total_seconds()
+        )
+    rec["id"] = Path(record_path(rec)).stem
+    return validate(rec)
+
+
+def same_verdict(rec: dict) -> tuple:
+    """What makes two records describe one verdict: the pull request, round, role and verdict."""
+    return (rec["pr"], rec["round"], rec["role"], rec["verdict"])
+
+
+def prefer_reviewer(recs: list) -> list:
+    """Drop a GitHub-built record when the reviewer recorded the same verdict itself (HIR-1044).
+
+    The workflow records every verdict from what GitHub shows; the reviewer records the same
+    verdict with what it was really given. Both files stay on the branch; readers use this.
+    """
+    own = {same_verdict(r) for r in recs if r.get("source") == "reviewer"}
+    return [r for r in recs if r.get("source") == "reviewer" or same_verdict(r) not in own]
+
+
+def neighbours(day: str) -> list:
+    """The day before, the day and the day after: where the two records of one verdict can be."""
+    d = datetime.strptime(day, "%Y-%m-%d")
+    return [f"{d + timedelta(days=n):%Y-%m-%d}" for n in (-1, 0, 1)]
+
+
+def for_day(day: str, recs: list) -> list:
+    """The records that count on `day`, from records that may span the days around it.
+
+    A verdict's two records can fall on two days: GitHub's at the label's time, the
+    reviewer's a few minutes later, after midnight (HIR-1044). The verdict counts once, on
+    the day of its earliest record, as the reviewer recorded it.
+    """
+    first = {}
+    for r in recs:
+        k = same_verdict(r)
+        first[k] = min(first.get(k, r["ended_at"]), r["ended_at"])
+    own = {same_verdict(r) for r in recs if r.get("source") == "reviewer"}
+    return [
+        r
+        for r in prefer_reviewer(recs)
+        if (first[same_verdict(r)] if same_verdict(r) in own else r["ended_at"])[:10] == day
+    ]
+
+
+# --- storage: a branch of this repository -------------------------------------------------
+
+
+def git(*args, cwd=None, check=True):
+    return subprocess.run(
+        ["git", *BOT, *args], cwd=cwd, check=check, text=True, capture_output=True
+    )
+
+
+def _checkout(remote: str, tmp: str) -> bool:
+    """Clone the branch into tmp. False when it does not exist yet."""
+    r = git("clone", "-q", "--depth", "1", "--branch", BRANCH, remote, tmp, check=False)
+    return r.returncode == 0
+
+
+def _start_branch(remote: str, tmp: str) -> None:
+    git("init", "-q", "-b", BRANCH, tmp)
+    git("remote", "add", "origin", remote, cwd=tmp)
+    (Path(tmp) / "README.md").write_text(
+        "Records of live review runs (HIR-1037). One JSON file per run under `runs/`, never "
+        "edited. `summary/latest.md` is the daily summary. Written by "
+        "`scripts/review_runs.py`; see its docstring.\n"
+    )
+    git("add", "-A", cwd=tmp)
+    git("commit", "-qm", "Start the review-runs branch (HIR-1037)", cwd=tmp)
+
+
+def append(remote: str, rec: dict, tries: int = 6, sleep=time.sleep) -> str:
+    """Store one record. Returns `written` or `exists`; never overwrites a file.
+
+    Several pull requests can write at once. A push that loses that race is refused by git,
+    so nothing is overwritten: pause a second, clone the branch again and try once more.
+    """
+    validate(rec)
+    path = record_path(rec)
+    for attempt in range(tries):
+        if attempt:
+            sleep(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            if not _checkout(remote, tmp):
+                _start_branch(remote, tmp)
+            target = Path(tmp) / path
+            if target.exists():
+                return "exists"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(rec, indent=2, sort_keys=True) + "\n")
+            git("add", "-A", cwd=tmp)
+            git("commit", "-qm", f"Review run: {rec['id']}", cwd=tmp)
+            if git("push", "-q", "origin", BRANCH, cwd=tmp, check=False).returncode == 0:
+                return "written"
+    raise RuntimeError(f"could not push the record for {rec['id']} after {tries} tries")
+
+
+def read_day(remote: str, day: str) -> list:
+    with tempfile.TemporaryDirectory() as tmp:
+        if not _checkout(remote, tmp):
+            return []
+        folder = Path(tmp) / "runs" / day
+        return (
+            [json.loads(p.read_text()) for p in sorted(folder.glob("*.json"))]
+            if folder.exists()
+            else []
+        )
+
+
+# --- the daily summary --------------------------------------------------------------------
+
+
+def summarize(day: str, recs: list) -> str:
+    """The summary of `day`. `recs` may hold the days around it too (see `for_day`)."""
+    recs = for_day(day, recs)
+    n = len(recs)
+    count = lambda v: sum(1 for r in recs if r["verdict"] == v)  # noqa: E731
+    durs = [r["duration_s"] for r in recs if r.get("duration_s") is not None]
+    avg = (
+        f"{sum(durs) / len(durs) / 60:.1f} minutes (of {len(durs)} runs that recorded a length)"
+        if durs
+        else "not recorded"
+    )
+    by_source = {s: sum(1 for r in recs if r["source"] == s) for s in ("reviewer", "github")}
+    lines = [
+        f"# Review runs, {day}",
+        "",
+        f"- Runs: {n}",
+        f"- Passed: {count('pass')}",
+        f"- Sent back: {count('sent_back')}",
+        f"- Sent to Chandler: {count('needs_chandler')}",
+        f"- Average length: {avg}",
+        f"- Written by the reviewer: {by_source['reviewer']}; rebuilt from GitHub: {by_source['github']}",
+    ]
+    if recs:
+        lines += [
+            "",
+            "| Pull request | Round | Role | Verdict | Findings |",
+            "| -- | -- | -- | -- | -- |",
+        ]
+        lines += [
+            f"| #{r['pr']} | {r['round']} | {r['role']} | {r['verdict']} | {len(r['findings'])} |"
+            for r in sorted(recs, key=lambda r: r["ended_at"])
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def write_summary(remote: str, day: str, tries: int = 3) -> str:
+    """Write summary/<day>.md and summary/latest.md. These are derived, so they may be replaced."""
+    for _ in range(tries):
+        with tempfile.TemporaryDirectory() as tmp:
+            if not _checkout(remote, tmp):
+                return "no-branch"
+            recs = [
+                json.loads(p.read_text())
+                for d in neighbours(day)
+                for p in sorted((Path(tmp) / "runs" / d).glob("*.json"))
+            ]
+            text = summarize(day, recs)
+            (Path(tmp) / "summary").mkdir(exist_ok=True)
+            (Path(tmp) / "summary" / f"{day}.md").write_text(text)
+            (Path(tmp) / "summary" / "latest.md").write_text(text)
+            git("add", "-A", cwd=tmp)
+            if not git("status", "--porcelain", cwd=tmp).stdout.strip():
+                return "unchanged"
+            git("commit", "-qm", f"Review runs summary {day}", cwd=tmp)
+            if git("push", "-q", "origin", BRANCH, cwd=tmp, check=False).returncode == 0:
+                return "written"
+    raise RuntimeError("could not push the summary")
+
+
+# --- a record built from what GitHub shows ------------------------------------------------
+
+FINDING = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+(.*\S)")
+WHERE = re.compile(r"`?([\w./-]+\.[A-Za-z]{1,5})(?::(\d+))?`?")
+
+
+def _plain(line: str) -> str:
+    return line.strip().strip("*#_ ").strip()
+
+
+def _is_fix_heading(line: str) -> bool:
+    """'Fixes:', 'Fix:', '**Fix (the check that failed ...)**' and similar."""
+    text = _plain(line)
+    return (
+        bool(re.match(r"fix(es)?\b", text, re.I))
+        and not FINDING.match(line)
+        and (text.endswith(":") or line.strip().startswith(("**", "#")))
+    )
+
+
+def _ends_list(line: str) -> bool:
+    """A line that is not a list item and starts something else: 'Rule changes:', 'Done when', bold headings."""
+    return (
+        bool(line.strip())
+        and not FINDING.match(line)
+        and (line.strip().endswith(":") or line.strip().startswith(("**", "#", "_")))
+    )
+
+
+def findings_from_comment(body: str) -> list:
+    """The items of the fix list in a 'sent back' comment, and nothing else.
+
+    A real comment holds several lists (Fixes, Rule changes, "Done when"); only the one
+    under the Fixes heading is findings. Without such a heading, the first list is used.
+    """
+    lines = body.splitlines()
+    start = next((i + 1 for i, line in enumerate(lines) if _is_fix_heading(line)), 0)
+    out, seen_item = [], False
+    for line in lines[start:]:
+        m = FINDING.match(line)
+        if m:
+            seen_item = True
+        elif seen_item and _ends_list(line):
+            break
+        elif (
+            not seen_item
+            and start == 0
+            and _ends_list(line)
+            and not line.strip().startswith("**Review")
+        ):
+            continue
+        if not m:
+            continue
+        claim = m.group(1)
+        w = WHERE.search(claim)
+        out.append(
+            {
+                "file": w.group(1) if w and "/" in w.group(1) else None,
+                "line": int(w.group(2)) if w and w.group(2) and "/" in w.group(1) else None,
+                "category": None,
+                "severity": None,
+                "claim": claim,
+                "outcome": None,
+            }
+        )
+    return out
+
+
+def send_back_comments(comments: list) -> list:
+    return sorted(
+        (c for c in comments if c["body"].lstrip().startswith(SENT_BACK_HEADER)),
+        key=lambda c: c["created_at"],
+    )
+
+
+# --- what the bug hunter read from the bug memory (HIR-1041) -------------------------------
+
+HUNT_HEADERS = ("**Bug hunt:", SENT_BACK_HEADER + " (bug hunt")
+MEMORY_LINE = re.compile(r"^[\s*_`>-]*Bug memory[*_`]*:[*_`]*\s*(.*?)[\s*_`]*$", re.I)
+# What may follow the hunter's closing memory line: the comment footer (HIR-1041 send-back 2).
+FOOTER_LINE = re.compile(r"^\s*(?:-{3,}|[_*]*Generated (?:by|with)\b.*)\s*$", re.I)
+# Only what can be loaded: a case id, or a playbook section (HIR-1041 send-back). Any other
+# word on the line is the hunter's reason, not an id.
+CASE_ID = re.compile(
+    r"\bHIR-\d+\b|(?:bug-memory/)?(?:playbook/)?by-(?:area|category)/[\w-]+(?:\.md)?"
+)
+
+
+def _ids(text: str) -> list:
+    return [m.group(0) for m in CASE_ID.finditer(text)]
+
+
+def parse_bug_memory(body: str) -> dict | None:
+    """The hunter's 'Bug memory:' line as {"loaded": [...], "used": [...]}.
+
+    `Bug memory: loaded HIR-625, HIR-628, by-area/web-ui; used HIR-625` names what it read
+    and what shaped a check; `Bug memory: none matched` is a change that matched no case
+    (both lists empty). None when the comment has no such line: a hunt from before HIR-1041,
+    so nobody knows.
+
+    Only the line the comment closes with counts (step 6 of the hunter's instructions):
+    blank lines and the `---` / "Generated by" footer may follow it, nothing else. A
+    `Bug memory:` line quoted earlier, as an example in a defect, is not the hunter's own.
+    """
+    lines = [ln for ln in body.splitlines() if ln.strip() and not FOOTER_LINE.match(ln)]
+    m = MEMORY_LINE.match(lines[-1]) if lines else None
+    if not m:
+        return None
+    line = re.sub(r"\([^)]*\)", "", m.group(1))  # a reason in brackets is not an id
+    loaded = re.search(r"\bloaded\b[:\s]*(.*?)(?:;|$)", line, re.I)
+    used = re.search(r"\bused\b[:\s]*(.*?)(?:;|$)", line, re.I)
+    return {
+        "loaded": _ids(loaded.group(1)) if loaded else [],
+        "used": _ids(used.group(1)) if used else [],
+    }
+
+
+def bug_memory_from_comments(comments: list, at: str | None = None) -> dict | None:
+    """The bug memory line of the newest bug-hunt comment at or before `at` (all when None)."""
+    hunts = sorted(
+        (
+            c
+            for c in comments
+            if c["body"].lstrip().startswith(HUNT_HEADERS) and (at is None or c["created_at"] <= at)
+        ),
+        key=lambda c: c["created_at"],
+    )
+    return parse_bug_memory(hunts[-1]["body"]) if hunts else None
+
+
+def from_github(pr: dict, files: list, comments: list, label: str, at: str) -> dict:
+    """One record for a verdict on a pull request at time `at`.
+
+    `pr`, `files` and `comments` are what the GitHub API returns for the pull request, its
+    changed files and its comments. A send-back is recorded from its "Review: sent back"
+    comment, and `at` is that comment's time: the `sent-back` label stays on between rounds,
+    so a second send-back adds no label and only its comment shows it happened. A pass or a
+    needs-Chandler is recorded from its label. Round = the send-back comments up to `at`
+    (this one included, for a send-back), plus one when this verdict is not a send-back.
+    """
+    verdict = LABEL_VERDICT[label]
+    sent = [c for c in send_back_comments(comments) if c["created_at"] <= at]
+    if verdict == "sent_back":
+        if not sent:
+            raise BadRecord(f"no 'Review: sent back' comment at or before {at}")
+        rnd, findings = len(sent), findings_from_comment(sent[-1]["body"])
+    else:
+        rnd, findings = len(sent) + 1, []
+    return make_record(
+        pr=pr["number"],
+        round=rnd,
+        ended_at=at,
+        verdict=verdict,
+        label=label,
+        source="github",
+        inputs_seen=list(UNKNOWN_INPUTS),
+        base_commit=pr["base"]["sha"],
+        diff_loc=sum(f["additions"] + f["deletions"] for f in files),
+        files=[f["filename"] for f in files],
+        findings=findings,
+        bug_memory=bug_memory_from_comments(comments, at),
+    )
+
+
+# --- a record the reviewer writes itself (HIR-1044) ---------------------------------------
+
+REVIEWER_VERDICT = {
+    "pass": "pass",
+    "merged": "pass",
+    "merging": "pass",
+    "sent_back": "sent_back",
+    "sent back": "sent_back",
+    "needs_chandler": "needs_chandler",
+    "needs chandler": "needs_chandler",
+}
+FINDING_KEYS = ("file", "line", "category", "severity", "claim", "outcome")
+
+
+def checkout_versions(cwd: str | None = None) -> dict:
+    """{field: commit} for each of VERSION_PATHS: the last commit in this checkout that
+    changed those files, 12 characters; None where git cannot tell (HIR-1158)."""
+    cwd = cwd or str(Path(__file__).resolve().parent.parent)
+    out = {}
+    for field, paths in VERSION_PATHS.items():
+        r = git("log", "-1", "--format=%h", "--abbrev=12", "--", *paths, cwd=cwd, check=False)
+        out[field] = (r.stdout.strip() or None) if r.returncode == 0 else None
+    return out
+
+
+def from_reviewer(
+    report: dict,
+    pr: dict,
+    files: list,
+    now: str,
+    comments: list | None = None,
+    versions: dict | None = None,
+) -> dict:
+    """The reviewer's own record of one review.
+
+    `report` is what the reviewer wrote when it finished: `pr`, `round`, `verdict` (its
+    reply word, MERGED / SENT BACK / ...), `started_at`, `model`, `effort`, `tokens`,
+    `inputs_seen` (what it was actually given) and `findings` (each with `claim`, and
+    `file` and `line` when it has them). `label_refused` names the verdict label the
+    session refused to add: the verdict is then that label's, not the reply word, and
+    `label` is null because no label was added. `bug_memory` is what the bug hunter read
+    (HIR-1041); when the report leaves it out it is read from the hunt comment in
+    `comments`, the pull request's comments. `pr` and `files` are what GitHub returns for the
+    pull request and its changed files; `now` is the end time when the report gives none.
+
+    `prompt_version` and `playbook_version` are the commits of the reviewer's instructions
+    and of the bug memory it read; when the report leaves them out they come from
+    `versions` (`checkout_versions`). `previous_findings`, from round 2 on, marks each
+    finding of the round before as `accepted` (fixed) or `rejected` (pushed back, with the
+    author's `reason`) (HIR-1158). Records are never edited, so the mark lives here and
+    whatever reads the records joins it to the earlier finding by its claim.
+    """
+    refused = report.get("label_refused")
+    if refused:
+        # The label could not be added, so the reply word is NEEDS CHANDLER whatever the
+        # review decided. The verdict is the one the review posted: the label it tried.
+        verdict = LABEL_VERDICT.get(str(refused).strip().lower())
+        if not verdict:
+            raise BadRecord(f"unknown refused label {refused!r}")
+    else:
+        verdict = REVIEWER_VERDICT.get(str(report.get("verdict", "")).strip().lower())
+    if not verdict:
+        raise BadRecord(f"unknown verdict {report.get('verdict')!r}")
+    if report.get("pr") != pr["number"]:
+        raise BadRecord(f"report is for #{report.get('pr')}, GitHub returned #{pr['number']}")
+    findings = [{k: f.get(k) for k in FINDING_KEYS} for f in report.get("findings") or []]
+    rnd = report.get("round")
+    marks = [
+        {
+            "round": rnd - 1 if isinstance(rnd, int) else None,
+            "claim": m.get("claim"),
+            "outcome": str(m.get("outcome") or "").strip().lower() or None,
+            "reason": m.get("reason"),
+        }
+        for m in report.get("previous_findings") or []
+    ]
+    versions = versions or {}
+    return make_record(
+        pr=pr["number"],
+        round=rnd,
+        started_at=report.get("started_at"),
+        ended_at=report.get("ended_at") or now,
+        role=report.get("role") or "reviewer",
+        model=report.get("model"),
+        effort=report.get("effort"),
+        tokens=report.get("tokens"),
+        verdict=verdict,
+        label=None if refused else {v: k for k, v in LABEL_VERDICT.items()}[verdict],
+        label_refused=str(refused).strip().lower() if refused else None,
+        source="reviewer",
+        inputs_seen=report.get("inputs_seen"),
+        base_commit=pr["base"]["sha"],
+        diff_loc=sum(f["additions"] + f["deletions"] for f in files),
+        files=[f["filename"] for f in files],
+        findings=findings,
+        bug_memory=report.get("bug_memory")
+        or bug_memory_from_comments(comments or [], report.get("ended_at") or now),
+        prompt_version=report.get("prompt_version") or versions.get("prompt_version"),
+        playbook_version=report.get("playbook_version") or versions.get("playbook_version"),
+        previous_findings=marks,
+    )
+
+
+def _gh(path: str, pages: bool = False):
+    """GitHub API through `gh api`. A list comes back as one list, whatever the page count."""
+    cmd = ["gh", "api", path] + (["--paginate", "--slurp"] if pages else [])
+    out = json.loads(subprocess.run(cmd, check=True, text=True, capture_output=True).stdout)
+    return [x for page in out for x in page] if pages else out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    g = sub.add_parser("from-github", help="record the verdict a label put on a pull request")
+    g.add_argument("--repo", required=True)
+    g.add_argument("--pr", type=int, required=True)
+    g.add_argument("--label", required=True, choices=sorted(LABEL_VERDICT))
+    g.add_argument(
+        "--at",
+        required=True,
+        help="when the label was added, or the send-back comment posted, 2026-12-17T20:30:00Z",
+    )
+    g.add_argument("--remote", required=True)
+    s = sub.add_parser("summary", help="write the daily summary to the branch")
+    s.add_argument("--day", default=datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+    s.add_argument("--remote", required=True)
+    r = sub.add_parser("from-reviewer", help="store the record the reviewer wrote when it finished")
+    r.add_argument("--file", required=True, help="the reviewer's report, JSON")
+    r.add_argument("--repo", help="owner/name; default: this checkout's GitHub repository")
+    r.add_argument("--remote", help="where to push; default: this checkout's origin")
+    a = ap.parse_args(argv)
+    if a.cmd == "from-reviewer":
+        report = json.loads(Path(a.file).read_text())
+        repo = a.repo or _gh("repos/:owner/:repo")["full_name"]
+        remote = a.remote or git("remote", "get-url", "origin").stdout.strip()
+        pr = _gh(f"repos/{repo}/pulls/{report.get('pr')}")
+        files = _gh(f"repos/{repo}/pulls/{report.get('pr')}/files", pages=True)
+        comments = _gh(f"repos/{repo}/issues/{report.get('pr')}/comments", pages=True)
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rec = from_reviewer(report, pr, files, now, comments, checkout_versions())
+        print(append(remote, rec))
+    elif a.cmd == "from-github":
+        pr = _gh(f"repos/{a.repo}/pulls/{a.pr}")
+        files = _gh(f"repos/{a.repo}/pulls/{a.pr}/files", pages=True)
+        comments = _gh(f"repos/{a.repo}/issues/{a.pr}/comments", pages=True)
+        print(append(a.remote, from_github(pr, files, comments, a.label, a.at)))
+    else:
+        print(write_summary(a.remote, a.day))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

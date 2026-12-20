@@ -1,0 +1,24 @@
+{
+  "board": "greenhouse:quillmark",
+  "company": "Quillmark",
+  "title": "AI Engineer",
+  "location": "London, UK",
+  "visitor_sees": "An AI Engineer job at Quillmark in London. Under Required it shows Python, LangGraph and AWS; under Nice to have it shows React. A tool the site's skill list does not know (\"Quillscript\") is not shown as a skill.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "London"
+    ],
+    "track": "ai-engineer",
+    "language": "English",
+    "company": "Quillmark",
+    "required": [
+      "Python",
+      "LangGraph",
+      "AWS"
+    ],
+    "nice_to_have": [
+      "React"
+    ]
+  }
+}

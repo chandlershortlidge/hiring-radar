@@ -23,3 +23,12 @@ Decided by the senior agent; nothing here is on Chandler's list, because nothing
 back on the site; the links that moved to the kept job stay there (the run's output on the
 ticket names every pair). The whole change: revert the HIR-591 commits; the column then
 stays but nothing reads it.
+
+**Corrected 2026-12-17 (HIR-899).** The one-job undo above does not bring the copy back whole:
+
+Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again.

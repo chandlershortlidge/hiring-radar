@@ -515,6 +515,22 @@ def test_a_floor_the_model_read_as_one_figure_is_dropped_3735(lo, hi):
     assert _salary(answer, UT_FLOOR) == (None, None, None, None)
 
 
+# HIR-923: a model reading of a minimum written another way ("€60,000 or more", "over
+# €60,000", "Minimum salary: $120,000") is dropped too.
+@pytest.mark.parametrize(
+    "text, quote, value, cur",
+    [
+        ("Salary: €60,000 or more a year.", "€60,000 or more", 60000, "EUR"),
+        ("Salary: over €60,000 a year.", "over €60,000", 60000, "EUR"),
+        ("Minimum salary: $120,000 per year.", "Minimum salary: $120,000", 120000, "USD"),
+    ],
+)
+def test_a_minimum_the_model_read_as_one_figure_is_dropped(text, quote, value, cur):
+    answer = dict(salary_min=value, salary_max=value, salary_currency=cur,
+                  salary_period="year", salary_signal=quote)  # fmt: skip
+    assert _salary(answer, text) == (None, None, None, None)
+
+
 def test_a_range_whose_quote_holds_a_floor_word_is_kept():
     text = "Salary: from $90,000 to $110,000 per year, depending on experience."
     answer = dict(
@@ -568,3 +584,17 @@ def test_the_fallback_reads_a_posting_stored_as_markup_as_shown_1587():
         salary_signal=None,
     )
     assert _salary(answer, text) == (74000, 100100, "EUR", "year")
+
+
+# HIR-922: a year's salary the model gives per month is not stored as monthly pay; the
+# rule-based reader then reads it as yearly from the words next to the figures.
+def test_a_year_sized_salary_given_per_month_is_read_as_yearly():
+    text = "Salary: €70,000 – €90,000, plus a monthly team event."
+    answer = dict(
+        salary_min=70000,
+        salary_max=90000,
+        salary_currency="EUR",
+        salary_period="month",
+        salary_signal="€70,000 – €90,000, plus a monthly team event",
+    )
+    assert _salary(answer, text) == (70000, 90000, "EUR", "year")

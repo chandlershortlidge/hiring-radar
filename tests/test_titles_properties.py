@@ -85,3 +85,62 @@ def test_board_text_never_changes_the_family_except_who_funds_the_employer(head,
     assert clean_title(once) == once
     if "-Backed" not in tail:
         assert family_of(once) == family_of(head + tail)
+
+
+# HIR-1129: slogans and board words that go whether or not places are kept, and places that go
+# only when places may.
+JUNK_HIR1129 = (
+    " Build AI That Scales",
+    " Agentic Ad-Tech Startup",
+    " — Protect Next-Gen Intelligence",
+    " — Models to Deployment",
+    ", End-to-End Product Impact",
+    " at Global Scale",
+    " - Locals",
+    " - Location OPEN",
+    " (Sofort einstellen)",
+    " - For German Resident Only",
+    " - SAID 26-18540",
+    " / 1708",
+)
+PLACES_HIR1129 = (
+    ", Hamburg location",
+    ", Remote",
+    "-100% Remote",
+    " (Hybrid NYC or Reno, NV)",
+    " | NYC (FiDi)",
+    ", The Netherlands",
+)
+PLAIN_AI_HEADS = ("AI Engineer", "Senior Machine Learning Engineer", "Field AI Engineer")
+
+
+@given(
+    st.sampled_from(PLAIN_AI_HEADS),
+    st.sampled_from(JUNK_HIR1129),
+    st.sampled_from(("", *PLACES_HIR1129)),
+)
+def test_hir1129_junk_then_a_place_leaves_the_title_in_front(head, junk, place):
+    assert clean_title(head + junk + place) == head
+    assert clean_title(head + junk, keep_places=True) == head
+    if place:
+        assert clean_title(head + place, keep_places=True) == head + place
+
+
+@given(st.sampled_from(OTHER_HEADS), st.sampled_from(JUNK_HIR1129 + PLACES_HIR1129))
+def test_hir1129_junk_never_changes_the_family(head, tail):
+    once = clean_title(head + tail)
+    assert once.startswith(head)
+    assert clean_title(once) == once
+    assert family_of(once) == family_of(head + tail)
+
+
+@given(
+    st.sampled_from(AI_HEADS + OTHER_HEADS),
+    st.sampled_from(("", " ")),
+    st.characters(min_codepoint=0xE000, max_codepoint=0xF8FF),
+    st.sampled_from(("",) + JUNK_HIR1129 + PLACES_HIR1129),
+)
+def test_hir1129_a_private_use_character_is_read_as_a_space(head, space, icon, tail):
+    raw = head.replace(" ", space + icon + space) + tail
+    assert clean_title(raw) == clean_title(head + tail)
+    assert clean_title(icon + raw + icon) == clean_title(head + tail)

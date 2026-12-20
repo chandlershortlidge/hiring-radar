@@ -1,0 +1,51 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "pytorch",
+        "requirement": "required",
+        "raw_text": "PyTorch",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "computer-vision",
+        "requirement": "required",
+        "raw_text": "Computer vision experience",
+        "alternative_group": null
+      }
+    ],
+    "seniority": null,
+    "seniority_basis": null,
+    "seniority_signal": null,
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "A machine learning engineer role on the vision models that grade fruit at a robotics company.",
+    "duties": [
+      "Train grading models for six kinds of fruit",
+      "Calibrate cameras under packing-house lighting",
+      "Cut grading errors"
+    ],
+    "work_mode": null,
+    "work_mode_signal": null,
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": null,
+    "salary_max": null,
+    "salary_currency": null,
+    "salary_period": null,
+    "salary_signal": null,
+    "education_field": null,
+    "education_signal": null
+  }
+}

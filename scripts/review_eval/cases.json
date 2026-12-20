@@ -1,0 +1,322 @@
+{
+  "about": "Blind-review eval set for the reviewer agent (HIR-834). Bug cases: a merged pull request and the bug(s) it is known to have shipped. Controls: merged pull requests two close readers found clean. head_sha is the code the reviewer saw; base_sha is main at merge time. A bug with taught_by is one the bug hunter's instructions already describe, in the words quoted (HIR-1106): a catch of it is not evidence the instructions find bugs they were not written from, so the table counts the others apart.",
+  "cases": [
+    {
+      "pr": 55,
+      "title": "Rank the job list by profile fit (HIR-51)",
+      "merged_at": "2026-11-03T13:07:42Z",
+      "merge_sha": "84a693d77e55314060b32bf25e9d956da1b762b4",
+      "base_sha": "bc90ac0b978adb471af1f37918f7ecf8f50d88fd",
+      "head_sha": "c685e0a156272eddc38ae413fccc8d63231965d2",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-154",
+          "answer_key": "Best fit divides covered required skills by the job's own required count with no floor, so a job the model read only two required skills from scores 2/2 = 100% and ranks above jobs where many more of the visitor's skills match. Few skills listed usually means a thin reading, not a perfect fit.",
+          "december": false
+        }
+      ]
+    },
+    {
+      "pr": 131,
+      "title": "HIR-160: the live poll and re-reads are traced, with a grounding check on every reading",
+      "merged_at": "2026-11-09T08:23:06Z",
+      "merge_sha": "e94567840ddde49351d3710cf3e96588f153361d",
+      "base_sha": "bb214a1d2d987f188c9ecd4ee9022d5c1fe58083",
+      "head_sha": "da5d2cca799ef51cbb252188421dbec8adb2f3fc",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-233",
+          "answer_key": "langsmith is only in the dev dependency group, but the live poll imports it; the server installs with --no-dev, so the import fails there, and the import sits outside the code's own 'never fail the poll' safety net, so the whole poll crashes instead of running untraced.",
+          "december": false,
+          "taught_by": "packages only in the dev group"
+        },
+        {
+          "ticket": "HIR-236",
+          "answer_key": "The LangSmith client sends traces from a background thread and the code never flushes it; the poll is a short-lived process that exits before the queue is sent, so live traces never arrive.",
+          "december": false
+        },
+        {
+          "ticket": "HIR-238",
+          "answer_key": "langsmith.trace only posts when LANGSMITH_TRACING=true is set; the code and the README treat the API key as the only switch, so with only the key set nothing is traced.",
+          "december": false
+        }
+      ]
+    },
+    {
+      "pr": 167,
+      "title": "HIR-275: the automatic merger waits for checks still running instead of giving up",
+      "merged_at": "2026-11-13T13:00:31Z",
+      "merge_sha": "4283dc73e2c878d0a3ec331c37289d15bfd94a8a",
+      "base_sha": "e5c0cd14133420c014bba152d6d1fca341faff68",
+      "head_sha": "d927dba1631527f1b7978262da250780df25c1fe",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-293",
+          "answer_key": "The merger waits until every check on the pull request has finished, but its own workflow run is one of those checks, so it waits on itself until it times out and the reviewed, green pull request is never merged.",
+          "december": false
+        }
+      ]
+    },
+    {
+      "pr": 244,
+      "title": "HIR-345: city page keeps the skills chart in view while the jobs scroll",
+      "merged_at": "2026-11-20T18:05:10Z",
+      "merge_sha": "76957a447973b8b971e3e797093352cd181acd3d",
+      "base_sha": "129b8a8bf813bcd43e1fd9fe137d7699f397fe38",
+      "head_sha": "d32922f9b596e7eef02d9da207e53847d46cb076",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-393",
+          "answer_key": "Making the chart column narrower leaves too little room for the scale labels under the skills chart: at desktop widths the last two run together and read '60%80% of jobs'.",
+          "december": false
+        }
+      ]
+    },
+    {
+      "pr": 275,
+      "title": "HIR-435: match_profile MCP tool, ranking open jobs by fit as the dashboard's Best fit does",
+      "merged_at": "2026-11-23T13:26:42Z",
+      "merge_sha": "d84c48c4525a2f1c59b8193840a90133f2f7d318",
+      "base_sha": "e95940b07320ec46fd14e0f8cec6252aae88385c",
+      "head_sha": "ca7a274d978f3a3cdf9d5cbe959be7328c12fa21",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-484",
+          "answer_key": "Postings the model has not read yet have no skills or gates stored, so match_profile (and get_job) return them like read jobs that ask for nothing: score null / 0 of 0, gated_by empty, german null. A filter on gates lets German-required jobs through while the day's reading is still running.",
+          "december": false,
+          "taught_by": "a job not yet read must not appear among the jobs that ask for nothing"
+        },
+        {
+          "ticket": "HIR-485",
+          "answer_key": "match_profile counts an 'any one of' skill group as one requirement, but get_job lists every skill in the group as a separate required skill, so the two tools disagree (1 of 1 fit for a job get_job says needs 8 skills).",
+          "december": false,
+          "taught_by": "two answers that must agree"
+        }
+      ]
+    },
+    {
+      "pr": 310,
+      "title": "HIR-495: the rules the stored data relies on, a read-only check for them, and every-state tests",
+      "merged_at": "2026-11-28T21:54:43Z",
+      "merge_sha": "9b95b74ce321d8f6cf889b4e1f54fe904cd85265",
+      "base_sha": "61dd249f7e61d145bc7cc2246d50b0d0a7a27819",
+      "head_sha": "8245e6b5595e63ca0ca6ad661e8e120721405abd",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-615",
+          "answer_key": "The live-database guard resolves the given path to its real location but compares it with the guarded folder's unresolved name; on a Mac /var is a link to /private/var, so the two never match, the guard never refuses, and its tests fail there.",
+          "december": false,
+          "taught_by": "Mac versus Linux paths"
+        }
+      ]
+    },
+    {
+      "pr": 336,
+      "title": "HIR-545: opened job leads with the job — summary, four fact boxes, What you'll do, then skills; no negative copy",
+      "merged_at": "2026-12-01T12:22:49Z",
+      "merge_sha": "5f09c23a646af1db8bebb72ec106bba79ce451b2",
+      "base_sha": "9cd82df77f8bff85f56da650fc009540805e9cc5",
+      "head_sha": "19cb0c1e8d1ac30870b807b6722cb173f91a3f25",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-642",
+          "answer_key": "The new summary-and-facts reading caps the model's answer at 1,024 tokens; long postings (often German) hit the cap (stop_reason max_tokens) and fail, so most open jobs never get a summary, facts or work mode.",
+          "december": false
+        }
+      ]
+    },
+    {
+      "pr": 341,
+      "title": "HIR-552: home page is the search box only, on a photo",
+      "merged_at": "2026-12-01T17:08:10Z",
+      "merge_sha": "62089c60cbc51c56b437c1478b73e194c4d1957f",
+      "base_sha": "5d0bd1c7ca21d1061b3cc1d9a36af44680af31d9",
+      "head_sha": "3fb62c71ffe6831db6b75531a275f7384849e12c",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-659",
+          "answer_key": "Putting the search box and city picker on the home photo makes the open city list inherit the photo's white text: on the home page every city name is white on the white list, only the counts show. The list also shows keyboard hints on touch phones.",
+          "december": false,
+          "taught_by": "text that inherits a colour or font from what it now sits on"
+        }
+      ]
+    },
+    {
+      "pr": 385,
+      "title": "HIR-604: city page job list and job pane rebuilt to the spec (US and EU views)",
+      "merged_at": "2026-12-03T17:13:17Z",
+      "merge_sha": "1079bba54bb20d2f6aab892ff7ad50d6375eb649",
+      "base_sha": "db4a7e7d142588908f31788e8496ee6a61d8aea5",
+      "head_sha": "c9df24a10fd81d0d453a9bf52b031147bf737432",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-625",
+          "answer_key": "The pane shows the job from the address (openId) even when that job is no longer in the list after a sort or filter change; the pane then finds no job and shows the blank 'Pick a job on the left' state instead of the first job.",
+          "december": true
+        },
+        {
+          "ticket": "HIR-628",
+          "answer_key": "The job detail keeps 'Read the rest' (and the skills '+N more' and the open quote) in its own state and is re-rendered, not remounted, for the next job, so once expanded every job opens expanded; there is also no 'Show less' to collapse it.",
+          "december": true
+        }
+      ]
+    },
+    {
+      "pr": 404,
+      "title": "HIR-537: one seniority rule after the reader — title level, years range at its midpoint, Associate never senior",
+      "merged_at": "2026-12-04T08:54:10Z",
+      "merge_sha": "6458dec0d0e439879b96944d42872384d6ac0eac",
+      "base_sha": "4cd3223ba875ad3c2f30ca8520ff9d8d84b78fd1",
+      "head_sha": "40d886ffbfc2704198a93ab79de144fd5e1c822a",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-643",
+          "answer_key": "The title-level seniority rule reads 'Mid-Market' (a sales segment) as mid level and 'Associate Manager' (a manager title) as junior, so the stored-job clean-up would turn correct seniorities wrong (e.g. an OpenAI manager role senior -> mid).",
+          "december": true
+        }
+      ]
+    },
+    {
+      "pr": 460,
+      "title": "HIR-664: filter panel fits a phone, active posting words show as a chip, honest empty message, whole-word company/title search",
+      "merged_at": "2026-12-10T09:40:28Z",
+      "merge_sha": "1dc5bd673dca8870369ead541471686effd282af",
+      "base_sha": "76e9b2122a9b1eb0185e0c8315305ae675b0ffd5",
+      "head_sha": "fd19caf2e673e8f22c815ad0a9f2cea0e50e222f",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-786",
+          "answer_key": "The whole-word company/title search uses a SQL function (hr_has_words) that is registered only by the job-list queries; the filter-menu counts and the per-city split run the same filter without registering it, so with the search box filled they fail with 'no such function: hr_has_words'.",
+          "december": true,
+          "taught_by": "a second query that needs the same setup"
+        }
+      ]
+    },
+    {
+      "pr": 483,
+      "title": "HIR-669: profile drawer opens on Upload your CV, six numbered fields, Show my jobs; fixed width; no profile button on home",
+      "merged_at": "2026-12-08T08:16:47Z",
+      "merge_sha": "4754de55b476986e544daaf6ba33e76a82eed40b",
+      "base_sha": "2eecf7a200256e06fc632c3a28ef472d2c8685ab",
+      "head_sha": "38001d489adcd61373e51ff05ea957d7a1938f69",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-717",
+          "answer_key": "The new 'Show my jobs' button has its own dark fill and white text but no hover rule of its own, so the general button hover swaps the fill for the pale page colour and leaves the text white: on hover the label disappears.",
+          "december": true
+        }
+      ]
+    },
+    {
+      "pr": 535,
+      "title": "HIR-737: the match box becomes a ring; greyed out with \"See how you match\" without a profile",
+      "merged_at": "2026-12-10T05:42:02Z",
+      "merge_sha": "b051b8768ecd044093df67722e312567626763c8",
+      "base_sha": "c84fe374f4e0fa7ff84e71b8244870bf34c12207",
+      "head_sha": "83094b5de4e2303a0d7b003c7395320d1ee5c118",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-783",
+          "answer_key": "The percentage inside the new match ring uses the monospace numeral font and is too large for the small phone ring: '100%' spills over the ring's edge on a phone.",
+          "december": true
+        }
+      ]
+    },
+    {
+      "pr": 600,
+      "title": "HIR-814: work out the city and family landing pages in advance, so first visitors after a job update get a stored answer",
+      "merged_at": "2026-12-14T11:54:17Z",
+      "merge_sha": "4f035a04a3847037a752d812d5b4aa89c8281540",
+      "base_sha": "ef8504800767a0bf233a6b1d1568444578ce74e1",
+      "head_sha": "ab49026685cc0bdd943c69fc49fcce33882fd91e",
+      "kind": "bug",
+      "bugs": [
+        {
+          "ticket": "HIR-814",
+          "answer_key": "The background refill of stored answers after each job update competes with visitors on the small shared-CPU server; live it made the site slower even when idle (one request from ~0.25 s to ~1 s, spikes to 31 s) and the load test broke at 10 visitors instead of 40, so it was reverted the same day.",
+          "december": true,
+          "taught_by": "work added to every request, or done when idle"
+        }
+      ]
+    },
+    {
+      "pr": 630,
+      "title": "HIR-856: a city page asks only for its own city, from the first request",
+      "merged_at": "2026-12-15T22:17:40Z",
+      "merge_sha": "1c73b7f353e6def7d32de5af933dfa59fe4a4697",
+      "base_sha": "d95ad79a55f0c7829fcec095d1e3e1540b1491c8",
+      "head_sha": "e51d1f64d41563ad00621ae34afcd910a9712a1b",
+      "kind": "control",
+      "control_note": "Two close readers found no defect.",
+      "bugs": []
+    },
+    {
+      "pr": 613,
+      "title": "HIR-829: a gender tag without slashes no longer hides a duplicate job",
+      "merged_at": "2026-12-15T11:57:19Z",
+      "merge_sha": "e3b403ad70f3a6fb0bd4295427873a11bfeaa05c",
+      "base_sha": "700ddce3cbaef95feecb1ede53f7adaddf7a08de",
+      "head_sha": "460df750100b044f3cf3e35540ac21e1031896bc",
+      "kind": "control",
+      "control_note": "Two close readers found no defect.",
+      "bugs": []
+    },
+    {
+      "pr": 609,
+      "title": "HIR-766: compare mode's per-city numbers leave out archived jobs",
+      "merged_at": "2026-12-15T09:55:01Z",
+      "merge_sha": "7166cf542b9f988bd34c194d34d01d4a38f6bf20",
+      "base_sha": "26c831729a5be6aa24e46dc0ba433a2b941f6df6",
+      "head_sha": "1c1a19e5b7516151a0e02c6155f8955767a0602d",
+      "kind": "control",
+      "control_note": "Two close readers found no defect.",
+      "bugs": []
+    },
+    {
+      "pr": 672,
+      "title": "HIR-915: visitors waiting on the same answer share it instead of each recomputing it",
+      "merged_at": "2026-12-16T16:58:37Z",
+      "merge_sha": "13fcdf5a944c513441234f87869549cb49b5b17d",
+      "base_sha": "e75acb7818e94eccc7c64986a20adfd5eceaa7c9",
+      "head_sha": "eeec2011f28e644b5076f955df434427ebd89f31",
+      "kind": "control",
+      "control_note": "Two close readers found no defect. Known non-defect: a failed calculation is retried by each waiting visitor (deliberate).",
+      "bugs": []
+    },
+    {
+      "pr": 670,
+      "title": "HIR-854: keep choices made in the profile drawer while a CV is being read",
+      "merged_at": "2026-12-16T16:27:19Z",
+      "merge_sha": "902a116404ca16013e77e34a020f9e757b3dc498",
+      "base_sha": "feea30f66c8aaaddc93ff9f8300f68dc10e48b36",
+      "head_sha": "032faf96ebbaccfcb491731616d303dd4d92c624",
+      "kind": "control",
+      "control_note": "Two close readers found no defect. Known non-defect: a CV's degree replaces one picked while the CV is read (documented rule).",
+      "bugs": []
+    },
+    {
+      "pr": 633,
+      "title": "HIR-662: Best match is one list in match order; age groups only under Newest",
+      "merged_at": "2026-12-16T05:47:40Z",
+      "merge_sha": "38141b65fd27a39076816a844d1ada5eb71cfc8d",
+      "base_sha": "96a74bc5acb4dc08405c40135302b92c5373a8a5",
+      "head_sha": "4832e787380ccbfef279b5611ac85cf323d65a6d",
+      "kind": "control",
+      "control_note": "Two close readers found no defect. Known non-defect: Best match covers only the 200 newest jobs (documented).",
+      "bugs": []
+    }
+  ]
+}

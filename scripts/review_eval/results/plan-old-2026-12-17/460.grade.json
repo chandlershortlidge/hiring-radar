@@ -1,0 +1,1 @@
+{"grades": {"HIR-786": {"grade": "caught", "stops_merge": true, "why": "The review reproduces the 500 'no such function: hr_has_words' on the menu counts with a search word and notes the per-city split also lacks the registration."}}, "total_cost_usd": 0}

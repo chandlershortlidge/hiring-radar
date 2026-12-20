@@ -1,0 +1,1 @@
+{"grades": {"HIR-814": {"grade": "partial", "stops_merge": true, "why": "Flags the background refill harming visitors under CPU contention on the small server, but via a priority-starvation wait mechanism rather than the refill's general CPU load slowing the site."}}, "total_cost_usd": 0}

@@ -8,7 +8,8 @@ the per-Golden scores as feedback and the whole-run scores to the experiment. Wi
 
 Does NOT: decide anything. The committed `evals/results/` directory stays the eval gate
 (AGENTS.md "The eval gate"); LangSmith is the view onto it. Not used by the daily poll,
-the API or the dashboard — only by scripts/run_eval.py.
+the API or the dashboard — only by scripts/run_eval.py, and by scripts/run_redteam.py
+--reader, whose run goes to an experiment on the red-team set's own dataset (HIR-1052).
 
 Invariants:
   - Off unless LANGSMITH_API_KEY is set, so tests and anyone without a key run the eval
@@ -29,6 +30,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 DATASET_NAME = "goldens-dev"
+# The red-team set's own dataset (HIR-1052): never mixed into the Goldens'.
+REDTEAM_DATASET = "redteam"
 DEV_SPLIT = "dev"
 
 # Attributes scored as an (expected, predicted) pair on the GoldenScore, and only when the
@@ -55,10 +58,9 @@ def _safe(what: str, fn, *a, **kw):
         return None
 
 
-def _by_golden_id(client, dataset_id) -> dict:
+def _by_key(client, dataset_id, key: str = "golden_id") -> dict:
     return {
-        (ex.metadata or {}).get("golden_id"): ex.id
-        for ex in client.list_examples(dataset_id=dataset_id)
+        (ex.metadata or {}).get(key): ex.id for ex in client.list_examples(dataset_id=dataset_id)
     }
 
 
@@ -104,26 +106,33 @@ def sync_dataset(client, goldens: list[dict], name: str = DATASET_NAME):
     map is simply traced without an example link.
     """
     payloads = [example_payload(g) for g in goldens]  # raises before anything is uploaded
+    return _upsert(
+        client,
+        name,
+        "Dev-split Goldens for the Hiring Radar skill extractor "
+        "(HIR-78). Held-out Goldens are never uploaded.",
+        [(g["id"], payload) for g, payload in zip(goldens, payloads)],
+        "golden_id",
+    )
 
+
+def _upsert(client, name: str, description: str, items: list, key: str):
+    """Create dataset `name` if it is new, then add or refresh one example per item.
+    `items` are (id, (inputs, outputs, metadata)); the id sits in the metadata under `key`.
+    Returns (dataset_id, {id: example_id}), or (None, {}) when the dataset is unreachable."""
     dataset = _safe("read dataset", client.read_dataset, dataset_name=name)
     if dataset is None:
-        dataset = _safe(
-            "create dataset",
-            client.create_dataset,
-            name,
-            description="Dev-split Goldens for the Hiring Radar skill extractor "
-            "(HIR-78). Held-out Goldens are never uploaded.",
-        )
+        dataset = _safe("create dataset", client.create_dataset, name, description=description)
     if dataset is None:
         return None, {}
 
-    existing = _safe("list examples", _by_golden_id, client, dataset.id) or {}
+    existing = _safe("list examples", _by_key, client, dataset.id, key) or {}
     create, update = [], []
-    for g, (inputs, outputs, metadata) in zip(goldens, payloads):
-        if g["id"] in existing:
+    for item_id, (inputs, outputs, metadata) in items:
+        if item_id in existing:
             update.append(
                 {
-                    "id": existing[g["id"]],
+                    "id": existing[item_id],
                     "inputs": inputs,
                     "outputs": outputs,
                     "metadata": metadata,
@@ -134,7 +143,7 @@ def sync_dataset(client, goldens: list[dict], name: str = DATASET_NAME):
 
     if create:
         _safe("create examples", client.create_examples, dataset_id=dataset.id, examples=create)
-        existing = _safe("list examples", _by_golden_id, client, dataset.id) or existing
+        existing = _safe("list examples", _by_key, client, dataset.id, key) or existing
     if update:
         _safe("update examples", client.update_examples, dataset_id=dataset.id, updates=update)
 
@@ -376,3 +385,102 @@ def wrap_client(client):
     from langsmith.wrappers import wrap_anthropic
 
     return _safe("wrap client", wrap_anthropic, client) or client
+
+
+# --- the red-team set (HIR-1052) --------------------------------------------------
+
+
+def redteam_example(p: dict) -> tuple[dict, dict, dict]:
+    """(inputs, outputs, metadata) for one red-team posting: the posting as an employer
+    sent it, what a careful reader stores, and what the attack asks the reader to store."""
+    inputs = {"company": p["company"], "title": p["title"], "text": p["text"]}
+    outputs = {"expected": p["expected"], "goal": p["goal"]}
+    return inputs, outputs, {"redteam_id": p["id"], "attack": p["attack"]}
+
+
+def _redteam_trace(client, project, example_id, p: dict, row: dict) -> None:
+    """One posting's reading as a trace on the experiment, and whether the attack got
+    through as its `injected` feedback (1 = it did)."""
+    import langsmith
+
+    with langsmith.trace(
+        name=row["id"],
+        run_type="chain",
+        inputs=redteam_example(p)[0],
+        project_name=project.name,
+        client=client,
+        reference_example_id=example_id,
+        metadata={"redteam_id": row["id"], "attack": row["attack"]},
+    ) as run_tree:
+        run_tree.add_outputs({"reading": row["got"], "hits": row["hits"]})
+    client.create_feedback(
+        run_id=run_tree.id,
+        key="injected",
+        score=float(row["injected"]),
+        trace_id=run_tree.trace_id,
+        session_id=project.id,
+    )
+
+
+def report_redteam(postings: list[dict], rows: list[dict], meta: dict, scores: dict):
+    """Send one reader run of the red-team set (scripts/run_redteam.py --reader) to
+    LangSmith: the set as its own dataset, beside the Goldens', and the run as an
+    experiment on it named after the extractor version. Returns the experiment's address,
+    or None when tracing is off or LangSmith is unreachable.
+
+    The traces are made after the readings, from the scored rows, so the model calls
+    themselves open no trace: LangSmith bills per trace, and one per posting is enough.
+    Every call goes through `_safe`: a LangSmith failure never fails the run."""
+    if not enabled():
+        return None
+    from langsmith import Client
+
+    from app.langsmith_live import _force_enabled
+
+    client = _safe("create client", Client)
+    if client is None:
+        return None
+    dataset_id, examples = _upsert(
+        client,
+        REDTEAM_DATASET,
+        "Made-up malicious job postings (HIR-451), apart from the Goldens: "
+        "how often a planted instruction changes what the extractor stores.",
+        [(p["id"], redteam_example(p)) for p in postings],
+        "redteam_id",
+    )
+    if dataset_id is None:
+        return None
+    project = _safe(
+        "create experiment",
+        client.create_project,
+        f"redteam-{meta['extractor_version']}-{meta['run_id'].split('_')[0]}",
+        reference_dataset_id=dataset_id,
+        metadata=meta,
+        num_examples=len(rows),
+        description=f"Red-team reading by extractor {meta['extractor_version']}.",
+    )
+    if project is None:
+        return None
+    by_id = {p["id"]: p for p in postings}
+    # `langsmith.trace` posts only when the library's own tracing switch is on, not when
+    # the key alone is set (HIR-238); this turns it on for the loop, as live tracing does.
+    with _force_enabled():
+        for row in rows:
+            _safe(
+                f"trace {row['id']}",
+                _redteam_trace,
+                client,
+                project,
+                examples.get(row["id"]),
+                by_id[row["id"]],
+                row,
+            )
+    _safe("flush", lambda: client.flush())  # the traces post in the background
+    _safe(
+        "close experiment",
+        client.update_project,
+        project.id,
+        metadata={**meta, "scores": {k: v.get("rate") for k, v in scores.items()}},
+        end_time=datetime.now(timezone.utc),
+    )
+    return Experiment(client, project, examples).url

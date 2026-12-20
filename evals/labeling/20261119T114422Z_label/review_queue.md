@@ -227,7 +227,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the preferred-qualifications bullet "Contributions to open-source LLM training projects or tools" is a qualification that names the skill, and its nice_to_have requirement matches the section heading, so B's labeling stands over A's omission.
 
-DECISION: ?
+DECISION: drop
 
 ## 18. golden_099 - skill `model-development` (disagreement)
 
@@ -318,7 +318,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: A - Under rule 1, the Preferred qualifications bullet "Experience with language-model training or post-training" names a skill, and post-training is effectively fine-tuning, so the labeler's nice_to_have fine-tuning tag with raw_text "post-training" is supported.
 
-DECISION: ?
+DECISION: A
 
 ## 25. golden_102 - skill `model-development` (disagreement)
 
@@ -331,7 +331,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the Preferred qualifications bullet "Experience with language-model training or post-training" names a skill that maps to model-development as a nice_to_have, and the raw_text quote supports that, while rule 5 is not violated because the skill itself is named.
 
-DECISION: ?
+DECISION: B
 
 ## 26. golden_102 - skill `recommender-systems` (disagreement)
 
@@ -342,7 +342,7 @@ DECISION: ?
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: drop
 
 ## 27. golden_103 - skill `ai-ml` (disagreement)
 
@@ -368,7 +368,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: A - Under rule 1, the nice-to-have bullet "Experience building or maintaining event-sourced systems" is a qualification sentence that names an event-driven skill, and rule 5 is not triggered because event-sourced systems is the named skill rather than a broader parent.
 
-DECISION: ?
+DECISION: A
 
 ## 29. golden_103 - skill `software-architecture` (disagreement)
 
@@ -394,7 +394,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under Rule 1, the MINIMUM QUALIFICATIONS bullet "Proven experience training and deploying language models to production" names model development as a required skill, and Rule 3 makes that required mention decisive over labeler A's omission.
 
-DECISION: ?
+DECISION: B
 
 ## 31. golden_105 - skill `software-engineering` (disagreement)
 
@@ -561,7 +561,7 @@ DECISION: ok
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: {"raw_text": "full-stack background"}
 
 ## 44. golden_097 - skill `github-copilot` (uncertain)
 
@@ -678,7 +678,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: ok - Under rule 1, the MINIMUM QUALIFICATIONS bullet asking for "Proven experience training and deploying language models to production" names model development as a required skill, and the agreed raw_text appears verbatim in that bullet.
 
-DECISION: ?
+DECISION: ok
 
 ## 53. golden_098 - skill `transformers` (uncertain)
 
@@ -689,7 +689,7 @@ DECISION: ?
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: {"skill_id": "hugging-face", "raw_text": "Transformers"}
 
 ## 54. golden_099 - skill `ai-deployment` (uncertain)
 
@@ -715,7 +715,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: ok - Under rule 1, the required qualification bullet names data privacy as something the candidate must care about, and rule 3 makes that required mention count, so the agreed required label with raw_text "care for data privacy" stands.
 
-DECISION: ?
+DECISION: {"requirement": "nice_to_have", "raw_text": "care for data privacy"}
 
 ## 56. golden_099 - skill `evaluation` (uncertain)
 
@@ -780,7 +780,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: ok - Under rule 1, the advantage sentence explicitly names "GenAI systems", which is a reasonable match for `llms` at nice_to_have, and the agreed raw_text appears word for word in the posting.
 
-DECISION: ?
+DECISION: {"skill_id": "llms", "requirement": "nice_to_have", "raw_text": "GenAI systems"}
 
 ## 61. golden_100 - skill `observability` (uncertain)
 
@@ -793,7 +793,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: ok - Under rule 1 the bullet naming Grafana, Prometheus and OpenTelemetry under observability is a skill-naming sentence, and rule 3 keeps the agreed required status since nothing in the excerpt marks it optional, though the 'Our stack' framing is a weak basis for 'required'.
 
-DECISION: ?
+DECISION: ok
 
 ## 62. golden_102 - skill `agents` (uncertain)
 
@@ -845,7 +845,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: ok - Under rule 1, the Minimum qualifications bullet names experience with Transformers as an ML library, and under rule 3 that required mention is quoted in the posting, so the agreed required label stands.
 
-DECISION: ok
+DECISION: {"skill_id": "hugging-face"}
 
 ## 66. golden_103 - skill `cloud` (uncertain)
 
@@ -934,7 +934,7 @@ DECISION: ok
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: ok
 
 ## 73. golden_105 - skill `networking` (uncertain)
 
@@ -1070,7 +1070,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 85. golden_097 - attribute `degree` (spot-check)
 
@@ -1162,7 +1162,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 94. golden_097 - skill `software-engineering` (spot-check)
 
@@ -1276,7 +1276,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 105. golden_099 - skill `feature-engineering` (spot-check)
 
@@ -1388,7 +1388,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 116. golden_100 - skill `prometheus` (spot-check)
 
@@ -1398,7 +1398,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 117. golden_100 - skill `python` (spot-check)
 
@@ -1438,7 +1438,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 121. golden_101 - skill `mlops` (spot-check)
 
@@ -1448,7 +1448,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 122. golden_102 - attribute `degree` (spot-check)
 
@@ -1582,7 +1582,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 135. golden_103 - skill `python` (spot-check)
 
@@ -1602,7 +1602,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 137. golden_103 - skill `tool-calling` (spot-check)
 
@@ -1622,7 +1622,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 139. golden_104 - attribute `seniority` (spot-check)
 
@@ -1662,7 +1662,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 143. golden_104 - skill `megatron-lm` (spot-check)
 
@@ -1672,7 +1672,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 144. golden_104 - skill `ml-engineering` (spot-check)
 
@@ -1702,7 +1702,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 147. golden_104 - skill `tensorrt` (spot-check)
 
@@ -1712,7 +1712,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 148. golden_104 - skill `vllm` (spot-check)
 
@@ -1742,7 +1742,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 151. golden_105 - skill `kubernetes` (spot-check)
 
@@ -1888,7 +1888,7 @@ DECISION: []
 
 Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]]`, or `[]` when no skills are offered in place of each other
 
-DECISION: ?
+DECISION: [["go", "python", "typescript"], ["backend-development", "full-stack-development"], ["agents", "llms"], ["aws", "gcp"], ["claude-code", "codex", "cursor", "github-copilot"]]
 
 ## 161. golden_098 - groups `alternative_group` (groups)
 
@@ -1926,7 +1926,7 @@ Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]
 
 PROPOSED: [["fsdp", "megatron-lm"], ["embeddings", "llms"]] - Under the alternative_group rule, the 'distributed training frameworks (DeepSpeed, FSDP, Megatron-LM, or Axolotl)' ask leaves deepspeed out because it reappears as an unmarked tech-stack entry, so fsdp and megatron-lm remain as a two-skill group, and the 'embedding models, encoder models, or large language models' examples for one training-experience ask group embeddings and llms.
 
-DECISION: ?
+DECISION: [["fsdp", "megatron-lm"], ["embeddings", "llms"]]
 
 ## 162. golden_099 - groups `alternative_group` (groups)
 
@@ -2013,6 +2013,7 @@ DECISION: [["databricks", "docker", "mlflow"]]
 - `agents` · nice_to_have · raw_text: "agent or gaming environments"
 - `evaluation` · required · raw_text: "owning evaluation frameworks"
 - `fine-tuning` · nice_to_have · raw_text: "post-training"
+- `hugging-face` · required · raw_text: "Transformers"
 - `llms` · nice_to_have · raw_text: "language-model training"
 - `machine-learning` · required · raw_text: "building and evaluating ML systems"
 - `model-development` · nice_to_have · raw_text: "language-model training"
@@ -2027,7 +2028,7 @@ Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]
 
 PROPOSED: [["fine-tuning", "model-development"], ["a-b-testing", "recommender-systems"], ["pytorch", "transformers"]] - Under the alternative_group rule's markers ('X or Y' and 'X, Y or comparable' for a single ask), the posting offers post-training or language-model training, human evaluation/LLM-as-judge/recommendation metrics/online experimentation, and PyTorch or Transformers as one-of options, while 'or comparable' adds nothing and llms is left out as it is not clearly a named alternative member.
 
-DECISION: ?
+DECISION: [["hugging-face", "pytorch"], ["fine-tuning", "model-development"], ["a-b-testing", "evaluation"]]
 
 ## 166. golden_103 - groups `alternative_group` (groups)
 
@@ -2060,7 +2061,7 @@ Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]
 
 PROPOSED: [["claude-code", "cursor", "github-copilot", "codex"]] - The line "regular, thoughtful use of AI coding tools ... whether that's Claude Code, Cursor, GitHub Copilot, or OpenAI Codex" gives examples offered for one ask, so under the markers section these four form one group, while the broad `ai-developer-tooling` skill stays out as the parent of its examples.
 
-DECISION: ?
+DECISION: [["claude-code", "codex", "cursor", "github-copilot"], ["llms", "tool-calling"]]
 
 ## 167. golden_104 - groups `alternative_group` (groups)
 

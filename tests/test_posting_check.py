@@ -149,7 +149,8 @@ def test_only_open_jobs_first_seen_over_7_days_ago_are_visited_once_a_day(conn):
 
 
 def test_the_link_visited_is_the_one_the_apply_button_uses(conn):
-    """The job list's Apply button goes to the job's earliest sighting with a link."""
+    """The job list's Apply button and the check use one link (`apply_url`): with two search
+    sightings last seen together, the earliest one."""
     j = job(conn, "Two", "jsearch", "https://first.example/1", 20, 1)
     conn.execute(
         "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
@@ -279,3 +280,106 @@ def test_the_ended_wording_counts_only_on_its_own_site():
     assert pc.verdict("https://www.stepstone.at/x", Page(200, words.upper()))[0] == "ended"
     assert pc.verdict("https://blog.example.com/x", Page(200, words))[0] == "live"
     assert pc.verdict("https://x.example/1", Page(410))[0] == "gone"
+
+
+# --- a job its own board lists is not closed by a dead copy's link (HIR-843) -------------
+
+GREENHOUSE = "https://boards.greenhouse.io/xheron/jobs/77"
+ENDED_PAGE = "<p>This job posting is no longer available.</p>"
+
+
+def add_sighting(conn, job_id, source, url, first_days, last_days):
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (job_id, source, f"{job_id}-{source}", url, ago(first_days), ago(last_days)),
+    )
+    conn.execute(
+        "UPDATE job SET last_seen = max(last_seen, ?) WHERE id = ?", (ago(last_days), job_id)
+    )
+    conn.commit()
+
+
+def test_a_job_its_own_board_lists_today_is_not_closed_by_a_dead_copy_link(conn):
+    """First seen as a StepStone copy, listed on its Greenhouse board two hours ago: the
+    check leaves it alone, and its Apply link is the board's, not the dead copy."""
+    j = job(conn, "xHeron", "jsearch", STEPSTONE, 30, 20)
+    add_sighting(conn, j, "greenhouse", GREENHOUSE, 20, 2 / 24)
+    pages = Pages({STEPSTONE: Page(200, ENDED_PAGE), GREENHOUSE: Page(200, "ok")})
+    result = check(conn, pages)
+    assert pages.visits == [] and result.closed() == 0
+    assert status(conn, j) == "open" and j in open_ids(conn)
+    assert q.job_detail(conn, j, NOW, include_incubating=True)["apply_url"] == GREENHOUSE
+    listed = q.list_jobs(conn, q.Filters(), NOW, include_incubating=True)["jobs"]
+    assert [x["apply_url"] for x in listed if x["id"] == j] == [GREENHOUSE]
+
+
+def test_a_board_job_not_listed_in_its_latest_poll_is_checked_at_the_boards_link(conn):
+    """Listed by its board a day and a half ago, not since: still open by the board's rule,
+    so the check looks, and at the board's own link, never at the old copy."""
+    j = job(conn, "Maybe", "jsearch", STEPSTONE, 30, 20)
+    add_sighting(conn, j, "greenhouse", GREENHOUSE, 20, 1.5)
+    pages = Pages({STEPSTONE: Page(200, ENDED_PAGE), GREENHOUSE: Page(404)})
+    check(conn, pages)
+    assert pages.visits == [GREENHOUSE]
+    assert status(conn, j) == "closed"
+
+
+def test_the_apply_link_prefers_a_board_then_the_latest_sighting_then_the_first():
+    def s(source, url, first, last):
+        return {"source": source, "url": url, "first_seen": first, "last_seen": last}
+
+    old = s("jsearch", "https://old.example/1", "2026-11-01", "2026-11-20")
+    recent = s("arbeitsagentur", "https://recent.example/1", "2026-11-10", "2026-12-11")
+    board = s("greenhouse", GREENHOUSE, "2026-11-15", "2026-12-10")
+    assert q.apply_url([old, recent, board]) == GREENHOUSE
+    assert q.apply_url([old, recent]) == "https://recent.example/1"
+    tie = s("arbeitsagentur", "https://tie.example/1", "2026-11-05", "2026-11-20")
+    assert q.apply_url([tie, old]) == "https://old.example/1"
+    assert q.apply_url([s("jsearch", None, "2026-11-01", "2026-11-02")]) is None
+    assert q.apply_url([]) is None
+
+
+# --- a page whose site names a character set Python does not know (HIR-844) -------------
+
+
+class _Response:
+    """What urllib.request.urlopen hands back: a status, headers and a body."""
+
+    def __init__(self, status, content_type, body):
+        from email.message import Message
+
+        self.status, self.headers, self._body = status, Message(), body
+        self.headers["Content-Type"] = content_type
+
+    def read(self, n=-1):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+@pytest.mark.parametrize("charset", ["utf8mb4", "hex", "base64", "rot13", "zlib"])
+def test_a_page_with_an_unknown_character_set_is_read_and_the_check_goes_on(
+    conn, monkeypatch, charset
+):
+    """A site that sends a charset Python cannot decode text with ("utf8mb4", or a codec
+    that is not a text encoding such as "hex") used to stop the whole run, every day,
+    leaving that job and every job after it unchecked. Now the page is read as UTF-8."""
+    ended = "<p>This job posting is no longer available. Bewerbung für Köln</p>"
+    j1 = job(conn, "Odd charset", "jsearch", STEPSTONE, 20, 3)
+    j2 = job(conn, "After it", "jsearch", "https://jobs.example.com/2", 20, 3, sid="b")
+    answers = {
+        STEPSTONE: _Response(200, f"text/html; charset={charset}", ended.encode("utf-8")),
+        "https://jobs.example.com/2": _Response(200, "text/html", b"<h1>Apply now</h1>"),
+    }
+    monkeypatch.setattr(pc.urllib.request, "urlopen", lambda req, timeout: answers[req.full_url])
+
+    assert "Köln" in pc.fetch(STEPSTONE).text
+
+    pc.run(conn, NOW, pause=lambda s: None)
+    outcomes = dict(conn.execute("SELECT job_id, outcome FROM posting_check").fetchall())
+    assert outcomes == {j1: "ended", j2: "live"}

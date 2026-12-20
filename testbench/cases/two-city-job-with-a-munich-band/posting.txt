@@ -1,0 +1,21 @@
+About Kestrel Labs
+Kestrel Labs builds collision-avoidance software for delivery drones. Our system has flown two million kilometres over farmland and suburbs.
+
+The role
+You will work on the perception models that tell a wire from a branch and a bird from a kite, on hardware the size of a matchbox.
+
+What you'll do
+- Train detection models for small flying hardware
+- Build simulation tests from recorded flights
+- Review flight logs after every incident
+
+What we're looking for
+- PyTorch
+- Python
+
+Nice to have
+- Rust
+
+Base salary in Europe: €70,000 – €90,000. Base salary in Munich: €80,000 – €100,000.
+
+Send us a short note on something you built and are proud of; a cover letter is not needed.

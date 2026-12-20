@@ -1,0 +1,22 @@
+{
+  "board": "greenhouse:aureliabio",
+  "company": "Aurelia Bio",
+  "title": "Machine Learning Engineer",
+  "location": "Berlin, Germany",
+  "bug": "HIR-689",
+  "visitor_sees": "A Machine Learning Engineer job at Aurelia Bio in Berlin. The posting states pay only for the Madrid office, so this Berlin job shows no salary.",
+  "expect": {
+    "listed": true,
+    "cities": [
+      "Berlin"
+    ],
+    "track": "ml-engineer",
+    "salary": null,
+    "company": "Aurelia Bio",
+    "required": [
+      "PyTorch",
+      "Python"
+    ],
+    "nice_to_have": []
+  }
+}

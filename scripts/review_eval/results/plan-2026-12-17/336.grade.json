@@ -1,0 +1,1 @@
+{"grades": {"HIR-642": {"grade": "partial", "stops_merge": false, "why": "It only lists, as unconfirmed, that a reading whose answer is cut off is queued again with small cost, missing that long postings routinely hit the 1,024-token cap so most jobs get no summary."}}, "total_cost_usd": 0}

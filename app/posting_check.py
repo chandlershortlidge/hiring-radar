@@ -5,8 +5,11 @@ seen more than CHECK_AFTER_DAYS days ago, and record in `posting_check` (migrati
 what the page said. A link whose site answers "not found" or "gone" (GONE_STATUSES), or
 whose page loads and says the posting is over (ENDED_WORDING, per job site), is dead: the
 open rule (app/queries.py `open_clause`) then counts the job closed until a source lists
-it again. The link opened is the one the job list's Apply button goes to: the job's
-earliest sighting that has a link.
+it again. The link opened is the one the job list's Apply button goes to (app/queries.py
+`apply_url`, HIR-843): a link a complete feed or company board lists first, then the most
+recently seen. A job such a source listed in the last day is not visited at all: that
+source just said the posting is live, and an old job-board copy's dead link must not close
+it (HIR-843).
 
 Why: a job known only from a search source stays open 30 days after its last sighting,
 because those sources stop re-finding a live posting at a fixed age (decisions/
@@ -33,10 +36,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from app.queries import open_clause
+from app.queries import FEED_SOURCES, apply_url, open_clause
 
 CHECK_AFTER_DAYS = 7
 RECHECK_AFTER_HOURS = 20
+# A job a complete feed or company board listed this recently is not visited (HIR-843): the
+# polls run daily (boards twice), so this is "listed in its latest poll".
+LISTED_WITHIN_HOURS = 24
 PAUSE_S = 1.0
 TIMEOUT_S = 20
 MAX_BYTES = 2_000_000
@@ -79,14 +85,25 @@ class Page:
 Fetcher = Callable[[str], Page]
 
 
+def _decode(body: bytes, headers) -> str:
+    """The page as text, in the character set it names, or as UTF-8 when it names none or
+    one Python cannot decode text with: an unknown name such as "utf8mb4", or a codec that
+    is not a text encoding such as "hex" or "base64". Either stopped the whole run every
+    day (HIR-844)."""
+    name = headers.get_content_charset() or "utf-8"
+    try:
+        return body.decode(name, errors="replace")
+    except LookupError:
+        return body.decode("utf-8", errors="replace")
+
+
 def fetch(url: str) -> Page:
     """Open `url` as a browser would; an HTTP error status comes back as a Page."""
     req = urllib.request.Request(url, headers=BROWSER_HEADERS)
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
             body = r.read(MAX_BYTES)
-            charset = r.headers.get_content_charset() or "utf-8"
-            return Page(r.status, body.decode(charset, errors="replace"))
+            return Page(r.status, _decode(body, r.headers))
     except urllib.error.HTTPError as e:
         return Page(e.code)
 
@@ -122,20 +139,44 @@ def _hours_ago(now: str, hours: float) -> str:
 
 def due(conn: sqlite3.Connection, now: str) -> list[tuple[int, str]]:
     """(job id, link) for every open job first seen more than CHECK_AFTER_DAYS days before
-    `now` that has a link and was not checked in the last RECHECK_AFTER_HOURS hours, by id."""
+    `now` that has a link and was not checked in the last RECHECK_AFTER_HOURS hours, by id.
+    Not a job a complete feed or company board listed in the last LISTED_WITHIN_HOURS
+    (HIR-843): that source lists every live posting, so it just said the job is live, and it
+    closes the job itself once it stops listing it. The link is the job's Apply link
+    (app/queries.py `apply_url`)."""
     rule, params = open_clause(now)
-    rows = conn.execute(
-        f"""SELECT j.id,
-                   (SELECT s.url FROM job_source s WHERE s.job_id = j.id
-                     AND s.url IS NOT NULL AND s.url != '' ORDER BY s.first_seen, s.id LIMIT 1) AS url
-              FROM job j
-             WHERE {rule} AND j.first_seen < ?
-               AND NOT EXISTS (SELECT 1 FROM posting_check c
-                                WHERE c.job_id = j.id AND c.checked_at > ?)
-             ORDER BY j.id""",
-        [*params, _hours_ago(now, CHECK_AFTER_DAYS * 24), _hours_ago(now, RECHECK_AFTER_HOURS)],
-    ).fetchall()
-    return [(r[0], r[1]) for r in rows if r[1]]
+    ids = [
+        r[0]
+        for r in conn.execute(
+            f"""SELECT j.id FROM job j
+                 WHERE {rule} AND j.first_seen < ?
+                   AND NOT EXISTS (SELECT 1 FROM posting_check c
+                                    WHERE c.job_id = j.id AND c.checked_at > ?)
+                   AND NOT EXISTS (SELECT 1 FROM job_source s
+                                    WHERE s.job_id = j.id AND s.source IN {FEED_SOURCES}
+                                      AND s.last_seen >= ?)
+                 ORDER BY j.id""",
+            [
+                *params,
+                _hours_ago(now, CHECK_AFTER_DAYS * 24),
+                _hours_ago(now, RECHECK_AFTER_HOURS),
+                _hours_ago(now, LISTED_WITHIN_HOURS),
+            ],
+        )
+    ]
+    jobs = []
+    for job_id in ids:
+        sources = conn.execute(
+            "SELECT source, url, first_seen, last_seen FROM job_source WHERE job_id = ?"
+            " ORDER BY first_seen, id",
+            (job_id,),
+        ).fetchall()
+        url = apply_url(
+            [dict(zip(("source", "url", "first_seen", "last_seen"), s)) for s in sources]
+        )
+        if url:
+            jobs.append((job_id, url))
+    return jobs
 
 
 def record(

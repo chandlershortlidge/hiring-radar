@@ -16,13 +16,14 @@
 // written after every view and once more however the run ends, and an empty `finished`
 // file only when every view was taken (HIR-979). HIR-227 (Add a job blanked the page) reached the live site because nothing
 // before a merge ever opened that drawer.
-// Does NOT: write anything to the live site — only GET /api requests are passed through,
-// everything else is refused, and no drawer is ever submitted. Does not judge the plain
+// Does NOT: write anything to the live site — only GET /api requests and the two reads
+// sent as a POST (READ_POSTS) are passed through, everything else is refused, and no
+// drawer is ever submitted. Does not judge the plain
 // page views or main's build: those are evidence for review. The one assertion is that the
 // drawers open on the branch.
 //
 // How the two builds are served without a server: every request to http://radar.test is
-// intercepted. /api GETs are fetched from SHOT_LIVE with the site login; any other path is
+// intercepted. /api GETs and READ_POSTS are fetched from SHOT_LIVE with the site login; any other path is
 // answered from the build folder (a file if it exists, else index.html, as the real app's
 // catch-all route does).
 //
@@ -30,7 +31,7 @@
 // in and what their account holds (/api/auth/state, /api/me/...) are answered here, never
 // by the live site, so no one signs in and nothing is written there. The jobs are live.
 import { expect, test } from "@playwright/test";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 
 const OUT = process.env.SHOT_OUT || "shots-out";
@@ -40,6 +41,12 @@ const SIDES = { before: process.env.SHOT_BEFORE, after: process.env.SHOT_AFTER }
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
   ".png": "image/png", ".webp": "image/webp", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2" };
 const authHeader = () => ({ authorization: "Basic " + Buffer.from(AUTH).toString("base64") });
+// Reads the app sends as a POST, because the job ids they take are too many for an address:
+// the Saved and Archived views' jobs (HIR-869) and the list's archived-jobs check (HIR-788).
+// Both store nothing on the server (app/api.py). Refusing them left the Archived view's
+// picture empty (HIR-1211). The same list as web/src/api.js and app/busy.py.
+const READ_POSTS = ["/api/jobs/matching", "/api/jobs/by-ids"];
+const isRead = (method, path) => method === "GET" || (method === "POST" && READ_POSTS.includes(path));
 
 // Requests to the live site that have not been answered yet. A drawer fetches its own data
 // after it opens, long after the page's "network idle" moment has passed, so that moment
@@ -60,10 +67,13 @@ async function serve(page, dist) {
     const stand = account?.(url.pathname, req.method());
     if (stand !== undefined) return route.fulfill({ json: stand });
     if (url.pathname.startsWith("/api/")) {
-      if (req.method() !== "GET") return route.abort(); // never write to the live site
+      if (!isRead(req.method(), url.pathname)) return route.abort(); // never write to the live site
       waiting += 1;
       try {
-        const res = await route.fetch({ url: LIVE + url.pathname + url.search, headers: authHeader() });
+        const res = await route.fetch(req.method() === "GET"
+          ? { url: LIVE + url.pathname + url.search, headers: authHeader() }
+          : { url: LIVE + url.pathname + url.search, method: "POST", postData: req.postData(),
+              headers: { ...authHeader(), "content-type": "application/json" } });
         return await route.fulfill({ response: res });
       } catch {
         // The page moved on to the next view before the live site answered: nobody is
@@ -279,6 +289,22 @@ test("before and after", async ({ page, request }, info) => {
     writeFileSync(`${dir}/changed.json`, JSON.stringify(changed));
     writeFileSync(`${dir}/broken.json`, JSON.stringify(broken));
   };
+  // One view's result in the lists and its pictures on disk, replacing any earlier attempt's.
+  const keep = (name, button, problem, png) => {
+    const b = broken.findIndex((x) => x.view === name);
+    if (b >= 0) broken.splice(b, 1);
+    const c = changed.indexOf(name);
+    if (c >= 0) changed.splice(c, 1);
+    if (problem) broken.push({ view: name, panel: button, problem });
+    if (problem || Buffer.compare(png.before, png.after) !== 0) {
+      writeFileSync(`${dir}/${name}-before.png`, png.before);
+      writeFileSync(`${dir}/${name}-after.png`, png.after);
+      changed.push(name);
+    } else {
+      rmSync(`${dir}/${name}-before.png`, { force: true });
+      rmSync(`${dir}/${name}-after.png`, { force: true });
+    }
+  };
   try {
     for (const [name, path, button, profile, setup, inDrawer, stand] of views) {
       account = stand || null;
@@ -298,15 +324,13 @@ test("before and after", async ({ page, request }, info) => {
           // Only the branch's build is judged: a PR that repairs a drawer broken on main must pass.
           if (side === "after") problem = got.problem;
         }
+        // Each finished attempt is kept at once, the second replacing the first: a run that
+        // stops during the retake still names the drawer the first attempt found broken, with
+        // that attempt's pictures (HIR-1104).
+        keep(name, button, problem, png);
+        record(); // so even a run killed from outside leaves what it found
         if (!problem && Buffer.compare(png.before, png.after) === 0) break;
       }
-      if (problem) broken.push({ view: name, panel: button, problem });
-      if (problem || Buffer.compare(png.before, png.after) !== 0) {
-        writeFileSync(`${dir}/${name}-before.png`, png.before);
-        writeFileSync(`${dir}/${name}-after.png`, png.after);
-        changed.push(name);
-      }
-      record(); // after every view, so even a run killed from outside leaves what it found
     }
     writeFileSync(`${dir}/finished`, "");
   } finally {

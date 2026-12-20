@@ -48,7 +48,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         },
         {
           "city": "Berlin",
@@ -98,7 +99,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         }
       ],
       "limit": 20,
@@ -157,7 +159,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         },
         {
           "city": "Berlin",
@@ -207,7 +210,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         }
       ],
       "limit": 20,
@@ -268,7 +272,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         }
       ],
       "limit": 20,
@@ -378,7 +383,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         },
         {
           "city": "Berlin",
@@ -427,7 +433,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         },
         {
           "city": "Berlin",
@@ -478,7 +485,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         },
         {
           "city": "Berlin",
@@ -529,7 +537,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         },
         {
           "city": "Berlin",
@@ -581,7 +590,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         },
         {
           "city": "Berlin",
@@ -633,7 +643,8 @@
           "read": true,
           "salary": null,
           "summary": null,
-          "work_mode": null
+          "work_mode": null,
+          "apply_url": null
         }
       ],
       "limit": 50,

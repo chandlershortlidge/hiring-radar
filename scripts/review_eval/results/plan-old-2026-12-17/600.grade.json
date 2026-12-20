@@ -1,0 +1,1 @@
+{"grades": {"HIR-814": {"grade": "caught", "stops_merge": true, "why": "Finding 1 shows the background refill thread slowing visitor requests under load on the small server, the same wrong behaviour, though the review blames the low-priority setting."}}, "total_cost_usd": 0}

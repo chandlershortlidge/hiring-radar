@@ -20,10 +20,15 @@ def board_url(token: str) -> str:
 
 
 def _text(j: dict) -> str:
-    parts = [j.get("descriptionPlain") or html_to_text(j.get("description") or "")]
+    # Each piece is one section of the posting, so a wholly hidden one is dropped, not kept
+    # by the cleaner's whole-page floor (HIR-1181).
+    parts = [
+        j.get("descriptionPlain")
+        or html_to_text(j.get("description") or "", keep_if_all_hidden=False)
+    ]
     for section in j.get("lists") or []:
         parts.append(section.get("text", ""))
-        parts.append(html_to_text(section.get("content") or ""))
+        parts.append(html_to_text(section.get("content") or "", keep_if_all_hidden=False))
     if j.get("additionalPlain"):
         parts.append(j["additionalPlain"])
     return "\n".join(p for p in parts if p).strip()

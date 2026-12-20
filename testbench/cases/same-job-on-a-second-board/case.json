@@ -1,0 +1,20 @@
+{
+  "board": "lever:riverbendrobotics",
+  "company": "Riverbend Robotics",
+  "title": "Machine Learning Engineer, Grasping",
+  "location": "Berlin, Germany",
+  "visitor_sees": "The same Riverbend Robotics posting, found a second time on another job board. It is the same job, not a second one.",
+  "expect": {
+    "listed": true,
+    "track": "ml-engineer",
+    "same_job_as": "one-role-posted-per-city-berlin",
+    "company": "Riverbend Robotics",
+    "required": [
+      "PyTorch",
+      "Python"
+    ],
+    "nice_to_have": [
+      "Docker"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+About Tidewater AI
+Tidewater AI builds forecasting tools for coastal shipping companies. Forty people work here, most of them in our Brooklyn office near the Navy Yard.
+
+The role
+You will join the applied AI team that turns port schedules, tide tables and weather feeds into arrival predictions our customers plan their crews around.
+
+What you'll do
+- Build and ship the retrieval pipeline behind our schedule assistant
+- Measure answer quality with an evaluation set you help maintain
+- Work with two port operators every week to see where predictions go wrong
+
+What we're looking for
+- Strong Python skills
+- Hands-on experience with RAG
+- Experience shipping features built on LLMs
+
+Nice to have
+- Familiarity with AWS
+
+Compensation
+Salary: $150,000 – $180,000, plus a monthly team event.
+
+We review applications in the order they arrive and reply to everyone within two weeks.

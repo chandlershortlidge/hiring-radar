@@ -90,6 +90,21 @@ def test_nothing_listening_fails_by_the_deadline_not_by_a_count_of_tries():
     assert 1.5 < took < 5
 
 
+def test_the_wait_is_never_shorter_than_promised_when_started_late_in_a_second():
+    # Bash's SECONDS ticks on wall-clock second boundaries. Started just before one
+    # (bash itself starts a few ms after this), a deadline of SECONDS + 2 used to pass
+    # after ~1.01 s (CI failure on PR 756). Fixed, the wait is never shorter than 2 s.
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    while not 0.993 < time.time() % 1 < 0.997:
+        time.sleep(0.0005)
+    p, took = run(f"http://127.0.0.1:{port}/", wait=2, try_s=1, pause=1)
+    assert p.returncode == 1
+    assert took >= 1.9, f"gave up after {took:.2f}s with a 2 s deadline"
+
+
 def test_an_app_that_answers_passes_at_once():
     class Ok(http.server.BaseHTTPRequestHandler):
         def do_GET(self):

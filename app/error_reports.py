@@ -81,6 +81,16 @@ def _redact(value):
 _NOT_OURS = {"ClientDisconnect"}
 
 
+def _unknown_mcp_resource(value: dict) -> bool:
+    """An MCP client asked for a resource that doesn't exist (HIR-953, a QA probe): the
+    server answered "unknown resource" correctly, so nothing of ours failed. It sits anywhere
+    in the chain, because the server re-raises it as an MCPError. Matched on the MCP
+    library's module too: langsmith has an unrelated ResourceNotFoundError we still want."""
+    return value.get("type") == "ResourceNotFoundError" and str(
+        value.get("module") or ""
+    ).startswith("mcp.")
+
+
 def scrub(event: dict, _hint: dict | None = None) -> dict | None:
     """The last filter before an event leaves: no user block, no query string, no
     headers, cookies, body or client address, whatever an integration added; and no email
@@ -88,6 +98,8 @@ def scrub(event: dict, _hint: dict | None = None) -> dict | None:
     for an error in `_NOT_OURS`."""
     values = (event.get("exception") or {}).get("values") or []
     if values and values[-1].get("type") in _NOT_OURS:
+        return None
+    if any(_unknown_mcp_resource(v) for v in values):
         return None
     event.pop("user", None)
     req = event.get("request")

@@ -83,6 +83,24 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     expect(chip("Language").textContent).toBe("English▾");
   });
 
+  // HIR-1163: Reset a moment after typing a word left the box's text as it was ("" before
+  // and after), so the box was not emptied and wrote the waiting word a moment later.
+  it("Reset clears a word still waiting to be applied", async () => {
+    await open("More filters");
+    await act(async () => option("Degree required").click());
+    await act(async () => {
+      const input = host.querySelector("#jd");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "kube");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await wait(80);
+    await act(async () => host.querySelector(".qmenu-note button").click());
+    expect(page.filters.degree).toBe("any");
+    await wait(350);
+    expect(page.filters.text).toBe("");
+    expect(host.querySelector("#jd").value).toBe("");
+  });
+
   it("holds degree, production experience, time window and the posting text in More", async () => {
     await open("More filters");
     expect([...host.querySelectorAll(".qmore legend")].map((l) => l.textContent))
@@ -103,6 +121,16 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     expect(box.querySelector(".qnote").textContent).toContain("“Not required” includes");
     expect(box.querySelector(".qnote").textContent).toContain("“Not mentioned at all”");
   });
+
+  // HIR-875: "Open without one" holds every "Not mentioned" job too, so the two numbers add
+  // up to more than the total; the menu says which holds which, as it does for production.
+  it("says under the degree options that Open without one holds Not mentioned", async () => {
+    await open("More filters");
+    const box = [...host.querySelectorAll(".qmore fieldset")].find((f) => f.querySelector("legend").textContent === "Degree");
+    expect([...box.querySelectorAll(".qopt .t")].map((t) => t.textContent)).toEqual(["Any", "Open without one", "Not mentioned", "Degree required"]);
+    expect(box.querySelector(".qnote").textContent).toContain("“Open without one” includes");
+    expect(box.querySelector(".qnote").textContent).toContain("“Not mentioned”");
+  });
 });
 
 describe("the posting-text search, now in More", () => {
@@ -122,6 +150,45 @@ describe("the posting-text search, now in More", () => {
     await type("");
     expect(page.filters.text).toBe("");
     expect(chip("More filters").textContent).toBe("More▾");
+  });
+
+  // HIR-857: closing the menu inside the quarter-second used to drop what was typed.
+  const typeOnly = (value) => act(async () => {
+    const input = host.querySelector("#jd");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const escape = () => act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  const clickAway = () => act(async () => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+
+  it.each([["Escape", escape], ["a click elsewhere", clickAway]])(
+    "keeps words typed just before the menu closes by %s, and shows them on reopening", async (_, close) => {
+      await draw(null);
+      await open("More filters");
+      await typeOnly("kubernetes");
+      await wait(100);
+      await close();
+      expect(host.querySelector("#jd")).toBeNull();
+      expect(page.filters.text).toBe("kubernetes");
+      expect(chip("More filters").textContent).toBe("More · 1▾");
+      await open("More filters");
+      expect(host.querySelector("#jd").value).toBe("kubernetes");
+    });
+
+  it("does not send the words twice when the menu closes after they were applied", async () => {
+    let sends = 0;
+    function Counting() {
+      const [filters, setFilters] = useState(DEFAULT);
+      page = { filters };
+      const set = (patch) => { if ("text" in patch) sends += 1; setFilters((f) => ({ ...f, ...patch })); };
+      return <QueryFilters filters={filters} set={set} defaults={DEFAULT} windows={WINDOWS} profile={null} counts={COUNTS} />;
+    }
+    await act(async () => root.render(<Counting />));
+    await open("More filters");
+    await type("kubernetes");
+    await escape();
+    expect(page.filters.text).toBe("kubernetes");
+    expect(sends).toBe(1);
   });
 });
 
@@ -171,6 +238,14 @@ describe("the empty list's message", () => {
   it("several words: says no posting contains all of them", () => {
     expect(emptyMessage("rust  go")).toMatch(/^No posting contains all of those words\./);
   });
+  // HIR-1060: "&" is ignored by the search, so the empty list must not blame it.
+  it("only symbols typed: the ordinary message, not one blaming the word", () => {
+    expect(emptyMessage("&")).toBe("No jobs match.");
+    expect(emptyMessage(" & / ", { skills: true })).toBe("No jobs match. Clear the skill filter.");
+  });
+  it("counts only the words the search used", () => {
+    expect(emptyMessage("RAG &")).toMatch(/^No posting contains that word\./);
+  });
 });
 
 // HIR-797: on a phone the level menu stayed open over the header after a pick, no menu had
@@ -199,6 +274,18 @@ describe("on a phone", () => {
     await act(async () => option("Show jobs that require German").click());
     expect(page.filters.german).toBe("any");
     expect(pop()).toBeNull();
+  });
+
+  // HIR-1051: the pick closed the menu and focus fell to the page's start.
+  it("hands focus back to the menu's chip when a pick closes it", async () => {
+    phone(true);
+    await draw(null);
+    await open("Seniority");
+    const junior = option("Junior");
+    junior.focus();
+    await act(async () => junior.click());
+    expect(pop()).toBeNull();
+    expect(document.activeElement).toBe(chip("Seniority"));
   });
 
   it("keeps More open after a pick, since it holds several filters", async () => {

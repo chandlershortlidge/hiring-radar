@@ -1,0 +1,25 @@
+{
+  "board": "greenhouse:harborvane",
+  "company": "Harbor & Vane",
+  "title": "Data Scientist",
+  "location": "New York, NY",
+  "bug": "HIR-922",
+  "visitor_sees": "A Data Scientist job at Harbor & Vane in New York. Its salary is $140k–160k per year. The pay line also says the office is an hour from Manhattan; it must not be shown as $140,000 an hour.",
+  "expect": {
+    "listed": true,
+    "title": "Data Scientist",
+    "cities": [
+      "New York"
+    ],
+    "track": "data-scientist",
+    "salary": "$140k–160k per year",
+    "company": "Harbor & Vane",
+    "required": [
+      "SQL",
+      "Python"
+    ],
+    "nice_to_have": [
+      "GCP"
+    ]
+  }
+}

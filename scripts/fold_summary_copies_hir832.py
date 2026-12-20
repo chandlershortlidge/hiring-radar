@@ -17,8 +17,12 @@ full posting is always the one kept, whichever is older.
 
 A pair is held, with the reason, and nothing of it changes, when a job is missing, the full
 job is itself a retired copy, the strict match no longer holds, or the fold would leave the
-job closed while the summary copy was still open (it would hide an open job). It is also
-held when it is in LEAVE_ALONE.
+job closed while either of the two was open (it would hide an open job; a copy's dead link
+moves with it, HIR-968). It is also held when it is in LEAVE_ALONE, or when the copy's link
+would become the kept job's Apply link and cannot be put after the full job's own link
+(HIR-968: the moved links' sighting dates are brought back behind the full job's link,
+`_keep_the_full_jobs_link`, so the Apply button and the daily link check keep opening the
+employer's posting).
 
 Prints, per pair, the verdict and both texts (the summary whole, the full text's opening),
 so the dry run on the ticket is where each pair is read before the real run. Without
@@ -28,9 +32,12 @@ Does NOT: remove a stored job, call a model, send a search, or touch a job not n
 
 Safe to run twice: the second run reports each folded pair as already one job.
 
-To undo one pair: `UPDATE job SET duplicate_of = NULL WHERE id = <copy id>` puts the copy's
-row back; the links that moved stay on the full job. The repair workflow takes a fresh
-backup before applying, and its output on the ticket names every pair.
+Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again.
 
     uv run python scripts/fold_summary_copies_hir832.py            # dry run
     uv run python scripts/fold_summary_copies_hir832.py --apply
@@ -47,7 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app import db, full_text  # noqa: E402
 from app.html_text import clean_posting_text  # noqa: E402
 from app.ingest import now_iso  # noqa: E402
-from app.queries import open_clause  # noqa: E402
+from app.queries import FEED_SOURCES, apply_url, open_clause  # noqa: E402
 from app.repair import merge_jobs  # noqa: E402
 from app.sources import Posting  # noqa: E402
 
@@ -94,6 +101,61 @@ def _row(conn: sqlite3.Connection, job_id: int, now: str):
 
 def _is_open(conn: sqlite3.Connection, job_id: int, now: str) -> bool:
     return bool(_row(conn, job_id, now)["is_open"])
+
+
+def _sources(conn: sqlite3.Connection, job_id: int) -> list[dict]:
+    return [
+        dict(r)
+        for r in conn.execute(
+            "SELECT id, source, url, first_seen, last_seen FROM job_source WHERE job_id = ?"
+            " ORDER BY first_seen, id",
+            (job_id,),
+        )
+    ]
+
+
+def _keep_the_full_jobs_link(
+    conn: sqlite3.Connection, full: int, moved: set[int], before: str | None
+) -> bool:
+    """After the fold, put the full job's own Apply link back first (HIR-968). The Apply
+    button and the daily link check take the likeliest live link (`apply_url`): a complete
+    feed's first, then the most recently seen, then the earliest. A summary copy's link
+    seen more recently, or as recently and earlier, would win and send visitors (and the
+    link check, which closes the job when that page goes) to the board's summary.
+
+    So each moved link from a search source is dated no later than the full job's own
+    link: its last sighting is brought back to that link's, and its first sighting is put
+    just after that link's first (never after its own last). If the two still tie, the
+    full job's link is counted as seen one second later, when that stays inside the job's
+    own seen window. The job's own
+    window, and so whether it is open, is not changed. Nothing is changed when the full
+    job had no link of its own. True when the full job's link is first again (or was all
+    along); False when it cannot be, e.g. a copy from a complete feed, or both jobs seen
+    once in the same second."""
+    if before is None:
+        return True
+    rows = _sources(conn, full)
+    if apply_url(rows) == before:
+        return True
+    own = next(r for r in rows if r["id"] not in moved and r["url"] == before)
+    marks = ",".join("?" * len(moved))
+    # One statement, so first_seen reads the row's old last_seen: min(old, L) is the new one.
+    conn.execute(
+        "UPDATE job_source SET last_seen = min(last_seen, ?),"
+        " first_seen = min(max(first_seen, strftime('%Y-%m-%dT%H:%M:%SZ', ?, '+1 second')),"
+        "                  min(last_seen, ?))"
+        f" WHERE id IN ({marks}) AND source NOT IN {FEED_SOURCES}",
+        [own["last_seen"], own["first_seen"], own["last_seen"], *sorted(moved)],
+    )
+    if apply_url(_sources(conn, full)) == before:
+        return True
+    conn.execute(
+        "UPDATE job_source SET last_seen = strftime('%Y-%m-%dT%H:%M:%SZ', last_seen, '+1 second')"
+        " WHERE id = ? AND strftime('%Y-%m-%dT%H:%M:%SZ', last_seen, '+1 second')"
+        "  <= (SELECT last_seen FROM job WHERE id = ?)",
+        (own["id"], full),
+    )
+    return apply_url(_sources(conn, full)) == before
 
 
 def _places(conn: sqlite3.Connection, job_id: int) -> tuple[str, ...]:
@@ -177,14 +239,20 @@ def fold_pair(
     if not conn.in_transaction:
         conn.execute("BEGIN")
     conn.execute("SAVEPOINT fold")
+    moved = {r["id"] for r in _sources(conn, copy)}
+    link_before = apply_url(_sources(conn, full))
     merge_jobs(conn, full, copy, retire=True)
-    if rc["is_open"] and not _is_open(conn, full, now):
+    held = None
+    # A copy's dead link moves with it: the fold must not close a job either of the two
+    # kept open (HIR-968), not only an open copy's.
+    if (rc["is_open"] or rf["is_open"]) and not _is_open(conn, full, now):
+        held = "the fold would leave the job closed though one of the two was open"
+    elif not _keep_the_full_jobs_link(conn, full, moved, link_before):
+        held = "the summary copy's link would become the Apply link"
+    if held:
         conn.execute("ROLLBACK TO fold")
         conn.execute("RELEASE fold")
-        return False, [
-            f"{head}: HELD, the copy is open but the full job would stay closed ({evidence})",
-            *texts,
-        ]
+        return False, [f"{head}: HELD, {held} ({evidence})", *texts]
     conn.execute("RELEASE fold")
     reopened = " (the full job is open again)" if not rf["is_open"] else ""
     return True, [f"{head}: FOLDED into the full job{reopened}; {evidence}", *texts]

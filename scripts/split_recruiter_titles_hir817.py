@@ -20,16 +20,27 @@ a "via <recruiter>" mark, "Unnamed client") holding two or more sightings from o
      Berlin posting may join handly's job 1002, its employer's own posting). The sighting
      row itself is moved, so it keeps the date it was first seen; the job it lands on is
      given that date too when it is earlier;
-  3. takes off the old job the places only moved sightings named, through the reviewed
+  3. takes off the old job every place its own posting does not name, through the reviewed
      place routine (scripts/fix_places_2026_12_06.py: the place is recorded as taken off, so
      a later sighting does not add it back, and `job.city` moves to the job's next place).
-     Never a place the job's own stored posting or a sighting it keeps names. A job keeping
-     a sighting this run could not read (closed, or from another source) keeps its places;
-     the line says so.
+     Never a place the job's own stored posting or a listed posting it keeps names.
 
-Left alone: a job none of whose listed sightings reads as its own text (nothing says which
-posting the job is), a sighting the board no longer lists, a board that fails to fetch, and
-a posting today's rules would not store (it stays where it is; the line says so).
+HIR-1213, from Clera's real texts (printed by scripts/show_recruiter_texts_hir1179.py):
+  * Runs on jobs 432 and 2020 only (`JOBS`, or `--job`): the two jobs the ticket fixes.
+  * A posting that is not the job's own but is not plainly another job either (its text
+    reads `PLAINLY_OTHER` or more alike) stays on the job. Clera's reworded repost of job
+    432's San Francisco role reads 0.217, under the recruiter bar of 0.3; moving it made it
+    a second entry for one role. Where the bar belongs is its own question, not this repair's.
+  * A job whose own posting is no longer listed (job 2020) is still split: its stored text
+    says what the job is, and a posting reading under `PLAINLY_OTHER` against it is another
+    job. A job with no stored text is left alone.
+  * The job keeps exactly the places its own stored posting, or a listed posting it keeps,
+    names. A sighting on another site (Indeed, startup.jobs) or a closed one no longer
+    holds a place: job 432's San Jose came from neither of its two San Francisco postings.
+
+Left alone: a job with no stored text, a sighting the board no longer lists, a board that
+fails to fetch, and a posting today's rules would not store (it stays where it is; the line
+says so).
 
 Does NOT delete a job or a sighting, touch a job's skills, or call a model. A new job is read
 by the model at the next poll, like any new posting.
@@ -40,8 +51,9 @@ Undo, per moved sighting: `UPDATE job_source SET job_id = <old> WHERE source = ?
 source_job_id = ?`, and per place taken off, the undo in scripts/fix_places_2026_12_06.py.
 A new job left with no sighting is then empty and can be retired.
 
-    uv run python scripts/split_recruiter_titles_hir817.py            # dry run
+    uv run python scripts/split_recruiter_titles_hir817.py            # dry run, 432 and 2020
     uv run python scripts/split_recruiter_titles_hir817.py --apply
+    uv run python scripts/split_recruiter_titles_hir817.py --job 432  # one job
 """
 
 import argparse
@@ -61,6 +73,12 @@ from app.sources import registry  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 FEEDS = ROOT / "config" / "feeds.json"
 BOARDS = tuple(s.name for s in registry.SOURCES if s.kind == "board")
+# The jobs this repair is for (HIR-1213); the ticket leaves Clera's other jobs alone.
+JOBS = (432, 2020)
+# Under this text match a posting is plainly another job: on Clera's board on 19 Dec 2026
+# its different jobs under one title read 0.01 to 0.04, and every pair reading 0.1 or more
+# was one role reworded when a person read both (HIR-1213).
+PLAINLY_OTHER = 0.1
 
 
 def _load(name: str):
@@ -79,10 +97,14 @@ def _named(p) -> set[str]:
 
 
 def split(
-    conn: sqlite3.Connection, feeds: list[dict], fetch=None, when: str | None = None
+    conn: sqlite3.Connection,
+    feeds: list[dict],
+    fetch=None,
+    when: str | None = None,
+    jobs: tuple[int, ...] | None = None,
 ) -> list[str]:
     """Do the repair on `conn` and commit it. Returns the lines to print. `fetch` reads one
-    board feed (default: the real one)."""
+    board feed (default: the real one). `jobs`: only these job ids (None: every one)."""
     fetch = fetch or registry.fetch
     out: list[str] = []
     when = when or ingest.now_iso()
@@ -95,7 +117,7 @@ def split(
             " GROUP BY j.id, s.source HAVING COUNT(*) > 1 ORDER BY j.id",
             BOARDS,
         ).fetchall()
-        if employer.posts_for_many(g["company"])
+        if employer.posts_for_many(g["company"]) and (jobs is None or g["id"] in jobs)
     ]
     by_feed: dict[str, tuple[dict, list]] = {}
     for g in groups:
@@ -134,7 +156,7 @@ def split(
                 s for s in sightings if s["source"] == g["source"] and s["source_job_id"] in listed
             ]
 
-            def is_own(s):
+            def compared(s):
                 p = listed[s["source_job_id"]]
                 text = clean_posting_text(p.description_text)
                 # Compare titles as stored: the board's "Founding AI Engineer - Munich" is
@@ -143,19 +165,51 @@ def split(
                 title = titles.stored_title(
                     p.location_raw, p.title, p.description_text, g["company"], [p.url]
                 )
+                return title or "", text
+
+            def is_own(s):
+                title, text = compared(s)
+                # The bar ingest uses on a recruiter's own board (HIR-965): a job posted
+                # again there comes back reworded, so under the exact same title a lower
+                # text match is still the job's own posting (HIR-1067).
                 return dedup.is_same_posting(
-                    g["title"] or "", own_text, title or "", text, title_alone=False
+                    g["title"] or "",
+                    own_text,
+                    title,
+                    text,
+                    title_alone=False,
+                    same_title_threshold=board,
                 )
 
+            def readings(ss):
+                return ", ".join(
+                    f"{s['source_job_id'][:8]} ({listed[s['source_job_id']].location_raw or '?'})"
+                    f" {dedup.similarity(own_text, compared(s)[1]):.2f}"
+                    for s in ss
+                )
+
+            board = (
+                dedup.RECRUITER_SAME_TITLE if employer.is_recruiter_board(g["company"]) else None
+            )
+            if not own_text.strip():
+                out.append(f"{head}: no stored text says which posting it is; left alone")
+                continue
             mine = [s for s in here if is_own(s)]
-            others = [s for s in here if s not in mine]
+            unsure = [
+                s
+                for s in here
+                if s not in mine and dedup.similarity(own_text, compared(s)[1]) >= PLAINLY_OTHER
+            ]
+            others = [s for s in here if s not in mine and s not in unsure]
             if not others:
                 continue
-            if not mine:
+            if unsure:
+                out.append(f"{head}: kept on it, not plainly another job: {readings(unsure)}")
+            if not mine and not unsure:
                 out.append(
-                    f"{head}: none of its {len(here)} listed postings reads as its own text; left alone"
+                    f"{head}: its own posting is no longer listed; its stored text decides"
+                    f" (text match with each listed posting: {readings(here)})"
                 )
-                continue
             taken = []
             for s in others:
                 p = listed[s["source_job_id"]]
@@ -177,25 +231,18 @@ def split(
                 )
             if not taken:
                 continue
-            kept = conn.execute(
-                "SELECT source, source_job_id FROM job_source WHERE job_id = ?", (g["id"],)
-            ).fetchall()
-            if any(k["source"] != g["source"] or k["source_job_id"] not in listed for k in kept):
-                out.append(
-                    f"{head}: places left as they are (a sighting it keeps could not be read now)"
-                )
-                continue
+            # The job's own posting, and the listed postings it keeps, say where it is
+            # (HIR-1213): a copy on another site or a closed sighting does not add a place.
             keep = set(geo.places_of(g["location_raw"], g["title"], g["description_text"], None))
-            for k in kept:
-                keep |= _named(listed[k["source_job_id"]])
-            drop = set().union(*(_named(p) for p in taken)) - keep
+            for s in mine + unsure:
+                keep |= _named(listed[s["source_job_id"]])
             have = {
                 r[0]
                 for r in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (g["id"],))
             }
             fixes += [
-                (g["id"], place, "HIR-817: only a different job moved off it named this place")
-                for place in sorted(drop & have)
+                (g["id"], place, "HIR-1213: the job's own posting does not name this place")
+                for place in sorted(have - keep)
             ]
     conn.commit()
     _places.FIXES = fixes
@@ -207,6 +254,7 @@ def split(
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true", help="write the change (default: dry run)")
+    ap.add_argument("--job", type=int, action="append", help="a job id (default: 432 and 2020)")
     args = ap.parse_args()
     live = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(live)
@@ -221,7 +269,7 @@ def main() -> None:
         if f.get("enabled", True) and f["type"] in BOARDS
     ]
     prefix = "" if args.apply else "[dry run] "
-    for line in split(conn, feeds):
+    for line in split(conn, feeds, jobs=tuple(args.job or JOBS)):
         print(prefix + line)
 
 

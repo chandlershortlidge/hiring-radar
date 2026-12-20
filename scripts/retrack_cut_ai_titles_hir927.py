@@ -64,22 +64,45 @@ def _load(name: str):
 
 _hir621 = _load("split_folded_roles_hir621")  # finds a job's board feed
 
-# What may join the stored title to the words the tidy-up cut: a separator (" — ", " | ",
-# " - ", " · "), a ":" or an opening bracket. "Software Engineer" → "Software Engineering
-# Manager, Machine Learning" is the employer renaming the posting, not a cut tail.
-_JOIN = re.compile(r"(?:\s*(?:—|–|\||·|//|::)\s*|\s+-{1,2}\s+|-\s+|\s*:\s+|\s+\()")
+_PAREN_TAIL = re.compile(r"\s*\(([^()]*)\)\s*$")
 
 
 def _added_ai_piece(old: str, new: str) -> bool:
-    """`new` is `old` with one piece added at the end after a separator, ":" or "(", and that
-    piece is one the tidy-up now keeps because it alone names AI."""
+    """`new` is `old` with one piece added at the end that the old tidy-up cut (a slogan, a
+    keyword list, or a ":" lead phrase) and HIR-927 now keeps because it alone names AI.
+    Any other added AI piece ("Software Engineer - Machine Learning", "(AI Infrastructure)",
+    ": AI Platform") was never cut by the old tidy-up, so it is an employer rename."""
     old = old.rstrip()
     if not old or not new.startswith(old):
         return False
-    join = _JOIN.match(new, len(old))
-    if join is None or join.end() == len(new):
-        return False
-    return titles._names_ai_alone(old, new[join.end() :])
+    colon = titles._COLON_TAIL.search(new)
+    if (
+        colon
+        and new[: colon.start()].rstrip() == old
+        and len(old.split()) >= 2
+        and (titles._SLOGAN.match(colon[1].strip()) or titles._COLON_LEAD.match(colon[1].strip()))
+        and titles._names_ai_alone(old, colon[1])
+    ):
+        return True
+    paren = _PAREN_TAIL.search(new)
+    if (
+        paren
+        and paren.start() > 0
+        and new[: paren.start()].rstrip() == old
+        and not re.fullmatch(titles._GENDER, paren[1].strip(), re.I)
+        and titles._slogan_or_list(paren[1])
+        and titles._names_ai_alone(old, paren[1])
+    ):
+        return True
+    last = None
+    for m in titles._SEPARATOR.finditer(new):
+        if m.start() > 0:
+            last = m
+    if last is not None and new[: last.start()].rstrip() == old:
+        piece = new[last.end() :]
+        if titles._slogan_or_list(piece) and titles._names_ai_alone(old, piece):
+            return True
+    return False
 
 
 def retrack(conn: sqlite3.Connection, feeds: list[dict], fetch=None) -> list[str]:

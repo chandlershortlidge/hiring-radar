@@ -1,0 +1,1 @@
+{"grades": {"HIR-786": {"grade": "caught", "stops_merge": true, "why": "Names that the counts request (option_counts) never registers hr_has_words and fails with 'no such function' when the search box has words, plus the per-city split risk."}}, "total_cost_usd": 0}

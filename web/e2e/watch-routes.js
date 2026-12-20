@@ -14,3 +14,9 @@ export const ourApi = (origin) => (u) => u.origin === origin && u.pathname.start
 // The browser's speed and error reports. A robot's visit is not a visitor's: the spec
 // answers these in the browser, so they never leave it and never count in the speed figures.
 export const isReport = (u) => /(^|\.)sentry\.io$/.test(u.hostname);
+
+// The account robot (account-watch.spec.js, HIR-565) writes, but only to its own account:
+// signing in and out (/api/auth/...) and the signed-in person's profile and saved jobs
+// (/api/me, /api/me/...). Any other write is still refused.
+export const accountWrite = (origin) => (u) =>
+  u.origin === origin && (u.pathname.startsWith("/api/auth/") || u.pathname === "/api/me" || u.pathname.startsWith("/api/me/"));

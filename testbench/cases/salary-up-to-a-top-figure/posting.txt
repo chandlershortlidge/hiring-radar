@@ -1,0 +1,18 @@
+About Oberbaum Analytics
+Oberbaum Analytics measures footfall for high-street retailers. Our Seattle team builds the sensors' on-device models.
+
+The role
+You will train the counting models that run inside the door sensor itself, on a chip with less memory than a wristwatch.
+
+What you'll do
+- Train and quantise counting models for tiny chips
+- Build a test rig from recorded doorway video
+- Ship firmware updates to forty thousand sensors
+
+What we're looking for
+- PyTorch
+- Python
+
+Salary: up to $170,000 per year.
+
+Our interview process is three conversations and a paid half-day working session with the team.

@@ -180,6 +180,98 @@ def test_moved_board_must_be_the_same_company_and_have_postings_we_keep():
     )
 
 
+@pytest.mark.parametrize(
+    "company, token",
+    [
+        ("Awin", "dawinlabs"),
+        ("NiCE", "nicehash"),
+        ("DEPT", "deptagency-us"),
+        ("Solaris", "solarisunits"),
+    ],
+)
+def test_a_board_whose_name_merely_contains_the_company_is_not_the_company(company, token):
+    """HIR-860: a short name inside a longer board name is another company."""
+    assert not ct.same_company(company, token, [])
+
+
+@pytest.mark.parametrize(
+    "company, token",
+    [
+        ("Doctolib", "doctolib"),
+        ("Rematiq", "rematiq-gmbh"),
+        ("Bluefish", "bluefishai"),
+        ("SoundCloud", "soundcloud71"),
+        ("CLAR AI", "clar"),
+        ("Example GmbH", "example"),
+    ],
+)
+def test_a_board_named_for_the_company_with_a_plain_ending_is_the_company(company, token):
+    """The real boards in feeds.json: the name, or the name plus a legal form, 'ai' or a
+    number, either way round."""
+    assert ct.same_company(company, token, [])
+
+
+def test_a_board_whose_jobs_name_another_employer_is_not_the_company():
+    assert not ct.same_company("Awin", "awin", ["Dawin Labs"])
+    assert ct.same_company("Awin", "awin", ["Awin AG", None])
+    assert ct.same_company("Awin", "awin-careers", ["Awin"])  # the jobs name it
+
+
+def test_dead_awin_board_is_not_moved_to_dawinlabs():
+    """The ticket's repro: a dead Awin board and a search hit on the Ashby board
+    'dawinlabs' (one Berlin AI role at Dawin Labs). No move is proposed."""
+    feed = {"type": "greenhouse", "enabled": True, "token": "awin", "company": "Awin"}
+    search = search_returning(
+        ["https://jobs.ashbyhq.com/dawinlabs/0b8f6f8e-3a1c-4d5e-9f00-1a2b3c4d5e6f"]
+    )
+    fetch = {("ashby", "dawinlabs"): [posting(company=None)]}
+    assert (
+        ct.find_moved_board(feed, search, Budget(), set(), set(), lambda s, t: fetch[(s, t)])
+        is None
+    )
+
+
+def test_switch_refuses_a_board_that_does_not_name_the_company():
+    """The last check compared the tracked name with itself, so it never refused."""
+    doc = feeds_doc()
+    doc["feeds"].append({"type": "greenhouse", "enabled": True, "token": "awin", "company": "Awin"})
+    stale = Finding(
+        "greenhouse:awin",
+        "board_moved",
+        "switch",
+        "x",
+        {"to": ["ashby", "dawinlabs"], "company": "Awin"},
+    )
+    with pytest.raises(Refused):
+        ct.apply(doc, stale, DAY)
+    other_employer = Finding(
+        "greenhouse:awin",
+        "board_moved",
+        "switch",
+        "x",
+        {"to": ["ashby", "awin"], "company": "Awin", "employers": ["Dawin Labs"]},
+    )
+    with pytest.raises(Refused):
+        ct.apply(doc, other_employer, DAY)
+    named_by_jobs = Finding(
+        "greenhouse:awin",
+        "board_moved",
+        "switch",
+        "x",
+        {"to": ["greenhouse", "awinjobs2"], "company": "Awin", "employers": ["Awin"]},
+    )
+    moved = next(f for f in ct.apply(doc, named_by_jobs, DAY)["feeds"] if f.get("moved_from"))
+    assert (moved["token"], moved["company"]) == ("awinjobs2", "Awin")
+
+
+def test_found_move_records_the_employers_its_jobs_name():
+    feed = feeds_doc()["feeds"][1]
+    search = search_returning(["https://boards.greenhouse.io/doctolibgmbh/jobs/4012345"])
+    fetch = {("greenhouse", "doctolibgmbh"): [posting(company="Doctolib")]}
+    move = ct.find_moved_board(feed, search, Budget(), set(), set(), lambda s, t: fetch[(s, t)])
+    assert move.board == ("greenhouse", "doctolibgmbh") and move.employers == ["Doctolib"]
+
+
 # --- never does --------------------------------------------------------------------------
 
 
@@ -271,7 +363,8 @@ def test_never_spends_past_the_daily_cap():
     feed = feeds_doc()["feeds"][1]
     search = search_returning([])
     budget = Budget(spent=ct.DAILY_CAP_EUR - 2 * ct.SEARCH_EUR)  # room for two searches today
-    ct.find_moved_board(feed, search, budget, set(), set(), lambda s, t: [])
+    with pytest.raises(ct.SearchStopped):  # HIR-1088: not searched, so not "found nothing"
+        ct.find_moved_board(feed, search, budget, set(), set(), lambda s, t: [])
     assert len(search.calls) == 2 and budget.hit
     assert budget.spent <= ct.DAILY_CAP_EUR
     assert [f.finding for f in ct.spend_findings(budget)] == ["spend_cap"]
@@ -595,3 +688,10 @@ def test_a_failed_search_still_reaches_the_summary_when_nothing_was_filed():
     ]
     text = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=True)
     assert "## What broke and needs you" in text and "Search failed." in text
+
+
+def test_a_crash_while_storing_is_not_read_as_a_vanished_board():
+    """HIR-1084: a storing crash is recorded as a failed run; a "404" in its message must
+    not make the morning check go looking for a new board."""
+    assert ct.is_gone("HTTPError: 404 Not Found")
+    assert not ct.is_gone("storing: KeyError: '404'")

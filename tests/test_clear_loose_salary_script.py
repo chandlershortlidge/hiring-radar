@@ -334,6 +334,43 @@ def test_a_model_read_floor_stored_as_one_figure_is_emptied_3735(path):
     assert listed(run(path)) == set()  # safe to run twice
 
 
+# HIR-923: single figures stored from a minimum written another way ("€60,000 or more",
+# "over €60,000", "Minimum salary: $120,000", "Mindestgehalt:") are emptied by the clean-up;
+# a plain single salary (9004) is kept.
+def test_a_minimum_in_any_wording_stored_as_one_figure_is_emptied(path):
+    c = db.connect(path)
+    posts = {
+        9001: ("Salary: €60,000 or more a year.", "€60,000 or more", 60000, "EUR"),
+        9002: ("Salary: over €60,000 a year.", "over €60,000", 60000, "EUR"),
+        9003: ("Minimum salary: $120,000 per year.", "Minimum salary: $120,000", 120000, "USD"),
+        9004: ("Salary: $110,000 per year, paid monthly.", "$110,000 per year", 110000, "USD"),
+        9005: ("Mindestgehalt: 60.000 € pro Jahr.", "Mindestgehalt: 60.000 €", 60000, "EUR"),
+    }
+    for job_id, (text, quote, value, cur) in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Acme',"
+            " 'AI Engineer', 'x', 'Austin', 'Austin', ?, 'ai-engineer',"
+            " '2026-12-17T00:00:00Z', '2026-12-17T00:00:00Z')",
+            (job_id, text),
+        )
+        facts = job_facts.Facts(summary="Builds AI.", salary_min=value, salary_max=value,
+                                salary_currency=cur, salary_period="year",
+                                salary_signal=quote)  # fmt: skip
+        job_facts.store(c, job_id, facts, "f1", "model")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    assert listed(run(path)) == EMPTIED | {9001, 9002, 9003, 9005}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    for job_id in (9001, 9002, 9003, 9005):
+        assert all(after[job_id][k] is None for k in SALARY)
+        assert after[job_id]["summary"] == before[job_id]["summary"]
+    assert after[9004] == before[9004]
+    assert listed(run(path)) == set()  # safe to run twice
+
+
 # HIR-822: "USD 121, per year" (job 4209), a figure the job board cut off, is emptied; an
 # internship at EUR 350 a month (job 2206) is real pay and is kept.
 def test_a_yearly_salary_too_small_to_be_one_is_emptied_4209(path):
@@ -396,3 +433,32 @@ def test_a_base_range_with_incentives_on_top_is_kept_4091(path):
     c.commit()
     c.close()
     assert listed(run(path)) == EMPTIED | {5002}
+
+
+# HIR-922: a year's salary stored as monthly pay is emptied too; real monthly pay is kept.
+def test_a_yearly_salary_stored_as_monthly_is_emptied(path):
+    c = db.connect(path)
+    posts = {
+        5001: ("Salary: €70,000 – €90,000, plus a monthly team event.", 70000, 90000),
+        5002: ("Salary: €4,500 per month.", 4500, 4500),
+    }
+    for job_id, (text, lo, hi) in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Acme',"
+            " 'AI Engineer', 'x', 'Berlin', 'Berlin', ?, 'ai-engineer',"
+            " '2026-12-16T00:00:00Z', '2026-12-16T00:00:00Z')",
+            (job_id, text),
+        )
+        facts = job_facts.Facts(summary="Builds AI.", salary_min=lo, salary_max=hi,
+                                salary_currency="EUR", salary_period="month",
+                                salary_signal=text)  # fmt: skip
+        job_facts.store(c, job_id, facts, "f1", "model")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    assert listed(run(path)) == EMPTIED | {5001}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    assert all(after[5001][k] is None for k in SALARY)
+    assert after[5002] == before[5002]

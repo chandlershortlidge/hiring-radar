@@ -133,7 +133,9 @@ def test_anyone_can_read_the_site_without_the_password(path, method):
 
 # POSTs that change nothing and any visitor's browser sends: the job list asks which of
 # the visitor's archived jobs it holds (HIR-788), in the body because the list can be long.
-OPEN_POSTS = ("/api/jobs/matching",)
+# Reads sent as POST because their list of ids can be long: the archived-jobs check
+# (HIR-911) and the Saved and Archived views' load of the kept jobs (HIR-869).
+OPEN_POSTS = ("/api/jobs/matching", "/api/jobs/by-ids")
 
 
 @pytest.mark.parametrize("path", OPEN_POSTS)

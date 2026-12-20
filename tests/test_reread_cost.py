@@ -334,8 +334,10 @@ def newest_migration():
 
 # A migration the estimate does not read: the open rule reads migration 038's column
 # (HIR-591), so a database missing 038 is the "older than this code" case tested below.
-# 036 only adds a table ingest reads, which is the shape of the usual "one behind" branch.
-NOT_READ_BY_THE_ESTIMATE = 36
+# 053 only adds a table sign-in reads, which is the shape of the usual "one behind" branch.
+# (It was 036 until migration 054 put triggers on 036's table, HIR-653: a database cannot
+# skip a migration a later one builds on.)
+NOT_READ_BY_THE_ESTIMATE = 53
 
 
 def test_the_command_leaves_a_database_one_migration_behind_exactly_as_it_was(
@@ -417,3 +419,24 @@ def test_a_read_only_connection_refuses_every_write(tmp_path, conn):
         ro.execute("DELETE FROM job")
     with pytest.raises(sqlite3.OperationalError):
         db.connect_readonly(tmp_path / "missing.db")
+
+
+# --- the city launch's cap uses the same price (HIR-225) --------------------------------
+
+
+def test_the_launch_cap_takes_the_measured_price_once_enough_readings_exist(
+    conn, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(cli, "DB_PATH", tmp_path / "t.db")
+    log_readings(conn, reread_cost.MIN_READINGS_TO_AVERAGE - 1, {"input_tokens": 1000})
+    assert cli._measured_price_per_reading() == (None, 0)  # too few: the guess
+    log_readings(conn, 1, {"input_tokens": 1000})
+    price, readings = cli._measured_price_per_reading()
+    assert readings == reread_cost.MIN_READINGS_TO_AVERAGE
+    assert price == pytest.approx(reread_cost.cost_of_reading(conn, 1).eur_per_reading)
+
+
+def test_the_launch_cap_falls_back_to_the_guess_with_no_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "DB_PATH", tmp_path / "missing.db")
+    assert cli._measured_price_per_reading() == (None, 0)
+    assert not (tmp_path / "missing.db").exists()  # nothing created

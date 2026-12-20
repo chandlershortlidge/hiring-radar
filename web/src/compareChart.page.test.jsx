@@ -5,7 +5,7 @@
 // "Loading the chart…" stayed for good. Each move must redraw the chart with exactly one
 // request. Driven through the whole page with a stand-in server that records every request.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act } from "react";
+import { act, startTransition } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 
@@ -81,5 +81,41 @@ describe("the Compare cities chart", () => {
     expect(tokens()).toEqual(["Berlin", "Munich"]);
     expect(chartAsks()).toBe(before + 1);
     expect(loading()).toBe(false);
+  });
+
+  // HIR-1114: the robot visitor's compare check failed about 1 visit in 10. The page copied
+  // the city and compare mode into its filters while drawing, and React drops a change made
+  // while drawing when an earlier, less urgent change to the same state is still waiting:
+  // the filters went back to the city page's (one city, compare off) with the address on
+  // the comparison, and the chart said "Loading the chart…" for good. On the live site the
+  // waiting change was the job list passing its search box on to the filters a quarter
+  // second after it drew, just as the Compare cities tab was clicked. Here that change is
+  // made non-urgent on purpose (a transition), so the click is always drawn first.
+  it("is drawn when Compare cities is clicked while a less urgent change to the filters waits", async () => {
+    await open("/berlin");
+    const box = host.querySelector("#q");
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    const later = globalThis.setTimeout;
+    let clicked;
+    const done = new Promise((r) => { clicked = r; });
+    // The search box's quarter-second wait: its change goes in as a transition, and the
+    // click follows in the same moment, before React draws either.
+    vi.spyOn(globalThis, "setTimeout").mockImplementation((fn, ms, ...rest) => later(ms !== 250 ? fn : () => {
+      startTransition(() => fn(...rest));
+      [...host.querySelectorAll(".tabs a")].find((a) => a.textContent === "Compare cities").click();
+      clicked();
+    }, ms));
+    act(() => { setValue.call(box, "kestrel"); box.dispatchEvent(new Event("input", { bubbles: true })); });
+    // React's own timing from here, not act()'s: act() draws every waiting change together.
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await done;
+      await new Promise((r) => later(r, 500));
+    } finally {
+      globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(window.location.pathname).toMatch(/^\/compare\//);
+    expect(loading()).toBe(false);
+    expect(host.querySelector(".chart .bars")).not.toBeNull();
   });
 });

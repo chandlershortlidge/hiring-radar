@@ -1,0 +1,24 @@
+{
+  "board": "greenhouse:sundialhealth",
+  "company": "Sundial Health",
+  "title": "Senior AI Engineer — Join Our Mission",
+  "location": "Los Angeles, CA",
+  "bug": "HIR-937",
+  "visitor_sees": "A Senior AI Engineer job at Sundial Health in Los Angeles. Its title is shown as \"Senior AI Engineer\", without the slogan \"Join Our Mission\".",
+  "expect": {
+    "listed": true,
+    "title": "Senior AI Engineer",
+    "cities": [
+      "Los Angeles"
+    ],
+    "track": "ai-engineer",
+    "seniority": "Senior",
+    "company": "Sundial Health",
+    "required": [
+      "Python",
+      "LLMs",
+      "Prompt engineering"
+    ],
+    "nice_to_have": []
+  }
+}

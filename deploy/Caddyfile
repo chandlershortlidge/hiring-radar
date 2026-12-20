@@ -39,10 +39,11 @@ hiringradar.app {
 	# answers with job ids anyone can already read, so it is a read like the ones below.
 	# Being open, its size is capped (HIR-972): 5,000 ids, one account's most, are about
 	# 45 KB; past 256 KB the request is refused before the app reads it (the app checks
-	# the same cap too, app/body_limit.py).
+	# the same cap too, app/body_limit.py). The Saved and Archived views' load of the kept
+	# jobs by id (HIR-869) is the same kind of read with the same list, so it shares this.
 	@archived_check {
 		method POST
-		path /api/jobs/matching
+		path /api/jobs/matching /api/jobs/by-ids
 	}
 	handle @archived_check {
 		request_body {

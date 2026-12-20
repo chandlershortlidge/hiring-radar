@@ -23,8 +23,13 @@ Engineer", "Linux Compute Engineer" and programme-manager titles (software engin
 Scientist, Forward Deployed Engineering" (data scientist) and "ML & Optimization Engineer" (ML
 engineer). HIR-999 added "AI Value Engineer", "Azure Engineer", "Engineer, AI-Powered Release" and
 "AI Systems Engineer: Trusted Execution" (software engineer), and "ML Engineer — ... Data
-Science" (ML engineer). New jobs get the rule
-when they are stored; this moves the jobs stored before it.
+Science" (ML engineer). HIR-1130 added application security engineers (unless the title names
+AI before that), "Memory Systems Engineer" for accelerators, "AI Fabric Architect", architects
+of "Infrastructure Deployment", "Engineer, E-commerce (AI-Native)", "Hardware Production" and
+"Factory Test Infrastructure" (software engineer). HIR-1226 added "Paid Acquisition", "Learning
+Architect", "Marketing Web Developer", "Technical Onboarding Engineer", "Produktverantwortlicher"
+and "Freelance AI Trainer" titles (software engineer), and "AI Customer Engineer" (forward-deployed
+engineer). New jobs get the rule when they are stored; this moves the jobs stored before it.
 
 Does: for every stored job whose stored family differs from `app.ingest.stored_family` (its
 title, and for a gig platform its employer and links), set the family to that. One line per job (id, title, old → new), then the count.

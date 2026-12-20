@@ -29,6 +29,7 @@ vi.mock("./api.js", async (orig) => {
       ...real.api,
       jobs: () => Promise.resolve({ jobs: held, total: held.length }),
       job: (id) => Promise.resolve(held.find((j) => j.id === id)),
+      jobsByIds: (ids) => Promise.resolve({ jobs: held.filter((j) => ids.includes(j.id)) }),
       jobsMatching: () => Promise.resolve({ job_ids: [] }),
     },
   };
