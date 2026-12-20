@@ -62,6 +62,7 @@ SECTIONS = (
     "How to revert",
 )
 UNNAMED = "unnamed-claude-session"
+UNNAMED_MARKERS = frozenset({UNNAMED, "unnamed-agent-session"})
 AGENT_LINE = re.compile(r"^Agent:\s*(.+?)\s*$", re.MULTILINE)
 TICKET_ID = re.compile(r"\bHIR-\d+\b", re.IGNORECASE)
 NO_TICKET = re.compile(r"\bno ticket\b", re.IGNORECASE)
@@ -208,7 +209,7 @@ def unnamed_commits(commits: list[dict]) -> list[str]:
     bad = []
     for c in commits:
         msg = (c.get("commit") or {}).get("message") or c.get("message") or ""
-        if any(a == UNNAMED for a in AGENT_LINE.findall(msg)):
+        if any(a in UNNAMED_MARKERS for a in AGENT_LINE.findall(msg)):
             bad.append((c.get("sha") or "")[:7])
     return bad
 

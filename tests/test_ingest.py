@@ -1020,6 +1020,35 @@ HIR_1226_CASES = [
 ]
 _HIR_1226_TITLES = {p.values[0] for p in HIR_1226_CASES}
 
+# HIR-1174: application-security titles with an AI/ML security focus stay ai-engineer
+# (matching HIR-701's security-engineer exceptions), while job 3762 ("for AI Security Testing")
+# stays software-engineer.
+HIR_1174_CASES = [
+    pytest.param("Application Security Engineer, AI Security", "ai-engineer", id="appsec-ai-sec"),
+    pytest.param("Application Security Engineer - Applied AI", "ai-engineer", id="appsec-applied"),
+    pytest.param(
+        "Application Security Engineer - AI/ML Model Security",
+        "ai-engineer",
+        id="appsec-model-sec",
+    ),
+    pytest.param(
+        "Application Security Engineer, AI & Product Security",
+        "ai-engineer",
+        id="appsec-ai-and-prod-sec",
+    ),
+    pytest.param("ML Application Security Engineer", "ai-engineer", id="ml-appsec"),
+    pytest.param(
+        "Machine Learning Application Security Engineer",
+        "ai-engineer",
+        id="machine-learning-appsec",
+    ),
+    pytest.param(
+        "Application Security Engineer, AI/ML Security", "ai-engineer", id="appsec-ai-ml-sec"
+    ),
+    pytest.param("Application Security Engineer, Cloud & Infrastructure", SWE, id="appsec-non-ai"),
+]
+_HIR_1174_TITLES = {p.values[0] for p in HIR_1174_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -1034,6 +1063,7 @@ _HIR_536_MOVED = (
     | _HIR_938_TITLES
     | _HIR_999_TITLES
     | _HIR_1130_TITLES
+    | _HIR_1174_TITLES
     | _HIR_1226_TITLES
 )
 
@@ -1052,6 +1082,7 @@ _HIR_536_MOVED = (
     + HIR_938_CASES
     + HIR_999_CASES
     + HIR_1130_CASES
+    + HIR_1174_CASES
     + HIR_1226_CASES,
 )
 def test_family_of_buckets_the_title(title, family):
@@ -1071,6 +1102,7 @@ def test_family_of_only_returns_known_families():
         + HIR_938_CASES
         + HIR_999_CASES
         + HIR_1130_CASES
+        + HIR_1174_CASES
         + HIR_1226_CASES
     )
     assert family_of("") == "ai-engineer"
