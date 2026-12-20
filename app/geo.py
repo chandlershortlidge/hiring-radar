@@ -274,8 +274,8 @@ _NON_EU_ONLY = re.compile(
     + _NON_EU_COUNTRY
     # HIR-769: "permanent authorization to work in the USA" (LRS, job 3878).
     + r"|\bauthori[sz](?:ed|ation) to work in the (?:USA|US|U\.S\.A?\.?|United States)(?!\w)"
-    + r"|\b(?:US|U\.S\.|USA)[- ]only\b"
-    + r"|\b(?:US|U\.S\.) (?:citizens?|residents?|persons?)\b",
+    + r"|\b(?-i:US|U\.S\.|USA)[- ]only\b"
+    + r"|\b(?-i:US|U\.S\.) (?:citizens?|residents?|persons?)\b",
     re.I,
 )
 
@@ -1673,10 +1673,19 @@ _TIME_PER_YEAR = re.compile(
 )
 
 
+_SENTENCE_BREAK = re.compile(r"\n|(?<!\b[A-Z])\.(?=\s|$)|\.(?=\s+[A-Z])")
+
+
 def _sentence_around(text: str, m: re.Match) -> str:
-    start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
-    ends = [i for i in (text.find(".", m.end()), text.find("\n", m.end())) if i != -1]
-    return text[start : min(ends) if ends else len(text)]
+    start = 0
+    end = len(text)
+    for b in _SENTENCE_BREAK.finditer(text):
+        if b.end() <= m.start():
+            start = b.end()
+        elif b.start() >= max(m.end() - 1, m.start()):
+            end = b.start() if b.group() == "\n" else b.end()
+            break
+    return text[start:end]
 
 
 def _non_eu_residence_alone(text: str) -> bool:
