@@ -916,4 +916,31 @@ describe("a sign-in that has ended", () => {
     expect(host.querySelector(".acct-note")).toBeNull();
     expect(stored(SAVED_KEY) || []).toEqual([]);
   });
+
+  // HIR-1166: another tab's sign-out clears shared storage (including MARK and OWNER); a star
+  // in this still-open tab gets 401 and must say the change was not saved, not "still in this browser".
+  it("after another tab signed out and cleared storage, a star getting 401 says the change was not saved", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.profile = PROFILE; server.saved = [5];
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(OWNER, "ada@example.com");
+    stub((method, path) => method === "PUT" && path === "/api/me/saved/42");
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    await mount("/berlin", <><App /><Star /></>);
+    // Tab A signs out: server session ends and shared storage is cleared.
+    server.state = { ...server.state, user: null };
+    for (const key of [MARK, OWNER, PROFILE_KEY, SAVED_KEY]) {
+      const oldValue = localStorage.getItem(key);
+      localStorage.removeItem(key);
+      await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue: null })); });
+    }
+    act(() => toggle(42));
+    await settle();
+    expect(sent).toContainEqual(["PUT", "/api/me/saved/42"]);
+    const note = host.querySelector(".acct-note").textContent.trim();
+    expect(note).not.toBe(SESSION_ENDED_BEFORE_IMPORT);
+    expect(note).toBe(sessionEndedNote(true));
+    expect(note).toContain("not saved");
+  });
 });

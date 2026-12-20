@@ -31,7 +31,7 @@
 // Invariants: the browser's copy stays the one every part of the page reads; the account is
 // only ever written into it here, followed by the SYNCED event. A sync that fails leaves the
 // browser's copy as it was and sends nothing on.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { withRetry } from "./api.js";
 import { MARK, OWNER, PROFILE_REFUSED, PROFILE_TAKEN, SESSION_ENDED, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
@@ -228,6 +228,9 @@ export function useAccount() {
   // from storage as soon as the sync starts, so a later load says so while it syncs and if the
   // sync fails (HIR-1058); false again once the account takes a profile save.
   const [refused, setRefused] = useState(false);
+  // True only while this tab's first transfer (unmarked, unowned browser) is in flight, so a
+  // 401 after another tab signed out and cleared shared storage is not mistaken for one (HIR-1166).
+  const firstTransfer = useRef(false);
   // An ended sign-in's note. One that says a change was lost is not replaced by one that does
   // not: the note never drops what was lost (HIR-1056).
   const tellEnded = useCallback((lost, deleted) => {
@@ -261,11 +264,21 @@ export function useAccount() {
     setRefused(profileRefused(email));
     // Changes made from now until the account's copy is in are kept and sent after (HIR-850).
     setLoading(email);
+    firstTransfer.current = !browser.owner();
     syncAccount(state.user).then(
-      (n) => { if (!live) return; setRefused(profileRefused(email)); setSynced(email); setLoading(null); sendPending(); if (n) setNote(n); syncLastSearch().catch(() => {}); },
-      () => {},
+      (n) => {
+        if (!live) return;
+        firstTransfer.current = false;
+        setRefused(profileRefused(email));
+        setSynced(email);
+        setLoading(null);
+        sendPending();
+        if (n) setNote(n);
+        syncLastSearch().catch(() => {});
+      },
+      () => { if (live) firstTransfer.current = false; },
     );
-    return () => { live = false; };
+    return () => { live = false; firstTransfer.current = false; };
   }, [state?.enabled, email]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A profile save the account took: the profile is in the account now, even one it refused at
@@ -294,10 +307,10 @@ export function useAccount() {
   useEffect(() => {
     if (!email) return undefined;
     // A refused change outranks a refused search: the note never drops what was lost. Before
-    // the first transfer has finished, nothing here is the account's yet, so the page clears
-    // nothing, and the note does not say it did (HIR-1166).
+    // this tab's first transfer has finished, nothing here is the account's yet, so the page
+    // clears nothing, and the note does not say it did (HIR-1166).
     const ended = (e) => {
-      if (!browser.owner()) setNote(SESSION_ENDED_BEFORE_IMPORT);
+      if (firstTransfer.current) setNote(SESSION_ENDED_BEFORE_IMPORT);
       else tellEnded(e.detail?.lost, profileOnlyHere());
       load();
     };
