@@ -32,7 +32,7 @@ vi.mock("./api.js", async (orig) => {
       ...real.api,
       jobs: (_f, { limit, offset }) => {
         calls.push(offset);
-        const answer = { jobs: held.slice(offset, offset + limit), total: held.length };
+        const answer = { jobs: held.slice(offset, offset + limit), total: held.length, limit, offset };
         if (offset === 0) return Promise.resolve(answer);
         if (failMore) return Promise.reject(Object.assign(new Error("server error"), { status: 500 }));
         return new Promise((resolve) => { waiting.push(() => resolve(answer)); });
@@ -89,6 +89,26 @@ describe("a double click on Load more (HIR-868)", () => {
     await answerAll();
     expect(calls).toEqual([0, 20, 40]);
     expect(new Set(rowIds()).size).toBe(60);
+  });
+
+  // HIR-1162 review: `/api/jobs` echoes the request's `offset` (0 on the first page).
+  // Starting from that field made the first Load more fetch page 1 again, leaving the last
+  // page unreachable ("Showing 80 of 80" for 100 jobs).
+  it("loads all 100 jobs when the server echoes limit and offset, starting at offset 20", async () => {
+    const answerEvery = async () => { while (waiting.length) await answerAll(); };
+    await act(async () => loadButton().click());
+    await answerEvery();
+    expect(calls).toEqual([0, 20]);
+    expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 40 of 100");
+    while (loadButton()) {
+      await act(async () => loadButton().click());
+      await answerEvery();
+    }
+    expect(calls).toEqual([0, 20, 40, 60, 80]);
+    const ids = rowIds();
+    expect(ids).toHaveLength(100);
+    expect(new Set(ids).size).toBe(100);
+    expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 100 of 100");
   });
 });
 

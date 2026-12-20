@@ -371,14 +371,16 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   //
   // A job that arrived above the loaded rows since the first page pushes every later job one
   // place down (HIR-1162): the next page then starts with a job already listed. It is skipped,
-  // not added twice, and still counted in the server's offset (`page.offset`, which runs ahead
+  // not added twice, and still counted in the server's offset (`page.nextOffset`, which runs ahead
   // of the rows by every repeat skipped). The job that caused it sits above the rows, out of
   // "Load more"'s reach until the list is loaded afresh, so what the list can still load and
   // the foot's "Showing X of Y" leave one job out per repeat (`reach`). The heading keeps the
   // server's total: it and the city numbers beside it are one answer and must add up (HIR-663).
   const fetchMore = async (asked) => {
     let need = Math.min(PAGE, left);
-    let offset = page.offset ?? page.jobs.length;
+    // Track the next server offset under our own key (`nextOffset`): `/api/jobs` echoes the
+    // request's start `offset` (`0` on the first page), not where the next page begins.
+    let offset = page.nextOffset ?? page.jobs.length;
     let repeats = page.repeats || 0;
     const have = new Set(page.jobs.map((j) => j.id));
     const ahead = new Set(aheadIds);
@@ -400,7 +402,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       }
       offset += take;
     } while (need > 0 && r.jobs.length > 0 && offset < r.total);
-    return { ...r, offset, repeats, jobs: got };
+    return { ...r, nextOffset: offset, repeats, jobs: got };
   };
   // Keyboard focus through "Load more" (HIR-1162): the last page removes the button, and
   // focus fell to the page, where the next Enter opened the job at the j/k cursor. When the

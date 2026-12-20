@@ -45,7 +45,7 @@ function Page({ sortPick }) {
 }
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const answer = async (req, jobs, total, byCity) => {
-  req.resolve({ jobs, total, city_split: { by_city: byCity, in_several: 0 } });
+  req.resolve({ jobs, total, limit: req.opts.limit, offset: req.opts.offset, city_split: { by_city: byCity, in_several: 0 } });
   await flush();
 };
 // The list's search box writes its text into the filters a quarter second after it first
