@@ -1,0 +1,38 @@
+{
+  "base_commit": "142eafb83def509c4c3d11a5a7cd708424cd9f4d",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 609,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T07:47:32Z",
+  "files": [
+    "app/check.py",
+    "app/html_text.py",
+    "app/sources/lever.py",
+    "scripts/hidden_text_sample.py",
+    "tests/test_check.py",
+    "tests/test_html_text_hidden.py"
+  ],
+  "findings": [],
+  "id": "pr948-r5-reviewer-pass-074732",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 948,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 5,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
