@@ -1,0 +1,54 @@
+{
+  "base_commit": "d4f01b3b2aef939e5c882270647263d61274ca42",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 505,
+  "duration_s": 418,
+  "effort": null,
+  "ended_at": "2026-12-20T09:24:45Z",
+  "files": [
+    "app/geo.py",
+    "scripts/fix_places_hir1076.py",
+    "tests/test_places_hir1076.py",
+    "tests/test_places_hir891.py"
+  ],
+  "findings": [],
+  "id": "pr893-r3-reviewer-pass-092445",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 893,
+  "previous_findings": [
+    {
+      "claim": "1. \"This is not a/an <word> remote role\" no longer cancels a remote job.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "2. A role that says it is remote, in a sentence with \"not only\", \"never\" or \"no longer\" before the word \"remote\", is now read as not remote.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-20T09:17:47Z",
+  "tokens": null,
+  "verdict": "pass"
+}
