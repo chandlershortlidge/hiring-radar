@@ -1,0 +1,31 @@
+{
+  "base_commit": "8335207c89ad2764b2bcd9fcd4bd01c39567572b",
+  "bug_memory": null,
+  "diff_loc": 288,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T08:55:28Z",
+  "files": [
+    "scripts/fix_places_hir878.py",
+    "tests/test_places_hir878.py"
+  ],
+  "findings": [],
+  "id": "pr899-r1-reviewer-pass-085528",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 899,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
