@@ -1,0 +1,17 @@
+About Lantern Works
+Lantern Works runs a staffing marketplace for warehouse shifts in the Midwest. Sixty thousand workers get their shifts through our app.
+
+The role
+Our shift assistant answers workers' questions about pay, hours and directions in the app. You will build the language model features behind it, from the prompts to the evaluation set that tells us an answer is right.
+
+What you'll do
+- Build the retrieval and prompting behind the shift assistant
+- Write and run evaluations of its answers
+- Ship features to the app with the mobile team
+
+What we're looking for
+- Python
+- LLMs
+- Experience with RAG
+
+Our interview process is three conversations and a paid half-day working session with the team.
