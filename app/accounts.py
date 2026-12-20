@@ -354,6 +354,7 @@ def address_hash(address: str) -> str:
     return hashlib.sha256(f"hiring-radar sign-in address:{address}".encode()).hexdigest()
 
 
+# guardrail: allow HR004: caller post_email holds BEGIN IMMEDIATE
 def take_address_slot(conn, address: str, now: str) -> bool:
     """Count one sign-in email for this visitor address, unless it already had
     IP_LINKS_PER_HOUR in the last hour. Kept in the database, so every server process reads
@@ -371,6 +372,7 @@ def take_address_slot(conn, address: str, now: str) -> bool:
     return True
 
 
+# guardrail: allow HR004: atomic conditional UPDATE precedes SELECT
 def use_login_link(conn, token: str, now: str) -> str | None:
     """The email a link was sent to, if the link is unused and unexpired; marks it used.
     The update is the check, so two clicks at once cannot both sign in."""

@@ -188,6 +188,34 @@ def test_hr004_allows_begin_immediate_read_only_and_allow_comment(tmp_path):
     assert gl.lint_repo(root=tmp_path) == []
 
 
+def test_hr004_catches_stripped_begin_immediate_on_real_bucket_and_sentry_tables(tmp_path):
+    """Regression: stripping BEGIN IMMEDIATE from real app/ tables (bucket, sentry_hook_issue)
+    must trip HR004."""
+    _write(
+        tmp_path,
+        "app/mcp_copy.py",
+        (
+            "def take(c, kind, name, tokens, now):\n"
+            '    row = c.execute("SELECT tokens, at FROM bucket WHERE kind = ? AND who = ?", (kind, name)).fetchone()\n'
+            '    c.execute("INSERT OR REPLACE INTO bucket (kind, who, tokens, at) VALUES (?, ?, ?, ?)", (kind, name, tokens, now))\n'
+        ),
+    )
+    _write(
+        tmp_path,
+        "app/sentry_copy.py",
+        (
+            "def take_pending(c, now):\n"
+            '    rows = c.execute("SELECT issue_id FROM sentry_hook_issue WHERE fired_at IS NULL").fetchall()\n'
+            '    c.execute("UPDATE sentry_hook_issue SET fired_at = ? WHERE fired_at IS NULL", (now,))\n'
+        ),
+    )
+    findings = gl.lint_repo(root=tmp_path)
+    assert len(findings) == 2
+    assert {f.rule for f in findings} == {"HR004"}
+    assert any("bucket" in f.message for f in findings)
+    assert any("sentry_hook_issue" in f.message for f in findings)
+
+
 # --- CLI and full repository check ----------------------------------------------------------
 
 

@@ -49,8 +49,22 @@ _SET_TIMEOUT_RE = re.compile(r"\bsetTimeout\s*\(")
 _TEST_JS_RE = re.compile(r"\.(?:test|spec)\.[jt]sx?$")
 
 # HR004: SQLite tables whose check-then-write paths require BEGIN IMMEDIATE.
-HR004_TABLES = ("rate_limit", "sign_in_limit", "shared_counts", "email_limit")
-_HR004_TABLE_RE = re.compile(r"\b(?:" + "|".join(HR004_TABLES) + r")\b", re.IGNORECASE)
+HR004_TABLES = (
+    "rate_limit",
+    "sign_in_limit",
+    "shared_counts",
+    "email_limit",
+    "bucket",
+    "sent",
+    "login_address",
+    "login_token",
+    "sentry_hook_issue",
+    "sentry_hook_state",
+)
+_HR004_TABLE_RE = re.compile(
+    r"\b(?:FROM|INTO|UPDATE)\s+(?:\w+\.)?(" + "|".join(HR004_TABLES) + r")\b",
+    re.IGNORECASE,
+)
 _SQL_SELECT_RE = re.compile(r"\bSELECT\b", re.IGNORECASE)
 _SQL_WRITE_RE = re.compile(r"\b(?:INSERT|UPDATE|REPLACE)\b", re.IGNORECASE)
 _BEGIN_IMMEDIATE_RE = re.compile(r"\bBEGIN\s+IMMEDIATE\b", re.IGNORECASE)
@@ -605,7 +619,7 @@ def check_hr004(
             if name != "<module>" and any(_BEGIN_IMMEDIATE_RE.search(s) for _, s in strings)
         }
 
-        for name, start_line, _ in scopes:
+        for name, start_line, body in scopes:
             strings, calls = scope_data[(name, start_line)]
             if not strings:
                 continue
@@ -630,13 +644,14 @@ def check_hr004(
                 continue
             if has_begin_immediate or bool(calls & immediate_helpers):
                 continue
-            if _has_allow_comment(lines, start_line, start_line, "HR004") or _has_allow_comment(
+            header_end = getattr(body[0], "lineno", start_line) if body else start_line
+            if _has_allow_comment(lines, start_line, header_end, "HR004") or _has_allow_comment(
                 lines, write_line, write_line, "HR004"
             ):
                 continue
 
             tables = sorted(
-                {m.group(0).lower() for _, s in strings for m in _HR004_TABLE_RE.finditer(s)}
+                {m.group(1).lower() for _, s in strings for m in _HR004_TABLE_RE.finditer(s)}
             )
             findings.append(
                 Finding(
