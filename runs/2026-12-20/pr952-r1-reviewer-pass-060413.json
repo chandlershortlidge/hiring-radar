@@ -1,0 +1,42 @@
+{
+  "base_commit": "0fc84d720bca9f2b5deae733e66fa28d135adf84",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-628"
+    ],
+    "used": [
+      "HIR-628"
+    ]
+  },
+  "diff_loc": 175,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T06:04:13Z",
+  "files": [
+    "testbench/README.md",
+    "web/e2e/bench/add-skill-phone.spec.js",
+    "web/src/AddSkillChip.jsx",
+    "web/src/AddSkillChip.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr952-r1-reviewer-pass-060413",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 952,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
