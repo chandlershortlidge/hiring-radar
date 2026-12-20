@@ -1,0 +1,32 @@
+{
+  "base_commit": "a93b1092571134a8ed36893668b0fe2b25283100",
+  "bug_memory": null,
+  "diff_loc": 41551,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T08:55:31Z",
+  "files": [
+    "tests/test_bench_counts.py",
+    "tools/bench_counts.py",
+    "tools/bench_counts_numbers.json"
+  ],
+  "findings": [],
+  "id": "pr846-r1-reviewer-pass-085531",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 846,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
