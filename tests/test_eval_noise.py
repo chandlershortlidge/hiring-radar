@@ -80,8 +80,8 @@ def test_no_spread_sizes_nothing_rather_than_one_posting():
 # ---------------------------------------------------------------- rows
 
 
-def summary(runs, extractor="x2-abc", split="dev"):
-    return {
+def summary(runs, extractor="x2-abc", split="dev", **meta):
+    out = {
         "meta": {
             "run_id": "r",
             "split": split,
@@ -93,6 +93,8 @@ def summary(runs, extractor="x2-abc", split="dev"):
         },
         "runs": runs,
     }
+    out["meta"].update(meta)
+    return out
 
 
 def test_rows_take_skill_spread_from_readings_and_fact_spread_from_postings():
@@ -118,6 +120,29 @@ def test_rows_take_skill_spread_from_readings_and_fact_spread_from_postings():
     assert rows["group_f1"]["needed"][0.02] is None
 
 
+def test_skill_groups_are_sized_by_the_postings_that_have_groups():
+    # HIR-1197: 22 of 74 postings carry reviewed groups; sizing by 74 overstated the
+    # labelling needed about 3.4 times.
+    s = summary(
+        [
+            {"f1": 0.90, "group_f1": 0.80, "group_n": 22},
+            {"f1": 0.92, "group_f1": 0.86, "group_n": 21},  # one posting failed
+            {"f1": 0.91, "group_f1": 0.83, "group_n": 22},
+        ]
+    )
+    rows = {r["metric"]: r for r in eval_noise.noise_rows([s], {}, 74)}
+    assert rows["group_f1"]["n"] == 22
+    assert rows["f1"]["n"] == 74
+    drop = rows["group_f1"]["smallest_drop"]
+    assert rows["group_f1"]["needed"][0.02] == math.ceil(22 * (drop / 0.02) ** 2)
+
+
+def test_skill_groups_fall_back_to_every_posting_when_no_reading_counts_them():
+    s = summary([{"group_f1": 0.80}, {"group_f1": 0.86}])
+    rows = {r["metric"]: r for r in eval_noise.noise_rows([s], {}, 74)}
+    assert rows["group_f1"]["n"] == 74
+
+
 def test_render_names_every_score_in_plain_words_and_lists_flipping_postings():
     s = summary([{"f1": 0.90}, {"f1": 0.92}])
     hits = {"degree_accuracy": {"golden_054": [True, False], "golden_001": [True, True]}}
@@ -139,11 +164,12 @@ def test_render_names_every_score_in_plain_words_and_lists_flipping_postings():
 # ---------------------------------------------------------------- I/O guards
 
 
-def _write_run(root: Path, name: str, s: dict) -> Path:
+def _write_run(root: Path, name: str, s: dict, goldens: list[str] = ()) -> Path:
     d = root / name
     d.mkdir()
     (d / "summary.json").write_text(json.dumps(s))
-    (d / "predictions.jsonl").write_text("")
+    rows = [json.dumps({"run": 1, "golden_id": g}) for g in goldens]
+    (d / "predictions.jsonl").write_text("\n".join(rows))
     return d
 
 
@@ -152,6 +178,42 @@ def test_two_different_readers_are_never_mixed(tmp_path):
     b = _write_run(tmp_path, "b", summary([{"f1": 0.9}], extractor="x2-two"))
     with pytest.raises(SystemExit, match="different readers"):
         eval_noise.load([str(a), str(b)])
+
+
+def test_runs_under_different_output_caps_are_never_mixed(tmp_path):
+    # HIR-1197: the 4096 and 8192 runs of 19 Nov share a fingerprint but not a cap.
+    a = _write_run(tmp_path, "a", summary([{"f1": 0.9}], max_tokens=4096))
+    b = _write_run(tmp_path, "b", summary([{"f1": 0.9}], max_tokens=8192))
+    with pytest.raises(SystemExit, match="different output caps"):
+        eval_noise.load([str(a), str(b)])
+
+
+def test_a_run_that_did_not_record_its_cap_is_not_mixed_with_one_that_did(tmp_path):
+    a = _write_run(tmp_path, "a", summary([{"f1": 0.9}]))
+    b = _write_run(tmp_path, "b", summary([{"f1": 0.9}], max_tokens=8192))
+    with pytest.raises(SystemExit, match="not recorded"):
+        eval_noise.load([str(a), str(b)])
+
+
+def test_runs_on_different_test_postings_are_never_mixed(tmp_path):
+    a = _write_run(tmp_path, "a", summary([{"f1": 0.9}]), goldens=["g1", "g2"])
+    b = _write_run(tmp_path, "b", summary([{"f1": 0.9}]), goldens=["g1", "g3"])
+    with pytest.raises(SystemExit, match="different sets of test postings"):
+        eval_noise.load([str(a), str(b)])
+
+
+def test_runs_of_different_sizes_are_never_mixed_even_without_predictions(tmp_path):
+    a = _write_run(tmp_path, "a", summary([{"f1": 0.9}], n_goldens=20))
+    b = _write_run(tmp_path, "b", summary([{"f1": 0.9}], n_goldens=48))
+    with pytest.raises(SystemExit, match="different sets of test postings"):
+        eval_noise.load([str(a), str(b)])
+
+
+def test_runs_matching_on_reader_cap_and_postings_are_pooled(tmp_path):
+    a = _write_run(tmp_path, "a", summary([{"f1": 0.9}], max_tokens=8192), goldens=["g1", "g2"])
+    b = _write_run(tmp_path, "b", summary([{"f1": 0.9}], max_tokens=8192), goldens=["g2", "g1"])
+    dirs, summaries = eval_noise.load([str(a), str(b)])
+    assert dirs == [a, b] and len(summaries) == 2
 
 
 def test_held_out_runs_are_refused(tmp_path):
