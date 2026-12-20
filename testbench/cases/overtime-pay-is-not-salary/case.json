@@ -4,10 +4,6 @@
   "title": "AI Engineer",
   "location": "San Francisco, CA",
   "bug": "HIR-924",
-  "expected_to_fail": "HIR-924",
-  "wrong_today": [
-    "salary"
-  ],
   "visitor_sees": "An AI Engineer job at Parallax Audio in San Francisco. The only money the posting mentions is overtime pay of $60 per hour, which is not a salary, so the Salary box says \"Not specified\".",
   "expect": {
     "listed": true,
