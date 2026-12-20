@@ -241,6 +241,45 @@ def test_hr004_mutation_stripping_begin_immediate_catches_all_four_real_files(
     assert any(expected_table in f.message for f in findings), findings
 
 
+def test_hr004_module_level_sql_constants_do_not_false_positive_when_fn_uses_begin_immediate(
+    tmp_path,
+):
+    _write(
+        tmp_path,
+        "app/const_limiter.py",
+        (
+            'READ_SQL = "SELECT n FROM rate_limit WHERE k = ?"\n'
+            'WRITE_SQL: str = "INSERT INTO rate_limit (k, n) VALUES (?, ?)"\n'
+            "\n"
+            "def consume(conn, key):\n"
+            '    conn.execute("BEGIN IMMEDIATE")\n'
+            "    conn.execute(READ_SQL, (key,))\n"
+            "    conn.execute(WRITE_SQL, (key, 1))\n"
+            '    conn.execute("COMMIT")\n'
+        ),
+    )
+    assert gl.lint_repo(root=tmp_path) == []
+
+
+def test_hr004_inline_allow_on_helper_call_line_suppresses_finding(tmp_path):
+    _write(
+        tmp_path,
+        "app/helper_allow.py",
+        (
+            "def read_count(conn, key):\n"
+            '    return conn.execute("SELECT n FROM rate_limit WHERE k = ?", (key,)).fetchone()\n'
+            "\n"
+            "def write_count(conn, key):\n"
+            '    conn.execute("INSERT INTO rate_limit (k, n) VALUES (?, ?)", (key, 1))\n'
+            "\n"
+            "def caller(conn, key):\n"
+            "    read_count(conn, key)\n"
+            "    write_count(conn, key)  # guardrail: allow HR004: caller holds external lock\n"
+        ),
+    )
+    assert gl.lint_repo(root=tmp_path) == []
+
+
 # --- CLI and full repository check ----------------------------------------------------------
 
 

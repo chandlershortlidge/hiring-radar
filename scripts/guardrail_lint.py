@@ -571,11 +571,24 @@ def _extract_str_bindings(stmts: list[ast.stmt]) -> dict[str, str]:
     return bindings
 
 
+def _is_pure_str_const_decl(stmt: ast.stmt) -> bool:
+    if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+        return (
+            isinstance(stmt.targets[0], ast.Name)
+            and _extract_literal_pattern(stmt.value) is not None
+        )
+    if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
+        return stmt.value is not None and _extract_literal_pattern(stmt.value) is not None
+    return False
+
+
 def _collect_scope_strings_and_calls(
     body: list[ast.stmt],
     module_consts: dict[str, str],
     class_consts: dict[str, dict[str, str]],
     class_name: str | None,
+    *,
+    is_module: bool = False,
 ) -> tuple[list[tuple[int, str]], dict[str, int]]:
     """Collect (lineno, string_value) and called function lines in a scope without nested defs."""
     strings: list[tuple[int, str]] = []
@@ -608,6 +621,8 @@ def _collect_scope_strings_and_calls(
             visit(child)
 
     for stmt in body:
+        if is_module and _is_pure_str_const_decl(stmt):
+            continue
         visit(stmt)
     return strings, calls
 
@@ -654,7 +669,7 @@ def check_hr004(
         scopes, module_consts, class_consts = _iter_scopes(tree)
         scope_data = {
             (name, start): _collect_scope_strings_and_calls(
-                body, module_consts, class_consts, cls_name
+                body, module_consts, class_consts, cls_name, is_module=(name == "<module>")
             )
             for name, start, body, cls_name in scopes
         }
@@ -740,7 +755,12 @@ def check_hr004(
             has_shared_table_rw = bool(eff_reads & eff_writes)
             if not (has_direct_check_then_write or has_shared_table_rw) or eff_write_line is None:
                 continue
-            if has_begin_immediate or bool(set(calls) & immediate_helpers) or is_allowed:
+            if (
+                has_begin_immediate
+                or bool(set(calls) & immediate_helpers)
+                or is_allowed
+                or _has_allow_comment(lines, eff_write_line, eff_write_line, "HR004")
+            ):
                 continue
 
             tables = sorted((eff_reads & eff_writes) or eff_writes)
