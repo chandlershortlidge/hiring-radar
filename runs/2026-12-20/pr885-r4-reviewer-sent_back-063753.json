@@ -1,0 +1,41 @@
+{
+  "base_commit": "a2ad0609539f308033debe12cdd5a907a9387fbe",
+  "bug_memory": null,
+  "diff_loc": 367,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T06:37:53Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**CI (`Test bench (known jobs)` failed):** Both known-job bench cases for HIR-924 now pass, so the bench fails until they are promoted to active regression guards. Remove `\"expected_to_fail\"` and `\"wrong_today\"` from `testbench/cases/on-call-pay-is-not-salary/case.json` and `testbench/cases/overtime-pay-is-not-salary/case.json`, then push so CI goes green.",
+      "file": "testbench/cases/on-call-pay-is-not-salary/case.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr885-r4-reviewer-sent_back-063753",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 885,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
