@@ -1,0 +1,43 @@
+{
+  "base_commit": "480d2661aa41dc24672abb77c74231a6b269646e",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 961,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-20T07:43:10Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/SKILL.md",
+    ".claude/skills/work-issue/live-step.md",
+    ".github/workflows/live-step-owed.yml",
+    "scripts/live_step_owed.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_live_step_owed.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [],
+  "id": "pr959-r4-reviewer-pass-074310",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 959,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
