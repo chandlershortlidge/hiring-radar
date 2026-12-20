@@ -62,7 +62,7 @@ PATH = "/mcp"
 # The version the server reports when a client connects, and the one its Server Card and its
 # MCP Registry entry state (app/discovery.py, HIR-480). Raise it with a change to the tools,
 # then publish the registry entry again (deploy/README.md).
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 # What a person sees when they connect it (HIR-584): the name is always "Hiring Radar".
 # `NAME` is the server's technical id, which clients and the site watch match on; it stays.
 NAME = "hiring-radar"
@@ -1158,6 +1158,7 @@ _SESSION_ID = re.compile(r"[0-9a-f]{32}")  # the ids `RateLimit` hands out; noth
 
 
 _SHARED_FORGET_S = 3600  # rows idle this long leave the shared file: every bucket is full by then
+_SHARED_RETRY_S = 10.0  # seconds before trying the shared file again after a lock or error
 
 
 class SharedCounts:
@@ -1176,10 +1177,13 @@ class SharedCounts:
     over an hour are deleted. Times are wall-clock seconds, the one clock both processes
     share."""
 
-    def __init__(self, path: Path | str):
+    def __init__(self, path: Path | str, timeout: float = 2.0):
         self.path = str(path)
+        self.timeout = timeout
         self._conn: sqlite3.Connection | None = None
         self._writes = 0
+        self._failed_at: float | None = None
+        self._logged_fallback = False
 
     @staticmethod
     def path_for(db_path: Path | str, ram: Path | None = None) -> Path:
@@ -1190,18 +1194,55 @@ class SharedCounts:
         folder = ram if ram.is_dir() else Path(tempfile.gettempdir())
         return folder / f"hiring-radar-mcp-limit-{key}.db"
 
+    def _close(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except sqlite3.Error:
+                pass
+            self._conn = None
+
+    @property
+    def in_fallback(self) -> bool:
+        return self._failed_at is not None
+
+    def ready(self, now: float) -> bool:
+        """True when the shared file should be tried; False during the cooldown after an error."""
+        if self._failed_at is None:
+            return True
+        return now >= self._failed_at + _SHARED_RETRY_S or now < self._failed_at
+
+    def note_failure(self, e: Exception, now: float) -> None:
+        self._close()
+        self._failed_at = now
+        if not self._logged_fallback:
+            print(
+                f"  [mcp limit] shared counts unusable, counting in this process: {type(e).__name__}: {e}",
+                file=sys.stderr,
+                flush=True,
+            )
+            self._logged_fallback = True
+
+    def note_success(self) -> None:
+        self._failed_at = None
+        self._logged_fallback = False
+
     def _db(self) -> sqlite3.Connection:
         if self._conn is None:
             # One request at a time per process (the event loop), so one connection does.
             conn = sqlite3.connect(
-                self.path, timeout=2, isolation_level=None, check_same_thread=False
+                self.path, timeout=self.timeout, isolation_level=None, check_same_thread=False
             )
-            conn.execute("PRAGMA journal_mode = WAL")
-            conn.execute("PRAGMA synchronous = OFF")  # a lost count after a crash costs nothing
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS bucket (kind TEXT NOT NULL, who TEXT NOT NULL,"
-                " tokens REAL NOT NULL, at REAL NOT NULL, PRIMARY KEY (kind, who)) WITHOUT ROWID"
-            )
+            try:
+                conn.execute("PRAGMA journal_mode = WAL")
+                conn.execute("PRAGMA synchronous = OFF")  # a lost count after a crash costs nothing
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS bucket (kind TEXT NOT NULL, who TEXT NOT NULL,"
+                    " tokens REAL NOT NULL, at REAL NOT NULL, PRIMARY KEY (kind, who)) WITHOUT ROWID"
+                )
+            except BaseException:
+                conn.close()
+                raise
             self._conn = conn
         return self._conn
 
@@ -1238,7 +1279,8 @@ class SharedCounts:
                 c.execute("DELETE FROM bucket WHERE at < ?", (now - _SHARED_FORGET_S,))
             c.execute("COMMIT")
         except BaseException:
-            c.execute("ROLLBACK")
+            if c.in_transaction:
+                c.execute("ROLLBACK")
             raise
         return wait
 
@@ -1248,7 +1290,8 @@ class Buckets:
 
     With `shared`, the buckets live in that file, under `kind`, for every process to read
     (HIR-933); if the file cannot be used, this process falls back to counting in its own
-    memory, so the limit still holds, only per process, and says so once on stderr."""
+    memory, says so once on stderr, and tries the shared file again after a brief pause
+    (HIR-1170) so a momentary lock does not keep it counting alone until restart."""
 
     def __init__(
         self,
@@ -1262,29 +1305,27 @@ class Buckets:
         self.shared, self.kind = shared, kind
         self.buckets: dict[str, tuple[float, float]] = {}  # name -> (tokens, last time)
 
-    def _fell_back(self, e: Exception) -> None:
-        print(
-            f"  [mcp limit] shared counts unusable, counting in this process: {type(e).__name__}: {e}",
-            file=sys.stderr,
-            flush=True,
-        )
-        self.shared = None
-
     def __contains__(self, who: str) -> bool:
-        if self.shared is not None:
+        # While in fallback, read from local memory so sessions created during fallback are
+        # still recognized and only a successful write in `take()` clears fallback (HIR-1170).
+        if self.shared is not None and not self.shared.in_fallback:
             try:
                 return self.shared.has(self.kind, who)
             except sqlite3.Error as e:
-                self._fell_back(e)
+                self.shared.note_failure(e, self.clock())
         return who in self.buckets
 
     def take(self, who: str) -> float:
         """0 if the request may go ahead (and is counted), else the seconds until it may."""
-        if self.shared is not None:
+        now = self.clock()
+        if self.shared is not None and self.shared.ready(now):
             try:
-                return self.shared.take(self.kind, who, self.burst, self.rate, self.clock())
+                wait = self.shared.take(self.kind, who, self.burst, self.rate, now)
             except sqlite3.Error as e:
-                self._fell_back(e)
+                self.shared.note_failure(e, self.clock())
+            else:
+                self.shared.note_success()
+                return wait
         now = self.clock()
         tokens, last = self.buckets.get(who, (self.burst, now))
         tokens = min(self.burst, tokens + (now - last) * self.rate)

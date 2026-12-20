@@ -18,20 +18,29 @@ CI runs it on every pull request as the check "Test bench (known jobs)".
 ## What happens
 
 1. **The postings.** `testbench/cases/` holds one folder per posting: about 40 made-up
-   postings, among them every wrong-data bug of the December sweeps.
+   postings, among them every wrong-data bug of the December sweeps, and one job that
+   closes.
 2. **The collection.** `testbench/build.py` runs the command the server runs every morning
-   (`python -m app poll`), twice, on an empty database. Only three things are swapped: the
+   (`python -m app poll`), twice, on an empty database: the first time on a clock set three
+   days back, as an earlier morning's run, the second time now. Only three things are swapped: the
    list of feeds, the boards' answers (`fake_board.py` serves the postings in Greenhouse's,
    Ashby's and Lever's own formats, so they come in through the real adapters) and the
    model (`fake_model.py` answers each posting with its recorded answer). Everything in
    between is the real code: screening, title cleaning, places, duplicates, the checks on
-   the model's answer, the rule-based pay reader.
+   the model's answer, the rule-based pay reader. A posting marked `closes` is on its board
+   the first time only, so after the second run the site's own open rule counts it closed
+   (a board that stops listing a job for two days closes it), as on the live site.
 3. **The site.** `testbench/serve.py` starts the real app on that database, with accounts
    switched on and a fake email box, behind Caddy running the live site's own rules
    (`deploy/Caddyfile`, with only the address, the port and the password changed).
 4. **The browser.** `web/e2e/bench/known-jobs.spec.js` opens every job's page and the job
    lists it belongs in and compares what a visitor reads with the written-down answer.
-   `safety.spec.js` runs the safety probes.
+   `pages.spec.js` opens every other page and control (city lists, sorts, filters, the
+   chart, compare mode, the job page, the admin page, errors, phone width, keyboard) and
+   checks what they show against `truth.js`, which works the right answer out from the
+   cases alone. `safety.spec.js` runs the safety probes. `add-skill-phone.spec.js` checks,
+   in Chrome's phone mode at 320px and 390px, that the "Add skill" box stays on screen as
+   skills are added (HIR-1160).
 
 ## A case
 
@@ -45,7 +54,11 @@ testbench/cases/salary-yearly-with-monthly-team-event/
 `case.json`:
 
 - `board`, `company`, `title`, `location` (and `remote` when the board marks it remote):
-  the posting as the board lists it. `board` is `greenhouse:<name>`, `ashby:<name>` or
+  the posting as the board lists it.
+- `closes`: `true` when the board stops listing the posting after the first collection, so
+  the bench holds it as a closed job (`job-that-closes`, HIR-1240). It is served last, so
+  adding one moves no other case's job number. A closed job stays in its city's list
+  (HIR-788) and leaves the counts of open jobs (`truth.js` `openOnly`). `board` is `greenhouse:<name>`, `ashby:<name>` or
   `lever:<name>`.
 - `visitor_sees`: one or two plain sentences on what a visitor should see. A failure
   prints it, followed by what the site showed instead:
@@ -112,6 +125,11 @@ Add a spec file to `web/e2e/bench/`; nothing else. `web/e2e/bench/bench.js` give
 - `test` with the `problems` fixture: a page error, a "couldn't load" box or a server
   error fails the test;
 - `rawGet(origin, path)`: a request whose path is sent exactly as typed.
+- `truth.js` (import it yourself): one entry per stored job, worked out from the cases,
+  with `listOf` (which jobs a list holds, closed ones too), `openOnly` (the open jobs a
+  count is of), `SORT_ORDER`, `skillCounts`, and `unsureIn` /
+  `sure` to leave out the jobs a known open bug gets wrong. A page list lives in the head of
+  `pages.spec.js`: a new page gets a line there and a test.
 
 The database is built fresh for every run and thrown away, so a suite may sign in, save
 and delete. Tests run one at a time, in file order, against the one database: a suite that

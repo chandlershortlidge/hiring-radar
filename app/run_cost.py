@@ -122,6 +122,13 @@ def runs(conn: sqlite3.Connection, since: str, until: str) -> list[Run]:
     ]
 
 
+def first_recorded(conn: sqlite3.Connection) -> str | None:
+    """When the first run was recorded (its started_at), or None when none has been. A
+    reading stored before this moment belongs to no recorded run, so only its own token
+    counts can price it (admin.model_reading)."""
+    return conn.execute("SELECT min(started_at) FROM model_run").fetchone()[0]
+
+
 def _usage_tokens(raw) -> Tokens | None:
     """A stored usage (JSON text or dict) as Tokens; None when the provider sent no counts."""
     try:

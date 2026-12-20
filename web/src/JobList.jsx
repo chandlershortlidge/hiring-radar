@@ -167,22 +167,31 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // pane's top (its "Back to the list" and title) to the top of the screen, and closing
   // it returns to where the list was. A job opened from an address on landing, and any
   // job on a wide screen, leaves the scroll alone.
+  //
+  // Where the list was is read when the row is tapped, before the list is hidden (HIR-1159):
+  // read after, the page had already shrunk to the job's height and the browser had cut the
+  // scroll down to fit, so a job tapped after "Load more" came back 2,000 px too high. And
+  // it is only returned to when the same list comes back: a job closed by picking another
+  // city, or by a search, filter or sort change, leaves the scroll where that change put it
+  // (the top of the new city's page; no jump while typing).
   const body = useRef(null);
-  const listY = useRef(null);       // the page's scroll when the list was left, on a phone
+  const listY = useRef(null);       // { y, list }: the scroll when the list was left, and which list
   const lastOpen = useRef(openId);
+  const listKey = JSON.stringify([filters, sort, pinView]);
+  const leaveList = () => { if (!openId && onPhone()) listY.current = { y: window.scrollY, list: listKey }; };
   useLayoutEffect(() => {
     const was = lastOpen.current;
     lastOpen.current = openId;
     if (was === openId || !onPhone()) return;
     if (openId) {
-      if (!was) listY.current = window.scrollY;
+      if (!was && !listY.current) listY.current = { y: window.scrollY, list: listKey };
       const top = body.current?.querySelector(".pane")?.getBoundingClientRect().top;
       if (top !== undefined) window.scrollTo(0, Math.max(0, top + window.scrollY));
-    } else if (listY.current !== null) {
-      window.scrollTo(0, listY.current);
+    } else if (listY.current) {
+      if (listY.current.list === listKey) window.scrollTo(0, listY.current.y);
       listY.current = null;
     }
-  }, [openId]);
+  }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The search the list was last given, by this box or from outside it.
   const queryWas = useRef(filters.query);
@@ -430,11 +439,14 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     const replace = onReplace || ((id) => (id === null ? onClose?.() : onOpen?.(id)));
     replace(shownId);
   }, [notFound, shownId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const open = (id) => { setHeld(null); setPicked(id); setCursor(id); onOpen?.(id); };
+  const open = (id) => { leaveList(); setHeld(null); setPicked(id); setCursor(id); onOpen?.(id); };
   // Archive a job, or restore one in the Archived view: it leaves the rows on screen, so
-  // when it was the opened job the next row opens (the one before it at the end).
+  // when it was the opened job the next row opens (the one before it at the end). Only a
+  // job the address names is "opened" (HIR-1159): with none, the pane's first row is only
+  // a stand-in, and archiving that row opened the next one, which on a phone swapped the
+  // list for a job the visitor never tapped. The pane moves to the new first row by itself.
   const leaveRows = (id) => {
-    if (shownId !== id) return;
+    if (shownId !== id || openId !== id) return;
     const at = rows.findIndex((j) => j.id === id);
     const next = rows[at + 1] || rows[at - 1];
     if (next) open(next.id);
