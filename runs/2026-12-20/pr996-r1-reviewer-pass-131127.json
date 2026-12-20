@@ -1,0 +1,41 @@
+{
+  "base_commit": "1e4f2c58bba7544d3bf5d96efb63da51e8aa6397",
+  "bug_memory": null,
+  "diff_loc": 248,
+  "duration_s": 319,
+  "effort": null,
+  "ended_at": "2026-12-20T13:11:27Z",
+  "files": [
+    "app/dedup.py",
+    "decisions/2026-12-20-hir-1235-recruiter-reworded-repost-threshold.md",
+    "tests/fixtures/clera_hir1235.json",
+    "tests/test_dedup_hir965.py",
+    "tests/test_recruiter_pairs_hir965.py",
+    "tests/test_split_recruiter_titles_hir817.py"
+  ],
+  "findings": [],
+  "id": "pr996-r1-reviewer-pass-131127",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "local_tests"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 996,
+  "previous_findings": [],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-20T13:06:08Z",
+  "tokens": null,
+  "verdict": "pass"
+}
