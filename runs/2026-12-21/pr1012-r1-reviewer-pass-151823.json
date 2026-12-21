@@ -1,0 +1,33 @@
+{
+  "base_commit": "fa2377c3e6d69cd3f6321711c61a5744f8acd9af",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 2,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-21T15:18:23Z",
+  "files": [
+    "tests/test_mcp_server.py"
+  ],
+  "findings": [],
+  "id": "pr1012-r1-reviewer-pass-151823",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1012,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
