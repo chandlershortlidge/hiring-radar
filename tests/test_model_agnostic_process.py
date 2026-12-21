@@ -33,6 +33,13 @@ paperwork_check = _load("paperwork_check")
 # --- config/models.json & scripts/model_config.py -----------------------------------------
 
 
+def test_default_provider_is_gemini():
+    cfg = model_config.load_config()
+    assert cfg["default_provider"] == "gemini"
+    res = model_config.resolve_role("worker", config=cfg)
+    assert res["provider"] == "gemini"
+
+
 @pytest.mark.parametrize("provider", ["claude", "gemini", "openai"])
 def test_every_role_resolves_for_each_provider(provider):
     cfg = model_config.load_config()

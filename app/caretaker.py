@@ -589,6 +589,102 @@ def judge_server_health(health: ServerHealth | None) -> list[Finding]:
     return out
 
 
+# MCP health thresholds (HIR-1271).
+MCP_REFUSAL_PCT = 25.0
+MCP_REFUSAL_MIN_CALLS = 10
+MCP_BENCH_SLOW_MS = 500.0
+MCP_TICKET_FINDINGS = ("mcp_regression", "mcp_bench_changed", "mcp_bench_slow")
+
+
+def judge_mcp_health(summary, tools, benchmark, before_after) -> list[Finding]:
+    """Judge daily MCP telemetry: crashes, refusal spikes, release regressions, and robot
+    benchmark count shifts or latency breaches (HIR-1271). Pure function over mcp_telemetry
+    dataclasses."""
+    out: list[Finding] = []
+    if summary is not None and summary.crashed > 0:
+        noun = "crash" if summary.crashed == 1 else "crashes"
+        out.append(
+            Finding(
+                "mcp",
+                "mcp_crash",
+                "report",
+                f"MCP had {summary.crashed} runtime {noun} in the last 24 hours.",
+                {"crashed": summary.crashed},
+            )
+        )
+    for t in tools or ():
+        if t.tool == "(unknown tool)":
+            continue
+        if t.calls >= MCP_REFUSAL_MIN_CALLS and t.refused_pct >= MCP_REFUSAL_PCT:
+            out.append(
+                Finding(
+                    f"mcp:{t.tool}",
+                    "mcp_refusal_spike",
+                    "report",
+                    f"MCP tool {t.tool} refused {t.refused_pct:.1f}% of {t.calls} calls in the last 24 hours.",
+                    {"tool": t.tool, "calls": t.calls, "refused_pct": t.refused_pct},
+                )
+            )
+    if before_after is not None and before_after.before and before_after.after:
+        for item in before_after.tools:
+            if item.enough and item.worse:
+                out.append(
+                    Finding(
+                        f"mcp:{item.tool}",
+                        "mcp_regression",
+                        "report",
+                        f"MCP tool {item.tool} got worse on release {before_after.after} vs "
+                        f"{before_after.before}: {', '.join(item.worse)}.",
+                        {
+                            "tool": item.tool,
+                            "before": before_after.before,
+                            "after": before_after.after,
+                            "worse": list(item.worse),
+                        },
+                    )
+                )
+    if benchmark is not None and benchmark.releases:
+        latest = benchmark.releases[-1]
+        for tool, cells in sorted(benchmark.tools.items()):
+            cell = cells.get(latest)
+            if cell is None:
+                continue
+            if cell.changed:
+                out.append(
+                    Finding(
+                        f"mcp:{tool}",
+                        "mcp_bench_changed",
+                        "report",
+                        f"MCP robot benchmark count changed for {tool} on release {latest} "
+                        f"with no poll in between ({cell.result_count} results).",
+                        {"tool": tool, "release": latest, "result_count": cell.result_count},
+                    )
+                )
+            if cell.p50_ms > MCP_BENCH_SLOW_MS:
+                out.append(
+                    Finding(
+                        f"mcp:{tool}",
+                        "mcp_bench_slow",
+                        "report",
+                        f"MCP robot benchmark median latency for {tool} is {cell.p50_ms:,.0f} ms "
+                        f"(budget {MCP_BENCH_SLOW_MS:,.0f} ms) on release {latest}.",
+                        {"tool": tool, "release": latest, "p50_ms": round(cell.p50_ms, 1)},
+                    )
+                )
+    return out
+
+
+def mcp_ticket_text(findings: list[dict], day: str) -> tuple[str, str]:
+    """Title and Markdown body for the caretaker's MCP health ticket (HIR-1271)."""
+    title = f"Caretaker: MCP health issues for {day}"
+    lines = [
+        "The morning MCP telemetry check flagged the following issues:\n",
+        *[f"- {r['detail']}" for r in findings],
+        "\nInspect `/admin/mcp` for per-tool breakdowns, retry loops, and release diffs.",
+    ]
+    return title, "\n".join(lines) + "\n"
+
+
 def recheck_paused(feed: dict, postings: list[Posting] | None, error: str | None) -> list[Finding]:
     """A board the caretaker paused, re-fetched on its weekly check."""
     label = f"{feed['type']}:{feed['token']}"
@@ -788,8 +884,18 @@ def apply_fixes(doc: dict, text: str) -> dict:
 
 # What reaches Chandler before Monday (HIR-257): the collection down two days running, the
 # spend cap hit, one model run that cost more than app/run_cost.py's alert (HIR-449),
-# no successful database backup for over a day (HIR-114), and VM disk/memory/OOM alerts (HIR-1264).
-URGENT = ("spend_cap", "run_over_cost", "backup_stale", "disk_full", "memory_low", "oom_kill")
+# no successful database backup for over a day (HIR-114), VM disk/memory/OOM alerts (HIR-1264),
+# and MCP runtime crashes or high refusal spikes (HIR-1271).
+URGENT = (
+    "spend_cap",
+    "run_over_cost",
+    "backup_stale",
+    "disk_full",
+    "memory_low",
+    "oom_kill",
+    "mcp_crash",
+    "mcp_refusal_spike",
+)
 
 
 def spend_findings(budget: Budget) -> list[Finding]:
