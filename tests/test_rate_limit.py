@@ -84,3 +84,23 @@ def test_public_api_rate_limit_tracks_refused_count():
 
     mw = PublicApiRateLimit(ok_app, burst=1, rate=1.0, clock=lambda: now[0])
     assert mw.refused == 0
+
+
+def test_default_rate_limit_allows_full_robot_visitor_sweep():
+    """HIR-1276: 4 sequential site-watch viewport projects fire ~250+ /api/* reads in ~20s
+    from one runner IP; the default burst must clear a full sweep without 429 while still
+    throttling sustained scrapers."""
+    now = [100.0]
+
+    async def ok_app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    mw = PublicApiRateLimit(ok_app, clock=lambda: now[0])
+    assert mw.buckets.burst >= 300
+    assert mw.buckets.rate >= 10.0
+    for _ in range(300):
+        assert mw.buckets.take("203.0.113.10") == 0.0
+    # Sustained scraper past the burst is still throttled:
+    throttled = any(mw.buckets.take("203.0.113.10") > 0 for _ in range(200))
+    assert throttled

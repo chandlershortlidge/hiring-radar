@@ -26,8 +26,8 @@ from typing import Callable
 from app import busy
 from app.mcp_server import Buckets, SharedCounts
 
-DEFAULT_BURST = int(os.environ.get("HIRING_RADAR_API_RATE_BURST", "120"))
-DEFAULT_RATE = float(os.environ.get("HIRING_RADAR_API_RATE_PER_SEC", "4.0"))
+DEFAULT_BURST = int(os.environ.get("HIRING_RADAR_API_RATE_BURST", "400"))
+DEFAULT_RATE = float(os.environ.get("HIRING_RADAR_API_RATE_PER_SEC", "12.0"))
 TOO_MANY = "Too many requests. Please slow down and try again shortly."
 
 
