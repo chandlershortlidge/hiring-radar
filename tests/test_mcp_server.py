@@ -2126,6 +2126,7 @@ def test_a_real_mcp_client_over_its_limit_gets_the_message_not_a_server_error(db
     app = create_app(db_path, TAX)
     (route,) = [r for r in app.router.routes if getattr(r, "path", None) == "/mcp"]
     route.app.sessions.burst = 4  # initialize, initialized, tools/list, one tool call
+    route.app.sessions.clock = lambda: 1000.0  # freeze refill so slow runners stay over limit
 
     async def run():
         async with app.router.lifespan_context(app):
@@ -2158,6 +2159,7 @@ def test_the_app_serves_mcp_behind_the_rate_limit(db_path):
     (route,) = [r for r in app.router.routes if getattr(r, "path", None) == "/mcp"]
     assert isinstance(route.app, mcp_server.RateLimit)
     route.app.sessions.burst = 2
+    route.app.sessions.clock = lambda: 1000.0  # freeze refill so slow runners stay over limit
     initialize = {
         "jsonrpc": "2.0",
         "id": 0,
