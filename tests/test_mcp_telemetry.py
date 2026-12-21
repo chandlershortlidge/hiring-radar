@@ -114,7 +114,19 @@ def test_a_city_not_on_the_list_is_stored_as_other(server, db_path):  # noqa: F8
     with pytest.raises(ToolError):
         call(server, "search_jobs", city=["<script>alert(1)</script>"])
     (row,) = rows(db_path)
-    assert json.loads(row["args_json"]) == {"city": ["(other)"]}
+    assert json.loads(row["args_json"]) == {"bad_fields": ["city"], "city": ["(other)"]}
+
+
+def test_schema_error_logs_only_known_param_names(server, db_path):  # noqa: F811
+    # HIR-1270: missing required known param logs bad_fields=["skills"]; unknown param names
+    # and user values never reach args_json.
+    with pytest.raises(ToolError):
+        call(server, "related_skills", secret_key="zz private")
+    (row,) = rows(db_path)
+    assert row["error_code"] == "schema"
+    assert json.loads(row["args_json"]) == {"bad_fields": ["skills"]}
+    assert "secret_key" not in row["args_json"] and "zz" not in json.dumps(row)
+    assert tel.args_text(json.loads(row["args_json"])) == "bad schema: skills"
 
 
 def test_skills_text_and_company_are_counted_never_stored(server, db_path):  # noqa: F811

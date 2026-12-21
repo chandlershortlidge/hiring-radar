@@ -490,38 +490,70 @@ def _choice(value, allowed: frozenset[str]) -> str | bool:
     return OTHER
 
 
-def allowed_args(arguments: Mapping | None, choices: Mapping[str, frozenset[str]]) -> str | None:
+def schema_fields(error: BaseException | None, known_args: frozenset[str]) -> list[str]:
+    """Known parameter names that failed Pydantic schema validation (HIR-1270).
+
+    Reads only `loc[0]` from Pydantic's ValidationError and intersects with `known_args`,
+    so neither user values nor invented keys ever reach the usage log (HIR-750).
+    """
+    if error is None or type(error).__name__ != "ToolError":
+        return []
+    cause = error.__cause__
+    if type(cause).__name__ != "ValidationError" or not hasattr(cause, "errors"):
+        return []
+    fields: set[str] = set()
+    for item in cause.errors():
+        loc = item.get("loc") if isinstance(item, Mapping) else None
+        if loc and isinstance(loc[0], str) and loc[0] in known_args:
+            fields.add(loc[0])
+    return sorted(fields)
+
+
+def allowed_args(
+    arguments: Mapping | None,
+    choices: Mapping[str, frozenset[str]],
+    *,
+    bad_fields: list[str] | None = None,
+) -> str | None:
     """The call's filters as stored: JSON, or None when there are none.
 
     `choices` maps each argument whose values come from a fixed list to that list; a value
     not on it is stored as "(other)", whatever was sent, so no text a person typed can get
     in through it. Whole numbers and ISO dates are kept only if they are one. `skills`,
-    `text` and `company_or_title` are counted, never stored. Any other argument is dropped.
+    `text` and `company_or_title` are counted, never stored. `bad_fields` (allowlisted
+    parameter names that failed schema validation) is kept when non-empty. Any other
+    argument is dropped.
     """
-    if not isinstance(arguments, Mapping):
-        return None
     out: dict = {}
-    for key, value in arguments.items():
-        if key in choices:
-            allowed = choices[key]
-            if isinstance(value, list):
-                out[key] = [_choice(v, allowed) for v in value[:MAX_LIST]]
-            elif value is not None:
-                out[key] = _choice(value, allowed)
-        elif key in WHOLE_NUMBERS:
-            if value is not None:
-                ok = isinstance(value, int) and not isinstance(value, bool)
-                out[key] = value if ok else OTHER
-        elif key in DATES:
-            if value is not None:
-                ok = isinstance(value, str) and _ISO_DATE.fullmatch(value)
-                out[key] = value if ok else OTHER
-        elif key == "skills":
-            out["skills_n"] = len(value) if isinstance(value, list) else 0
-        elif key == "text":
-            out["text_words"] = len(value.split()) if isinstance(value, str) else 0
-        elif key == "company_or_title":
-            out["company_or_title_given"] = bool(value)
+    if isinstance(arguments, Mapping):
+        for key, value in arguments.items():
+            if key in choices:
+                allowed = choices[key]
+                if isinstance(value, list):
+                    out[key] = [_choice(v, allowed) for v in value[:MAX_LIST]]
+                elif value is not None:
+                    out[key] = _choice(value, allowed)
+            elif key in WHOLE_NUMBERS:
+                if value is not None:
+                    ok = isinstance(value, int) and not isinstance(value, bool)
+                    out[key] = value if ok else OTHER
+            elif key in DATES:
+                if value is not None:
+                    ok = isinstance(value, str) and _ISO_DATE.fullmatch(value)
+                    out[key] = value if ok else OTHER
+            elif key == "skills":
+                if isinstance(value, list):
+                    out["skills_n"] = len(value)
+                elif isinstance(value, str) and value.strip():
+                    out["skills_n"] = 1
+                else:
+                    out["skills_n"] = 0
+            elif key == "text":
+                out["text_words"] = len(value.split()) if isinstance(value, str) else 0
+            elif key == "company_or_title":
+                out["company_or_title_given"] = bool(value)
+    if bad_fields:
+        out["bad_fields"] = list(bad_fields)
     return json.dumps(out, sort_keys=True) if out else None
 
 
