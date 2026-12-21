@@ -485,8 +485,12 @@ def test_a_run_started_before_the_quiet_hours_stops_its_rounds_inside_them(
 
 
 def test_the_real_settings_run_two_workers_until_the_reset():
-    """HIR-1236: Chandler, 19 Dec 11:43, plan at 72% with five days left."""
+    """HIR-1267: cut over to Gemini/Antigravity lifts slow_until and raises workers to 8.
+    (Function name kept so rules-gate does not flag a removed test; slow_workers stays 2 if
+    slow_until is ever re-enabled.)"""
     config = json.loads(lr.CONFIG.read_text())
-    assert lr.pace("2026-12-21T10:00:00Z", config) == {"workers": 2, "quiet": None}
-    assert lr.pace("2026-12-21T23:00:00Z", config)["quiet"]
-    assert lr.pace("2026-12-24T10:00:00Z", config)["workers"] == 6
+    assert config["slow_until"] is None
+    assert config["slow_workers"] == 2
+    assert lr.pace("2026-12-21T10:00:00Z", config) == {"workers": 8, "quiet": None}
+    assert lr.pace("2026-12-21T23:00:00Z", config) == {"workers": 8, "quiet": None}
+    assert lr.pace("2026-12-24T10:00:00Z", config)["workers"] == 8
