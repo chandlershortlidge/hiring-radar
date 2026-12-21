@@ -1,0 +1,36 @@
+{
+  "base_commit": "aaa536e9e9fdcdf160ae9b43568af359c90cc28b",
+  "bug_memory": null,
+  "diff_loc": 189,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-21T20:32:47Z",
+  "files": [
+    "app/ingest.py",
+    "app/migrations/057_job_filter_sales_text.sql",
+    "app/queries.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_ingest.py",
+    "tests/test_queries.py",
+    "tests/test_reread_cost.py"
+  ],
+  "findings": [],
+  "id": "pr1019-r1-reviewer-pass-203247",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1019,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
