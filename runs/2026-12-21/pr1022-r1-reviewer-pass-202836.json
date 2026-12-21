@@ -1,0 +1,40 @@
+{
+  "base_commit": "aaa536e9e9fdcdf160ae9b43568af359c90cc28b",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-717",
+      "HIR-628"
+    ],
+    "used": []
+  },
+  "diff_loc": 835,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-21T20:28:36Z",
+  "files": [
+    "testbench/serve.py",
+    "web/e2e/bench/accounts.spec.js",
+    "web/e2e/bench/bench.js",
+    "web/e2e/bench/cvFixtures.js"
+  ],
+  "findings": [],
+  "id": "pr1022-r1-reviewer-pass-202836",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1022,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
