@@ -1,21 +1,14 @@
 name: Wake the lead agent
 
-# The lead agent's scheduled task starts hourly and on every merge into main. This can
-# start it sooner when new work reaches Todo: it asks Linear whether agents are paused,
-# whether a run is going and whether a Todo ticket agents may run is new since the last
-# run, and only then calls the task's API trigger (HIR-1015, HIR-1095,
-# scripts/lead_wake.py).
+# Retired automatic schedule (HIR-1267): Claude's `claude.ai/code/routines` wake is
+# retired in favor of Antigravity (process/RUN_HERE.md) + `.github/workflows/agent-factory.yml`.
+# Kept as `workflow_dispatch` only for emergency manual fallback.
 #
-# The schedule asks for every 15 minutes, but GitHub delays scheduled runs on this repo by
-# hours (2 runs in the first 10 hours, HIR-1095). So this promises nothing: a new ticket
-# waits for the hourly start at the latest, and this only sometimes shortens the wait.
-#
-# Needs LINEAR_API_KEY, and LEAD_AGENT_FIRE_URL and LEAD_AGENT_FIRE_TOKEN from the task's
-# API trigger at claude.ai/code/routines. A missing one fails the run with a plain message.
+# Originally woke the Claude lead agent between hourly starts when new Todo work arrived
+# (HIR-1015, HIR-1095, scripts/lead_wake.py). Needs LINEAR_API_KEY, LEAD_AGENT_FIRE_URL,
+# and LEAD_AGENT_FIRE_TOKEN if triggered manually.
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 permissions:

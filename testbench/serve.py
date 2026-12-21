@@ -125,6 +125,8 @@ def bench_app(db_path: Path, site: str, mailbox: Mailbox):
         db_path=db_path,
         account_settings=accounts.Settings(enabled=True, site=site),
         mailer=mailbox.send,
+        # Playwright runs 140+ browser tests in parallel from 127.0.0.1 (HIR-1265).
+        api_rate_burst=0,
     )
 
     # Registered after create_app, so the site's catch-all page route would answer first:
