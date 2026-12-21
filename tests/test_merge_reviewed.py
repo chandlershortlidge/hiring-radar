@@ -1886,3 +1886,237 @@ def test_a_nudged_pr_does_not_merge_when_stale_pass_check_failed(monkeypatch):
     monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
     mr._advance_line("o/r", exclude=7, strict=False, nudge=True, sleep=lambda s: None)
     assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+# --- HIR-1278: auto-merge CI-green draft-only bug-memory/drafts PRs ------------------------
+
+
+def bug_memory_pr(
+    branch="bug-memory/hir-123",
+    labels=(),
+    state="open",
+    draft=False,
+    mergeable_state="clean",
+):
+    p = pr(labels=labels, state=state, draft=draft, mergeable_state=mergeable_state)
+    p["head"]["ref"] = branch
+    p["title"] = "HIR-123: draft bug-memory note (traced from #100)"
+    return p
+
+
+BUG_DRAFT_FILES = ["bug-memory/drafts/2026-12-21-hir-123.md"]
+
+
+def test_is_bug_memory_draft_pr_accepts_only_strict_draft_markdown_on_bug_memory_branch():
+    assert mr.is_bug_memory_draft_pr(bug_memory_pr(), BUG_DRAFT_FILES) is True
+    assert (
+        mr.is_bug_memory_draft_pr(
+            bug_memory_pr(),
+            ["bug-memory/drafts/2026-12-21-hir-123.md", "bug-memory/drafts/2026-12-21-hir-124.md"],
+        )
+        is True
+    )
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        [],
+        ["bug-memory/cases/2026-12-21-hir-123.md"],
+        ["scripts/merge_reviewed.py"],
+        ["bug-memory/drafts/README.md"],
+        ["bug-memory/drafts/readme.md"],
+        ["bug-memory/drafts/2026-12-21-hir-123.txt"],
+        ["bug-memory/drafts/../cases/2026-12-21-hir-123.md"],
+        ["bug-memory/drafts/.md"],
+        ["bug-memory/drafts/sub/foo.md"],
+        ["bug-memory/drafts/sub/.md"],
+        ["bug-memory/drafts/sub/README.md"],
+        ["bug-memory/drafts/2026-12-21-hir-123.md", "scripts/merge_reviewed.py"],
+        ["bug-memory/drafts/2026-12-21-hir-123.md", "bug-memory/cases/foo.md"],
+        ["bug-memory/drafts/2026-12-21-hir-123.md", "bug-memory/drafts/README.md"],
+    ],
+)
+def test_is_bug_memory_draft_pr_rejects_disallowed_or_empty_files(files):
+    assert mr.is_bug_memory_draft_pr(bug_memory_pr(), files) is False
+
+
+@pytest.mark.parametrize("label", ["needs-chandler", "sent-back"])
+def test_is_bug_memory_draft_pr_rejects_blocking_labels(label):
+    assert mr.is_bug_memory_draft_pr(bug_memory_pr(labels=(label,)), BUG_DRAFT_FILES) is False
+
+
+@pytest.mark.parametrize(
+    "branch",
+    [
+        "chandlershortlidge/hir-123-draft",
+        "fix/bug-memory/hir-123",
+        "bug-memory-hir-123",
+        "",
+    ],
+)
+def test_is_bug_memory_draft_pr_rejects_non_bug_memory_branch(branch):
+    assert mr.is_bug_memory_draft_pr(bug_memory_pr(branch=branch), BUG_DRAFT_FILES) is False
+
+
+def test_bug_memory_draft_pr_merges_automatically_without_review_passed_and_skips_bug_trace(
+    monkeypatch,
+):
+    gh = FakeGh([bug_memory_pr()], files=BUG_DRAFT_FILES)
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert gh.acts[0][:2] == ("pr", "merge")
+    assert any(a[:3] == ("workflow", "run", "ci.yml") for a in gh.acts)
+    # Merging a bug-memory/ PR must NOT trigger _start_bug_trace again.
+    assert not any("bug-trace.yml" in a for a in gh.acts)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        ["bug-memory/cases/2026-12-21-hir-123.md"],
+        ["scripts/merge_reviewed.py"],
+        ["bug-memory/drafts/README.md"],
+        ["bug-memory/drafts/2026-12-21-hir-123.md", "scripts/bug_trace.py"],
+    ],
+)
+def test_bug_memory_pr_touching_non_draft_files_does_not_automerge_without_review_passed(
+    monkeypatch, files
+):
+    merge, reason = mr.decide(bug_memory_pr(), files)
+    assert merge is False
+    assert "review-passed" in reason
+    gh = FakeGh([bug_memory_pr()], files=files)
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+@pytest.mark.parametrize("label", ["needs-chandler", "sent-back"])
+def test_bug_memory_draft_pr_blocked_by_needs_chandler_or_sent_back(monkeypatch, label):
+    merge, _ = mr.decide(bug_memory_pr(labels=(label,)), BUG_DRAFT_FILES)
+    assert merge is False
+    gh = FakeGh([bug_memory_pr(labels=(label,))], files=BUG_DRAFT_FILES)
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_non_bug_memory_branch_touching_drafts_does_not_automerge_without_review_passed(
+    monkeypatch,
+):
+    p = bug_memory_pr(branch="chandlershortlidge/hir-123-notes")
+    merge, reason = mr.decide(p, ["bug-memory/drafts/foo.md"])
+    assert merge is False
+    assert "review-passed" in reason
+    gh = FakeGh([p], files=["bug-memory/drafts/foo.md"])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_bug_memory_draft_pr_still_enforces_pause_ci_stale_pass_and_path_stops(monkeypatch):
+    # Non-clean CI blocks merge.
+    assert mr.decide(bug_memory_pr(mergeable_state="blocked"), BUG_DRAFT_FILES)[0] is False
+    # Stale-pass failure blocks merge.
+    assert mr.decide(bug_memory_pr(), BUG_DRAFT_FILES, stale_pass_ok=False)[0] is False
+    # Path stops block merge.
+    assert mr.decide(bug_memory_pr(), BUG_DRAFT_FILES, stops=("destructive SQL",))[0] is False
+    # AGENTS PAUSED blocks merge in run().
+    monkeypatch.setattr(mr, "_pause_state", lambda: (True, "agents are paused"))
+    gh = FakeGh([bug_memory_pr()], files=BUG_DRAFT_FILES)
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_reviewed_open_prs_includes_eligible_bug_memory_draft_candidates(monkeypatch):
+    open_prs = [
+        {"number": 1, "draft": False, "labels": [{"name": "review-passed"}], "head": {"ref": "a"}},
+        {"number": 2, "draft": False, "labels": [], "head": {"ref": "bug-memory/hir-123"}},
+        {
+            "number": 3,
+            "draft": False,
+            "labels": [{"name": "sent-back"}],
+            "head": {"ref": "bug-memory/hir-124"},
+        },
+        {
+            "number": 4,
+            "draft": False,
+            "labels": [{"name": "needs-chandler"}],
+            "head": {"ref": "bug-memory/hir-125"},
+        },
+        {"number": 5, "draft": True, "labels": [], "head": {"ref": "bug-memory/hir-126"}},
+        {"number": 6, "draft": False, "labels": [], "head": {"ref": "chandlershortlidge/hir-127"}},
+    ]
+    monkeypatch.setattr(mr, "_api", lambda path: open_prs)
+    assert mr._reviewed_open_prs("o/r") == [1, 2]
+
+
+def test_advance_line_skips_unreviewed_non_draft_bug_memory_pr_and_advances_reviewed_pr(
+    monkeypatch,
+):
+    # Bug-hunter regression: an older unreviewed bug-memory/ PR touching non-draft files
+    # must not enter `behind` or `in_flight` and starve a newer review-passed PR.
+    open_prs = [
+        {
+            "number": 10,
+            "draft": False,
+            "labels": [],
+            "head": {"ref": "bug-memory/hir-123", "sha": "sha10"},
+            "base": {"ref": "main"},
+        },
+        {
+            "number": 11,
+            "draft": False,
+            "labels": [{"name": "review-passed"}],
+            "head": {"ref": "chandlershortlidge/hir-999", "sha": "sha11"},
+            "base": {"ref": "main"},
+        },
+    ]
+    monkeypatch.setattr(mr, "required_checks", lambda: REQ)
+    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo, **kw: open_prs)
+    monkeypatch.setattr(mr, "_behind_by", lambda repo, p: 3)
+    monkeypatch.setattr(
+        mr,
+        "_required_latest",
+        lambda repo, sha, req: {r: ("completed", "success") for r in req},
+    )
+    pr_files_map = {
+        10: (["bug-memory/cases/2026-12-21-hir-123.md"], {}),
+        11: (["app/ingest.py"], {}),
+    }
+    monkeypatch.setattr(mr, "_files", lambda repo, n: pr_files_map[n])
+    updated = []
+    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: updated.append(n) or True)
+
+    assert mr._advance_line("o/r", strict=True) == 11
+    assert updated == [11]
+
+    # Also verify non-strict mode skips PR #10 and reuses pr_files for an eligible draft PR.
+    open_prs_nonstrict = [
+        open_prs[0],
+        {
+            "number": 12,
+            "draft": False,
+            "labels": [],
+            "head": {"ref": "bug-memory/hir-124", "sha": "sha12"},
+            "base": {"ref": "main"},
+        },
+    ]
+    pr_files_map[12] = (["bug-memory/drafts/2026-12-21-hir-124.md"], {})
+    file_calls = []
+
+    def fake_files(repo, n):
+        file_calls.append(n)
+        return pr_files_map[n]
+
+    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo, **kw: open_prs_nonstrict)
+    monkeypatch.setattr(mr, "_files", fake_files)
+    monkeypatch.setattr(
+        mr, "_moved_on_main", lambda repo, p: (2, {"bug-memory/drafts/2026-12-21-hir-124.md"})
+    )
+    updated.clear()
+    assert mr._advance_line("o/r", strict=False) == 12
+    assert updated == [12]
+    assert file_calls == [10, 12]  # PR #12 files fetched once and reused for shares_a_file
