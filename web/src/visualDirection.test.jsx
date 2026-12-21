@@ -228,6 +228,19 @@ describe("Connect Claude", () => {
     expect(Object.keys(PROVIDER_DOCS)).toEqual(["ChatGPT", "Claude", "Gemini", "Grok"]);
   });
 
+  // HIR-1282: ChatGPT's Add custom MCP server dialog defaults Authentication to OAuth (with no
+  // obvious dropdown arrow), requires ticking the risk notice, and submits as "Create as a plugin".
+  it("guides ChatGPT users past the OAuth default and through creating and installing the plugin", () => {
+    const html = firstPaint("/connect");
+    expect(html).toContain("Server URL");
+    expect(html).toContain("defaults to OAuth");
+    expect(html).toContain("No authentication");
+    expect(html).toContain("I understand and want to continue");
+    expect(html).toContain("Create as a plugin");
+    expect(html).toContain("Couldn&#x27;t discover OAuth settings");
+    expect(PROVIDER_DOCS.ChatGPT).toBe("https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt");
+  });
+
   // Chandler, 3 Dec: the name a visitor reads is always "Hiring Radar", never "hiring-radar".
   it("writes the name as Hiring Radar in everything a visitor reads", () => {
     for (const path of ["/", "/berlin", "/berlin/market", "/berlin/jobs/1", "/jobs/1", "/compare/berlin+munich", "/connect"]) {

@@ -18,7 +18,7 @@ export const CONNECTOR_NAME = "Hiring Radar";
 // Anthropic's documented install link (claude.com/docs/connectors/building/directory-vs-custom).
 // Each assistant's own instructions, linked under its steps (HIR-556).
 export const PROVIDER_DOCS = {
-  ChatGPT: "https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-connectors-in-chatgpt",
+  ChatGPT: "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt",
   Claude: "https://claude.com/docs/connectors/building/directory-vs-custom",
   Gemini: "https://developers.google.com/connected-apps/mcp/dev-mode/usage",
   Grok: "https://docs.grok.com/grok/connectors",
@@ -70,13 +70,16 @@ export function ConnectPage({ onBack }) {
           skills are rising, which jobs fit your profile. It reads the board; it cannot change anything.</p>
 
         <h2>ChatGPT</h2>
-        <p>On plans that support custom MCP servers:</p>
+        <p>On plans that support custom MCP servers (web only):</p>
         <CopyAddress />
         <ol>
           <li>On chatgpt.com, open Plugins, click +, then Add custom MCP server.</li>
-          <li>Paste the address and choose No authentication.</li>
-          <li>Click Create.</li>
+          <li>Enter Hiring Radar as the Name, keep Connection on Server URL, and paste the address.</li>
+          <li>Click Authentication (it defaults to OAuth) and choose No authentication from the dropdown.</li>
+          <li>Tick "I understand and want to continue" and click Create as a plugin.</li>
+          <li>Install the plugin, then type @Hiring Radar in a chat to use it.</li>
         </ol>
+        <p className="dim">Leaving Authentication on OAuth fails with "Couldn't discover OAuth settings" because Hiring Radar needs no sign-in.</p>
         <Docs name="ChatGPT" />
 
         <h2>Claude</h2>
