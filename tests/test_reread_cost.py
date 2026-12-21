@@ -334,10 +334,11 @@ def newest_migration():
 
 # A migration the estimate does not read: the open rule reads migration 038's column
 # (HIR-591), so a database missing 038 is the "older than this code" case tested below.
-# 053 only adds a table sign-in reads, which is the shape of the usual "one behind" branch.
-# (It was 036 until migration 054 put triggers on 036's table, HIR-653: a database cannot
-# skip a migration a later one builds on.)
-NOT_READ_BY_THE_ESTIMATE = 53
+# 054 only adds a data_version trigger on job_place deletion, which is the shape of the
+# usual "one behind" branch. (It was 036 until 054 built on 036's table, HIR-653, and 053
+# until 055 added an index on 053's login_address table: a database cannot skip a
+# migration a later one builds on.)
+NOT_READ_BY_THE_ESTIMATE = 54
 
 
 def test_the_command_leaves_a_database_one_migration_behind_exactly_as_it_was(
