@@ -140,10 +140,18 @@ def _usage_tokens(raw) -> Tokens | None:
     return Tokens(*(float(usage.get(k) or 0) for k in USAGE_KEYS))
 
 
+_DEFAULT_EVAL_RESULTS = Path(__file__).resolve().parent.parent / "evals" / "results"
+_EVAL_RUNS_CACHE: tuple[Run, ...] | None = None
+
+
 def eval_runs(results: Path) -> list[Run]:
     """Every eval run under `results` (evals/results/), costed from its own readings at the
     standard rate: an eval calls the model one posting at a time, never as a batch. A run
     whose files cannot be read is skipped, so a broken folder never stops the page."""
+    global _EVAL_RUNS_CACHE
+    use_cache = results == _DEFAULT_EVAL_RESULTS
+    if use_cache and _EVAL_RUNS_CACHE is not None:
+        return list(_EVAL_RUNS_CACHE)
     out = []
     for summary in sorted(results.glob("*/summary.json")):
         try:
@@ -168,6 +176,8 @@ def eval_runs(results: Path) -> list[Run]:
         except ValueError:
             continue
         out.append(Run(None, EVAL, model, started, n, cost, label=run_id))
+    if use_cache:
+        _EVAL_RUNS_CACHE = tuple(out)
     return out
 
 
@@ -220,20 +230,31 @@ def per_model(conn: sqlite3.Connection, since: str) -> list[ModelCost]:
     (YYYY-MM-DD), oldest model first. Priced at the batch rate the daily collection and
     re-reads pay: the record does not say which readings went as a batch, and nearly all
     of them did. This is the before and after of a model switch."""
-    acc: dict[str, list] = {}
-    for row in conn.execute(
-        "SELECT model, usage, created_at FROM extraction_log WHERE created_at >= ?"
-        " ORDER BY created_at",
+    # price_eur is linear in the four token counts, so summing them in SQL over the
+    # covering index (extraction_log_created_model_usage) avoids scanning raw_output blobs
+    # and parsing thousands of JSON strings in Python (HIR-1266).
+    extracts = [f"coalesce(json_extract(usage, '$.{k}'), 0)" for k in USAGE_KEYS]
+    has_tokens = " OR ".join(f"{e} != 0" for e in extracts)
+    sums = ", ".join(f"sum({e})" for e in extracts)
+    rows = conn.execute(
+        f"SELECT model, count(*), min(created_at), max(created_at), {sums}"
+        f" FROM extraction_log"
+        f" WHERE created_at >= ? AND json_valid(usage) AND json_type(usage) = 'object'"
+        f" AND ({has_tokens})"
+        f" GROUP BY model ORDER BY min(created_at), model",
         (since,),
-    ):
-        tokens = _usage_tokens(row["usage"])
-        if tokens is None:
-            continue
-        a = acc.setdefault(row["model"], [0, 0.0, row["created_at"][:10], row["created_at"][:10]])
-        a[0] += 1
-        a[1] += price_eur(tokens, row["model"], batch=True)
-        a[3] = row["created_at"][:10]
-    return [ModelCost(m, n, first, last, eur / n) for m, (n, eur, first, last) in acc.items()]
+    ).fetchall()
+    return [
+        ModelCost(
+            r[0],
+            r[1],
+            r[2][:10],
+            r[3][:10],
+            price_eur(Tokens(float(r[4]), float(r[5]), float(r[6]), float(r[7])), r[0], batch=True)
+            / r[1],
+        )
+        for r in rows
+    ]
 
 
 def over_alert(rows: list[Run], threshold: float = RUN_ALERT_EUR) -> list[Run]:

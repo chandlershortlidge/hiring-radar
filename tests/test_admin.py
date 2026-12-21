@@ -698,3 +698,48 @@ def test_loading_the_page_lets_this_browser_show_the_flag_button(api):
 def test_the_page_and_the_dashboard_use_the_same_key():
     js = (ROOT / "web" / "src" / "flagger.js").read_text()
     assert f'export const FLAGGER_KEY = "{admin.FLAGGER_KEY}";' in js
+
+
+def test_batched_overview_agrees_with_per_item_pending_count(conn):
+    """HIR-1266: batched GROUP BY overview must match per-place/per-track pending_count."""
+    from app.pipeline import pending_count
+
+    rows = admin.overview(conn, NOW, VERSION)
+    for r in rows:
+        where = {"place": r.name} if r.kind == admin.PLACE else {"family": r.name}
+        assert r.waiting == pending_count(conn, VERSION, include_held=True, now=NOW, **where)
+
+
+def test_admin_page_caches_and_invalidates_on_any_db_write(api, path, monkeypatch):
+    """HIR-1266: /admin serves cached HTML across repeat loads and invalidates on writes
+    to non-job tables such as model_run (file_fingerprint, not data_version)."""
+    calls = 0
+    real_overview = admin.overview
+
+    def counting_overview(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return real_overview(*args, **kwargs)
+
+    monkeypatch.setattr(admin, "overview", counting_overview)
+    first = api.get("/admin")
+    second = api.get("/admin")
+    assert first.status_code == 200 and second.status_code == 200
+    assert first.text == second.text
+    assert calls == 1
+
+    # Writing a model_run row does not bump data_version, but file_fingerprint sees it.
+    c = db.connect(path)
+    with c:
+        c.execute(
+            "INSERT INTO model_run (kind, model, batch, started_at, attempted, readings,"
+            " input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_eur)"
+            " VALUES ('poll', ?, 1, ?, 1, 1, 100, 50, 0, 0, 1.23)",
+            (DEFAULT_MODEL, NOW),
+        )
+    c.close()
+
+    third = api.get("/admin")
+    assert third.status_code == 200
+    assert "€1.23" in third.text
+    assert calls == 2

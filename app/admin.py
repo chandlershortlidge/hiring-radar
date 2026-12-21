@@ -37,7 +37,7 @@ from pathlib import Path
 from app import caretaker, mcp_telemetry as tel, mcp_usage, poll, run_cost, scope
 from app.ingest import family_of
 from app.launch_read import MAX_LAUNCH_COST_EUR
-from app.pipeline import pending_count
+from app.pipeline import pending_counts_by_family, pending_counts_by_place
 from app.queries import open_clause
 from app.reread_cost import USAGE_KEYS, Tokens, price_eur
 from app.sources import jsearch
@@ -72,9 +72,17 @@ class Ready:
         return f"{skills}; Goldens: {self.goldens}; {sample}"
 
 
+_PICKS_CACHE: list[tuple[str, list[dict]]] | None = None
+_GOLDENS_CACHE: frozenset[str] | None = None
+
+
 def labelling_picks(evals: Path = EVALS) -> list[tuple[str, list[dict]]]:
     """Every labelling run's picked postings, as (run id, picks), oldest run first. A run
     whose record cannot be read is skipped: the page must still load."""
+    global _PICKS_CACHE
+    use_cache = evals == EVALS
+    if use_cache and _PICKS_CACHE is not None:
+        return list(_PICKS_CACHE)
     runs = []
     for path in sorted((evals / "labeling").glob("*/picks.json")):
         try:
@@ -83,11 +91,17 @@ def labelling_picks(evals: Path = EVALS) -> list[tuple[str, list[dict]]]:
             continue
         if isinstance(picks, list) and picks:
             runs.append((path.parent.name, [p for p in picks if isinstance(p, dict)]))
+    if use_cache:
+        _PICKS_CACHE = list(runs)
     return runs
 
 
 def reviewed_goldens(evals: Path = EVALS) -> set[str]:
     """The ids of the Goldens that exist and are not drafts."""
+    global _GOLDENS_CACHE
+    use_cache = evals == EVALS
+    if use_cache and _GOLDENS_CACHE is not None:
+        return set(_GOLDENS_CACHE)
     out = set()
     for path in (evals / "goldens").glob("golden_*.json"):
         try:
@@ -96,6 +110,8 @@ def reviewed_goldens(evals: Path = EVALS) -> set[str]:
             continue
         if not golden.get("draft"):
             out.add(golden.get("id") or path.stem)
+    if use_cache:
+        _GOLDENS_CACHE = frozenset(out)
     return out
 
 
@@ -140,38 +156,17 @@ class Row:
     ready: Ready | None  # incubating rows only
 
 
-def _member(kind: str) -> str:
-    """SQL (over alias j, one ? for the name) true for the jobs of a place or of a track."""
-    if kind == PLACE:
-        return "EXISTS (SELECT 1 FROM job_place ap WHERE ap.job_id = j.id AND ap.place = ?)"
-    return "j.family = ?"
-
-
-def _row(
-    conn: sqlite3.Connection,
+def _build_row(
     kind: str,
     name: str,
     state: str,
     read: str,
-    now: str,
-    version: str,
+    stats: tuple[int, str | None, str | None, int],
+    waiting: int,
+    sources: int,
     ready: Ready | None,
 ) -> Row:
-    member = _member(kind)
-    stored, first, last = conn.execute(
-        f"SELECT count(*), min(j.first_seen), max(j.last_seen) FROM job j WHERE {member}", [name]
-    ).fetchone()
-    open_sql, open_params = open_clause(now)
-    open_now = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {member} AND {open_sql}", [name, *open_params]
-    ).fetchone()[0]
-    where = {"place": name} if kind == PLACE else {"family": name}
-    waiting = pending_count(conn, version, include_held=True, now=now, **where)
-    sources = conn.execute(
-        f"SELECT count(DISTINCT s.source) FROM job_source s JOIN job j ON j.id = s.job_id"
-        f" WHERE {member}",
-        [name],
-    ).fetchone()[0]
+    stored, first, last, open_now = stats
     first_day, last_day = (first[:10], last[:10]) if stored else (None, None)
     days = (date.fromisoformat(last_day) - date.fromisoformat(first_day)).days + 1 if stored else 0
     return Row(
@@ -190,37 +185,93 @@ def _row(
     )
 
 
+def _place_stats(
+    conn: sqlite3.Connection, now: str
+) -> dict[str, tuple[int, str | None, str | None, int]]:
+    open_sql, open_params = open_clause(now)
+    rows = conn.execute(
+        f"SELECT jp.place, count(*), min(j.first_seen), max(j.last_seen),"
+        f" sum(CASE WHEN {open_sql} THEN 1 ELSE 0 END)"
+        f" FROM job_place jp JOIN job j ON j.id = jp.job_id"
+        f" GROUP BY jp.place",
+        open_params,
+    ).fetchall()
+    return {r[0]: (r[1], r[2], r[3], r[4] or 0) for r in rows}
+
+
+def _track_stats(
+    conn: sqlite3.Connection, now: str
+) -> dict[str, tuple[int, str | None, str | None, int]]:
+    open_sql, open_params = open_clause(now)
+    rows = conn.execute(
+        f"SELECT j.family, count(*), min(j.first_seen), max(j.last_seen),"
+        f" sum(CASE WHEN {open_sql} THEN 1 ELSE 0 END)"
+        f" FROM job j WHERE j.family IS NOT NULL"
+        f" GROUP BY j.family",
+        open_params,
+    ).fetchall()
+    return {r[0]: (r[1], r[2], r[3], r[4] or 0) for r in rows}
+
+
+def _place_sources(conn: sqlite3.Connection) -> dict[str, int]:
+    rows = conn.execute(
+        "SELECT jp.place, count(DISTINCT s.source)"
+        " FROM job_place jp JOIN job_source s ON s.job_id = jp.job_id"
+        " GROUP BY jp.place"
+    ).fetchall()
+    return {r[0]: r[1] for r in rows}
+
+
+def _track_sources(conn: sqlite3.Connection) -> dict[str, int]:
+    rows = conn.execute(
+        "SELECT j.family, count(DISTINCT s.source)"
+        " FROM job j JOIN job_source s ON s.job_id = j.id"
+        " WHERE j.family IS NOT NULL"
+        " GROUP BY j.family"
+    ).fetchall()
+    return {r[0]: r[1] for r in rows}
+
+
 def overview(conn: sqlite3.Connection, now: str, version: str, evals: Path = EVALS) -> list[Row]:
     """One row per collected place, then one per career track, in app/scope.py's order.
     `version` is the current extractor's: a job read at an older one and still open is
     waiting to be read again, exactly as the collector counts it."""
     runs, goldens = labelling_picks(evals), reviewed_goldens(evals)
+    empty_stats: tuple[int, str | None, str | None, int] = (0, None, None, 0)
+
+    place_stats = _place_stats(conn, now)
+    place_waiting = pending_counts_by_place(conn, version, include_held=True, now=now)
+    place_sources = _place_sources(conn)
+
+    track_stats = _track_stats(conn, now)
+    track_waiting = pending_counts_by_family(conn, version, include_held=True, now=now)
+    track_sources = _track_sources(conn)
 
     def ready(kind, name, state):
         return readiness(kind, name, runs, goldens) if state == scope.INCUBATING else None
 
     rows = [
-        _row(
-            conn,
+        _build_row(
             PLACE,
             place,
             state,
             scope.PLACE_READ.get(place, scope.READ_NOW),
-            now,
-            version,
+            place_stats.get(place, empty_stats),
+            place_waiting.get(place, 0),
+            place_sources.get(place, 0),
             ready(PLACE, place, state),
         )
         for place, state in scope.PLACE_STATE.items()
     ]
     rows += [
-        _row(
-            conn,
+        _build_row(
             TRACK,
             name,
             track.state,
             track.read,
-            now,
-            version,
+            track_stats.get(name, empty_stats),
+            track_waiting.get(name, 0),
+            track_sources.get(name, 0),
             ready(TRACK, name, track.state),
         )
         for name, track in scope.TRACKS.items()
