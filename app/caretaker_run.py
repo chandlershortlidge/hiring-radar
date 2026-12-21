@@ -55,7 +55,9 @@ decisions/2026-11-19-hir-261-caretaker-acts-through-a-ticket-no-server-credentia
 """
 
 import json
+import shutil
 import sqlite3
+import subprocess
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -248,6 +250,76 @@ def cost_findings(conn: sqlite3.Connection, day: str) -> list[Finding]:
 # --- the morning judgement ---------------------------------------------------------------
 
 
+def _parse_meminfo(text: str) -> tuple[float | None, float | None]:
+    """Return (mem_total_mb, mem_avail_mb) from /proc/meminfo text."""
+    values: dict[str, float] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemAvailable:"):
+            try:
+                values[parts[0]] = float(parts[1]) / 1024.0
+            except ValueError:
+                pass
+    return values.get("MemTotal:"), values.get("MemAvailable:")
+
+
+def _count_oom_kills_24h() -> int:
+    """Count kernel OOM-kill lines in the last 24 hours via journalctl; 0 if unavailable."""
+    try:
+        proc = subprocess.run(
+            [
+                "journalctl",
+                "-k",
+                "--since",
+                "24 hours ago",
+                "--grep",
+                "Out of memory: Killed process|oom-kill:constraint=",
+                "--no-pager",
+                "-q",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    if getattr(proc, "returncode", 1) != 0:
+        return 0
+    return sum(1 for line in (getattr(proc, "stdout", "") or "").splitlines() if line.strip())
+
+
+def read_server_health(
+    disk_path: Path = Path("/"),
+    meminfo_path: Path = Path("/proc/meminfo"),
+    oom_reader=None,
+) -> ct.ServerHealth:
+    """Collect local VM disk, memory, and 24h OOM-kill readings (HIR-1264)."""
+    disk_used_pct: float | None = None
+    disk_free_gb: float | None = None
+    try:
+        usage = shutil.disk_usage(disk_path)
+        if usage.total > 0:
+            disk_used_pct = 100.0 * usage.used / usage.total
+            disk_free_gb = usage.free / (1024**3)
+    except OSError:
+        pass
+    mem_total_mb: float | None = None
+    mem_avail_mb: float | None = None
+    try:
+        mem_total_mb, mem_avail_mb = _parse_meminfo(Path(meminfo_path).read_text())
+    except OSError:
+        pass
+    oom_kills = int((oom_reader or _count_oom_kills_24h)())
+    return ct.ServerHealth(
+        disk_used_pct=disk_used_pct,
+        disk_free_gb=disk_free_gb,
+        mem_total_mb=mem_total_mb,
+        mem_avail_mb=mem_avail_mb,
+        oom_kills_24h=oom_kills,
+    )
+
+
 def morning(
     conn: sqlite3.Connection,
     day: str,
@@ -257,12 +329,14 @@ def morning(
     fetch_board=None,
     now: datetime | None = None,
     backup_stamp: Path | None = None,
+    server_health=None,
     look: bool = False,
 ) -> list[Finding]:
     """Judge `day`'s collection and log the findings. `search(query) -> [url]` is the Brave
     search, None when there is no key; `fetch_board(source, token)` fetches a board. Both are
     injected so tests never reach the network. `backup_stamp` is the file the nightly backup
     writes when it succeeds (BACKUP_STAMP on the server); None skips the backup check.
+    `server_health` is the local VM's disk/memory/OOM snapshot (None skips the VM check).
     `look` is the command line's look that posts nothing (HIR-1189): its rows are marked,
     and no later real run, nor the Monday summary, reads them. Returns what was logged."""
     fetch_board = fetch_board or ct.default_fetch_board
@@ -326,6 +400,9 @@ def morning(
         except OSError:
             stamp = None
         found += ct.judge_backup(stamp, now)
+    if server_health is not None:
+        health = server_health() if callable(server_health) else server_health
+        found += ct.judge_server_health(health)
     found += ct.spend_findings(budget)
     found += cost_findings(conn, day)
     if budget.spent > start_spent:
