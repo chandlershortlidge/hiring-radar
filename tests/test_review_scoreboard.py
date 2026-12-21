@@ -315,3 +315,75 @@ def test_a_mark_whose_finding_has_no_record_still_counts():
     }
     text = sb.findings_section([second])
     assert "| not recorded | not recorded | 1 | 1 | 1 | 100% |" in text
+
+
+# --- tickets still owing a live step after merge (HIR-1238) -------------------------------
+
+
+def test_live_steps_owed_finds_tickets_with_live_step_label():
+    changes = [
+        change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-10"),
+        change(2, "2026-12-14T10:00:00+00:00", ticket="HIR-2"),
+        change(3, "2026-12-13T10:00:00+00:00", ticket="HIR-3"),
+        change(4, "2026-12-12T10:00:00+00:00", ticket="HIR-2"),  # duplicate ticket
+        change(5, "2026-12-11T10:00:00+00:00", ticket=None),  # no ticket
+    ]
+    linear = {
+        "HIR-10": {"labels": ["Bug", "live-step-owed"]},
+        "HIR-2": {"labels": ["live-step-owed"]},
+        "HIR-3": {"labels": ["Feature"]},
+    }
+    owed = sb.live_steps_owed(changes, linear)
+    # Sorted numerically: HIR-2 before HIR-10; duplicate merge counted once
+    assert owed == ["HIR-2", "HIR-10"]
+
+
+def test_live_steps_owed_returns_empty_when_no_tickets_owe_a_step():
+    changes = [change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-1")]
+    linear = {"HIR-1": {"labels": ["Bug", "autopilot"]}}
+    assert sb.live_steps_owed(changes, linear) == []
+    assert sb.live_steps_owed([], linear) == []
+
+
+def test_live_steps_section_reports_tickets_or_zero():
+    changes = [
+        change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-1"),
+        change(2, "2026-12-14T10:00:00+00:00", ticket="HIR-2"),
+    ]
+    linear_none = {"HIR-1": {"labels": ["Bug"]}, "HIR-2": {"labels": ["Feature"]}}
+    assert sb.live_steps_section(changes, linear_none) == (
+        "0 tickets still owe a live step after their merge."
+    )
+
+    linear_one = {"HIR-1": {"labels": ["Bug", "live-step-owed"]}, "HIR-2": {"labels": ["Feature"]}}
+    assert sb.live_steps_section(changes, linear_one) == (
+        "1 ticket still owes a live step after its merge: HIR-1."
+    )
+
+    linear_two = {
+        "HIR-1": {"labels": ["live-step-owed"]},
+        "HIR-2": {"labels": ["live-step-owed"]},
+    }
+    assert sb.live_steps_section(changes, linear_two) == (
+        "2 tickets still owe a live step after their merge: HIR-1, HIR-2."
+    )
+
+
+def test_live_steps_section_cannot_be_computed_when_linear_not_read():
+    changes = [change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-1")]
+    assert "Cannot be computed on this run" in sb.live_steps_section(changes, {})
+
+
+def test_render_shows_tickets_still_owing_a_live_step_in_summary_and_section():
+    changes = [
+        change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-964"),
+        change(2, "2026-12-14T10:00:00+00:00", ticket="HIR-800"),
+    ]
+    linear = {
+        "HIR-964": {"labels": ["Bug", "live-step-owed"]},
+        "HIR-800": {"labels": ["Feature"]},
+    }
+    text = sb.render("o/r", "f" * 40, TODAY, changes, [], linear, [], "GAP", lambda c: "v1")
+    assert "1 ticket still owes a live step after its merge (HIR-964)" in text
+    assert "**How many tickets still owe a live step after their merge**." in text
+    assert "1 ticket still owes a live step after its merge: HIR-964." in text

@@ -34,6 +34,8 @@ What it counts, from records only (no model is called, nothing is changed):
   HIR-1158). While no finding has either, the comment says so instead of a number.
 - The live gap: live catch rate against each replay of the same bugs (HIR-1040), from
   `scripts/review_eval/live.json` and its results folders.
+- Live steps owed: tickets whose code merged but that still carry the `live-step-owed`
+  label (HIR-1093, HIR-1238).
 
 Does NOT: alert, or change any rule because of a number.
 """
@@ -58,8 +60,9 @@ TITLE = "Review scoreboard"
 DESCRIPTION = (
     "One comment a week, written by GitHub every Monday (HIR-1042): how many bugs get past "
     "review per 100 merged changes and per 1,000 changed lines, how many of the reviewer's "
-    "findings were accepted, and live review against the replay. Numbers only: nothing here "
-    "alerts or changes a rule. Made by `scripts/review_scoreboard.py`."
+    "findings were accepted, live review against the replay, and how many tickets still owe "
+    "a live step after their merge (HIR-1238). Numbers only: nothing here alerts or changes "
+    "a rule. Made by `scripts/review_scoreboard.py`."
 )
 REVIEWER_PATHS = (".claude/agents/reviewer.md", ".claude/agents/bug-hunter.md")
 MEMORY_PATH = "bug-memory"
@@ -73,6 +76,7 @@ KNOWN_SHARE = 0.8  # kinds are shown once this share of the changes' tickets was
 ACCEPTED = ("accepted", "fixed")
 MERGE_BRANCH = re.compile(r"^Merge pull request #\d+ from (\S+)")
 KINDS = (("Bug", "bug fix"), ("Feature", "feature"), ("Improvement", "improvement"))
+LIVE_STEP_LABEL = "live-step-owed"
 
 
 # --- reading the records ------------------------------------------------------------------
@@ -178,6 +182,48 @@ def kind_of(ticket, linear):
         return "not known"
     labels = set(info.get("labels") or [])
     return next((word for label, word in KINDS if label in labels), "other")
+
+
+def live_steps_owed(changes, linear):
+    """The tickets among merged changes that still carry the `live-step-owed` label (HIR-1238)."""
+    if changes is None:
+        tickets = set(linear.keys())
+    else:
+        tickets = {c["ticket"] for c in changes if isinstance(c, dict) and c.get("ticket")}
+    owed = []
+    for t in tickets:
+        info = linear.get(t) or {}
+        raw_labels = info.get("labels") or []
+        labels = {
+            (lbl.get("name") if isinstance(lbl, dict) else str(lbl)).strip().lower()
+            for lbl in raw_labels
+            if (lbl.get("name") if isinstance(lbl, dict) else str(lbl))
+        }
+        if LIVE_STEP_LABEL in labels:
+            owed.append(t)
+
+    def sort_key(t):
+        m = re.search(r"\d+", str(t))
+        return (int(m.group(0)) if m else -1, str(t))
+
+    return sorted(owed, key=sort_key)
+
+
+def live_steps_section(changes, linear):
+    """The section reporting tickets that still owe a live step after their merge (HIR-1238)."""
+    with_ticket = [c for c in changes if isinstance(c, dict) and c.get("ticket")]
+    known = sum(1 for c in with_ticket if c["ticket"] in linear)
+    if with_ticket and known < KNOWN_SHARE * len(with_ticket):
+        return (
+            f"Cannot be computed on this run: the labels of only {known} of the "
+            f"{len(with_ticket)} changes' tickets could be read (it needs the Linear key)."
+        )
+    owed = live_steps_owed(changes, linear)
+    if not owed:
+        return "0 tickets still owe a live step after their merge."
+    if len(owed) == 1:
+        return f"1 ticket still owes a live step after its merge: {owed[0]}."
+    return f"{len(owed)} tickets still owe a live step after their merge: {', '.join(owed)}."
 
 
 def version_at(index, timeline, none="none yet"):
@@ -411,8 +457,9 @@ def gap_section(cases, live, runs):
 
 def render(repo, ref_sha, today, changes, bugs, linear, records, gap_text, version_of):
     base = f"https://github.com/{repo}"
-    with_ticket = [c for c in changes if c["ticket"]]
+    with_ticket = [c for c in changes if c.get("ticket")]
     known = sum(1 for c in with_ticket if c["ticket"] in linear)
+    linear_known = with_ticket and known >= KNOWN_SHARE * len(with_ticket)
     kind_text = (
         split_table(
             changes,
@@ -422,10 +469,22 @@ def render(repo, ref_sha, today, changes, bugs, linear, records, gap_text, versi
             today,
             version_of,
         )
-        if with_ticket and known >= KNOWN_SHARE * len(with_ticket)
+        if linear_known
         else f"Cannot be computed on this run: the labels of only {known} of the "
         f"{len(with_ticket)} changes' tickets could be read (it needs the Linear key)."
     )
+    owed = live_steps_owed(changes, linear)
+    if not with_ticket:
+        owed_summary = "0 tickets still owe a live step after their merge"
+    elif linear_known:
+        if len(owed) == 1:
+            owed_summary = f"1 ticket still owes a live step after its merge ({owed[0]})"
+        else:
+            owed_summary = f"{len(owed)} tickets still owe a live step after their merge"
+            if owed:
+                owed_summary += f" ({', '.join(owed)})"
+    else:
+        owed_summary = "cannot tell how many tickets owe a live step (it needs the Linear key)"
     waiting = []
     if not bugs:
         waiting.append("bugs linked to the change that introduced them")
@@ -442,7 +501,8 @@ def render(repo, ref_sha, today, changes, bugs, linear, records, gap_text, versi
     out = [
         f"**Review scoreboard, week of {today - timedelta(days=today.weekday()):%d %b %Y}**",
         f"Computed {today:%d %b %Y} from main at `{ref_sha[:7]}`: {len(changes)} merged "
-        f"changes since {first}, {len(bugs)} bugs linked to the change that introduced them.",
+        f"changes since {first}, {len(bugs)} bugs linked to the change that introduced them, "
+        f"{owed_summary}.",
         "",
         "**How many bugs get through**, by the week the change merged. A week is judged 30 and "
         "60 days after its last day; before that it is marked provisional, because bugs "
@@ -472,6 +532,10 @@ def render(repo, ref_sha, today, changes, bugs, linear, records, gap_text, versi
         "**The live gap**: live review against the replay, on the same known bugs.",
         "",
         gap_text,
+        "",
+        "**How many tickets still owe a live step after their merge**.",
+        "",
+        live_steps_section(changes, linear),
         "",
         "**Waiting on**: " + ("; ".join(waiting) + "." if waiting else "nothing."),
         "",
