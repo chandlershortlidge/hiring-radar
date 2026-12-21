@@ -1929,6 +1929,9 @@ def test_is_bug_memory_draft_pr_accepts_only_strict_draft_markdown_on_bug_memory
         ["bug-memory/drafts/2026-12-21-hir-123.txt"],
         ["bug-memory/drafts/../cases/2026-12-21-hir-123.md"],
         ["bug-memory/drafts/.md"],
+        ["bug-memory/drafts/sub/foo.md"],
+        ["bug-memory/drafts/sub/.md"],
+        ["bug-memory/drafts/sub/README.md"],
         ["bug-memory/drafts/2026-12-21-hir-123.md", "scripts/merge_reviewed.py"],
         ["bug-memory/drafts/2026-12-21-hir-123.md", "bug-memory/cases/foo.md"],
         ["bug-memory/drafts/2026-12-21-hir-123.md", "bug-memory/drafts/README.md"],
@@ -2048,3 +2051,72 @@ def test_reviewed_open_prs_includes_eligible_bug_memory_draft_candidates(monkeyp
     ]
     monkeypatch.setattr(mr, "_api", lambda path: open_prs)
     assert mr._reviewed_open_prs("o/r") == [1, 2]
+
+
+def test_advance_line_skips_unreviewed_non_draft_bug_memory_pr_and_advances_reviewed_pr(
+    monkeypatch,
+):
+    # Bug-hunter regression: an older unreviewed bug-memory/ PR touching non-draft files
+    # must not enter `behind` or `in_flight` and starve a newer review-passed PR.
+    open_prs = [
+        {
+            "number": 10,
+            "draft": False,
+            "labels": [],
+            "head": {"ref": "bug-memory/hir-123", "sha": "sha10"},
+            "base": {"ref": "main"},
+        },
+        {
+            "number": 11,
+            "draft": False,
+            "labels": [{"name": "review-passed"}],
+            "head": {"ref": "chandlershortlidge/hir-999", "sha": "sha11"},
+            "base": {"ref": "main"},
+        },
+    ]
+    monkeypatch.setattr(mr, "required_checks", lambda: REQ)
+    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo, **kw: open_prs)
+    monkeypatch.setattr(mr, "_behind_by", lambda repo, p: 3)
+    monkeypatch.setattr(
+        mr,
+        "_required_latest",
+        lambda repo, sha, req: {r: ("completed", "success") for r in req},
+    )
+    pr_files_map = {
+        10: (["bug-memory/cases/2026-12-21-hir-123.md"], {}),
+        11: (["app/ingest.py"], {}),
+    }
+    monkeypatch.setattr(mr, "_files", lambda repo, n: pr_files_map[n])
+    updated = []
+    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: updated.append(n) or True)
+
+    assert mr._advance_line("o/r", strict=True) == 11
+    assert updated == [11]
+
+    # Also verify non-strict mode skips PR #10 and reuses pr_files for an eligible draft PR.
+    open_prs_nonstrict = [
+        open_prs[0],
+        {
+            "number": 12,
+            "draft": False,
+            "labels": [],
+            "head": {"ref": "bug-memory/hir-124", "sha": "sha12"},
+            "base": {"ref": "main"},
+        },
+    ]
+    pr_files_map[12] = (["bug-memory/drafts/2026-12-21-hir-124.md"], {})
+    file_calls = []
+
+    def fake_files(repo, n):
+        file_calls.append(n)
+        return pr_files_map[n]
+
+    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo, **kw: open_prs_nonstrict)
+    monkeypatch.setattr(mr, "_files", fake_files)
+    monkeypatch.setattr(
+        mr, "_moved_on_main", lambda repo, p: (2, {"bug-memory/drafts/2026-12-21-hir-124.md"})
+    )
+    updated.clear()
+    assert mr._advance_line("o/r", strict=False) == 12
+    assert updated == [12]
+    assert file_calls == [10, 12]  # PR #12 files fetched once and reused for shares_a_file

@@ -419,6 +419,7 @@ def is_bug_memory_draft_pr(pr, files):
         if (
             not f.startswith(BUG_MEMORY_DRAFTS_PREFIX)
             or not f.endswith(".md")
+            or "/" in f[len(BUG_MEMORY_DRAFTS_PREFIX) :]
             or ".." in f
             or "\\" in f
             or f.lower() == BUG_MEMORY_DRAFTS_README.lower()
@@ -1173,11 +1174,22 @@ def _advance_line(
         labels = {lbl.get("name") for lbl in pr.get("labels", [])}
         if frozen and fixes.PR_LABEL not in labels:
             continue
+        head_ref = (pr.get("head") or {}).get("ref") or ""
+        pr_files = None
+        if PASSED not in labels and m != extra and head_ref.startswith(BUG_MEMORY_BRANCH_PREFIX):
+            pr_files = _files(repo, m)[0]
+            if not is_bug_memory_draft_pr(pr, pr_files):
+                continue
         if strict:
             moved, shares = _behind_by(repo, pr), True
         else:
             moved, main_files = _moved_on_main(repo, pr)
-            shares = moved > 0 and shares_a_file(_files(repo, m)[0], main_files)
+            if moved > 0:
+                if pr_files is None:
+                    pr_files = _files(repo, m)[0]
+                shares = shares_a_file(pr_files, main_files)
+            else:
+                shares = False
         if moved > 0 and shares:
             behind.append(pr)
             continue
