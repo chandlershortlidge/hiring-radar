@@ -1,6 +1,6 @@
 {
   "_comment": "Model-agnostic role-to-tier mapping (HIR-1250). Every agent role requests an abstract tier (fast, standard, strong) rather than hardcoding a vendor model ID. Each provider maps tiers to an ordered fallback ladder (used only on availability/quota errors, never on wrong answers). Reserved models are human-only (HIR-1148).",
-  "default_provider": "claude",
+  "default_provider": "gemini",
   "reserved_for_human": [
     "fable"
   ],
