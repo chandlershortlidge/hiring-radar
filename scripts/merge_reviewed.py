@@ -126,6 +126,12 @@ from app import fixes_only as fixes
 
 PASSED = "review-passed"
 STOP = "needs-chandler"
+SENT_BACK = "sent-back"
+# Auto-generated draft bug-memory PRs (HIR-1278): opened by bug-trace.yml on
+# `bug-memory/<ticket>` branches touching only `bug-memory/drafts/*.md` (never README.md).
+BUG_MEMORY_BRANCH_PREFIX = "bug-memory/"
+BUG_MEMORY_DRAFTS_PREFIX = "bug-memory/drafts/"
+BUG_MEMORY_DRAFTS_README = "bug-memory/drafts/README.md"
 # An undo PR (HIR-597): opened by the "Undo a merge" job, merges with no reviewer when it
 # is a clean revert. Who opens it is part of the condition.
 UNDO = "undo"
@@ -389,6 +395,39 @@ def is_clean_undo(pr, clean_revert):
     )
 
 
+def is_bug_memory_draft_pr(pr, files):
+    """Does this PR skip the reviewer as an auto-generated bug-memory draft (HIR-1278)?
+
+    True ONLY when ALL of:
+    - `pr["head"]["ref"]` starts with `"bug-memory/"`;
+    - the PR carries neither `needs-chandler` nor `sent-back`;
+    - `files` is non-empty and every file starts with `"bug-memory/drafts/"`, ends with
+      `".md"`, contains no `".."` traversal (or backslash), and is not
+      `"bug-memory/drafts/README.md"`.
+    """
+    head_ref = (pr.get("head") or {}).get("ref") or ""
+    if not head_ref.startswith(BUG_MEMORY_BRANCH_PREFIX):
+        return False
+    labels = {lbl.get("name") for lbl in pr.get("labels", []) if isinstance(lbl, dict)}
+    if STOP in labels or SENT_BACK in labels:
+        return False
+    if not files:
+        return False
+    for f in files:
+        if not isinstance(f, str):
+            return False
+        if (
+            not f.startswith(BUG_MEMORY_DRAFTS_PREFIX)
+            or not f.endswith(".md")
+            or ".." in f
+            or "\\" in f
+            or f.lower() == BUG_MEMORY_DRAFTS_README.lower()
+            or len(f) <= len(BUG_MEMORY_DRAFTS_PREFIX) + len(".md")
+        ):
+            return False
+    return True
+
+
 def decide(
     pr,
     files,
@@ -420,7 +459,8 @@ def decide(
     if pr.get("draft"):
         return False, "the PR is a draft"
     undo = is_clean_undo(pr, clean_revert)
-    if PASSED not in labels and not undo:
+    bug_memory_draft = is_bug_memory_draft_pr(pr, files)
+    if PASSED not in labels and not undo and not bug_memory_draft:
         if UNDO in labels:
             return False, (
                 f"labelled '{UNDO}' but not a clean revert opened by the bot (a hand edit, a "
@@ -437,7 +477,12 @@ def decide(
             "merge until Chandler turns the mode off"
         )
     state = pr.get("mergeable_state")
-    how = "a clean undo (bot-opened, byte-identical revert)" if undo else "reviewed"
+    if undo:
+        how = "a clean undo (bot-opened, byte-identical revert)"
+    elif PASSED in labels:
+        how = "reviewed"
+    else:
+        how = "an auto-generated bug-memory draft"
     if stops:
         how += f", approved ahead by Chandler on {approved_by}"
     if state == "unstable" and own_check_only:
@@ -1004,9 +1049,13 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
 def _start_bug_trace(repo, pr, n):
     """Start the "Bug trace" workflow for the PR just merged (HIR-1199). That workflow listens
     for a merged PR, but a merge made with the workflow's token fires no event, and this
-    script makes nearly every merge. Started for every PR with a ticket in its branch: the
-    trace itself ends in seconds unless the ticket is labelled `Bug`. A refusal here is
-    printed and never undoes or fails the merge; the trace can be started by hand."""
+    script makes nearly every merge. Started for every PR with a ticket in its branch, except
+    `bug-memory/` branches (HIR-1278): the trace itself ends in seconds unless the ticket is
+    labelled `Bug`. A refusal here is printed and never undoes or fails the merge; the trace
+    can be started by hand."""
+    head_ref = (pr.get("head") or {}).get("ref") or ""
+    if head_ref.startswith(BUG_MEMORY_BRANCH_PREFIX):
+        return
     ticket = ticket_of(pr)
     if not ticket:
         return
@@ -1022,15 +1071,24 @@ def _start_bug_trace(repo, pr, n):
 
 
 def _reviewed_open_prs(repo, full=False):
-    """Open PRs the reviewer passed and nobody stopped: the ones a moved main leaves behind.
-    Their numbers, or with `full` the PRs as the list API returns them."""
+    """Open PRs the reviewer passed and nobody stopped (plus auto-generated bug-memory draft
+    candidates, HIR-1278): the ones a moved main leaves behind. Their numbers, or with `full`
+    the PRs as the list API returns them."""
     prs = _api(f"repos/{repo}/pulls?state=open&per_page=100")
     if not isinstance(prs, list):
         return []
     out = []
     for p in prs:
+        if not isinstance(p.get("number"), int) or p.get("draft"):
+            continue
         names = {lbl.get("name") for lbl in p.get("labels", [])}
-        if PASSED in names and STOP not in names and isinstance(p.get("number"), int):
+        if STOP in names:
+            continue
+        head_ref = (p.get("head") or {}).get("ref") or ""
+        is_bug_draft_branch = (
+            head_ref.startswith(BUG_MEMORY_BRANCH_PREFIX) and SENT_BACK not in names
+        )
+        if PASSED in names or is_bug_draft_branch:
             out.append(p if full else p["number"])
     return out
 
