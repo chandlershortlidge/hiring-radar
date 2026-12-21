@@ -300,6 +300,7 @@ def sign_in_methods(conn, user_id: int) -> list[str]:
 def start_session(conn, user_id: int, now: str) -> str:
     """A new session; returns the token for the cookie (only its hash is stored)."""
     conn.execute("DELETE FROM session WHERE expires_at <= ?", (now,))
+    prune_login_addresses(conn, now)
     token = secrets.token_urlsafe(32)
     conn.execute(
         "INSERT INTO session (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
@@ -349,21 +350,48 @@ def links_in_last_hour(conn, email: str, now: str) -> int:
     ).fetchone()[0]
 
 
-def address_hash(address: str) -> str:
-    """A one-way hash of a visitor address: what the per-address limit stores, never the
-    address itself (decisions/2026-12-17-hir-866)."""
-    return hashlib.sha256(f"hiring-radar sign-in address:{address}".encode()).hexdigest()
+_EPHEMERAL_ADDRESS_SECRET = secrets.token_bytes(32)
+
+
+def _address_secret(secret: bytes | str | None = None) -> bytes:
+    """Secret key for keyed visitor-address hashing (HIR-1169): explicit secret if given,
+    else `HIRING_RADAR_HASH_SECRET` from the environment, else an ephemeral per-process
+    random key so an address is never hashed with an unkeyed public digest."""
+    if secret is not None:
+        raw = secret.encode() if isinstance(secret, str) else secret
+        if raw:
+            return raw
+    env = os.environ.get("HIRING_RADAR_HASH_SECRET", "").strip()
+    if env:
+        return env.encode()
+    return _EPHEMERAL_ADDRESS_SECRET
+
+
+def address_hash(address: str, secret: bytes | str | None = None) -> str:
+    """A keyed one-way hash (HMAC-SHA256) of a visitor address: what the per-address limit
+    stores, never the address itself and not reversible by brute-forcing IPv4 against an
+    unkeyed hash (decisions/2026-12-17-hir-866, HIR-1169)."""
+    return hmac.new(
+        _address_secret(secret),
+        f"hiring-radar sign-in address:{address}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def prune_login_addresses(conn, now: str) -> int:
+    """Delete visitor-address limit rows older than 1 hour (HIR-1169)."""
+    return conn.execute("DELETE FROM login_address WHERE at <= ?", (later(now, hours=-1),)).rowcount
 
 
 # guardrail: allow HR004: caller post_email holds BEGIN IMMEDIATE
-def take_address_slot(conn, address: str, now: str) -> bool:
+def take_address_slot(conn, address: str, now: str, secret: bytes | str | None = None) -> bool:
     """Count one sign-in email for this visitor address, unless it already had
     IP_LINKS_PER_HOUR in the last hour. Kept in the database, so every server process reads
     the same count (HIR-866). The delete comes first and takes the write lock, so two
     processes cannot both read 19 and both add the 20th; the caller commits."""
     hour_ago = later(now, hours=-1)
-    conn.execute("DELETE FROM login_address WHERE at <= ?", (hour_ago,))
-    h = address_hash(address)
+    prune_login_addresses(conn, now)
+    h = address_hash(address, secret)
     n = conn.execute(
         "SELECT count(*) FROM login_address WHERE address_hash = ? AND at > ?", (h, hour_ago)
     ).fetchone()[0]
@@ -544,8 +572,9 @@ def add_routes(
         # for one inbox cannot all read 0 and send more than EMAIL_LINKS_PER_HOUR (HIR-1170).
         conn.execute("BEGIN IMMEDIATE")
         try:
+            prune_login_addresses(conn, stamp)
             if links_in_last_hour(conn, email, stamp) >= EMAIL_LINKS_PER_HOUR:
-                conn.rollback()
+                conn.commit()
                 raise HTTPException(429, "too many sign-in links; try again in an hour")
             if not take_address_slot(conn, request.client.host if request.client else "", stamp):
                 conn.commit()

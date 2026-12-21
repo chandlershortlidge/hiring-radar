@@ -2045,6 +2045,104 @@ def test_the_shared_file_lives_in_memory_not_on_disk(tmp_path):
     )
 
 
+def test_shared_counts_uses_keyed_hmac_and_owner_only_permissions(tmp_path, monkeypatch):
+    """SharedCounts stores keyed HMAC-SHA256 digests (never unkeyed SHA-256) and creates
+    its SQLite file with 0o600 owner-only permissions (HIR-1169)."""
+    import hashlib
+    import stat
+
+    ip = "203.0.113.7"
+    unkeyed_prefixed = hashlib.sha256(f"hiring-radar mcp limit:{ip}".encode()).hexdigest()
+    unkeyed_bare = hashlib.sha256(ip.encode()).hexdigest()
+
+    monkeypatch.delenv("HIRING_RADAR_HASH_SECRET", raising=False)
+    p1 = tmp_path / "limit-1.db"
+    sc1 = mcp_server.SharedCounts(p1)
+    sc1.take("address", ip, 10, 1.0, 1_000_000.0)
+    sc1._close()
+
+    assert stat.S_IMODE(p1.stat().st_mode) == 0o600
+    c1 = sqlite3.connect(p1)
+    who_ephemeral = c1.execute("SELECT who FROM bucket").fetchone()[0]
+    c1.close()
+    assert who_ephemeral != unkeyed_prefixed
+    assert who_ephemeral != unkeyed_bare
+
+    sc_a = mcp_server.SharedCounts(tmp_path / "a.db", secret="key-a")
+    sc_b = mcp_server.SharedCounts(tmp_path / "b.db", secret="key-b")
+    assert sc_a._name(ip) != sc_b._name(ip)
+
+    monkeypatch.setenv("HIRING_RADAR_HASH_SECRET", "env-key-1")
+    h1 = mcp_server.SharedCounts(tmp_path / "e1.db")._name(ip)
+    monkeypatch.setenv("HIRING_RADAR_HASH_SECRET", "env-key-2")
+    h2 = mcp_server.SharedCounts(tmp_path / "e2.db")._name(ip)
+    assert h1 != h2
+
+
+def test_shared_counts_prunes_rows_older_than_one_hour_across_restarts(tmp_path):
+    """5 restarts of 900 writes each spaced across >1h leaves 0 rows older than 1 hour
+    in SharedCounts, even though no single process reaches 1,000 writes (HIR-1169)."""
+    path = tmp_path / "radar-mcp-limit.db"
+    now = 1_000_000.0
+    for restart in range(5):
+        sc = mcp_server.SharedCounts(path, secret="test-secret")
+        for i in range(900):
+            now += 1.5  # 900 * 1.5s = 1350s per restart; 5 restarts = 6750s (> 1 hour)
+            sc.take("address", f"198.51.{restart}.{i}", 300, 5.0, now)
+        sc._close()
+
+    c = sqlite3.connect(path)
+    stale = c.execute(
+        "SELECT count(*) FROM bucket WHERE at <= ?", (now - mcp_server._SHARED_FORGET_S,)
+    ).fetchone()[0]
+    recent = c.execute(
+        "SELECT count(*) FROM bucket WHERE at > ?", (now - mcp_server._SHARED_FORGET_S,)
+    ).fetchone()[0]
+    c.close()
+    assert stale == 0
+    assert recent > 0
+
+
+def test_shared_counts_concurrent_take_and_prune_are_thread_safe(tmp_path):
+    """Concurrent take() (event loop thread) and prune() (worker thread) on one
+    SharedCounts instance must not collide on the shared SQLite connection or trigger
+    fallback (HIR-1169)."""
+    import threading
+
+    path = tmp_path / "radar-mcp-limit.db"
+    sc = mcp_server.SharedCounts(path, secret="test-secret")
+    buckets = mcp_server.Buckets(300, 5.0, lambda: 1_000_000.0, shared=sc, kind="address")
+    barrier = threading.Barrier(2)
+    errors: list[Exception] = []
+
+    def writer():
+        try:
+            barrier.wait()
+            for i in range(500):
+                buckets.take(f"198.51.100.{i % 250}")
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    def pruner():
+        try:
+            barrier.wait()
+            for i in range(500):
+                sc.prune(1_000_000.0 + i)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    t1 = threading.Thread(target=writer)
+    t2 = threading.Thread(target=pruner)
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+    sc._close()
+
+    assert errors == []
+    assert sc.in_fallback is False
+
+
 # The refusal (HIR-218): a JSON-RPC error the client hands its model, saying which limit,
 # its numbers and how long to wait.
 

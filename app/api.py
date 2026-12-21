@@ -260,6 +260,24 @@ def create_app(
         filtered_answer, fingerprint, stale_ok=False, max_bytes=ANSWERS_MAX_BYTES
     )
 
+    def _prune_expired_visitor_hashes() -> None:
+        """Delete visitor-address hashes older than 1 hour even during quiet spells (HIR-1169)."""
+        try:
+            c = db.connect(db_path)
+            try:
+                accounts.prune_login_addresses(c, now_iso())
+                c.commit()
+            finally:
+                c.close()
+        except Exception:  # noqa: BLE001 — never crash the server over housekeeping
+            pass
+        for shared in (shared_api_limit, mcp_endpoint.addresses.shared):
+            if shared is not None:
+                try:
+                    shared.prune()
+                except Exception:  # noqa: BLE001
+                    pass
+
     @asynccontextmanager
     async def lifespan(_app):
         # Before the first visitor: the kept counts are ready when the site is.
@@ -268,8 +286,22 @@ def create_app(
 
         error_reports.install_loop_hook(asyncio.get_running_loop())
         kept.warm(*KEPT_SKILLS)
-        async with mcp.session_manager.run():
-            yield
+
+        async def _periodic_prune():
+            while True:
+                await asyncio.sleep(600)
+                await asyncio.to_thread(_prune_expired_visitor_hashes)
+
+        prune_task = asyncio.create_task(_periodic_prune())
+        try:
+            async with mcp.session_manager.run():
+                yield
+        finally:
+            prune_task.cancel()
+            try:
+                await prune_task
+            except asyncio.CancelledError:
+                pass
         # The MCP usage log is written in the background (HIR-750): on shutdown, write what
         # is still waiting, so a deploy loses no calls.
         if mcp.usage_log is not None:
@@ -293,7 +325,8 @@ def create_app(
     # An oversized archived-jobs check is refused before it is read (app/body_limit.py,
     # HIR-972). Added last, so it runs first: a refused request is never counted as busy.
     app.add_middleware(body_limit.BodyLimit)
-    app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
+    mcp_endpoint = mcp_server.endpoint(mcp)
+    app.add_route(mcp_server.PATH, mcp_endpoint, include_in_schema=False)
 
     @app.exception_handler(OverflowError)
     def _number_too_large(request: Request, exc: OverflowError):
@@ -302,6 +335,7 @@ def create_app(
         return Response('{"detail":"Not found"}', status_code=404, media_type="application/json")
 
     _migrate_at_start(db_path)
+    _prune_expired_visitor_hashes()
     _record_snapshot(db_path, tax)
 
     def conn_dep():

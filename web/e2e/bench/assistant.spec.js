@@ -457,7 +457,7 @@ test.describe("4. misuse gets a clear error, not a crash", () => {
       "BRAVE_API_KEY", "OPENAI_API_KEY"].map((k) => [k, ""])); // as testbench/serve.py blanks them
     const second = spawn("uv", ["run", "--quiet", "python", "-m", "app", "serve", "--host", "127.0.0.1", "--port", String(port)], {
       cwd: ROOT, detached: true, stdio: "ignore",
-      env: { ...process.env, ...blank, HIRING_RADAR_DB: bench.database, ANTHROPIC_API_KEY: "bench-not-a-real-key" },
+      env: { ...process.env, ...blank, HIRING_RADAR_DB: bench.database, ANTHROPIC_API_KEY: "bench-not-a-real-key", HIRING_RADAR_HASH_SECRET: "bench-only-hash-secret" },
     });
     try {
       const origin = `http://127.0.0.1:${port}`;

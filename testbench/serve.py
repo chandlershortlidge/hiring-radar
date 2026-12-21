@@ -117,6 +117,7 @@ def bench_app(db_path: Path, site: str, mailbox: Mailbox):
     """The app as the live server builds it, with accounts on and the fake email box."""
     os.environ["HIRING_RADAR_DB"] = str(db_path)
     os.environ["ANTHROPIC_API_KEY"] = "bench-not-a-real-key"
+    os.environ["HIRING_RADAR_HASH_SECRET"] = "bench-only-hash-secret"
     for key in BLANKED:
         os.environ[key] = ""
     import sqlite3
