@@ -440,6 +440,12 @@ def test_agent_factory_workflow_yaml_and_required_fields():
     jobs = data["jobs"]
     plan = jobs["plan"]
     assert plan["timeout-minutes"] == 5
+    assert plan["permissions"] == {
+        "contents": "read",
+        "pull-requests": "read",
+        "issues": "read",
+        "checks": "read",
+    }
     assert "run" in plan["outputs"]
     assert "tickets" in plan["outputs"]
     assert "scripts/factory_dispatch.py" in raw
@@ -461,3 +467,97 @@ def test_agent_factory_workflow_yaml_and_required_fields():
     assert "HR_AGENT" in raw
     assert "scripts/guardrail_lint.py" in raw
     assert "gh pr merge" not in raw
+
+
+# --- Live-mode --ticket-id resilience -------------------------------------------------------
+
+
+def test_live_mode_malformed_ticket_id_skips_single_query_and_writes_github_output(
+    tmp_path, monkeypatch, capsys
+):
+    gh_out = tmp_path / "github_output.txt"
+    queries_called: list[str] = []
+
+    class FakeLinear:
+        def __init__(self, key):
+            self.key = key
+
+        def open_issues(self, title):
+            return []
+
+    def fake_linear(key, query, **variables):
+        queries_called.append(query)
+        if query == factory_dispatch._ACTIVE_ISSUES_QUERY:
+            return {"issues": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}
+        raise AssertionError("Malformed ticket ID must not invoke _SINGLE_ISSUE_QUERY")
+
+    monkeypatch.setenv("LINEAR_API_KEY", "test-key")
+    monkeypatch.setattr(factory_dispatch, "Linear", FakeLinear)
+    monkeypatch.setattr(factory_dispatch.lead_wake, "read_log", lambda key: [])
+    monkeypatch.setattr(factory_dispatch.lead_state, "fetch_open_prs", lambda repo: [])
+    monkeypatch.setattr(factory_dispatch.lead_wake, "_linear", fake_linear)
+
+    rc = factory_dispatch.main(
+        [
+            "--ticket-id",
+            "not-a-ticket",
+            "--provider",
+            "gemini",
+            "--github-output",
+            str(gh_out),
+        ]
+    )
+    assert rc == 0
+    assert factory_dispatch._SINGLE_ISSUE_QUERY not in queries_called
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["run"] is False
+    assert payload["reason"] == "invalid_ticket_id: NOT-A-TICKET"
+    lines = dict(line.split("=", 1) for line in gh_out.read_text(encoding="utf-8").splitlines())
+    assert lines["run"] == "false"
+    assert lines["reason"] == "invalid_ticket_id: NOT-A-TICKET"
+    assert json.loads(lines["tickets"]) == []
+
+
+def test_live_mode_nonexistent_ticket_id_handles_entity_not_found_cleanly(
+    tmp_path, monkeypatch, capsys
+):
+    gh_out = tmp_path / "github_output.txt"
+
+    class FakeLinear:
+        def __init__(self, key):
+            self.key = key
+
+        def open_issues(self, title):
+            return []
+
+    def fake_linear(key, query, **variables):
+        if query == factory_dispatch._ACTIVE_ISSUES_QUERY:
+            return {"issues": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}
+        if query == factory_dispatch._SINGLE_ISSUE_QUERY:
+            raise RuntimeError("Linear: [{'message': 'Entity not found: Issue'}]")
+        raise AssertionError(f"Unexpected query: {query}")
+
+    monkeypatch.setenv("LINEAR_API_KEY", "test-key")
+    monkeypatch.setattr(factory_dispatch, "Linear", FakeLinear)
+    monkeypatch.setattr(factory_dispatch.lead_wake, "read_log", lambda key: [])
+    monkeypatch.setattr(factory_dispatch.lead_state, "fetch_open_prs", lambda repo: [])
+    monkeypatch.setattr(factory_dispatch.lead_wake, "_linear", fake_linear)
+
+    rc = factory_dispatch.main(
+        [
+            "--ticket-id",
+            "HIR-999999",
+            "--provider",
+            "gemini",
+            "--github-output",
+            str(gh_out),
+        ]
+    )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["run"] is False
+    assert payload["reason"] == "ticket_not_found: HIR-999999"
+    lines = dict(line.split("=", 1) for line in gh_out.read_text(encoding="utf-8").splitlines())
+    assert lines["run"] == "false"
+    assert lines["reason"] == "ticket_not_found: HIR-999999"
+    assert json.loads(lines["tickets"]) == []

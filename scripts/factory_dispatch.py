@@ -460,9 +460,15 @@ def _fetch_linear_tickets(
 
     if ticket_id:
         tid = ticket_id.strip().upper()
-        if tid not in seen:
-            data = lead_wake._linear(key, _SINGLE_ISSUE_QUERY, id=tid)
-            node = data.get("issue")
+        if _TICKET_ID_RE.match(tid) and tid not in seen:
+            try:
+                data = lead_wake._linear(key, _SINGLE_ISSUE_QUERY, id=tid)
+                node = data.get("issue")
+            except RuntimeError as exc:
+                if "entity not found" in str(exc).lower():
+                    node = None
+                else:
+                    raise
             if node:
                 tickets.append(_node_to_ticket(node, open_pr_tickets))
     return tickets
