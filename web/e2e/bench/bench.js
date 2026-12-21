@@ -54,6 +54,12 @@ export async function emptyMailbox(request) {
   await request.delete(`${bench.app}/__bench/mail`);
 }
 
+export async function expireLinks(request) {
+  // Straight to the app: expires every pending sign-in link in the bench database (HIR-1008).
+  const res = await request.post(`${bench.app}/__bench/expire-links`);
+  expect(res.ok(), "expiring pending sign-in links on the bench").toBe(true);
+}
+
 // The sign-in link in an email the site sent.
 export function linkIn(mail) {
   const found = /https?:\/\/\S+/.exec(mail.text);
