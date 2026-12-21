@@ -790,10 +790,41 @@ def test_suggestions_are_ids_and_name_a_skill_once():
 def test_related_skills_needs_at_least_one_skill(server):
     with pytest.raises(ToolError, match="at least one skill"):
         call(server, "related_skills", skills=[])
+    with pytest.raises(ToolError, match="at least one skill"):
+        call(server, "related_skills", skills="")
     with pytest.raises(ToolError):  # missing: the schema requires it
         call(server, "related_skills", city=["Berlin"])
     tool = next(t for t in asyncio.run(server.list_tools()) if t.name == "related_skills")
     assert "skills" in tool.input_schema["required"]
+
+
+def test_single_string_list_filters_are_coerced_across_tools(server):
+    # HIR-1270: assistants frequently pass scalar strings where a list filter is expected.
+    assert call(server, "related_skills", skills="rag", city="Berlin") == call(
+        server, "related_skills", skills=["rag"], city=["Berlin"]
+    )
+    assert call(
+        server, "search_jobs", skills="rag", city="Berlin", seniority="senior", family="ai-engineer"
+    ) == call(
+        server,
+        "search_jobs",
+        skills=["rag"],
+        city=["Berlin"],
+        seniority=["senior"],
+        family=["ai-engineer"],
+    )
+    assert call(server, "skill_demand", city="Berlin", family="ai-engineer") == call(
+        server, "skill_demand", city=["Berlin"], family=["ai-engineer"]
+    )
+    assert call(server, "rising_skills", city="Berlin", family="ai-engineer") == call(
+        server, "rising_skills", city=["Berlin"], family=["ai-engineer"]
+    )
+    assert call(server, "match_profile", skills="python", city="Berlin") == call(
+        server, "match_profile", skills=["python"], city=["Berlin"]
+    )
+    assert call(server, "search_postings", text="python", skills="rag", city="Berlin") == call(
+        server, "search_postings", text="python", skills=["rag"], city=["Berlin"]
+    )
 
 
 def test_related_skills_rejects_what_the_api_rejects(server):

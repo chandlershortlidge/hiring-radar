@@ -261,6 +261,9 @@ def args_text(args: dict) -> str:
         elif key == "company_or_title_given":
             if value:
                 parts.append("company or title given")
+        elif key == "bad_fields":
+            if value:
+                parts.append(f"bad schema: {', '.join(map(str, value))}")
         else:
             shown = ", ".join(map(str, value)) if isinstance(value, list) else value
             parts.append(f"{key}={shown}")

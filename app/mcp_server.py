@@ -134,6 +134,27 @@ ARG_CHOICES: dict[str, frozenset[str]] = {
     "sort": _values(Sort),
 }
 
+# Every known MCP tool parameter name, used only to allowlist which parameter failed
+# Pydantic schema validation in the usage log (HIR-1270; never logs values or unknown keys).
+KNOWN_ARGS: frozenset[str] = frozenset(
+    {
+        *ARG_CHOICES,
+        *mcp_usage.WHOLE_NUMBERS,
+        *mcp_usage.DATES,
+        *mcp_usage.COUNTED,
+    }
+)
+
+
+def _as_list(value: list[Any] | str | None) -> list[Any]:
+    """Coerce a single string filter into a 1-element list; None or blank string -> []."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    return list(value)
+
+
 # How many results each tool's answer holds, for the usage log (HIR-750): 0 is an empty
 # answer. Read from the tool's own return value, before the output checks.
 RESULT_COUNTS: dict[str, Callable[[dict], int]] = {
@@ -261,6 +282,7 @@ class LoggedServer(MCPServer):
                             count,
                             arguments,
                             context,
+                            bad_fields=mcp_usage.schema_fields(error, KNOWN_ARGS),
                         )
                     )
 
@@ -281,7 +303,20 @@ class LoggedServer(MCPServer):
         )
 
     def _row(
-        self, at, tool, kind, ms, db_ms, client, changes, outcome, code, count, arguments, context
+        self,
+        at,
+        tool,
+        kind,
+        ms,
+        db_ms,
+        client,
+        changes,
+        outcome,
+        code,
+        count,
+        arguments,
+        context,
+        bad_fields: list[str] | None = None,
     ) -> mcp_usage.Call:
         session = _connection(context)
         name, version, protocol = self._named(context)
@@ -300,7 +335,7 @@ class LoggedServer(MCPServer):
             client_name=name,
             client_version=version,
             protocol_version=protocol,
-            args_json=mcp_usage.allowed_args(arguments, ARG_CHOICES),
+            args_json=mcp_usage.allowed_args(arguments, ARG_CHOICES, bad_fields=bad_fields),
             release=mcp_usage.release(),
         )
 
@@ -449,10 +484,10 @@ def build_server(
 
     @tool
     def search_jobs(
-        skills: list[str] | None = None,
-        city: list[Place] | None = None,
-        seniority: list[Seniority] | None = None,
-        family: list[Family] | None = None,
+        skills: list[str] | str | None = None,
+        city: list[Place] | Place | None = None,
+        seniority: list[Seniority] | Seniority | None = None,
+        family: list[Family] | Family | None = None,
         requirement: Requirement = "required",
         window: Window = "open",
         german: German = "any",
@@ -537,15 +572,15 @@ def build_server(
         try:
             f = q.make_filters(
                 tax.skills,
-                cities=city or (),
-                seniorities=seniority or (),
-                families=family or (),
+                cities=_as_list(city),
+                seniorities=_as_list(seniority),
+                families=_as_list(family),
                 requirement=requirement,
                 window=window,
                 german=german,
                 degree=degree,
                 production=production,
-                skill_ids=skill_ids(skills or []),
+                skill_ids=skill_ids(_as_list(skills)),
                 query=company_or_title,
                 text=text,
             )
@@ -558,10 +593,10 @@ def build_server(
     @tool
     def search_postings(
         text: str,
-        skills: list[str] | None = None,
-        city: list[Place] | None = None,
-        seniority: list[Seniority] | None = None,
-        family: list[Family] | None = None,
+        skills: list[str] | str | None = None,
+        city: list[Place] | Place | None = None,
+        seniority: list[Seniority] | Seniority | None = None,
+        family: list[Family] | Family | None = None,
         requirement: Requirement = "required",
         window: Window = "open",
         german: German = "any",
@@ -622,15 +657,15 @@ def build_server(
         try:
             f = q.make_filters(
                 tax.skills,
-                cities=city or (),
-                seniorities=seniority or (),
-                families=family or (),
+                cities=_as_list(city),
+                seniorities=_as_list(seniority),
+                families=_as_list(family),
                 requirement=requirement,
                 window=window,
                 german=german,
                 degree=degree,
                 production=production,
-                skill_ids=skill_ids(skills or []),
+                skill_ids=skill_ids(_as_list(skills)),
                 query=company_or_title,
                 text=text,
             )
@@ -720,9 +755,9 @@ def build_server(
 
     @tool
     def skill_demand(
-        city: list[Place] | None = None,
-        seniority: list[Seniority] | None = None,
-        family: list[Family] | None = None,
+        city: list[Place] | Place | None = None,
+        seniority: list[Seniority] | Seniority | None = None,
+        family: list[Family] | Family | None = None,
         requirement: Requirement = "required",
         window: Window = "open",
         german: German = "any",
@@ -767,9 +802,9 @@ def build_server(
         try:
             f = q.make_filters(
                 tax.skills,
-                cities=city or (),
-                seniorities=seniority or (),
-                families=family or (),
+                cities=_as_list(city),
+                seniorities=_as_list(seniority),
+                families=_as_list(family),
                 requirement=requirement,
                 window=window,
                 german=german,
@@ -790,10 +825,10 @@ def build_server(
 
     @tool
     def related_skills(
-        skills: list[str],
-        city: list[Place] | None = None,
-        seniority: list[Seniority] | None = None,
-        family: list[Family] | None = None,
+        skills: list[str] | str,
+        city: list[Place] | Place | None = None,
+        seniority: list[Seniority] | Seniority | None = None,
+        family: list[Family] | Family | None = None,
         requirement: Requirement = "required",
         window: Window = "open",
         german: German = "any",
@@ -835,20 +870,21 @@ def build_server(
         Example: what Berlin jobs that require RAG also ask for:
         related_skills(skills=["rag"], city=["Berlin"])
         """
-        if not skills:
+        skills_list = _as_list(skills)
+        if not skills_list:
             raise Refused("missing_skills", 'skills must name at least one skill, e.g. ["rag"]')
         try:
             f = q.make_filters(
                 tax.skills,
-                cities=city or (),
-                seniorities=seniority or (),
-                families=family or (),
+                cities=_as_list(city),
+                seniorities=_as_list(seniority),
+                families=_as_list(family),
                 requirement=requirement,
                 window=window,
                 german=german,
                 degree=degree,
                 production=production,
-                skill_ids=skill_ids(skills),
+                skill_ids=skill_ids(skills_list),
             )
         except ValueError as e:
             raise Refused("bad_filter", str(e)) from None
@@ -862,8 +898,8 @@ def build_server(
 
     @tool
     def rising_skills(
-        city: list[Place] | None = None,
-        family: list[Family] | None = None,
+        city: list[Place] | Place | None = None,
+        family: list[Family] | Family | None = None,
         requirement: Requirement = "required",
     ) -> dict[str, Any]:
         """Find which skills are being asked for by a larger or smaller share of open jobs
@@ -912,7 +948,10 @@ def build_server(
         """
         try:
             f = q.make_filters(
-                tax.skills, cities=city or (), families=family or (), requirement=requirement
+                tax.skills,
+                cities=_as_list(city),
+                families=_as_list(family),
+                requirement=requirement,
             )
         except ValueError as e:
             raise Refused("bad_filter", str(e)) from None
@@ -921,13 +960,13 @@ def build_server(
 
     @tool
     def match_profile(
-        skills: list[str],
+        skills: list[str] | str,
         seniority: Seniority | None = None,
         german: bool = False,
         production: bool = False,
         degree: ProfileDegree = "none",
-        city: list[Place] | None = None,
-        family: list[Family] | None = None,
+        city: list[Place] | Place | None = None,
+        family: list[Family] | Family | None = None,
         since: str | None = None,
         limit: int = 20,
     ) -> dict[str, Any]:
@@ -1001,7 +1040,8 @@ def build_server(
         match_profile(skills=["python", "rag", "langchain"], seniority="mid",
                       city=["Berlin"], since="2026-11-22")
         """
-        if not skills:
+        skills_list = _as_list(skills)
+        if not skills_list:
             raise Refused(
                 "missing_skills", 'skills must name at least one skill, e.g. ["python", "rag"]'
             )
@@ -1014,7 +1054,7 @@ def build_server(
                 "bad_date", f'since must be an ISO date like "2026-11-22", not {since!r}'
             ) from None
         profile = {
-            "skills": skill_ids(skills),
+            "skills": skill_ids(skills_list),
             "seniority": seniority or "",
             "german": german,
             "production": production,
@@ -1023,7 +1063,7 @@ def build_server(
             "parents": {sid: list(s.parents) for sid, s in tax.skills.items() if s.parents},
         }
         try:
-            f = q.make_filters(tax.skills, cities=city or (), families=family or ())
+            f = q.make_filters(tax.skills, cities=_as_list(city), families=_as_list(family))
         except ValueError as e:
             raise Refused("bad_filter", str(e)) from None
         at = now()
