@@ -18,16 +18,17 @@ For the full harness-neutral architecture and governance invariants, see [`proce
 
 ## 2. Standard Lead-Round Loop
 
-1. **Check the pause switch & gather state (zero LLM tokens):**
+1. **Check the pause switch, lock, and open-PR state (zero LLM tokens):**
    ```bash
-   python3 scripts/lead_state.py --pause-only
-   python3 scripts/lead_state.py --out /tmp/lead_state.json
+   python3 scripts/lead_state.py --can-start          # or --pause-only for a quick pause check
+   python3 scripts/lead_state.py --pr-state --repo chandlershortlidge/hiring-radar > /tmp/pr_state.json
    ```
-   If `AGENTS PAUSED` is open in Linear, stop immediately.
+   Exit code `2` means `AGENTS PAUSED` is open in Linear, quiet hours are active, or another lead run holds the lock — stop immediately.
 
 2. **Pick non-colliding tickets:**
+   Assemble the Linear + PR state JSON (`today`, `decisions_waiting`, `red`, `log`, `tickets`, `open_pr_files` from `/tmp/pr_state.json`) into `/tmp/pick_state.json`, then run:
    ```bash
-   python3 scripts/lead_pick.py /tmp/lead_state.json
+   python3 scripts/lead_pick.py /tmp/pick_state.json
    ```
    `lead_pick.py` enforces daily spend cap, area locks, `open_pr_files` collision checks, and `fixes_only` mode from `config/lead_agent.json`.
 
