@@ -1,0 +1,40 @@
+{
+  "base_commit": "4cf4b0b937511715b857754b2635b6346e87ac7c",
+  "bug_memory": null,
+  "diff_loc": 120,
+  "duration_s": 807,
+  "effort": null,
+  "ended_at": "2026-12-21T13:16:44Z",
+  "files": [
+    ".github/workflows/lead-wake.yml",
+    "config/lead_agent.json",
+    "config/models.json",
+    "process/RUN_HERE.md",
+    "tests/test_lead_round.py",
+    "tests/test_model_agnostic_process.py"
+  ],
+  "findings": [],
+  "id": "pr1006-r1-reviewer-pass-131644",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "gemini-3.1-pro",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 1006,
+  "previous_findings": [],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-21T13:03:17Z",
+  "tokens": null,
+  "verdict": "pass"
+}
