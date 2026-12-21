@@ -1,11 +1,11 @@
 # Review runs, 2026-12-20
 
-- Runs: 28
-- Passed: 21
+- Runs: 36
+- Passed: 29
 - Sent back: 7
 - Sent to Chandler: 0
-- Average length: 2.0 minutes (of 19 runs that recorded a length)
-- Written by the reviewer: 19; rebuilt from GitHub: 9
+- Average length: 4.2 minutes (of 26 runs that recorded a length)
+- Written by the reviewer: 26; rebuilt from GitHub: 10
 
 | Pull request | Round | Role | Verdict | Findings |
 | -- | -- | -- | -- | -- |
@@ -37,3 +37,11 @@
 | #846 | 1 | reviewer | pass | 0 |
 | #913 | 1 | reviewer | pass | 0 |
 | #893 | 3 | reviewer | pass | 0 |
+| #994 | 1 | reviewer | pass | 0 |
+| #995 | 1 | reviewer | pass | 0 |
+| #907 | 3 | reviewer | pass | 0 |
+| #935 | 4 | reviewer | pass | 0 |
+| #955 | 4 | reviewer | pass | 0 |
+| #996 | 1 | reviewer | pass | 0 |
+| #998 | 1 | reviewer | pass | 0 |
+| #997 | 1 | reviewer | pass | 0 |
