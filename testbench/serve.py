@@ -41,6 +41,7 @@ CADDYFILE = ROOT / "deploy" / "Caddyfile"
 ADMIN_USER = "chandler"  # the name deploy/Caddyfile asks for
 ADMIN_PASSWORD = "bench-admin-password"  # for the bench's own web server only
 MAIL_PATH = "/__bench/mail"
+EXPIRE_LINKS_PATH = "/__bench/expire-links"
 # Keys the app or its helpers would read. Blank, not removed: a variable that is set, even
 # to nothing, is never filled from a developer's `.env` (app/env.py).
 BLANKED = (
@@ -119,12 +120,24 @@ def bench_app(db_path: Path, site: str, mailbox: Mailbox):
     os.environ["HIRING_RADAR_HASH_SECRET"] = "bench-only-hash-secret"
     for key in BLANKED:
         os.environ[key] = ""
+    import sqlite3
+
     from app import accounts
     from app.api import create_app
 
     app = create_app(
         db_path=db_path,
-        account_settings=accounts.Settings(enabled=True, site=site),
+        account_settings=accounts.Settings(
+            enabled=True,
+            site=site,
+            # Bench-only identifiers so the Google and GitHub buttons appear and redirect
+            # to their real authorize URLs; the browser suite stops at the redirect and
+            # never contacts Google or GitHub (HIR-1008).
+            google_client_id="bench-google-client-id",
+            google_client_secret="bench-google-client-secret",
+            github_client_id="bench-github-client-id",
+            github_client_secret="bench-github-client-secret",
+        ),
         mailer=mailbox.send,
         # Playwright runs 140+ browser tests in parallel from 127.0.0.1 (HIR-1265).
         api_rate_burst=0,
@@ -139,10 +152,20 @@ def bench_app(db_path: Path, site: str, mailbox: Mailbox):
         mailbox.clear()
         return {"cleared": True}
 
+    def expire_links():
+        with sqlite3.connect(db_path) as conn:
+            conn.execute(
+                "UPDATE login_token SET created_at = '2000-01-01T00:00:00Z',"
+                " expires_at = '2000-01-01T00:15:00Z'"
+            )
+            conn.commit()
+        return {"expired": True}
+
     app.add_api_route(MAIL_PATH, get_mail, methods=["GET"], include_in_schema=False)
     app.add_api_route(MAIL_PATH, delete_mail, methods=["DELETE"], include_in_schema=False)
-    added = app.router.routes[-2:]
-    del app.router.routes[-2:]
+    app.add_api_route(EXPIRE_LINKS_PATH, expire_links, methods=["POST"], include_in_schema=False)
+    added = app.router.routes[-3:]
+    del app.router.routes[-3:]
     app.router.routes[0:0] = added
     return app
 

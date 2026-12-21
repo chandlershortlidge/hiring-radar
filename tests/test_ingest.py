@@ -230,12 +230,18 @@ def test_a_feed_posting_with_a_sales_title_is_counted_not_stored(conn):
 # Seller wording in a posting's own text (HIR-319). Reused by tests/test_queries.py to check
 # that the chart's SQL hides exactly the texts ingest refuses.
 SALES_TEXTS = [
-    # Ramp's "AI Solutions Engineer", dev answer key 063: the ticket's posting.
+    # Ramp's "AI Solutions Engineer" (job 762, dev answer key 063, HIR-319 / HIR-765).
     "This is a product-focused, quota-carrying technical sales role",
     "- Direct quota-carrying or deal-closing ownership of the pre-sale cycle",
     "- Carry a revenue quota and own the progression of AI product opportunities",
+    # Databricks' "Sr. Engagement Manager, FDE" (job 2044, HIR-765 / HIR-1243).
+    "This quota-carrying role goes beyond managing individual engagements — you will embed FDE"
+    " into Databricks\u2019 broader platform growth, ensuring our customers achieve measurable"
+    " business value from their investments.",
     "You will carry a quota for the EMEA region.",
     "A QUOTA CARRYING role.",
+    # Mentioning a colleague's quota does not excuse a role that also carries its own quota.
+    "Partner with quota-carrying reps. This is a quota-carrying role.",
 ]
 # Sales words in postings for people who build: these stay in.
 NOT_SALES_TEXTS = [
@@ -247,6 +253,22 @@ NOT_SALES_TEXTS = [
     "Familiarity with B2B enterprise sales cycle metrics and processes",  # answer key 053
     "Experience in solutions architecture or pre-sales engineering",  # answer key 051
     "Design rate limits and API quota enforcement for the inference gateway.",
+    # Harvey's "Senior AI Enablement Engineer, GTM" (job 1069, HIR-1243): builder working
+    # with sales colleagues; the quota belongs to the rep, not the job.
+    "The ideal candidate is a senior IC engineer who understands how a revenue team runs"
+    " — pipeline, deal cycles, quota, account planning, renewals — well enough to earn"
+    " credibility with a quota-carrying rep, and who sees making Harvey's GTM team more"
+    " effective with AI as the actual job.",
+    "Build AI tooling for our quota-carrying reps.",
+    "Partner closely with a quota-carrying seller on workflow automation.",
+    "Ship workflows used daily by quota-carrying sellers.",
+    "Support each quota-carrying AE with automated research.",
+    "Build internal copilots for quota-carrying AEs.",
+    "Collaborate with a quota-carrying account executive on technical discovery.",
+    "Enable our quota-carrying account executives with RAG pipelines.",
+    "Build automation for the quota-carrying team.",
+    "Work alongside quota carrying reps to automate CRM workflows.",
+    "Partner with our quota carrying team on tooling.",
 ]
 
 
