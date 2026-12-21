@@ -4,6 +4,7 @@ import { api, fetchSkills, listQuery, relatedUrl, skillsUrl, withRetry } from ".
 import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, roleJobs, searchedWords, timeAgo } from "./format.js";
 import { ABOUT_PATH, HOME, goAbout, parsePath, pathFor, referrerRoute, withFamily } from "./routes.js";
 import { AboutPage } from "./AboutData.jsx";
+import { bugReportUrl } from "./bugReport.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { dropSkill, loadProfile, roleFamily, useProfile, withParents } from "./profile.js";
 import { followProfile, menusOf, profileFilters, readVisit, sameMenus, writeVisit } from "./visitFilters.js";
@@ -148,6 +149,12 @@ export default function App() {
     document.addEventListener("click", onFooterAbout);
     return () => document.removeEventListener("click", onFooterAbout);
   }, []);
+
+  // Keep the footer "Report a bug" link pre-filled with the current clean page path (HIR-1263).
+  useEffect(() => {
+    const link = document.querySelector("footer.for-agents a[data-report-bug]");
+    if (link) link.href = bugReportUrl(window.location.pathname);
+  }, [route]);
 
   // Going to a market is the one place the remembered city and the recent list are written.
   const goMarket = (r) => {
