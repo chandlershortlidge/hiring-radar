@@ -164,11 +164,11 @@ def _sim(a, b):
 
 
 def test_the_fixture_is_the_real_texts_the_report_measured():
-    # The figures the report printed on 19 Dec: the reworded repost is under the recruiter
-    # bar, and every different job reads plainly apart.
+    # The figures the report printed on 19 Dec: the reworded repost (0.217) now sits above
+    # RECRUITER_SAME_TITLE (0.1, HIR-1235), and every different job reads plainly apart.
     assert _sim(SF, REAL["stored"]["432"]["text"]) == 1.0
     assert round(_sim(SF, SF_REWORDED.description_text), 3) == 0.217
-    assert _sim(SF, SF_REWORDED.description_text) < dedup.RECRUITER_SAME_TITLE
+    assert _sim(SF, SF_REWORDED.description_text) >= dedup.RECRUITER_SAME_TITLE
     for p in (PRICING, BERLIN):
         assert _sim(SF, p.description_text) < 0.03
     for p in LISTED_2020:
@@ -185,9 +185,8 @@ def test_432_shows_only_under_san_francisco(conn, folded):
 
 
 def test_the_reworded_san_francisco_repost_stays_on_432_and_is_not_a_second_entry(conn, folded):
-    lines = _run(conn, LISTED_432)
+    _run(conn, LISTED_432)
     assert _job_of(conn, SF_REWORDED) == folded
-    assert any("kept on it, not plainly another job: da862873" in line for line in lines)
     construction = conn.execute(
         "SELECT COUNT(*) FROM job WHERE description_text LIKE '%construction documents%'"
     ).fetchone()[0]

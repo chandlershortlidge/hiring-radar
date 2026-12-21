@@ -15,7 +15,9 @@ name: Eval noise
 #
 # How: check out the branch; scripts/run_eval.py --repeats N; move the result to
 # evals/experiments/ (a noise run is never the score check's baseline,
-# evals/experiments/README.md); commit it to the branch; post the report as a comment.
+# evals/experiments/README.md); commit it to the branch; then build the report and post it
+# as a comment. The paid readings are committed before the report is built, so a branch
+# without scripts/eval_noise.py, or a report that fails, loses no readings (HIR-1196).
 #
 # Does NOT: change a stop line, run held-out postings, merge main in, or merge anything.
 
@@ -97,11 +99,6 @@ jobs:
           mv "evals/results/$run_id" "evals/experiments/$run_id"
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
-      - name: Build the noise report
-        run: |
-          uv run python scripts/eval_noise.py "evals/experiments/${{ steps.run.outputs.run_id }}" > "$RUNNER_TEMP/noise.md"
-          cat "$RUNNER_TEMP/noise.md" | tee -a "$GITHUB_STEP_SUMMARY"
-
       - name: Commit the readings to the branch
         env:
           RUN_ID: ${{ steps.run.outputs.run_id }}
@@ -117,6 +114,11 @@ jobs:
             sleep $((i * 2))
           done
           exit 1
+
+      - name: Build the noise report
+        run: |
+          uv run python scripts/eval_noise.py "evals/experiments/${{ steps.run.outputs.run_id }}" > "$RUNNER_TEMP/noise.md"
+          cat "$RUNNER_TEMP/noise.md" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Post the report on the pull request
         env:

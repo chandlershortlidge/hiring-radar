@@ -2,7 +2,7 @@ import ThemeButton from "./ThemeButton.jsx";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fetchSkills, listQuery, relatedUrl, skillsUrl, withRetry } from "./api.js";
 import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, roleJobs, searchedWords, timeAgo } from "./format.js";
-import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
+import { ABOUT_PATH, HOME, goAbout, parsePath, pathFor, referrerRoute, withFamily } from "./routes.js";
 import { AboutPage } from "./AboutData.jsx";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { dropSkill, loadProfile, roleFamily, useProfile, withParents } from "./profile.js";
@@ -108,6 +108,15 @@ export default function App() {
   const home = useMemo(() => ({ ...HOME, family: roleFamily(savedProfile?.role) || HOME.family }), [savedProfile?.role]);
   const [route, setRoute] = useState(() => { if (restored) return restored.route; const r = parsePath(); return r.view === "home" ? home : r; });
   const [market, setMarket] = useState(() => (overMarket(route) ? rememberedMarket() : route));
+  // Where "← Back" on About the data returns (HIR-1161): the exact page the visitor came
+  // from (including /jobs/:id, direct-opened cities, comparisons, and Skill demand), falling
+  // back to a same-origin referrer on a full load or the remembered market.
+  const [aboutBack, setAboutBack] = useState(() => {
+    if (route.view !== "about") return route;
+    return referrerRoute(document.referrer, window.location.origin) || rememberedMarket();
+  });
+  const routeRef = useRef(route);
+  routeRef.current = route;
   useEffect(() => { if (restored) window.history.replaceState(null, "", pathFor(restored.route)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Whether the visitor has done anything yet. A search the account brings in from another
   // device after the page opened (account.js) replaces the page only until then.
@@ -118,9 +127,26 @@ export default function App() {
   const pageAbout = route.view === "about";
 
   useEffect(() => {
-    const onPop = () => { const r = parsePath(); setRoute(r); if (!overMarket(r)) setMarket(r); };
+    const onPop = () => {
+      const prev = routeRef.current;
+      const r = parsePath();
+      if (r.view === "about" && prev.view !== "about") setAboutBack(prev);
+      setRoute(r);
+      if (!overMarket(r)) setMarket(r);
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  // The footer lives outside #root (index.html) so crawlers read it without JS; intercept
+  // its "About the data" link so it stays inside the app and "← Back" keeps the page the
+  // visitor came from (HIR-1161).
+  useEffect(() => {
+    const onFooterAbout = (e) => {
+      if (e.target?.closest?.(`footer.for-agents a[href="${ABOUT_PATH}"]`)) goAbout(e);
+    };
+    document.addEventListener("click", onFooterAbout);
+    return () => document.removeEventListener("click", onFooterAbout);
   }, []);
 
   // Going to a market is the one place the remembered city and the recent list are written.
@@ -135,6 +161,7 @@ export default function App() {
   const openConnect = () => { const r = { ...HOME, view: "connect" }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
   const openAccount = () => { const r = { ...HOME, view: "account" }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
   const closePage = () => { window.history.pushState(null, "", pathFor(market)); setRoute(market); };
+  const closeAbout = () => { window.history.pushState(null, "", pathFor(aboutBack)); setRoute(aboutBack); if (!overMarket(aboutBack)) setMarket(aboutBack); };
   // The job open in the city page's pane is part of the address (HIR-604: /berlin/jobs/42),
   // so it can be shared and the back button closes it. Opening one changes nothing else:
   // the market, its filters and the page's scroll stay where they are, except on a phone,
@@ -564,13 +591,13 @@ export default function App() {
           </button>}
           <ThemeButton />
           <ConnectPill onOpen={openConnect} />
-          <AccountButton account={account} onSignIn={() => setDrawer("signin")} onOpenAccount={openAccount} />
+          <AccountButton account={account} onSignIn={() => setDrawer("signin")} onOpenAccount={openAccount} onAccountPage={pageAccount} />
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
       <AccountNote text={account.note} onDismiss={account.dismissNote} />
 
       {pageAccount ? <AccountPage account={account} onBack={closePage} onSignIn={() => setDrawer("signin")} />
-        : pageConnect ? <ConnectPage onBack={closePage} /> : pageAbout ? <AboutPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onRemoveFromProfile={removeFromProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
+        : pageConnect ? <ConnectPage onBack={closePage} /> : pageAbout ? <AboutPage onBack={closeAbout} backHref={pathFor(aboutBack)} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onRemoveFromProfile={removeFromProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
 
       {/* Home (Chandler, 1 Dec): one thing only, the tagline and the search box, centred on
           a photo. The top-skills chart, the MCP strip, the recent-cities row and the market

@@ -1,4 +1,4 @@
--- 054: covering and cleanup indexes to eliminate repeated heap lookups and full-table
+-- 055: covering and cleanup indexes to eliminate repeated heap lookups and full-table
 -- scans across hot read queries, auth cleanup, pipeline extraction, and MCP telemetry.
 
 -- Covers open_clause (_FEED_SEEN / _HAS_FEED) and public_clause (BLOCKED_SITES) without

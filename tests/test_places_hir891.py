@@ -22,6 +22,14 @@ SIX = {"San Francisco", "New York", "Los Angeles", "Austin", "Seattle", "London"
         "We do not require remote employees to travel.",
         "Whether or not you have worked remote before, apply.",
         "Not sure you have done remote work? Apply anyway.",
+        # HIR-1076 review round 2
+        "This role not only offers fully remote work but also a learning budget.",
+        "This role never requires remote employees to travel.",
+        # HIR-1076 review round 3
+        "This role does not expect remote employees to travel.",
+        "This role never asks remote staff to relocate.",
+        "This role does not need remote experience.",
+        "This position doesn't mean remote employees are second class.",
     ],
 )
 @pytest.mark.parametrize("url", [VAIA_NY, None])
@@ -40,6 +48,14 @@ def test_a_not_elsewhere_in_the_text_leaves_a_worldwide_remote_job_remote(extra,
         "This is not a remote role.",
         "Please note this is not a fully remote position.",
         "This opportunity will be not remote.",
+        "This position is not available as a remote role.",  # HIR-1076 review
+        "This role is not eligible for the remote work program.",
+        "This job is not offered as a fully remote position.",
+        # HIR-1076 review round 2: "a"/"an" alone is no comparison word
+        "This is not an entirely remote role.",
+        "This is not a remote-first role.",
+        "This is not a completely remote position.",
+        "This is not a 100 percent remote role.",
     ],
 )
 def test_a_sentence_saying_the_job_is_not_remote_still_cancels(sentence):

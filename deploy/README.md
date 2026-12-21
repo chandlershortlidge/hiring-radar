@@ -623,16 +623,112 @@ that fails and posting the result and output on the ticket:
 5. With `apply=true` only: a fresh backup (`hiring-radar-backup.service`), then the real
    run on the live database, with the job count before and after.
 
-To undo an applied repair, restore the backup it took (below; its time is in the ticket
-comment) or follow the undo line in the script's own docstring. For a script that folds one
+To undo an applied repair, follow the undo line in the script's own docstring. Restoring
+the whole backup it took (below) is the last resort: it also undoes every account, profile
+and saved job since (HIR-1194). For a script that folds one
 job into another (HIR-899), the docstring says the same as this:
 
 Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
 WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
 job, its skill reading was dropped, and it is still marked as read, so no later run fills it
-in. To undo for real, restore the backup the repair workflow took just before applying (its
-time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
-says; whatever was stored after that backup is lost until the next poll finds it again.
+in. To undo one fold, follow deploy/README.md "Undo one fold from the backup": it copies the
+copy's links, places and skill reading back out of the backup the repair workflow took just
+before applying (its time is in the workflow's comment on the ticket) and changes nothing
+else. Do not restore that whole backup to undo a fold: it also holds the accounts, so every
+sign-up, profile and saved job made since it was taken is lost for good, and accounts
+deleted since come back.
+
+## Undo one fold from the backup
+
+Puts one folded copy back as it was in the backup and changes nothing else (HIR-1194). The
+copy gets back its links, its places and the places a repair took off it, its skill
+reading, its page facts, full text, screenshot and its last link check (the check that
+decides whether a dead link closes it), and its last-seen date moves forward to the later of
+its own in the backup and its own links' since. The kept job loses the places and removed
+places only the copy had; its page facts, full text, screenshot and last link check go back to
+what the backup holds for it (none, if it had none), so a fresh reading or check of the
+kept job since the backup is undone too and comes again on the next run; its first-seen
+date goes back to its own, and its last-seen date to the later of its own in the backup and
+its own links' since. What stays on the kept job: people's saved and archived jobs, flags,
+suggested new skills, and the logs of past readings and link checks; jobs, accounts and
+everything else stored since the backup are untouched. `<copy id>` is the job the script retired, `<kept id>`
+the job it was folded into; both are in the script's output on the ticket.
+
+On the VM, with the backup taken just before the fold (its time is in the workflow's comment
+on the ticket), downloaded and checked by the first four commands of "Restore a backup"
+below. The app can keep running: it is one transaction. It works only on a copy that was
+retired, not deleted: every fold since HIR-591 retires.
+
+Write the file `/tmp/undo-fold.sql`: these three lines with the backup's path and the two
+ids filled in,
+
+```
+.parameter set :backup "'/tmp/hiring-radar-2026-11-01T023000Z.db'"
+.parameter set :copy <copy id>
+.parameter set :keep <kept id>
+```
+
+then the whole block below, unchanged. Make the unzipped backup readable by `hiring-radar`,
+then run the block from the file, never by pasting it into an open `sqlite3` prompt: at a
+prompt the tool carries on after an error, so the check below would not stop it.
+
+```
+chmod a+r "/tmp/${BK%.gz}"
+sudo -u hiring-radar sqlite3 -bail /var/lib/hiring-radar/hiring-radar.db < /tmp/undo-fold.sql
+```
+
+```sql
+-- undo-one-fold: start
+ATTACH :backup AS bk;
+BEGIN;
+CREATE TEMP TABLE fold_check (folded INTEGER CHECK (folded = 1));
+INSERT INTO fold_check SELECT count(*) FROM job WHERE id = :copy AND duplicate_of = :keep;
+DROP TABLE fold_check;
+UPDATE job SET duplicate_of = NULL WHERE id = :copy;
+UPDATE job_source SET job_id = :copy
+  WHERE id IN (SELECT id FROM bk.job_source WHERE job_id = :copy);
+INSERT OR IGNORE INTO job_place (job_id, place)
+  SELECT job_id, place FROM bk.job_place WHERE job_id = :copy;
+DELETE FROM job_place WHERE job_id = :keep
+  AND place IN (SELECT place FROM bk.job_place WHERE job_id = :copy)
+  AND place NOT IN (SELECT place FROM bk.job_place WHERE job_id = :keep);
+INSERT OR IGNORE INTO job_place_removed
+  SELECT * FROM bk.job_place_removed WHERE job_id = :copy;
+DELETE FROM job_place_removed WHERE job_id = :keep
+  AND place IN (SELECT place FROM bk.job_place_removed WHERE job_id = :copy)
+  AND place NOT IN (SELECT place FROM bk.job_place_removed WHERE job_id = :keep);
+INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, taxonomy_version,
+                           extractor_version, alternative_group)
+  SELECT job_id, skill_id, requirement, raw_text, taxonomy_version,
+         extractor_version, alternative_group
+  FROM bk.skill_mention WHERE job_id = :copy;
+INSERT INTO extraction_reject (job_id, reason, skill_id, raw_text, item, extractor_version)
+  SELECT job_id, reason, skill_id, raw_text, item, extractor_version
+  FROM bk.extraction_reject WHERE job_id = :copy;
+DELETE FROM job_facts WHERE job_id = :keep;
+INSERT INTO job_facts SELECT * FROM bk.job_facts WHERE job_id IN (:copy, :keep);
+DELETE FROM full_text WHERE job_id = :keep;
+INSERT INTO full_text SELECT * FROM bk.full_text WHERE job_id IN (:copy, :keep);
+DELETE FROM posting_check WHERE job_id = :keep;
+INSERT INTO posting_check SELECT * FROM bk.posting_check WHERE job_id IN (:copy, :keep);
+DELETE FROM screenshot WHERE job_id = :keep;
+INSERT INTO screenshot SELECT * FROM bk.screenshot WHERE job_id IN (:copy, :keep);
+UPDATE job SET first_seen = (SELECT first_seen FROM bk.job WHERE id = :keep),
+  last_seen = max((SELECT last_seen FROM bk.job WHERE id = :keep),
+                  coalesce((SELECT max(last_seen) FROM job_source WHERE job_id = :keep), ''))
+  WHERE id = :keep AND EXISTS (SELECT 1 FROM bk.job WHERE id = :keep);
+UPDATE job SET last_seen = max(last_seen,
+  coalesce((SELECT max(last_seen) FROM job_source WHERE job_id = :copy), ''))
+  WHERE id = :copy;
+COMMIT;
+DETACH bk;
+-- undo-one-fold: end
+```
+
+It stops with "CHECK constraint failed: folded = 1", and changes nothing, when the two ids
+are wrong or the copy was already put back. The site shows the copy again on its next page
+load. `tests/test_repair.py` reads this block from this file and runs it as written, so an
+edit here is tested.
 
 ## Restore a backup
 
@@ -657,8 +753,11 @@ curl -s localhost:8000/api/stats | head -c 200
 
 `install` rather than `mv` so the owner and mode are right in one step — the app runs as
 `hiring-radar` and cannot write a root-owned file. Keep `.before-restore` until the
-dashboard looks right, then delete it. Anything ingested since the backup was taken is
-gone; the next poll re-ingests whatever is still listed.
+dashboard looks right, then delete it. Anything stored since the backup was taken is
+gone. For jobs that is temporary: the next poll re-ingests whatever is still listed. For
+accounts it is not: the same file holds them, so every sign-up, profile, saved and archived
+job and login since the backup is lost for good, and accounts deleted since come back. To
+undo one fold of two jobs, use "Undo one fold from the backup" above instead (HIR-1194).
 
 ## Building the VM from nothing
 

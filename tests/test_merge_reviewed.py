@@ -715,10 +715,85 @@ def test_run_merges_the_head_it_saw_then_starts_the_deploy(monkeypatch):
     gh = FakeGh([pr()])
     monkeypatch.setattr(mr, "_gh", gh)
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
-    merge, deploy = gh.acts
+    merge, deploy, live_step = gh.acts
     assert merge[:2] == ("pr", "merge") and "--match-head-commit" in merge and "abc123" in merge
     assert "--auto" not in merge
     assert deploy[:2] == ("workflow", "run") and "ci.yml" in deploy and "main" in deploy
+    assert (
+        live_step[:2] == ("workflow", "run")
+        and "live-step-owed.yml" in live_step
+        and "main" in live_step
+        and "pr=7" in live_step
+    )
+
+
+def test_run_starts_live_step_owed_check_with_pr_title_and_branch(monkeypatch):
+    # HIR-1093: a merge with GITHUB_TOKEN does not fire pull_request_target: closed, so the
+    # merger dispatches live-step-owed.yml itself with the PR's number, title and branch.
+    item = pr()
+    item["title"] = "HIR-964: add repair script"
+    item["head"]["ref"] = "chandlershortlidge/hir-964-repair"
+    gh = FakeGh([item])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    dispatches = [a for a in gh.acts if a[:3] == ("workflow", "run", "live-step-owed.yml")]
+    assert len(dispatches) == 1
+    call = dispatches[0]
+    assert "--repo" in call and "o/r" in call and "--ref" in call and "main" in call
+    assert "pr=7" in call
+    assert "title=HIR-964: add repair script" in call
+    assert "branch=chandlershortlidge/hir-964-repair" in call
+
+
+def _ticketed_pr():
+    p = pr()
+    p["head"]["ref"] = "chandlershortlidge/hir-1117-add-skill-menu-heading"
+    return p
+
+
+def test_run_starts_the_bug_trace_after_the_deploy(monkeypatch):
+    # HIR-1199: the merger's own merge fires no `pull_request_target`, so the "Bug trace"
+    # workflow never ran for it. The merger now starts it, naming the ticket and the PR.
+    gh = FakeGh([_ticketed_pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    merge, deploy, live_step, trace = gh.acts
+    assert deploy[:3] == ("workflow", "run", "ci.yml")
+    assert live_step[:3] == ("workflow", "run", "live-step-owed.yml")
+    assert trace[:3] == ("workflow", "run", "bug-trace.yml")
+    assert "main" in trace and "ticket=HIR-1117" in trace and "pr=7" in trace
+
+
+def test_run_starts_no_bug_trace_for_a_pr_without_a_ticket(monkeypatch):
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert not any("bug-trace.yml" in a for a in gh.acts)
+
+
+def test_a_refused_bug_trace_start_leaves_the_merge_standing(monkeypatch, capsys):
+    gh = FakeGh([_ticketed_pr()])
+
+    def refusing(*args):
+        if "bug-trace.yml" in args:
+            raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 403")
+        return gh(*args)
+
+    monkeypatch.setattr(mr, "_gh", refusing)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert [a[:3] for a in gh.acts] == [
+        ("pr", "merge", "7"),
+        ("workflow", "run", "ci.yml"),
+        ("workflow", "run", "live-step-owed.yml"),
+    ]
+    assert "could not start the bug trace for HIR-1117" in capsys.readouterr().out
+
+
+def test_the_bug_trace_workflow_can_be_started_with_the_inputs_the_merger_sends():
+    wf = (ROOT / ".github" / "workflows" / "bug-trace.yml").read_text()
+    assert "workflow_dispatch:" in wf and "ticket:" in wf and "pr:" in wf
+    merger = (ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text()
+    assert "actions: write" in merger
 
 
 def test_run_asks_again_while_github_is_still_computing(monkeypatch):
@@ -1706,3 +1781,108 @@ def test_a_pr_that_shares_a_file_only_after_a_second_look_merge_is_brought_up_to
     assert merged_now == [7, 8]
     assert updated == [9]
     assert "PR #9 is next in line" in capsys.readouterr().out
+
+
+# --- HIR-1205: stale-pass check must finish with success on the newest commit --------------
+
+
+def test_the_stale_pass_check_name_is_the_job_name_in_the_workflow():
+    drop_wf = (ROOT / ".github" / "workflows" / "drop-stale-pass.yml").read_text()
+    assert f"name: {mr.STALE_PASS_CHECK}\n" in drop_wf
+    merger_wf = (ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text()
+    assert "Drop a stale review pass" in merger_wf
+
+
+@pytest.mark.parametrize(
+    "checks, expected",
+    [
+        ([], True),
+        ([(mr.STALE_PASS_CHECK, "completed", "success")], True),
+        ([(mr.STALE_PASS_CHECK, "completed", "skipped")], True),
+        ([(mr.STALE_PASS_CHECK, "completed", "failure")], False),
+        ([(mr.STALE_PASS_CHECK, "completed", "cancelled")], False),
+        ([(mr.STALE_PASS_CHECK, "completed", "timed_out")], False),
+        ([(mr.STALE_PASS_CHECK, "in_progress", "")], False),
+        ([(mr.STALE_PASS_CHECK, "queued", "")], False),
+        # Newest run first: a re-run that succeeded clears an earlier failure.
+        (
+            [
+                (mr.STALE_PASS_CHECK, "completed", "success"),
+                (mr.STALE_PASS_CHECK, "completed", "failure"),
+            ],
+            True,
+        ),
+    ],
+)
+def test_stale_pass_check_ok(checks, expected):
+    assert mr.stale_pass_check_ok(checks) is expected
+
+
+def test_decide_refuses_to_merge_when_stale_pass_check_failed():
+    merge, reason = mr.decide(pr(), CODE, stale_pass_ok=False)
+    assert merge is False
+    assert mr.STALE_PASS_CHECK in reason
+    # An undo PR does not use review-passed and is not gated on the stale-pass check.
+    assert mr.decide(undo_pr(), CODE, clean_revert=True, stale_pass_ok=False)[0] is True
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+def test_run_refuses_to_merge_clean_pr_when_stale_pass_check_failed(monkeypatch, conclusion):
+    # HIR-1205 defect 1 (PR #900): Drop review pass on new work failed in checkout due to
+    # network error, leaving review-passed on the PR. The merger must not merge it.
+    gh = FakeGh([pr()], finished=TESTS_GREEN + ((mr.STALE_PASS_CHECK, conclusion),))
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_run_refuses_to_merge_clean_pr_while_stale_pass_check_is_running(monkeypatch):
+    gh = FakeGh([pr()], running=[(mr.STALE_PASS_CHECK,)], finished=TESTS_GREEN)
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+@pytest.mark.parametrize("conclusion", ["success", "skipped"])
+def test_run_merges_clean_pr_when_stale_pass_check_succeeded_or_skipped(monkeypatch, conclusion):
+    gh = FakeGh([pr()], finished=TESTS_GREEN + ((mr.STALE_PASS_CHECK, conclusion),))
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert gh.acts[0][:2] == ("pr", "merge")
+
+
+def test_run_does_not_merge_unstable_pr_when_stale_pass_check_failed(monkeypatch):
+    gh = FakeGh(
+        [pr(mergeable_state="unstable")],
+        running=[OWN],
+        finished=TESTS_GREEN + ((mr.STALE_PASS_CHECK, "failure"),),
+    )
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_run_waits_for_stale_pass_check_still_running_then_merges(monkeypatch):
+    gh = FakeGh(
+        [pr(mergeable_state="unstable"), pr()],
+        running=[(mr.STALE_PASS_CHECK,), ()],
+        finished=TESTS_GREEN,
+    )
+    monkeypatch.setattr(mr, "_gh", gh)
+    waits = []
+    assert mr.run("o/r", 7, sleep=waits.append) is True
+    assert waits == [mr.PENDING_WAIT_S]
+    assert gh.acts[0][:2] == ("pr", "merge")
+
+
+def test_a_nudged_pr_does_not_merge_when_stale_pass_check_failed(monkeypatch):
+    line(monkeypatch, prs=[8])
+    monkeypatch.setattr(mr, "required_checks", lambda: ("Python tests", "Rules gate"))
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: False)
+    monkeypatch.setattr(mr, "_moved_on_main", lambda repo, p: (3, {"web/x.ts"}))
+    failed_stale = TESTS_GREEN + ((mr.STALE_PASS_CHECK, "failure"),)
+    gh = FakeGh([{**pr(mergeable_state="unstable"), "number": 8}], finished=failed_stale)
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    mr._advance_line("o/r", exclude=7, strict=False, nudge=True, sleep=lambda s: None)
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)

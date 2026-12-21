@@ -50,6 +50,11 @@ export const SESSION_ENDED = "hiring-radar:account-session-ended";
 // no longer only in this browser, and account.js says so without a reload.
 export const PROFILE_TAKEN = "hiring-radar:account-profile-taken";
 
+// Fired on window when the account refuses a profile save for the profile itself (a field it
+// will not take), not for the sign-in or the connection (HIR-1166). The save is not kept, so
+// account.js tells the visitor, and the drawer stops saying the profile is in the account.
+export const PROFILE_REFUSED = "hiring-radar:account-profile-refused";
+
 async function send(method, path, body) {
   const init = { method, credentials: "same-origin" };
   if (body !== undefined) { init.headers = { "content-type": "application/json" }; init.body = JSON.stringify(body); }
@@ -243,9 +248,19 @@ function sendProfile(entry, api) {
     const now = readPending();
     if (now.profile && (now.profile.base ?? null) === (entry.base ?? null)) writePending({ ...now, profile: { ...now.profile, base: at, over: [] } });
     setProfileAt(at);
+    // The account holds this browser's profile now, so one it refused at sign-in is in it: the
+    // browser is marked as this account's, as an accepted sign-in would have marked it, so the
+    // next load (and every open tab, which sees the mark change) stops saying "only in this
+    // browser" (HIR-1166).
+    try { if (synced && localStorage.getItem(OWNER) === synced && localStorage.getItem(MARK) !== synced) localStorage.setItem(MARK, synced); } catch {}
     if (typeof window !== "undefined") window.dispatchEvent(new Event(PROFILE_TAKEN));
   };
-  return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(taken, (e) => { if (!retryable(e)) done(); });
+  const refused = (e) => {
+    if (retryable(e)) return;
+    done();
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(PROFILE_REFUSED));
+  };
+  return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(taken, refused);
 }
 
 // Which tab is sending the kept list changes (HIR-958): { tab, at, left }. A tab that finds

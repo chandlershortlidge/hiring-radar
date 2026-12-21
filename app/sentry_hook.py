@@ -216,6 +216,7 @@ class Dispatcher:
         with self._db() as c:
             return c.execute("SELECT last_fire FROM sentry_hook_state WHERE id = 1").fetchone()[0]
 
+    # guardrail: allow HR004: atomic INSERT OR IGNORE precedes SELECT
     def add(self, issue: dict) -> bool:
         """Queue an issue. True while it waits for a run, so the caller schedules a wait;
         False once a run has taken it, by any process.

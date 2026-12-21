@@ -20,7 +20,7 @@ from app.extract import Extraction, Mention, Proposed, Seniority
 from app.pipeline import store_extraction
 from app.sources import Posting
 from tests.test_api import TAX
-from tests.test_queries import NOW, ts
+from tests.test_queries import NOW, add, ts
 
 FIRST_SEEN = ts(40)  # the day the collector first saw every job below
 BODY = " The team ships models to production and writes about it at length." * 12
@@ -537,5 +537,44 @@ def test_with_nothing_incubating_the_public_rule_adds_nothing_to_a_query(monkeyp
     rule, params = q.public_clause()
     assert params == list(ingest.BLOCKED_SITES) + list(ingest.BLOCKED_EMPLOYERS)
     assert rule.startswith("j.duplicate_of IS NULL AND NOT EXISTS (SELECT 1 FROM job_source")
-    assert "job_place" not in rule and "family" not in rule
+    assert "ipl.place" not in rule and "family" not in rule
     assert q.job_set_clause(q.Filters(window="all"), NOW, include_legacy=True) == (rule, params)
+
+
+# --- a job a cleanup left with no place (HIR-653) -------------------------------------------
+
+
+def test_a_job_a_cleanup_left_with_no_place_is_hidden_but_a_hand_added_one_is_not(path, conn):
+    """A: no place, and a cleanup took one off: hidden everywhere. B: no place and nothing
+    taken off (a hand-added job): shown as before. C: a live place left, another taken off:
+    shown under the place it still has."""
+    a = add(conn, "Gone", "AI Engineer", "", "paste", ts(1), [("rag", "required")])
+    b = add(conn, "Pasted", "AI Engineer", "", "paste", ts(1), [("python", "required")])
+    c = add(conn, "Kept", "AI Engineer", "Berlin", "paste", ts(1), [("python", "required")])
+    assert not conn.execute(
+        "SELECT 1 FROM job_place WHERE job_id IN (?, ?)", (a, b)
+    ).fetchone()  # neither has a place
+    with conn:
+        conn.execute(
+            "INSERT INTO job_place_removed VALUES (?, 'Remote (EU)', ?, 'text: US only')", (a, NOW)
+        )
+        conn.execute(
+            "INSERT INTO job_place_removed VALUES (?, 'Remote (EU)', ?, 'text: Berlin only')",
+            (c, NOW),
+        )
+    api = TestClient(create_app(path, TAX, skill_added={}))
+
+    assert companies(api) == {"Acme", "Windy", "Both", "Lab", "Pasted", "Kept"}
+    assert api.get(f"/api/jobs/{a}").status_code == 404
+    assert api.get(f"/api/jobs/{b}").status_code == 200
+    assert api.get(f"/api/jobs/{c}").json()["places"] == ["Berlin"]
+    stats = api.get("/api/stats").json()
+    assert stats["jobs"] == 6 and stats["companies"] == 6
+    skills = api.get("/api/skills", params={"window": "all"}).json()
+    assert skills["total"] == 6
+    rag = next(s for s in skills["skills"] if s["skill_id"] == "rag")
+    assert rag["count"] == 1  # Acme's, not Gone's
+    assert not q.is_public(conn, a) and q.is_public(conn, b) and q.is_public(conn, c)
+    # The tools behind the site still read it.
+    inside, _ = q.job_set_clause(q.Filters(window="all"), NOW, include_incubating=True)
+    assert "job_place_removed" not in inside

@@ -76,6 +76,9 @@ star; a garbled Windows apostrophe is put back; and every other control or unass
 HIR-990 adds, in `stored_title` only, for a posting with a SmartRecruiters job link: the page
 headline's "| SmartRecruiters" and the employer in front, when that employer is the one the
 link names ("SAP IT Business Systeme Senior AI Scientist … | SmartRecruiters").
+HIR-927: a slogan, a keyword list or a ":" phrase stays when it is the only part of the title
+that names AI ("Software Engineer — Build AI That Ships"), as a sales tail does: the job's
+family is read from the stored title.
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -102,7 +105,7 @@ from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 
-from app import geo
+from app import employer, geo
 
 _INVISIBLE = re.compile("[​‌‍⁠﻿­]")
 # HIR-1129: a private-use character (a web page's icon font) stands where a space was: job
@@ -453,6 +456,21 @@ def _company_words(name: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", _LEGAL.sub(" ", name)).lower().split())
 
 
+def _other_names(title: str, company: str | None) -> list[str]:
+    """The stored employer's other names that the title holds ("Slalom Consulting" for the
+    stored "Slalom", HIR-1224). Only the names listed in app/employer.py, never a product,
+    and not across a dash or bar: in "at Slalom - Consulting" the last word is a team."""
+    names = employer.title_names(company)
+    if not names:
+        return []
+
+    def words(s: str) -> str:
+        return f" {_company_words(re.sub(r'\s[-–—|·]\s', ' _ ', s))} "
+
+    held = words(title)
+    return [n for n in names if words(n) in held]
+
+
 def _is_company(piece: str, company: str | None) -> bool:
     """The piece is the stored employer's name, give or take its legal form and a place
     ("CADFEM Germany GmbH" for CADFEM, HIR-592)."""
@@ -701,8 +719,29 @@ def _is_sales_tail(head: str, piece: str) -> bool:
         return False
     if not _NAMES_AI.search(piece) or _BACKED.match(piece.strip()):
         return True
+    return _head_names_ai(head)
+
+
+def _head_names_ai(head: str) -> bool:
+    """The title in front of a piece names AI (or forward-deployed work) by itself, its own
+    sales pieces aside."""
     own = " | ".join(p for p in re.split(_SEPARATOR.pattern + r"|:\s+", head) if not _sells(p))
     return bool(_NAMES_AI.search(own) or _FORWARD_DEPLOYED.search(own))
+
+
+def _names_ai_alone(head: str, piece: str) -> bool:
+    """HIR-927: a slogan, keyword list or ":" phrase that is the only part of the title naming
+    AI stays, as a sales tail does (HIR-821): the job's family is read from the stored title,
+    so cutting "— Build AI That Ships" off "Software Engineer" filed an AI job as software
+    engineer, a track the dashboard does not show. The head's own sales pieces do not count."""
+    return bool(_NAMES_AI.search(piece)) and not _head_names_ai(head)
+
+
+def _slogan_or_list(piece: str) -> bool:
+    """The two cuts that judge a piece by its wording alone and can take the only AI words
+    with them: a slogan, and a keyword list."""
+    piece = piece.strip(" ,;:/&+()[]")
+    return bool(_SLOGAN.match(piece)) or _is_skill_list(piece)
 
 
 def _drop_via_ats(t: str, company: str | None, keep_places: bool = False) -> str:
@@ -981,8 +1020,10 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             colon
             and len(title[: colon.start()].split()) >= 2
             and (
-                _SLOGAN.match(colon[1].strip())
-                or _COLON_LEAD.match(colon[1].strip())
+                (
+                    (_SLOGAN.match(colon[1].strip()) or _COLON_LEAD.match(colon[1].strip()))
+                    and not _names_ai_alone(title[: colon.start()], colon[1])
+                )
                 or _is_sales_tail(title[: colon.start()], colon[1])
             )
         ):
@@ -1027,6 +1068,9 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             and paren.start() > 0
             and not re.fullmatch(_GENDER, paren[1].strip(), re.I)
             and _is_junk(paren[1], keep_places)
+            and not (
+                _slogan_or_list(paren[1]) and _names_ai_alone(title[: paren.start()], paren[1])
+            )
         ):
             title = title[: paren.start()].rstrip()
             continue
@@ -1035,7 +1079,13 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             if m.start() > 0:
                 last = m
         if last is not None and (
-            _is_junk(title[last.end() :], keep_places)
+            (
+                _is_junk(title[last.end() :], keep_places)
+                and not (
+                    _slogan_or_list(title[last.end() :])
+                    and _names_ai_alone(title[: last.start()], title[last.end() :])
+                )
+            )
             or _is_company(title[last.end() :], company)
             or _is_sales_tail(title[: last.start()], title[last.end() :])
             or (
@@ -1083,12 +1133,17 @@ def clean_title(
     keep_places keeps trailing places and work modes; everything else is still removed.
     One pass can uncover more junk (a closed bracket that turns out empty), so the passes
     repeat until nothing changes. company, the stored employer, lets a trailing " - <that
-    company>" go."""
+    company>" go. So does another name of it (_other_names)."""
     if not title:
         return title
     t = _tidy_spaces(title)
+    # The longer names first: the stored "Slalom" would cut the pay after "Slalom Consulting"
+    # and leave the name.
+    names = (*_other_names(t, company), company)
     for _ in range(5):
-        once = _clean_once(t, keep_places, company)
+        once = t
+        for name in names:
+            once = _clean_once(once, keep_places, name)
         if once == t:
             break
         t = once

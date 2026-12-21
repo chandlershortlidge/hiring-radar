@@ -355,6 +355,7 @@ def address_hash(address: str) -> str:
     return hashlib.sha256(f"hiring-radar sign-in address:{address}".encode()).hexdigest()
 
 
+# guardrail: allow HR004: caller post_email holds BEGIN IMMEDIATE
 def take_address_slot(conn, address: str, now: str) -> bool:
     """Count one sign-in email for this visitor address, unless it already had
     IP_LINKS_PER_HOUR in the last hour. Kept in the database, so every server process reads
@@ -372,6 +373,7 @@ def take_address_slot(conn, address: str, now: str) -> bool:
     return True
 
 
+# guardrail: allow HR004: atomic conditional UPDATE precedes SELECT
 def use_login_link(conn, token: str, now: str) -> str | None:
     """The email a link was sent to, if the link is unused and unexpired; marks it used.
     The update is the check, so two clicks at once cannot both sign in."""
@@ -538,13 +540,22 @@ def add_routes(
         if mailer is None:
             raise HTTPException(503, "sign-in by email is not set up")
         stamp = now()
-        if links_in_last_hour(conn, email, stamp) >= EMAIL_LINKS_PER_HOUR:
-            raise HTTPException(429, "too many sign-in links; try again in an hour")
-        if not take_address_slot(conn, request.client.host if request.client else "", stamp):
+        # Hold the write lock across both limits and the token insert so simultaneous requests
+        # for one inbox cannot all read 0 and send more than EMAIL_LINKS_PER_HOUR (HIR-1170).
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if links_in_last_hour(conn, email, stamp) >= EMAIL_LINKS_PER_HOUR:
+                conn.rollback()
+                raise HTTPException(429, "too many sign-in links; try again in an hour")
+            if not take_address_slot(conn, request.client.host if request.client else "", stamp):
+                conn.commit()
+                raise HTTPException(429, "too many sign-in links; try again in an hour")
+            token = new_login_link(conn, email, stamp)
             conn.commit()
-            raise HTTPException(429, "too many sign-in links; try again in an hour")
-        token = new_login_link(conn, email, stamp)
-        conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
         asked = [*asked_here(request), token_hash(token)][-EMAIL_LINKS_PER_HOUR:]
         link = f"{settings.site}/api/auth/email/callback?" + urlencode(
             {"token": token, "next": safe_next(body.next)}

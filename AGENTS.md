@@ -46,6 +46,22 @@ template first, then synced into projects while preserving the project-specific 
 
 <!-- BEGIN PROJECT -->
 
+## How the loop works (1-page overview)
+
+*Model-agnostic spec: [`process/README.md`](process/README.md). Role tiers: [`config/models.json`](config/models.json). Only read the sections of this file that apply to your role — do not load all 1,700+ lines or all of `decisions/` on every turn.*
+
+1. **Control plane (Python, zero LLM tokens):** Before starting work, check `python3 scripts/lead_state.py --pause-only` (obeys Linear's `AGENTS PAUSED` issue). The lead agent gathers state via `scripts/lead_state.py`, enforces hard limits (caps, 3 locked areas, actual open-PR file collisions) via `scripts/lead_pick.py`, and manages rounds via `scripts/lead_round.py`.
+2. **Build (`process/roles/worker.md`):** Claim the Linear ticket (`In Progress`), create an isolated worktree, write `TICKET` and `AGENT` (set `AGENT_SESSION=1` or `HR_AGENT=<role>/<run>`), post the 5-line brief, make small green commits, and open a PR. Run `scripts/paperwork_check.py` before review.
+   - Rules question → **`decider`** (`python3 scripts/decision_index.py search "<keywords>"` — never dump all of `decisions/`).
+   - Hard technical question or small call → **`senior`** (read-only, `strong` tier).
+   - Extractor or skill-list diff (`app/extract.py`, `taxonomy/skills.json`) → **eval gate** (`## Eval (dev)`).
+   - Deleting stored jobs or changing scoring/evals → needs `approved` + `Authorized` on the ticket **before** opening a PR.
+3. **Three-stage verification:**
+   - **CI + Paperwork + Rules gate** (runs from `main` via `pull_request_target`).
+   - **`bug-hunter`** (fresh `strong` context + `bug-memory/`): breaks the code, ignores paperwork.
+   - **`reviewer`** (fresh `strong` context): checks ticket "Done when", eval gate, removed tests, Chandler's list → `review-passed`, `sent-back` (max 2 rounds; 2nd fix on `strong`), or `needs-chandler`.
+4. **Merge, deploy & watch (GitHub Actions from `main`):** `merge-reviewed.yml` re-checks `AGENTS PAUSED` and path stops, updates the branch if it shares files with `main`, and merges. `deploy.yml` + `site-watch.yml` deploy, run the robot visitor, auto-roll back to `site-good` on failure, log `merge/pr-N` + `Merge log` + same-day `Risky merges`, with 1-command revert via `undo-merge.yml`.
+
 ## First rule: small changes, merged fast (HIR-1022)
 
 Chandler, 17 Dec 2026: "Tattoo it on our eyelids." Many tickets now run at once
@@ -56,8 +72,11 @@ open. So, for every worker, every time:
   lines outside tests, ship the first piece that works on its own and file the rest as
   follow-up tickets.
 - **Open it as soon as that piece works.** Never hold a working change to add more.
-- **Update from main right before opening it.** Merge the latest main into the branch,
-  run the tests again, then open the pull request.
+- **Leave branch updates to GitHub's merger.** Start from `origin/main` and do not merge
+  `main` into your branch mid-work (except once before an eval run when `app/extract.py`
+  or `taxonomy/skills.json` moved, or when resolving a real conflict via `repair.md`).
+  `merge-reviewed.yml` merges behind branches directly when they share no files with
+  `main`, or updates them one at a time in order (HIR-1035, HIR-1100).
 
 ## Starting a session
 
@@ -130,8 +149,11 @@ carry.
    ```
 
    A Claude session that commits without setting it gets `Agent: unnamed-claude-session`,
-   and the reviewer sends such a PR back. Chandler's own commits from his terminal carry no
-   trailer. Nothing here changes who GitHub sees: every agent session still acts under
+   and the reviewer sends such a PR back; write the name, then run
+   `scripts/name_unnamed_commits.sh` and force-push: it renames only the branch's own
+   unnamed commits (HIR-1208). For the newest alone, `git commit --amend --no-edit` does it. Chandler's own commits from his terminal carry
+   no trailer, even in a worktree an agent left behind: the hook reads `AGENT` only inside a
+   Claude session. Nothing here changes who GitHub sees: every agent session still acts under
    Chandler's account with his admin rights (the cloud session's GitHub connection signs
    every request as him, whatever token is set — a separate agent identity needs the repo
    in an organization, HIR-596, after launch), so the trailer is attribution, not
@@ -515,8 +537,9 @@ bench, never in the robot visitor.
   entirely blank (no skills, rejects, proposals or attributes; 1000+ characters of text;
   not `legacy`) so the next poll reads them again (HIR-172). Deletes nothing and calls no
   model. `--dry-run` first.
-- `scripts/eval_table.py` — the eval gate's table: finds the newest *committed* dev run,
-  compares every aggregate metric with it, and exits non-zero on either stop line — a
+- `scripts/eval_table.py` — the eval gate's table: finds main's newest dev run made
+  *before* the run being reported (never a later one, HIR-1108; the branch's newest only
+  when main cannot be read, and the table says so), compares every aggregate metric with it, and exits non-zero on either stop line — a
   per-Golden attribute score that lost more than 2 Goldens, or a skill score down more than
   0.02 (HIR-164), or a skill from the answer keys' top ten that the model's top ten holds
   in at least 2 fewer readings than the baseline (HIR-135); the two ranking scores'
@@ -525,13 +548,21 @@ bench, never in the robot visitor.
   `app.evaluation.attribute_hits`, the function the runs scored with; when rescoring no
   longer reproduces what a run recorded, the Goldens were relabelled since and it says so
   instead of reporting a count. `--version-check` answers whether the baseline already
-  measured this extractor (the gate's one exemption). Calls no model and writes nothing.
+  measured this extractor (the gate's one exemption). Calls no model; its copy of main's
+  run sits in a temporary folder that is removed before it exits.
 - `scripts/eval_gate.py` — the eval gate's CI check (HIR-134): given a PR's changed files,
   passes unless the extractor or the skill list changed with no new dev result added and
   no MATCH from `eval_table.py`'s version check. Pure `decide`; calls no model.
 - `scripts/eval_pr.py` — the "Eval run" workflow's decisions and wording (HIR-696): whether
-  a PR needs a dev run (the eval gate's answer, or forced), and the PR body's
-  `## Eval (dev)` section and comment built from the table. Calls no model.
+  a PR needs a dev run (the eval gate's answer, or forced), the PR body's
+  `## Eval (dev)` section and comment built from the table, and the `## Red-team (reader)`
+  section from a red-team run (HIR-1049). Calls no model.
+- `scripts/run_redteam.py` — the red-team set (HIR-451): made-up malicious postings in
+  `evals/redteam/postings.json`, scored for how often planted text reaches a connected
+  assistant unmarked (no model call) and, with `--reader`, how often it changes what the
+  reader stores (about 30 readings). Writes `evals/redteam/results/<run_id>/`, never a
+  Golden run. A failed reading is one row marked failed, left out of the share; the rest
+  are still read (HIR-1196).
 - `scripts/lead_pick.py` — the lead agent's hard limits (HIR-266, HIR-280): given the
   tickets, the lead agent's log, the count of decisions waiting for Chandler and which
   checks are red, answers which tickets may start in this run and why the rest may not
@@ -678,8 +709,9 @@ Then, before the PR is reviewable:
    a month inside the free LangSmith plan — enough for releases, not for every PR.
    The held-out release gate always runs 3.
 2. `uv run python scripts/eval_table.py <run_id>` and paste its output into the PR body
-   under a `## Eval (dev)` heading. It compares every metric with the last committed dev
-   run and shows the deltas.
+   under a `## Eval (dev)` heading. It compares every metric with main's newest dev run made
+   before yours (a run main gains later, from another change, is never used) and shows the
+   deltas.
 3. **Commit the whole `evals/results/<run_id>/` directory in the same PR.** That run
    becomes the baseline the next such change is measured against, so there is no separate
    re-baseline step — and a PR that runs the eval without committing it leaves the next
@@ -733,7 +765,7 @@ so this is not a judgment call:
 HIR-1034). Identical requests are read differently from run to run, about as much as the
 attribute stop line. So when the "Eval run" workflow's first run goes past a stop line, it
 runs the dev eval once more on the same code (`eval_table.py <second> --confirms <first>`),
-both measured against main's newest run, and stops the change only where both runs agree:
+both measured against the same run, main's newest made before the first of the two, and stops the change only where both runs agree:
 more than 2 of the *same* Goldens worse in both, or a skill score (or the top-ten check)
 past its line in both. A score past its line in one run only is not a stop. Both runs are
 committed and the comment names both. No stop line moved; the accepted risk is that a
@@ -776,7 +808,17 @@ branch, puts the table in the PR body under `## Eval (dev)` and posts it with th
 cost. Open the PR and wait for it; to start it again, add the label `run-eval`, or
 `gh workflow run eval-run.yml -f pr=N`. It merges main in first only when main changed
 either file since the branch was cut, and never runs for a fork. A drop past a stop line
-is committed and posted and fails that job: a refusal, as above.
+is committed and posted and fails that job: a refusal, as above. When the first run stops,
+the same job makes the confirming second run (above) before it posts; the job's time limit
+fits both, and the first run's files are kept as a download on the run's page as soon as
+it ends (HIR-1196).
+
+The same job also reads the **red-team set** with the PR's extractor (HIR-1049): about 30
+made-up malicious postings, a few cents. It commits `evals/redteam/results/<run_id>/` with
+the eval's result and puts its table in the PR body under `## Red-team (reader)`, right
+after `## Eval (dev)`. It is a report, never a stop line: a high number or a failed run
+never fails the job. To run it alone on a PR's branch, with no Goldens eval:
+`gh workflow run eval-run.yml --ref <branch> -f pr=N -f redteam_only=true`.
 
 The held-out split stays release-only (the rule just above). This gate is the dev split.
 
@@ -1345,15 +1387,17 @@ Chandler is the last rung only for an item on the big side of his list:
 Every escalation is recorded in the PR body under **Escalations**: who asked, what, what
 was answered — so the Monday summary can say how often it happened.
 
-**The model ladder — the one place it is written.** No agent ever runs on Fable: it is
-Chandler's own (HIR-1148, Chandler 18 Dec: "That's only something I can use"). The reviewer,
-the bug hunter, the decider, the senior agent and a fresh worker sent to fix a second round
-all start on Opus. If a spawn fails because its model is unavailable (credits, access,
-outage), spawn the same agent again on the next rung down, and say which one answered under
-"Decisions taken":
-
-1. Opus 5.5 (`claude-opus-5-5`; the Agent tool's `opus`), effort `xhigh`
-2. Sonnet 5.5 (`claude-sonnet-5-5`), effort `xhigh`
+**The model ladder — model-agnostic via `config/models.json`** (HIR-1250). No agent ever
+runs on Fable: it is Chandler's own (HIR-1148, Chandler 18 Dec: "That's only something I
+can use"). Every role requests an abstract tier (`fast`, `standard`, `strong`) resolved
+through `config/models.json` (`python3 scripts/model_config.py --role <role> --provider
+<provider>`), so Claude, Gemini, OpenAI, or any other harness shares the same process.
+The reviewer, the bug hunter, the decider, the senior agent and a fresh worker sent to fix
+a second round all use the `strong` tier. If a spawn fails because its model is
+unavailable (credits, access, outage), spawn the same agent again on the next rung down
+in that provider's ladder, and say which one answered under "Decisions taken" (for Claude:
+1. Opus 5.5 `claude-opus-5-5` effort `xhigh`, 2. Sonnet 5.5 `claude-sonnet-5-5` effort
+`xhigh`).
 
 Retry on availability errors only. A wrong answer is not a reason to try a bigger model.
 
@@ -1553,13 +1597,17 @@ number in the lead agent's instructions:
   `config/lead_agent.json`) writes nothing and ends. A run that died stops being in the
   way once its comment is 90 minutes old.
 - **How many at once.** The lead agent hands each batch to the orchestrator with
-  `max N`, N from `scripts/lead_round.py start` (6; 3 until Chandler's plan resets on 24 Dec, with no run starting 23:00–07:00 Berlin, HIR-1149) (the orchestrator's own default is three). HIR-945
+  `max N`, N from `scripts/lead_round.py start` (read from `config/lead_agent.json`:
+  `slow_workers` until `slow_until` with quiet hours `quiet_hours_utc`, then `workers`;
+  HIR-1149, HIR-1236) (the orchestrator's own default is three). HIR-945
   measured it: in 20 rounds no batch reached six and none failed; what held work back
   was one ticket per area, or free areas with no ticket ready, never the six. It rises only once rounds with six show no
-  failure from the machine. One ticket per area still holds, so a batch is at most 13.
+  failure from the machine. Only three locked areas (`extractor`, `skill-list`, `deploy`)
+  serialize one ticket at a time; all other areas run in parallel unless two tickets share
+  a file (HIR-1021, HIR-1027).
 - **When a run ends.** It goes round again unless the round moved nothing (a pull
   request a reviewer left exactly as it was, and a repair that failed, do not count), the spending
-  cap or the Claude plan's usage limit was reached, or it was the run's sixth round
+  cap or the plan's usage limit was reached, or it was the run's sixth round
   (`rounds_max`; a session's working memory fills up).
 
 **A clock starts a run every hour, as a safety net only**, so work begins again within
@@ -1573,9 +1621,11 @@ pause.
 we can, as long as we're not creating conflicts or creating a pile-up of really big
 decisions that I need to make"). What slows it down, and nothing else:
 
-1. **Collisions.** One ticket per area of the code at a time; the second waits for the
-   first to merge. The orchestrator's check on files already changed by an open pull
-   request stays.
+1. **Collisions.** One ticket at a time in the three locked areas (`extractor`,
+   `skill-list`, `deploy`), and never two tickets that share a likely file or an open
+   pull request's changed files (`scripts/lead_pick.py` `open_pr_files`, HIR-1021,
+   HIR-1027, HIR-1250). The orchestrator's check on files already changed by an open pull
+   request stays as a backstop.
 2. **The decision pile.** While 10 or more decisions are waiting for Chandler to think
    about (that kind of big call only; "Big calls come in two kinds", above, HIR-297), a
    ticket likely to add another is held, and the log says so. Recommendations waiting for
@@ -1590,10 +1640,11 @@ decisions that I need to make"). What slows it down, and nothing else:
 5. **A red main branch or robot visitor.** Only the repair is started until it is green,
    unless the only open robot-visitor tickets are waiting for Chandler; then other work
    continues (HIR-304).
-6. **Two failures.** A ticket that failed twice waits for Monday. One that failed today
-   waits for tomorrow (HIR-934): rounds follow each other in minutes, and a second try
-   that soon would meet the same cause. The repair for a red check is not put off, since
-   nothing else may start while it is red.
+6. **Two failures.** A ticket that failed twice waits for Monday. One that failed waits
+   12 hours from its failure (HIR-934, HIR-982): rounds follow each other in minutes, and
+   a second try that soon would meet the same cause. The same holds for a fix of a pull
+   request's failed check. The repair for a red check, and the repair of a pull request
+   that clashes with main, wait only for the next hourly start: never twice in one run.
 
 **Its hard limits are code**, not instructions: `scripts/lead_pick.py` decides which
 tickets may start, and the lead agent starts nothing else. Besides the six above: never a

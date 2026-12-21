@@ -196,6 +196,7 @@ KEPT_READ_TABLES = {
     "job_facts",
     "job_flag",
     "posting_check",
+    "job_place_removed",  # a job a cleanup left with no place is hidden (HIR-653, migration 054)
 }
 
 
@@ -241,6 +242,8 @@ def test_the_count_moves_on_every_kind_of_write_to_each_job_data_table(tmp_path)
         f"UPDATE job_source SET last_seen = 'z' WHERE job_id = {job_id}",
         f"INSERT INTO job_flag (job_id, created_at, view, job) VALUES ({job_id}, 'x', '{{}}', '{{}}')",
         f"DELETE FROM job_place WHERE job_id = {job_id} AND place = 'Munich'",
+        f"INSERT INTO job_place_removed VALUES ({job_id}, 'Munich', 'x', 'r')",
+        f"UPDATE job_place_removed SET reason = 's' WHERE job_id = {job_id}",
         f"DELETE FROM job WHERE id = {job_id}",
     ]:
         c.execute(sql)

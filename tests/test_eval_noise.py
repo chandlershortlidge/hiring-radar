@@ -80,8 +80,8 @@ def test_no_spread_sizes_nothing_rather_than_one_posting():
 # ---------------------------------------------------------------- rows
 
 
-def summary(runs, extractor="x2-abc", split="dev"):
-    return {
+def summary(runs, extractor="x2-abc", split="dev", **meta):
+    out = {
         "meta": {
             "run_id": "r",
             "split": split,
@@ -93,6 +93,8 @@ def summary(runs, extractor="x2-abc", split="dev"):
         },
         "runs": runs,
     }
+    out["meta"].update(meta)
+    return out
 
 
 def test_rows_take_skill_spread_from_readings_and_fact_spread_from_postings():
@@ -118,6 +120,29 @@ def test_rows_take_skill_spread_from_readings_and_fact_spread_from_postings():
     assert rows["group_f1"]["needed"][0.02] is None
 
 
+def test_skill_groups_are_sized_by_the_postings_that_have_groups():
+    # HIR-1197: 22 of 74 postings carry reviewed groups; sizing by 74 overstated the
+    # labelling needed about 3.4 times.
+    s = summary(
+        [
+            {"f1": 0.90, "group_f1": 0.80, "group_n": 22},
+            {"f1": 0.92, "group_f1": 0.86, "group_n": 21},  # one posting failed
+            {"f1": 0.91, "group_f1": 0.83, "group_n": 22},
+        ]
+    )
+    rows = {r["metric"]: r for r in eval_noise.noise_rows([s], {}, 74)}
+    assert rows["group_f1"]["n"] == 22
+    assert rows["f1"]["n"] == 74
+    drop = rows["group_f1"]["smallest_drop"]
+    assert rows["group_f1"]["needed"][0.02] == math.ceil(22 * (drop / 0.02) ** 2)
+
+
+def test_skill_groups_fall_back_to_every_posting_when_no_reading_counts_them():
+    s = summary([{"group_f1": 0.80}, {"group_f1": 0.86}])
+    rows = {r["metric"]: r for r in eval_noise.noise_rows([s], {}, 74)}
+    assert rows["group_f1"]["n"] == 74
+
+
 def test_render_names_every_score_in_plain_words_and_lists_flipping_postings():
     s = summary([{"f1": 0.90}, {"f1": 0.92}])
     hits = {"degree_accuracy": {"golden_054": [True, False], "golden_001": [True, True]}}
@@ -139,11 +164,12 @@ def test_render_names_every_score_in_plain_words_and_lists_flipping_postings():
 # ---------------------------------------------------------------- I/O guards
 
 
-def _write_run(root: Path, name: str, s: dict) -> Path:
+def _write_run(root: Path, name: str, s: dict, goldens: list[str] = ()) -> Path:
     d = root / name
     d.mkdir()
     (d / "summary.json").write_text(json.dumps(s))
-    (d / "predictions.jsonl").write_text("")
+    rows = [json.dumps({"run": 1, "golden_id": g}) for g in goldens]
+    (d / "predictions.jsonl").write_text("\n".join(rows))
     return d
 
 
@@ -152,6 +178,42 @@ def test_two_different_readers_are_never_mixed(tmp_path):
     b = _write_run(tmp_path, "b", summary([{"f1": 0.9}], extractor="x2-two"))
     with pytest.raises(SystemExit, match="different readers"):
         eval_noise.load([str(a), str(b)])
+
+
+def test_runs_under_different_output_caps_are_never_mixed(tmp_path):
+    # HIR-1197: the 4096 and 8192 runs of 19 Nov share a fingerprint but not a cap.
+    a = _write_run(tmp_path, "a", summary([{"f1": 0.9}], max_tokens=4096))
+    b = _write_run(tmp_path, "b", summary([{"f1": 0.9}], max_tokens=8192))
+    with pytest.raises(SystemExit, match="different output caps"):
+        eval_noise.load([str(a), str(b)])
+
+
+def test_a_run_that_did_not_record_its_cap_is_not_mixed_with_one_that_did(tmp_path):
+    a = _write_run(tmp_path, "a", summary([{"f1": 0.9}]))
+    b = _write_run(tmp_path, "b", summary([{"f1": 0.9}], max_tokens=8192))
+    with pytest.raises(SystemExit, match="not recorded"):
+        eval_noise.load([str(a), str(b)])
+
+
+def test_runs_on_different_test_postings_are_never_mixed(tmp_path):
+    a = _write_run(tmp_path, "a", summary([{"f1": 0.9}]), goldens=["g1", "g2"])
+    b = _write_run(tmp_path, "b", summary([{"f1": 0.9}]), goldens=["g1", "g3"])
+    with pytest.raises(SystemExit, match="different sets of test postings"):
+        eval_noise.load([str(a), str(b)])
+
+
+def test_runs_of_different_sizes_are_never_mixed_even_without_predictions(tmp_path):
+    a = _write_run(tmp_path, "a", summary([{"f1": 0.9}], n_goldens=20))
+    b = _write_run(tmp_path, "b", summary([{"f1": 0.9}], n_goldens=48))
+    with pytest.raises(SystemExit, match="different sets of test postings"):
+        eval_noise.load([str(a), str(b)])
+
+
+def test_runs_matching_on_reader_cap_and_postings_are_pooled(tmp_path):
+    a = _write_run(tmp_path, "a", summary([{"f1": 0.9}], max_tokens=8192), goldens=["g1", "g2"])
+    b = _write_run(tmp_path, "b", summary([{"f1": 0.9}], max_tokens=8192), goldens=["g2", "g1"])
+    dirs, summaries = eval_noise.load([str(a), str(b)])
+    assert dirs == [a, b] and len(summaries) == 2
 
 
 def test_held_out_runs_are_refused(tmp_path):
@@ -169,3 +231,63 @@ def test_report_runs_on_the_two_committed_runs_of_one_reader(capsys):
     out = capsys.readouterr().out
     assert "How much identical readings differ" in out
     assert "| degree |" in out
+
+
+def test_the_noise_job_commits_its_paid_readings_before_it_builds_the_report():
+    """HIR-1196: the report script may be missing on the branch; the readings are paid for."""
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "eval-noise.yml").read_text())
+    names = [s.get("name") or "" for s in wf["jobs"]["noise"]["steps"]]
+    read = names.index("Read the dev postings several times")
+    commit = names.index("Commit the readings to the branch")
+    report = names.index("Build the noise report")
+    post = names.index("Post the report on the pull request")
+    assert read < commit < report < post
+
+
+# ---------------------------------------------------------------- answer keys (HIR-1246)
+
+
+def _committed_run() -> Path:
+    runs = sorted((ROOT / "evals/results").glob("*_dev_x2-8975b33d10/summary.json"))
+    assert runs, "a committed run scored against today's answer keys is this test's input"
+    return runs[0].parent
+
+
+def test_a_run_scored_against_todays_answer_keys_is_accepted():
+    d = _committed_run()
+    s = json.loads((d / "summary.json").read_text())
+    goldens = eval_noise.eval_table.load_goldens()
+    per_run = eval_noise.scored_against_todays_keys([d], [s], goldens)
+    assert len(per_run) == 1 and per_run[0]["seniority_accuracy"]
+
+
+def test_a_relabelled_posting_refuses_the_run():
+    # A posting relabelled after the run was scored: its stored seniority score no longer
+    # comes back, and the posting would otherwise read as the reader disagreeing with itself.
+    d = _committed_run()
+    s = json.loads((d / "summary.json").read_text())
+    goldens = eval_noise.eval_table.load_goldens()
+    gid = next(iter(eval_noise.eval_table.per_golden_hits(d, goldens)["seniority_accuracy"]))
+    old = goldens[gid]["seniority"]
+    goldens[gid] = {**goldens[gid], "seniority": "lead" if old != "lead" else "junior"}
+    with pytest.raises(SystemExit, match="older answer keys"):
+        eval_noise.scored_against_todays_keys([d], [s], goldens)
+
+
+def test_a_run_with_no_per_posting_readings_is_refused(tmp_path):
+    s = summary([{"f1": 0.9, "degree_accuracy": 1.0}])
+    a = _write_run(tmp_path, "a", s)
+    with pytest.raises(SystemExit, match="no per-posting readings"):
+        eval_noise.scored_against_todays_keys([a], [s], eval_noise.eval_table.load_goldens())
+
+
+def test_report_refuses_an_old_run_scored_before_a_relabel():
+    # October's runs predate attributes added to the answer keys since.
+    old = sorted(
+        p.parent.name for p in (ROOT / "evals/results").glob("20261016T*_dev_*/summary.json")
+    )
+    assert old, "an October run is this test's input"
+    with pytest.raises(SystemExit, match="older answer keys"):
+        eval_noise.main(old[:1])

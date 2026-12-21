@@ -6,12 +6,12 @@
 // stale. The README carries the measured figures.
 import { LOW_MATCH } from "./profile.js";
 
-export function AboutPage({ onBack }) {
+export function AboutPage({ onBack, backHref = "/" }) {
   const back = (e) => { e.preventDefault(); onBack(); };
   const low = Math.round(LOW_MATCH * 100);
   return (
     <main className="main page about-page">
-      <a href="/" onClick={back}>← Back</a>
+      <a href={backHref} onClick={back}>← Back</a>
       <section className="card" aria-labelledby="about-title">
         <h1 id="about-title">About the data</h1>
 
@@ -37,8 +37,9 @@ export function AboutPage({ onBack }) {
         <p>Below {low}% the job shows "Low match" instead of a number. A job whose posting lists
           no required skills has no percentage.</p>
         <p>The match looks at skills only. German, seniority, degree and production experience
-          are not part of the number: the job shows each of them on its own. Nice-to-have
-          skills are not part of it either.</p>
+          are not part of the number: each job shows its seniority and degree on its own (and
+          German in European cities, or salary in US ones), and you can filter the job list by
+          any of them. Nice-to-have skills are not part of it either.</p>
 
         <h2>Your profile</h2>
         <p>Your profile stays in this browser, and in your account if you sign in. The match is

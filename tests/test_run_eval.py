@@ -422,3 +422,57 @@ def test_a_dev_run_with_a_tracing_key_still_starts_tracing(monkeypatch, tmp_path
     run_eval.main(["--repeats", "1", "--model", "m"])
 
     assert started == [["dev"]]
+
+
+def test_a_trial_and_its_cap_reach_the_summary_question_too(monkeypatch, tmp_path):
+    """HIR-1108: a short summary read without skills is asked a second question (HIR-920).
+    In a trial, that second request must carry the trial prompt and the run's output cap,
+    or the trial measures the live prompt on those postings."""
+    from app.taxonomy import Taxonomy
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(run_eval, "ROOT", tmp_path)
+    text = "A small team building data tools in Python for city planners."
+    assert extract.is_summary(text)
+    (tmp_path / "evals/goldens").mkdir(parents=True)
+    (tmp_path / "evals/goldens/golden_001.json").write_text(
+        json.dumps(
+            {
+                "id": "g1",
+                "split": "dev",
+                "source_sha256": "x",
+                "job_description": text,
+                "expected": [
+                    {"skill_id": "python", "requirement": "required", "raw_text": "Python"}
+                ],
+            }
+        )
+    )
+    trial = tmp_path / "trial.md"
+    trial.write_text("10. TRIAL RULE\n")
+
+    def answer(skills):
+        tool = SimpleNamespace(type="tool_use", name="record_skills", input={"skills": skills})
+        return SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)
+
+    seen = []
+    python = {"skill_id": "python", "requirement": "required", "raw_text": "Python"}
+
+    def create(**kw):
+        seen.append(kw)
+        return answer([] if len(seen) == 1 else [python])
+
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    monkeypatch.setattr(run_eval, "make_client", lambda: client)
+
+    run_eval.main(
+        ["--repeats", "1", "--model", "m", "--prompt-trial", str(trial), "--max-tokens", "8192"]
+    )
+
+    assert len(seen) == 2, "the short summary should have been asked the second question"
+    first, second = seen
+    assert "10. TRIAL RULE" in second["system"][0]["text"]
+    assert second["system"][0]["text"] == first["system"][0]["text"]
+    assert second["system"][-1]["text"] == extract.SUMMARY_RULE
+    assert second["max_tokens"] == 8192
+    assert extract.system_prompt(Taxonomy.load()) != second["system"][0]["text"]

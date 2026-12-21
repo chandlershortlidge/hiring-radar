@@ -3,6 +3,8 @@ sessions, sign-out, the switch that keeps it all off, and the web server letting
 
 import base64
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -348,6 +350,36 @@ def test_twenty_links_per_visitor_address_across_both_server_processes(env):
     assert ask(one, "p20@example.com").status_code == 429
     assert ask(two, "p21@example.com").status_code == 429
     assert len(env.mail.sent) == 20
+
+
+def test_thirty_simultaneous_requests_for_one_email_send_five_emails(env):
+    """30 simultaneous requests for one inbox must send 5 emails, not 20 (HIR-1170)."""
+    apps = [
+        create_app(
+            env.path,
+            TAX,
+            {},
+            account_settings=ON,
+            mailer=env.mail,
+            google=env.google,
+            github=env.github,
+        )
+        for _ in range(2)
+    ]
+    clients = [TestClient(apps[i % 2], base_url=SITE, follow_redirects=False) for i in range(30)]
+    barrier = threading.Barrier(len(clients))
+
+    def send(c):
+        barrier.wait()
+        return ask(c, "ada@example.com").status_code
+
+    with ThreadPoolExecutor(max_workers=len(clients)) as pool:
+        statuses = list(pool.map(send, clients))
+
+    assert statuses.count(200) == 5
+    assert statuses.count(429) == 25
+    assert len(env.mail.sent) == 5
+    assert env.conn().execute("SELECT count(*) FROM login_address").fetchone()[0] == 5
 
 
 def test_the_visitor_address_is_stored_only_as_a_hash(env):

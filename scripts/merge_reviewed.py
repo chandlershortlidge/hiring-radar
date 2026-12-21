@@ -216,6 +216,10 @@ SETTLE_RETRIES = 3
 # hide is a failing check that is not required, which GitHub would not count either, and
 # the merge log flags the workflow change the same day.
 OWN_CHECK = "Merge if reviewed and green"
+# The stale-pass check (HIR-1017, HIR-1205): job name in .github/workflows/drop-stale-pass.yml
+# (a test keeps the two the same). When it has run on a commit — i.e. a push arrived while
+# `review-passed` was on — it must have finished with `success` before the PR may merge.
+STALE_PASS_CHECK = "Drop review pass on new work"
 # The pause switch (HIR-608): an open Linear issue with exactly this title, in this team.
 PAUSE_TITLE = "AGENTS PAUSED"
 TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"  # Hiring-radar
@@ -394,6 +398,7 @@ def decide(
     stops=(),
     approved_by=None,
     shares_with_main=False,
+    stale_pass_ok=True,
 ):
     """(merge, reason) for a PR as the REST API returns it and its changed-file list.
 
@@ -406,6 +411,8 @@ def decide(
     unless `approved_by` names the ticket that carries his approval (HIR-656).
     `shares_with_main`: the PR is behind main and changes a file main changed since it
     branched off (HIR-1035), so it is brought up to date and re-checked before it merges.
+    `stale_pass_ok`: `Drop review pass on new work` on the head commit either did not need
+    to run or finished with `success` (HIR-1205).
     """
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
     if pr.get("state") != "open":
@@ -442,6 +449,11 @@ def decide(
         )
     else:
         ok = f"{how}, checks green"
+    if not undo and not stale_pass_ok:
+        return False, (
+            f"'{STALE_PASS_CHECK}' has not finished with success on the newest commit "
+            "(HIR-1205): a stale review pass may still be on the PR"
+        )
     if shares_with_main:
         return False, (
             "it changes a file main changed since it branched off, so it is brought up to "
@@ -657,6 +669,20 @@ def _statuses_green(repo, sha):
     return status.get("total_count", 0) == 0 or status.get("state") == "success"
 
 
+def stale_pass_check_ok(checks):
+    """Did the stale-pass check on this commit either not need to run (absent, or `skipped`
+    because the commit was pushed before `review-passed` was added) or finish with
+    `conclusion == "success"`? (HIR-1205.)
+
+    Any other state (`queued`, `in_progress`, `failure`, `cancelled`, `timed_out`, etc.)
+    means the check may have failed to remove a stale `review-passed` label, so the PR
+    must not merge."""
+    for name, status, conclusion in checks:
+        if name == STALE_PASS_CHECK:
+            return status == "completed" and conclusion in ("success", "skipped")
+    return True
+
+
 def _held_only_by_own_check(repo, sha, checks):
     """True when this script's own check is the one thing on the commit that is not green.
 
@@ -664,7 +690,7 @@ def _held_only_by_own_check(repo, sha, checks):
     'unstable' — GitHub not caught up yet, or a thing this script cannot see — and the
     answer stays with GitHub.
     """
-    return required_green(checks) and _statuses_green(repo, sha)
+    return required_green(checks) and stale_pass_check_ok(checks) and _statuses_green(repo, sha)
 
 
 def required_green(checks, required=None):
@@ -787,20 +813,26 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
 
     waited = quiet = 0
     own_check_only = False
+    checks_sha, checks = None, None
     while (
         not nested
         and _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by)
         and waited < PENDING_MAX_WAIT_S
     ):
         sha = pr["head"]["sha"]
-        checks = _checks(repo, sha)
-        # Only the required checks are waited for (HIR-624): the screenshots can run on,
-        # fail or be cancelled without holding a reviewed PR.
+        checks_sha, checks = sha, _checks(repo, sha)
+        # Only the required checks (and the stale-pass check, HIR-1205) are waited for
+        # (HIR-624): the screenshots can run on, fail or be cancelled without holding a
+        # reviewed PR.
         if _held_only_by_own_check(repo, sha, checks):
             own_check_only = True
             break
         req = required_checks()
-        running = [c[0] for c in checks if c[1] != "completed" and c[0] in req]
+        running = [
+            c[0]
+            for c in checks
+            if c[1] != "completed" and (c[0] in req or c[0] == STALE_PASS_CHECK)
+        ]
         if running:
             quiet = 0
             wait = PENDING_WAIT_S
@@ -814,6 +846,7 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
             wait = UNKNOWN_WAIT_S
         sleep(wait)
         waited += wait
+        checks_sha, checks = None, None
         pr = _pr(repo, n, sleep)
         files, patches = _files(repo, n)  # a push while we waited changes what the PR touches
         if pr["head"]["sha"] != seen_head:
@@ -833,7 +866,8 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     # Otherwise a PR held only by a red screenshots check would never merge once nudged.
     if nested and _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by):
         sha = pr["head"]["sha"]
-        own_check_only = _held_only_by_own_check(repo, sha, _checks(repo, sha))
+        checks_sha, checks = sha, _checks(repo, sha)
+        own_check_only = _held_only_by_own_check(repo, sha, checks)
 
     # A path stop is labelled and explained whatever else holds (HIR-610): the label is
     # what keeps it from merging after someone removes it by mistake, and the comment is
@@ -841,19 +875,46 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     if stops and not approved_by and pr.get("state") == "open" and not pr.get("draft"):
         _mark_stopped(repo, n, {lbl["name"] for lbl in pr.get("labels", [])}, stops)
 
+    # HIR-1205: if `Drop review pass on new work` ran on this commit, it must have finished
+    # with `success` (not failed in checkout, cancelled, or still running) before we merge.
+    # Asked only when the PR would otherwise merge on `review-passed` (not an undo PR).
+    stale_pass_ok = True
+    if (
+        not is_clean_undo(pr, clean)
+        and decide(pr, files, own_check_only, frozen, clean, stops, approved_by)[0]
+    ):
+        sha = pr["head"]["sha"]
+        if checks_sha != sha:
+            checks_sha, checks = sha, _checks(repo, sha)
+        stale_pass_ok = stale_pass_check_ok(checks)
+
     # A PR behind main merges as it is only when it shares no file with what main changed
     # since it branched off, and only once main no longer requires an up-to-date branch
     # (HIR-1035). Asked only of a PR that would merge otherwise, to keep the calls down.
     strict = _strict_on(repo)
     shares, skipped = False, 0
-    if not strict and decide(pr, files, own_check_only, frozen, clean, stops, approved_by)[0]:
+    if (
+        not strict
+        and decide(
+            pr,
+            files,
+            own_check_only,
+            frozen,
+            clean,
+            stops,
+            approved_by,
+            stale_pass_ok=stale_pass_ok,
+        )[0]
+    ):
         moved, main_files = _moved_on_main(repo, pr)
         shares = moved > 0 and shares_a_file(files, main_files)
         skipped = 0 if shares else moved
 
     # `pr` here is the same look the checks were read for; --match-head-commit below
     # refuses the merge if the head has moved since.
-    merge, reason = decide(pr, files, own_check_only, frozen, clean, stops, approved_by, shares)
+    merge, reason = decide(
+        pr, files, own_check_only, frozen, clean, stops, approved_by, shares, stale_pass_ok
+    )
     if not merge:
         would_merge = decide(
             {**pr, "mergeable_state": "clean"},
@@ -862,6 +923,7 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
             clean_revert=clean,
             stops=stops,
             approved_by=approved_by,
+            stale_pass_ok=stale_pass_ok,
         )[0]
         if (pr.get("mergeable_state") == "behind" or shares) and would_merge:
             why = "shares a file with main" if shares else "is behind main"
@@ -908,6 +970,26 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     # run. Starting the CI workflow on main by hand is the one event that token may cause.
     _gh("workflow", "run", "ci.yml", "--repo", repo, "--ref", "main")
     print("Started CI on main, which deploys.")
+    # For the same reason, the merge does not fire `pull_request_target: closed`, so
+    # live-step-owed.yml would not run on automatic merges (HIR-1093). Pass the PR's
+    # number, title and branch so the comment names the PR and undo/bug-memory skips apply.
+    _gh(
+        "workflow",
+        "run",
+        "live-step-owed.yml",
+        "--repo",
+        repo,
+        "--ref",
+        "main",
+        "-f",
+        f"pr={n}",
+        "-f",
+        f"title={pr.get('title') or ''}",
+        "-f",
+        f"branch={(pr.get('head') or {}).get('ref') or ''}",
+    )
+    print(f"Started live-step-owed check for PR #{n}.")
+    _start_bug_trace(repo, pr, n)
     if nested:
         return True
     # Main has moved, so every other reviewed PR is now behind it. Those that share no file
@@ -917,6 +999,26 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     # the line on.
     _advance_line(repo, frozen, exclude=n, strict=strict, nudge=True, sleep=sleep)
     return True
+
+
+def _start_bug_trace(repo, pr, n):
+    """Start the "Bug trace" workflow for the PR just merged (HIR-1199). That workflow listens
+    for a merged PR, but a merge made with the workflow's token fires no event, and this
+    script makes nearly every merge. Started for every PR with a ticket in its branch: the
+    trace itself ends in seconds unless the ticket is labelled `Bug`. A refusal here is
+    printed and never undoes or fails the merge; the trace can be started by hand."""
+    ticket = ticket_of(pr)
+    if not ticket:
+        return
+    try:
+        _gh(
+            "workflow", "run", "bug-trace.yml", "--repo", repo, "--ref", "main",
+            "-f", f"ticket={ticket}", "-f", f"pr={n}",
+        )  # fmt: skip
+    except subprocess.CalledProcessError as e:
+        print(f"::warning::could not start the bug trace for {ticket} (#{n}): {e.stderr or e}")
+        return
+    print(f"Started the bug trace for {ticket} (#{n}); it stops at once unless {ticket} is a Bug.")
 
 
 def _reviewed_open_prs(repo, full=False):

@@ -12,12 +12,36 @@ REVIEWER = ROOT / ".claude" / "agents" / "reviewer.md"
 BUG_HUNTER = ROOT / ".claude" / "agents" / "bug-hunter.md"
 
 
-def test_the_case_list_holds_18_bugs_in_14_pull_requests_and_6_controls():
+ORIGINAL_BUG_PRS = {55, 131, 167, 244, 275, 310, 336, 341, 385, 404, 460, 483, 535, 600}
+ORIGINAL_CONTROLS = {609, 613, 630, 633, 670, 672}
+
+
+def original_set():
+    """The 15 Dec set as it was, whatever the curator added since (HIR-1216): its 14 bug
+    changes with only their 18 bugs, and its 6 controls as controls."""
+    base = set(json.loads(ev.BASELINE.read_text())["grades"])
+    out = []
+    for c in ev.load_cases(sorted(ORIGINAL_BUG_PRS | ORIGINAL_CONTROLS)):
+        if c["pr"] in ORIGINAL_CONTROLS:
+            out.append({**c, "kind": "control", "bugs": []})
+        else:
+            out.append({**c, "bugs": [b for b in c["bugs"] if b["ticket"] in base]})
+    return out
+
+
+def test_the_case_list_keeps_the_original_18_bugs_in_14_pull_requests():
+    """The 15 Dec set: 18 bugs in 14 pull requests, and 6 controls. The bug curator adds
+    the bugs of new case files (HIR-1216), so the set only grows; a control may become a
+    bug case when it turns out to have shipped one."""
     cases = ev.load_cases()
-    bugs = [c for c in cases if c["kind"] == "bug"]
     controls = [c for c in cases if c["kind"] == "control"]
-    assert sum(len(c["bugs"]) for c in bugs) == 18
-    assert len(bugs) == 14 and len(controls) == 6
+    original = [c for c in cases if c["pr"] in ORIGINAL_BUG_PRS]
+    assert {c["pr"] for c in original} == ORIGINAL_BUG_PRS
+    assert all(c["kind"] == "bug" for c in original)
+    base = set(json.loads(ev.BASELINE.read_text())["grades"])
+    assert len(base) == 18
+    assert base <= {b["ticket"] for c in original for b in c["bugs"]}
+    assert len(controls) <= 6
     assert all(not c["bugs"] for c in controls)
 
 
@@ -35,9 +59,12 @@ def test_the_december_bugs_are_seven_in_six_pull_requests():
     assert {pr for pr, _ in dec} == {385, 404, 483, 460, 535, 600}
 
 
-def test_the_baseline_grades_cover_exactly_the_cases_bugs():
+def test_the_baseline_grades_every_bug_of_the_15_dec_set_and_no_other():
+    """Bugs added later (HIR-1216) have no 15 Dec grade; the table shows them as "?"."""
     base = json.loads(ev.BASELINE.read_text())["grades"]
-    assert set(base) == {b["ticket"] for c in ev.load_cases() for b in c["bugs"]}
+    all_bugs = {b["ticket"] for c in ev.load_cases() for b in c["bugs"]}
+    assert set(base) <= all_bugs
+    assert len(base) == 18
     assert sorted(base.values()).count("caught") == 13
 
 
@@ -191,7 +218,7 @@ def test_a_hand_made_run_record_is_not_reused_for_a_paid_run(tmp_path):
 def test_the_whole_set_compares_with_the_whole_first_run(tmp_path, monkeypatch):
     monkeypatch.setattr(ev, "RESULTS", tmp_path)
     (tmp_path / "r3").mkdir()
-    out = ev.table("r3", ev.load_cases())
+    out = ev.table("r3", original_set())
     assert "| Bugs caught | 13 of 18 (1 partial, 4 missed) | 0 of 18 (0 partial, 0 missed) |" in out
     assert "| Would have stopped the merge | 11 | 0 |" in out
     assert "| December bugs caught | 6 of 7 | 0 of 7 |" in out

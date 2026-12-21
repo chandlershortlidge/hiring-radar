@@ -9,12 +9,15 @@ keeps the live rules about what asks for the password, and the build stores what
 """
 
 import json
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from app import queries
+from app.ingest import now_iso
 from app.sources import ashby, greenhouse, lever
 from testbench import fake_board
 from testbench.cases import CHECKS, BadCase, load_cases
@@ -126,6 +129,28 @@ def test_each_posting_comes_back_through_its_boards_real_adapter():
         assert " ".join(p.description_text.split()) == " ".join(c.text.split()), c.id
 
 
+def test_a_posting_that_closes_is_on_its_board_at_the_first_collection_only():
+    """HIR-1240: the board takes it down between the two collections, and keeps the rest."""
+    closing = [c for c in CASES if c.closes]
+    assert [c.id for c in closing] == ["job-that-closes"]
+    (c,) = closing
+    url = greenhouse.board_url(c.token)
+    first = [j["id"] for j in fake_board.fetch_json_for(CASES, collection=1)(url)["jobs"]]
+    second = [j["id"] for j in fake_board.fetch_json_for(CASES, collection=2)(url)["jobs"]]
+    assert first[-1] == c.id and c.id not in second
+    assert second == first[:-1] and second  # the board is still up, with its other postings
+
+
+def test_a_closing_posting_is_listed_last_so_no_other_case_changes_job_number():
+    """Job numbers follow the order the board answers in; the closing posting comes after
+    every other, so adding it moves no other case's job (HIR-1240)."""
+    feeds = fake_board.feeds(CASES)
+    (c,) = [c for c in CASES if c.closes]
+    assert (feeds[-1]["type"], feeds[-1]["token"]) == (c.system, c.token)
+    last_board = fake_board.responses(CASES)[greenhouse.board_url(c.token)]["jobs"]
+    assert last_board[-1]["id"] == c.id
+
+
 def test_the_fake_board_knows_only_the_bench_boards():
     fetch_json = fake_board.fetch_json_for(CASES)
     with pytest.raises(fake_board.NotABenchBoard):
@@ -228,11 +253,11 @@ def built(tmp_path_factory):
         text=True,
     )
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
-    return json.loads((out / "manifest.json").read_text())["cases"], done.stdout
+    return json.loads((out / "manifest.json").read_text())["cases"], done.stdout, out / "bench.db"
 
 
 def test_the_build_stores_reads_and_folds_as_the_collection_does(built):
-    found, log = built
+    found, log, _ = built
     assert set(found) == set(BY_ID)
     assert "0 failed" in log and "failed=0" in log
     # Turned away at the door: a sales job and a city the site does not cover.
@@ -250,8 +275,33 @@ def test_the_build_stores_reads_and_folds_as_the_collection_does(built):
     )
 
 
+def test_the_closing_posting_is_stored_once_and_closed_by_the_open_rule(built):
+    """HIR-1240: seen at the first collection, three days back; not at the second, now. The
+    site's own open rule then counts it closed, and every other job open."""
+    found, log, db = built
+    conn = sqlite3.connect(db)
+    conn.row_factory = sqlite3.Row
+    try:
+        now = now_iso()
+        shown = {i for v in found.values() if v["expect"]["listed"] for i in v["job_ids"]}
+        # A job a known open bug hides has no page: None.
+        details = {i: queries.job_detail(conn, i, now) for i in shown}
+        status = {i: d["status"] for i, d in details.items() if d}
+    finally:
+        conn.close()
+    closed = [i for i, s in status.items() if s == "closed"]
+    assert closed == found["job-that-closes"]["job_ids"]
+    assert set(status.values()) == {"open", "closed"}
+    closed_id = found["job-that-closes"]["job_ids"]
+    assert len(closed_id) == 1
+    assert closed_id[0] == max(i for v in found.values() for i in v["job_ids"])
+    assert found["job-that-closes"]["closes"] is True
+    second = log.split("--- collection 2 ---")[1]
+    assert "greenhouse:lanternjobs: seen=1 " in second
+
+
 def test_the_second_collection_adds_nothing(built):
-    _, log = built
+    _, log, _ = built
     second = log.split("--- collection 2 ---")[1]
     assert " new=0 " in second.split("TOTAL")[1].splitlines()[0]
     assert "extracted=0/0" in second
