@@ -643,17 +643,24 @@ def _counts(jobs_by_skill: dict[str, int]) -> dict[str, int]:
 
 
 def skill_frequency(
-    conn: sqlite3.Connection, filters: Filters, now: str, *, with_city_totals: bool = False
+    conn: sqlite3.Connection,
+    filters: Filters,
+    now: str,
+    *,
+    with_places: bool = True,
+    with_city_totals: bool = False,
 ) -> dict:
     """{'total': n_jobs, 'skills': [{skill_id, count, pct, by_city: {city: count}}...]} sorted by count desc."""
-    total, jobs, places = _jobs_by_skill(conn, filters, now, with_places=True)
+    need_places = with_places or with_city_totals
+    total, jobs, places = _jobs_by_skill(conn, filters, now, with_places=need_places)
     skills = _skill_rows(_counts(jobs), total)
-    # A job in two places counts once in `count` and once in each place's `by_city` (HIR-289).
-    for skill in skills:
-        listing = jobs[skill["skill_id"]]
-        skill["by_city"] = {
-            place: n for place, there in places.items() if (n := (listing & there).bit_count())
-        }
+    if with_places:
+        # A job in two places counts once in `count` and once in each place's `by_city` (HIR-289).
+        for skill in skills:
+            listing = jobs[skill["skill_id"]]
+            skill["by_city"] = {
+                place: n for place, there in places.items() if (n := (listing & there).bit_count())
+            }
     result = {"total": total, "skills": skills}
     if with_city_totals:
         # The place sets include eligible jobs even when they have no matching mentions.
@@ -773,17 +780,25 @@ def skill_salaries(
     mention_clause, mention_params = _mention_clause(filters)
     selected_clause, selected_params = _skills_clause(filters)
     mids: dict[str, list[float]] = {}
+    # Materialize the filtered jobs first, then keep only those with a yearly USD salary
+    # before joining skill_mention (HIR-1269): avoids SQLite walking skill_mention first
+    # and re-fetching full job rows (posting text included) across 50 skills.
     for row in conn.execute(
-        f"SELECT DISTINCT m.skill_id, j.id, f.salary_min, f.salary_max FROM job j"
-        f" JOIN skill_mention m ON m.job_id = j.id JOIN job_facts f ON f.job_id = j.id"
-        f" WHERE {job_clause} AND {mention_clause} AND {selected_clause}"
-        f" AND m.skill_id IN ({_marks(skill_ids)})"
-        f" AND f.salary_min IS NOT NULL AND f.salary_currency = ? AND f.salary_period = ?",
+        f"WITH js AS MATERIALIZED ("
+        f"SELECT j.id FROM job j WHERE {job_clause} AND {selected_clause}"
+        f"), paid AS MATERIALIZED ("
+        f"SELECT js.id AS job_id, f.salary_min, f.salary_max FROM js"
+        f" CROSS JOIN job_facts f ON f.job_id = js.id"
+        f" WHERE f.salary_min IS NOT NULL AND f.salary_currency = ? AND f.salary_period = ?"
+        f")"
+        f" SELECT DISTINCT m.skill_id, paid.job_id, paid.salary_min, paid.salary_max"
+        f" FROM paid CROSS JOIN skill_mention m ON m.job_id = paid.job_id"
+        f" WHERE {mention_clause} AND m.skill_id IN ({_marks(skill_ids)})",
         job_params
-        + mention_params
         + selected_params
-        + list(skill_ids)
-        + [SALARY_CURRENCY, SALARY_PERIOD],
+        + [SALARY_CURRENCY, SALARY_PERIOD]
+        + mention_params
+        + list(skill_ids),
     ):
         mids.setdefault(row["skill_id"], []).append((row["salary_min"] + row["salary_max"]) / 2)
     for sid, values in mids.items():

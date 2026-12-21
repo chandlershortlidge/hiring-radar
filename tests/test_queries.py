@@ -372,6 +372,16 @@ def test_skill_frequency_required_only_over_open_jobs(conn):
     assert r["skills"][0]["skill_id"] in ("python", "rag")  # sorted by count desc, then id
 
 
+def test_skill_frequency_without_places_matches_counts_without_by_city(conn):
+    full = q.skill_frequency(conn, q.Filters(), NOW)
+    slim = q.skill_frequency(conn, q.Filters(), NOW, with_places=False)
+    assert slim["total"] == full["total"]
+    assert slim["skills"] == [
+        {k: v for k, v in s.items() if k != "by_city"} for s in full["skills"]
+    ]
+    assert all("by_city" not in s for s in slim["skills"])
+
+
 def test_skill_frequency_with_nice_to_have_and_window_all(conn):
     r = q.skill_frequency(conn, q.Filters(requirement="all", window="all"), NOW)
     assert r["total"] == 5
