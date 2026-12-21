@@ -1,0 +1,54 @@
+{
+  "base_commit": "aaa536e9e9fdcdf160ae9b43568af359c90cc28b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 503,
+  "duration_s": 108,
+  "effort": null,
+  "ended_at": "2026-12-21T20:30:33Z",
+  "files": [
+    "app/__main__.py",
+    "app/accounts.py",
+    "app/api.py",
+    "app/mcp_server.py",
+    "deploy/backup.sh",
+    "tests/test_accounts.py",
+    "tests/test_backup.py",
+    "tests/test_mcp_server.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Share one HIRING_RADAR_HASH_SECRET across both server processes in the test bench (testbench/serve.py and web/e2e/bench/assistant.spec.js:458) so Test bench (known jobs) passes instead of splitting counts across two ephemeral HMAC keys.",
+      "file": "testbench/serve.py",
+      "line": 117,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1020-r1-reviewer-sent_back-203033",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "c3071a43a682",
+  "pr": 1020,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-21T20:28:45Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
