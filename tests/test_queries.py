@@ -891,6 +891,52 @@ def test_a_stored_quota_carrying_posting_leaves_the_charts_but_stays_in_the_list
     assert "Ramp" in companies(conn)
 
 
+def test_a_builder_mentioning_a_quota_carrying_rep_stays_in_the_charts_while_seller_roles_stay_out(
+    conn,
+):
+    """HIR-1243: Harvey's builder job (job 1069) mentions 'a quota-carrying rep' and stays
+    in the charts; Databricks' seller job (job 2044, 'This quota-carrying role') stays out."""
+    harvey_text = (
+        "The ideal candidate is a senior IC engineer who understands how a revenue team runs"
+        " — pipeline, deal cycles, quota, account planning, renewals — well enough to earn"
+        " credibility with a quota-carrying rep, and who sees making Harvey's GTM team more"
+        " effective with AI as the actual job."
+    )
+    databricks_text = (
+        "This quota-carrying role goes beyond managing individual engagements — you will embed"
+        " FDE into Databricks\u2019 broader platform growth, ensuring our customers achieve"
+        " measurable business value from their investments."
+    )
+
+    f = q.Filters(window="all", requirement="all")
+    harvey_id = add_text(conn, "Harvey", body(harvey_text))
+    databricks_id = add_text(conn, "Databricks", body(databricks_text))
+    store_extraction(
+        conn,
+        harvey_id,
+        Extraction(
+            mentions=[Mention("mcp", "required", "MCP")],
+            extractor_version="t",
+            taxonomy_version=3,
+        ),
+    )
+    store_extraction(
+        conn,
+        databricks_id,
+        Extraction(
+            mentions=[Mention("kubernetes", "required", "Kubernetes")],
+            extractor_version="t",
+            taxonomy_version=3,
+        ),
+    )
+    freq = q.skill_frequency(conn, f, NOW)
+    skills = {s["skill_id"] for s in freq["skills"]}
+    assert "mcp" in skills
+    assert "kubernetes" not in skills
+    assert q.city_totals(conn, f, NOW) == {"Berlin": 5, "San Francisco": 1}
+    assert {"Harvey", "Databricks"} <= set(companies(conn))
+
+
 def test_too_short_jobs_stay_out_of_the_chart_but_in_the_list(conn):
     p = Posting(
         "screenshot", "", "", "Theta", "AI Engineer", "Berlin", "Theta AI Engineer. Python."

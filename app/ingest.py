@@ -156,12 +156,32 @@ def sales_title(title: str | None) -> bool:
 # plain lowercase substrings, read here and by app/queries.py's SQL, ASCII only, no `%`,
 # `_` or quote characters.
 SALES_TEXT_PHRASES = ("quota-carrying", "quota carrying", "carry a quota", "carry a revenue quota")
+# Words for another person after "quota-carrying" / "quota carrying" (HIR-1243): a builder
+# posting that talks about working with sales colleagues ("earn credibility with a
+# quota-carrying rep", Harvey job 1069) is not itself a seller. Singular prefixes cover
+# plurals ("rep" -> "reps", "seller" -> "sellers", "ae" -> "aes", "account executive" ->
+# "account executives", "team" -> "teams"). Same rules as SALES_TEXT_PHRASES: plain
+# lowercase ASCII substrings, no `%`, `_` or quote characters, read here and by
+# app/queries.py's SQL.
+SALES_TEXT_OTHER_PERSON = ("rep", "seller", "ae", "account executive", "team")
+SALES_TEXT_EXCLUSIONS = tuple(
+    f"{prefix} {noun}"
+    for prefix in ("quota-carrying", "quota carrying")
+    for noun in SALES_TEXT_OTHER_PERSON
+)
 
 
 def sales_text(text: str | None) -> bool:
     """True when the posting's text says the role carries a sales quota. Pure."""
     low = (text or "").lower()
-    return any(p in low for p in SALES_TEXT_PHRASES)
+    for phrase in SALES_TEXT_PHRASES:
+        cleaned = low
+        for excl in SALES_TEXT_EXCLUSIONS:
+            if excl.startswith(phrase + " "):
+                cleaned = cleaned.replace(excl, " ")
+        if phrase in cleaned:
+            return True
+    return False
 
 
 def _ai_ml_title(title: str) -> bool:
