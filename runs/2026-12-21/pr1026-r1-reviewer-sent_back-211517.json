@@ -1,0 +1,65 @@
+{
+  "base_commit": "55c5482b5ca7659b9e39ea023b1304e2e9a99f8d",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 146,
+  "duration_s": 283,
+  "effort": null,
+  "ended_at": "2026-12-21T21:15:17Z",
+  "files": [
+    "scripts/review_scoreboard.py",
+    "tests/test_review_scoreboard.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Count only open tickets carrying live-step-owed (excluding completed/canceled tickets and querying open live-step-owed issues in Linear rather than only recent changes without state filtering).",
+      "file": "scripts/review_scoreboard.py",
+      "line": 187,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Compute and render in one line on the Monday scoreboard comment how many open live-step-owed tickets are older than three days (measured from when live-step-owed was added) with their IDs.",
+      "file": "scripts/review_scoreboard.py",
+      "line": 212,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Add unit tests with made-up tickets covering zero, some, and some old ones (> 3 days), as well as excluding closed/cancelled tickets carrying live-step-owed.",
+      "file": "tests/test_review_scoreboard.py",
+      "line": 323,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1026-r1-reviewer-sent_back-211517",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "paperwork_check",
+    "bug_hunter"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "gemini-4-argon",
+  "playbook_version": "49e6230b3b67",
+  "pr": 1026,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-21T21:10:34Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
