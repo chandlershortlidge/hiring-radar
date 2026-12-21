@@ -780,11 +780,10 @@ def build_server(
             raise Refused("bad_filter", str(e)) from None
         at = now()
         with connect() as conn:
-            demand = q.skill_frequency(conn, f, at)
+            demand = q.skill_frequency(conn, f, at, with_places=False)
             top = demand["skills"][:MAX_SKILLS_TO_RETURN]
             pay = q.skill_salaries(conn, f, at, [s["skill_id"] for s in top])
         for skill in top:
-            skill.pop("by_city")
             skill.update(pay[skill["skill_id"]])
         return {"total": demand["total"], "skills": top}
 
@@ -1029,7 +1028,10 @@ def build_server(
         at = now()
         with connect() as conn:
             # Skill demand only orders missing_required, as the dashboard's skill counts do.
-            demand = {s["skill_id"]: s["count"] for s in q.skill_frequency(conn, f, at)["skills"]}
+            demand = {
+                s["skill_id"]: s["count"]
+                for s in q.skill_frequency(conn, f, at, with_places=False)["skills"]
+            }
             # Every open job, newest first as the dashboard's Best match asks for them, page
             # by page; no age limit, as the site has none since HIR-604 (HIR-1066). Unlike
             # the dashboard it never stops at 200.
