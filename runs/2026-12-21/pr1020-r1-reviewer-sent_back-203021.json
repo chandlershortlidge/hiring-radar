@@ -1,0 +1,73 @@
+{
+  "base_commit": "aaa536e9e9fdcdf160ae9b43568af359c90cc28b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 503,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-21T20:30:21Z",
+  "files": [
+    "app/__main__.py",
+    "app/accounts.py",
+    "app/api.py",
+    "app/mcp_server.py",
+    "deploy/backup.sh",
+    "tests/test_accounts.py",
+    "tests/test_backup.py",
+    "tests/test_mcp_server.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Share one `HIRING_RADAR_HASH_SECRET` across both server processes in the test bench so `Test bench (known jobs)` passes:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Input:** `e2e/bench/assistant.spec.js:450` (`with two server processes, as on the live site, the request limit is counted once`) sends 47 MCP requests on one connection alternating between the bench app (`testbench/serve.py`) and a second spawned `python -m app serve` process when `HIRING_RADAR_HASH_SECRET` is unset.",
+      "file": "e2e/bench/assistant.spec.js",
+      "line": 450,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Wrong result:** `Test bench (known jobs)` fails with `47 requests on one connection, none refused` (`Expected: > 0, Received: 0`). `testbench/serve.py` starts the first process via `app.api.create_app(...)` (which falls back to `_EPHEMERAL_LIMIT_SECRET`), while the second process (`python -m app serve`) generates a different random `HIRING_RADAR_HASH_SECRET` in `app/__main__.py::cmd_serve`. Because the two processes use different HMAC keys, they write to different hashed keys in the shared SQLite bucket table and never share a count.",
+      "file": "testbench/serve.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** Set a deterministic bench `HIRING_RADAR_HASH_SECRET` in `testbench/serve.py` (when starting the bench app) and pass that same `HIRING_RADAR_HASH_SECRET` in `web/e2e/bench/assistant.spec.js` when spawning the second server process, mirroring how `deploy/hiring-radar.service` shares one secret across its `--workers 2` processes. Re-run CI and confirm `Test bench (known jobs)` and `Python tests` are green.",
+      "file": "testbench/serve.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1020-r1-reviewer-sent_back-203021",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1020,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
