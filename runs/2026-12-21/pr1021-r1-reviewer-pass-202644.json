@@ -1,0 +1,31 @@
+{
+  "base_commit": "aaa536e9e9fdcdf160ae9b43568af359c90cc28b",
+  "bug_memory": null,
+  "diff_loc": 3,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-21T20:26:44Z",
+  "files": [
+    ".github/workflows/agent-factory.yml",
+    "tests/test_factory_dispatch.py"
+  ],
+  "findings": [],
+  "id": "pr1021-r1-reviewer-pass-202644",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1021,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
