@@ -9,6 +9,11 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 sqlite3 "$DB" ".backup '$TMP/hiring-radar.db'"
+# Visitor-address hashes expire after an hour and must not be kept in long-lived backups (HIR-1169).
+# Strip them from the snapshot copy (never the live DB) and VACUUM so deleted pages are cleared.
+if [ "$(sqlite3 "$TMP/hiring-radar.db" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='login_address';")" = "1" ]; then
+  sqlite3 "$TMP/hiring-radar.db" "DELETE FROM login_address; VACUUM;"
+fi
 [ "$(sqlite3 "$TMP/hiring-radar.db" 'PRAGMA integrity_check;')" = "ok" ] \
   || { echo "integrity check failed" >&2; exit 1; }
 gzip "$TMP/hiring-radar.db"

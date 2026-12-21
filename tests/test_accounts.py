@@ -404,6 +404,62 @@ def test_the_per_address_count_forgets_after_an_hour(tmp_path, monkeypatch):
     assert conn.execute("SELECT count(*) FROM login_address WHERE at = ?", (T0,)).fetchone()[0] == 0
 
 
+def test_address_hash_is_keyed_hmac_not_reversible_unkeyed_sha256(monkeypatch):
+    """Visitor-address hashes use HMAC-SHA256 with a server secret (or ephemeral key),
+    never an unkeyed SHA-256 that can be reversed across IPv4 (HIR-1169)."""
+    import hashlib
+    import hmac
+
+    ip = "203.0.113.7"
+    unkeyed_prefixed = hashlib.sha256(f"hiring-radar sign-in address:{ip}".encode()).hexdigest()
+    unkeyed_bare = hashlib.sha256(ip.encode()).hexdigest()
+
+    monkeypatch.delenv("HIRING_RADAR_HASH_SECRET", raising=False)
+    ephemeral_digest = accounts.address_hash(ip)
+    assert ephemeral_digest != unkeyed_prefixed
+    assert ephemeral_digest != unkeyed_bare
+
+    assert accounts.address_hash(ip, secret="key-a") != accounts.address_hash(ip, secret="key-b")
+
+    monkeypatch.setenv("HIRING_RADAR_HASH_SECRET", "server-secret-value")
+    expected = hmac.new(
+        b"server-secret-value", f"hiring-radar sign-in address:{ip}".encode(), hashlib.sha256
+    ).hexdigest()
+    assert accounts.address_hash(ip) == expected
+
+
+def test_expired_login_address_rows_are_pruned_on_session_start_and_app_startup(tmp_path):
+    """Expired login_address rows (>1h old) do not sit around during quiet spells:
+    they are pruned on session start and on app startup (HIR-1169)."""
+    db_path = tmp_path / "t.db"
+    conn = db.connect(db_path)
+    db.migrate(conn)
+    old_at = "2020-01-01T00:00:00Z"
+    fresh_at = accounts.later(T0, minutes=30)
+    user_id = accounts.user_for(conn, "email", "ada@example.com", "ada@example.com", T0)
+    conn.execute(
+        "INSERT INTO login_address (address_hash, at) VALUES (?, ?), (?, ?)",
+        ("old-hash", old_at, "fresh-hash", fresh_at),
+    )
+    conn.commit()
+
+    accounts.start_session(conn, user_id, accounts.later(T0, minutes=45))
+    conn.commit()
+    remaining = [r[0] for r in conn.execute("SELECT address_hash FROM login_address")]
+    assert remaining == ["fresh-hash"]
+
+    # Insert another stale row and verify app startup prunes it automatically.
+    conn.execute("INSERT INTO login_address (address_hash, at) VALUES (?, ?)", ("stale-2", old_at))
+    conn.commit()
+    conn.close()
+
+    create_app(db_path, TAX, {}, account_settings=ON)
+    conn2 = db.connect(db_path)
+    remaining2 = [r[0] for r in conn2.execute("SELECT address_hash FROM login_address")]
+    conn2.close()
+    assert "stale-2" not in remaining2
+
+
 def test_not_an_email_is_refused(env):
     assert ask(env.client(), "not-an-email").status_code == 422
     assert env.mail.sent == []

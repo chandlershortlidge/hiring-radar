@@ -1059,9 +1059,14 @@ def cmd_migrate(args):
 
 
 def cmd_serve(args):
+    import secrets
     import uvicorn
 
     open_db().close()  # apply migrations before the first request
+    # Share one ephemeral keyed-hash secret across uvicorn workers when none is configured
+    # in /etc/hiring-radar.env (HIR-1169).
+    if not os.environ.get("HIRING_RADAR_HASH_SECRET", "").strip():
+        os.environ["HIRING_RADAR_HASH_SECRET"] = secrets.token_hex(32)
     # Several processes (HIR-801): one slow request no longer holds up every other visitor.
     # Each keeps its own answers in memory. --reload is for a developer and needs one.
     workers = 1 if args.reload else max(1, args.workers)
