@@ -1,0 +1,42 @@
+{
+  "base_commit": "4cf4b0b937511715b857754b2635b6346e87ac7c",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 1435,
+  "duration_s": 597,
+  "effort": null,
+  "ended_at": "2026-12-21T13:17:07Z",
+  "files": [
+    ".github/workflows/agent-factory.yml",
+    "scripts/factory_dispatch.py",
+    "tests/test_factory_dispatch.py"
+  ],
+  "findings": [],
+  "id": "pr1007-r1-reviewer-pass-131707",
+  "inputs_seen": [
+    "Linear HIR-1267 (direct via Linear MCP)",
+    "PR #1007 metadata, comments, check-runs, and Paperwork check",
+    "Bug hunt comment (none found at 43089ecd2fceb520fa9fa3a754c76045176e1391)",
+    "Full diff of .github/workflows/agent-factory.yml, scripts/factory_dispatch.py, tests/test_factory_dispatch.py",
+    "Local guardrail_lint.py, pytest (97 passed + MCP test), ruff check/format",
+    "config/lead_agent.json on origin/main (fixes_only: null)"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "989b91c1ecf9",
+  "pr": 1007,
+  "previous_findings": [],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-21T13:07:10Z",
+  "tokens": null,
+  "verdict": "pass"
+}
