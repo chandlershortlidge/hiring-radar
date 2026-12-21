@@ -459,6 +459,7 @@ def test_agent_factory_workflow_yaml_and_required_fields():
     assert "dry_run != true" in work["if"]
 
     # Verify headless Gemini CLI worker, bug-hunter, and reviewer steps and safety rails.
+    assert work.get("env", {}).get("GEMINI_CLI_TRUST_WORKSPACE") == "true"
     assert "@google/gemini-cli" in raw
     assert "matrix.ticket.worker_model" in raw
     assert "matrix.ticket.hunter_model" in raw
