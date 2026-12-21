@@ -970,6 +970,7 @@ def cmd_caretaker(args):
         rejected,
         search,
         backup_stamp=caretaker_run.BACKUP_STAMP,
+        server_health=caretaker_run.read_server_health,
         look=args.no_post,  # no later real run reads what a look logs (HIR-1189)
     )
     for f in found:

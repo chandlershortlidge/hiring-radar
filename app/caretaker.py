@@ -52,6 +52,10 @@ CITY_MIN_JOBS = 20  # ...from at least this many; small cities wobble
 # The backup runs at 03:30 Berlin and this check at 10:00: a healthy morning sees a backup
 # about 6.5 hours old, one missed night about 30.5 (HIR-114).
 BACKUP_STALE_HOURS = 26
+# VM health thresholds (HIR-1264): warn before disk fills up or memory pressure triggers OOM kills.
+DISK_USED_WARN_PCT = 80.0
+MEM_AVAIL_WARN_PCT = 15.0
+MEM_AVAIL_WARN_MB = 150.0
 DAILY_CAP_EUR = 0.50  # model calls plus searches, per day (HIR-257)
 SEARCH_EUR = 0.005  # one Brave search: $5 per 1,000 (app/sources/brave.py), rounded up
 MAX_CANDIDATES = 5  # boards fetched per moved-board search
@@ -514,6 +518,77 @@ def judge_backup(stamp: str | None, now: datetime) -> list[Finding]:
     ]
 
 
+@dataclass(frozen=True)
+class ServerHealth:
+    """Snapshot of the server's local disk, memory, and recent OOM kills (HIR-1264)."""
+
+    disk_used_pct: float | None = None
+    disk_free_gb: float | None = None
+    mem_total_mb: float | None = None
+    mem_avail_mb: float | None = None
+    oom_kills_24h: int = 0
+
+
+def judge_server_health(health: ServerHealth | None) -> list[Finding]:
+    """Judge VM disk usage, available memory, and recent OOM kills (HIR-1264).
+    Pure function: callers read the host's metrics and pass them in."""
+    if health is None:
+        return []
+    out: list[Finding] = []
+    if health.disk_used_pct is not None and health.disk_used_pct >= DISK_USED_WARN_PCT:
+        free_note = (
+            f" ({health.disk_free_gb:.1f} GB free)" if health.disk_free_gb is not None else ""
+        )
+        out.append(
+            Finding(
+                "server",
+                "disk_full",
+                "report",
+                f"Server disk usage is at {health.disk_used_pct:.0f}%{free_note}; "
+                f"above the {DISK_USED_WARN_PCT:.0f}% warning threshold.",
+                {
+                    "disk_used_pct": round(health.disk_used_pct, 1),
+                    "disk_free_gb": round(health.disk_free_gb, 2)
+                    if health.disk_free_gb is not None
+                    else None,
+                },
+            )
+        )
+    if (
+        health.mem_total_mb is not None
+        and health.mem_total_mb > 0
+        and health.mem_avail_mb is not None
+    ):
+        avail_pct = 100.0 * health.mem_avail_mb / health.mem_total_mb
+        if avail_pct <= MEM_AVAIL_WARN_PCT or health.mem_avail_mb <= MEM_AVAIL_WARN_MB:
+            out.append(
+                Finding(
+                    "server",
+                    "memory_low",
+                    "report",
+                    f"Server available memory is low: {health.mem_avail_mb:.0f} MB free of "
+                    f"{health.mem_total_mb:.0f} MB ({avail_pct:.0f}%).",
+                    {
+                        "mem_avail_mb": round(health.mem_avail_mb, 1),
+                        "mem_total_mb": round(health.mem_total_mb, 1),
+                        "mem_avail_pct": round(avail_pct, 1),
+                    },
+                )
+            )
+    if health.oom_kills_24h > 0:
+        noun = "process was" if health.oom_kills_24h == 1 else "processes were"
+        out.append(
+            Finding(
+                "server",
+                "oom_kill",
+                "report",
+                f"The kernel OOM killer terminated {health.oom_kills_24h} {noun} in the last 24 hours.",
+                {"oom_kills_24h": int(health.oom_kills_24h)},
+            )
+        )
+    return out
+
+
 def recheck_paused(feed: dict, postings: list[Posting] | None, error: str | None) -> list[Finding]:
     """A board the caretaker paused, re-fetched on its weekly check."""
     label = f"{feed['type']}:{feed['token']}"
@@ -712,9 +787,9 @@ def apply_fixes(doc: dict, text: str) -> dict:
 # --- reporting ---------------------------------------------------------------------------
 
 # What reaches Chandler before Monday (HIR-257): the collection down two days running, the
-# spend cap hit, one model run that cost more than app/run_cost.py's alert (HIR-449), and
-# no successful database backup for over a day (HIR-114).
-URGENT = ("spend_cap", "run_over_cost", "backup_stale")
+# spend cap hit, one model run that cost more than app/run_cost.py's alert (HIR-449),
+# no successful database backup for over a day (HIR-114), and VM disk/memory/OOM alerts (HIR-1264).
+URGENT = ("spend_cap", "run_over_cost", "backup_stale", "disk_full", "memory_low", "oom_kill")
 
 
 def spend_findings(budget: Budget) -> list[Finding]:
