@@ -465,7 +465,7 @@ def _costs_html(c: Costs) -> str:
     )
     models = "".join(
         "<tr>"
-        + _cell(m.model)
+        + _cell(m.model, "mono")
         + _cell(m.first_day)
         + _cell(m.last_day)
         + _cell(m.readings, "n")
@@ -475,14 +475,14 @@ def _costs_html(c: Costs) -> str:
     )
     evals = "".join(
         f"<tr{' class=incubating' if e.cost_eur > alert else ''}>"
-        + _cell(e.label)
-        + _cell(e.model)
+        + _cell(e.label, "mono")
+        + _cell(e.model, "mono")
         + _cell(e.readings, "n")
         + _cell(_eur(e.cost_eur), "n")
         + "</tr>"
         for e in c.evals
     )
-    none = "<p>None recorded yet.</p>"
+    none = "<p class=empty>None recorded yet.</p>"
     day_head = (
         ("Day", 0),
         ("Kind of run", 0),
@@ -499,19 +499,27 @@ def _costs_html(c: Costs) -> str:
         ("Per posting", 1),
     )
     eval_head = (("Run", 0), ("Model", 0), ("Readings", 1), ("Cost", 1))
-    return f"""<h2>Model cost</h2>
-<p>What each run of the model actually cost, from the token counts the provider sent back. A highlighted row
+    return f"""<section class=costs>
+<h2>Model cost</h2>
+<p class=intro>What each run of the model actually cost, from the token counts the provider sent back. A peach-highlighted row
 holds a run above €{alert:.0f}, the alert for one run; the morning check puts those in its "needs you now" note.</p>
 <h3>By day and kind of run, last {COST_DAYS} days</h3>
 {_table(day_head, days) if c.days else none}
+<div class=pair>
+<div>
 <h3>Per posting read, by model</h3>
-<p>Every reading on record in the last {MODEL_HISTORY_DAYS} days, priced at the half rate the daily collection
+<p class=intro>Every reading on record in the last {MODEL_HISTORY_DAYS} days, priced at the half rate the daily collection
 and re-reads pay as a batch; a posting added by hand costs twice this. A change of model shows as a new row.</p>
 {_table(model_head, models) if c.models else none}
+</div>
+<div>
 <h3>Eval runs</h3>
-<p>Measuring runs on the answer keys, costed from their saved results at the standard rate. Only runs whose
+<p class=intro>Measuring runs on the answer keys, costed from their saved results at the standard rate. Only runs whose
 results were committed are here.</p>
-{_table(eval_head, evals) if c.evals else none}"""
+{_table(eval_head, evals) if c.evals else none}
+</div>
+</div>
+</section>"""
 
 
 # --- MCP use (HIR-448) ---------------------------------------------------------------------
@@ -536,7 +544,11 @@ def _mcp_html(days: list[mcp_usage.Day]) -> str:
         + _cell(d.calls, "n")
         + _cell(d.errors, "n")
         + _cell(f"{100 * d.error_rate:.0f}%", "n")
-        + _cell(d.crashes, "n")
+        + (
+            f"<td class=n><b class=alarm>{d.crashes:,}</b></td>"
+            if d.crashes
+            else _cell(d.crashes, "n")
+        )
         + _cell(f"{d.slowest_ms / 1000:.2f} s", "n")
         + "</tr>"
         for d in days
@@ -550,11 +562,18 @@ def _mcp_html(days: list[mcp_usage.Day]) -> str:
         ("Crashed", 1),
         ("Slowest call", 1),
     )
-    return f"""<h2>MCP use, last {MCP_DAYS} days</h2>
-<p>Every call an assistant made to one of the tools at /mcp, per day and tool. "Failed" counts every call that
+    return f"""<section class=mcp>
+<div class=sec-head>
+<div>
+<h2>MCP use, last {MCP_DAYS} days</h2>
+<p class=intro>Every call an assistant made to one of the tools at /mcp, per day and tool. "Failed" counts every call that
 returned an error; "Crashed" is the part where the tool itself broke rather than refusing a bad request (an unknown
 skill, a limit out of range), and its rows are highlighted. Nothing a person typed is kept.</p>
-{_table(head, body) if days else "<p>No tool calls in these days.</p>"}"""
+</div>
+<a href="{MCP_PAGE}" class=btn>Full MCP dashboard →</a>
+</div>
+{_table(head, body) if days else "<p class=empty>No tool calls in these days.</p>"}
+</section>"""
 
 
 # --- MCP telemetry (HIR-750) ---------------------------------------------------------------
@@ -1004,87 +1023,85 @@ def _rate(pct: float, hot: float, alarm: bool = False) -> str:
     return f"<td class=n>{text}</td>"
 
 
-# The MCP calls page's own look (HIR-767): the mockup approved on HIR-750, plum-led, light.
+# Shared plum-led light theme for /admin and /admin/mcp (HIR-767, HIR-1273).
 _MCP_CSS = """
 :root { color-scheme: light; --fg: #1F1A1F; --bg: #FBF8F4; --muted: #5E555E; --line: #E7DFD6;
   --plum: #3E1A40; --plum-2: #5B2A5E; --tint: #F5EEF4; --peach: #F6D2BA; --coral: #E8735A;
-  --red: #A3361F; --mark: #F9DCD5; }
-body { font: 14px/1.5 Inter, system-ui, sans-serif; background: var(--bg); color: var(--fg); padding: 32px 24px 64px; }
+  --red: #A3361F; --mark: #F9DCD5; --sand: #FDF5E6; --amber: #8A5300; --sage: #E6F2EB; --sage-ink: #1F5B3A; }
+* { box-sizing: border-box; }
+body { font: 14px/1.5 Inter, system-ui, sans-serif; background: var(--bg); color: var(--fg); margin: 0; padding: 32px 24px 64px; }
+main { max-width: 1200px; margin: 0 auto; }
 a { color: var(--plum-2); }
-.mcpx { display: flex; flex-direction: column; gap: 24px; }
-.mcpx .muted { color: var(--muted); }
-.mcpx h1 { font-size: 30px; color: var(--plum); margin: 0; }
-.mcpx h2 { font-size: 18px; color: var(--plum); margin: 0 0 4px; }
-.mcpx .eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.mcpx p { margin: 0; } .mcpx .intro { color: var(--muted); font-size: 13px; margin-bottom: 10px; max-width: 80ch; }
-.mcpx header.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
-.mcpx .controls { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-.mcpx .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-.mcpx .btn { min-height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 8px;
-  border: 1px solid #D8CCD8; background: #fff; color: #4A3A4B; font-weight: 500; text-decoration: none; }
-.mcpx .btn.on { border-color: var(--coral); background: var(--peach); color: var(--plum); font-weight: 600; }
+.mcpx, .adm { display: flex; flex-direction: column; gap: 24px; }
+.mcpx .muted, .adm .muted { color: var(--muted); }
+.mcpx h1, .adm h1 { font-size: 30px; line-height: 1.2; color: var(--plum); margin: 0; }
+.mcpx h2, .adm h2 { font-size: 18px; line-height: 1.3; color: var(--plum); margin: 0 0 4px; }
+.adm h3 { font-size: 14px; line-height: 1.3; color: var(--plum); margin: 16px 0 6px; }
+.mcpx .eyebrow, .adm .eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.mcpx p, .adm p { margin: 0; }
+.mcpx .intro, .adm .intro { color: var(--muted); font-size: 13px; margin-bottom: 10px; max-width: 80ch; }
+.adm .footnote { color: var(--muted); font-size: 12.5px; margin-top: 8px; max-width: 85ch; }
+.adm .empty { color: var(--muted); font-size: 13px; padding: 14px 16px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.mcpx header.top, .adm header.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.adm .sec-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 4px; }
+.mcpx .controls, .adm .controls { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { min-height: 38px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 8px;
+  border: 1px solid #D8CCD8; background: #fff; color: #4A3A4B; font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.btn:hover { border-color: var(--plum-2); color: var(--plum); }
+.btn.on { border-color: var(--coral); background: var(--peach); color: var(--plum); font-weight: 600; }
 .mcpx .poll { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .mcpx .dot { width: 8px; height: 8px; border-radius: 999px; background: #3F8A5C; display: inline-block; }
 .mcpx .dot.warn { background: var(--coral); }
-.mcpx .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 0; }
-.mcpx .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 3px; }
-.mcpx .card .label, .mcpx .sub { font-size: 12px; color: var(--muted); }
-.mcpx .big { font-size: 28px; font-weight: 700; color: var(--plum); }
-.mcpx .big.alarm, .mcpx b.alarm { color: var(--red); }
+.mcpx .cards, .adm .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 0; }
+.mcpx .card, .adm .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 4px; }
+.mcpx .card .label, .mcpx .sub, .adm .card .label, .adm .sub { font-size: 12px; color: var(--muted); }
+.mcpx .big, .adm .big { font-size: 28px; line-height: 1.15; font-weight: 700; color: var(--plum); font-variant-numeric: tabular-nums; }
+.mcpx .big.alarm, .mcpx b.alarm, .adm .big.alarm, .adm b.alarm { color: var(--red); }
 .mcpx .reasons { display: flex; flex-direction: column; gap: 2px; font-size: 12px; margin: 2px 0; }
 .mcpx .reasons div { display: flex; justify-content: space-between; gap: 8px; }
 .mcpx .reasons code { color: var(--plum); }
 .mcpx svg.spark { margin-top: 8px; color: var(--plum-2); } .mcpx svg.spark .tick { stroke: var(--coral); }
-.mcpx .scroll { overflow-x: auto; }
-.mcpx table { width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; background: #fff;
+.mcpx .scroll, .adm .scroll { overflow-x: auto; }
+.mcpx table, .adm table { width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; background: #fff;
   border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
 .mcpx th, .mcpx td { padding: 10px 14px; border-bottom: 1px solid #EFE8E0; text-align: left; vertical-align: middle; }
-.mcpx thead th { background: var(--tint); color: #4A3A4B; font-weight: 600; font-size: 12px; }
-.mcpx tbody tr:last-child td { border-bottom: none; }
-.mcpx td.n, .mcpx th.n { text-align: right; }
-.mcpx td.mono, .mcpx .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; }
-.mcpx .pill { padding: 2px 8px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
-.mcpx .pill.hot { background: var(--peach); color: var(--plum); }
-.mcpx .pill.yes { background: #E8DCEA; color: var(--plum); }
-.mcpx .pill.no { background: var(--mark); color: #7A2414; }
+.adm th, .adm td { padding: 8px 10px; border-bottom: 1px solid #EFE8E0; text-align: left; vertical-align: middle; white-space: nowrap; }
+.adm td.wrap { white-space: normal; min-width: 16ch; max-width: 34ch; line-height: 1.35; }
+.mcpx thead th, .adm thead th { background: var(--tint); color: #4A3A4B; font-weight: 600; font-size: 12px; white-space: normal; line-height: 1.25; }
+.mcpx tbody tr:last-child td, .adm tbody tr:last-child td { border-bottom: none; }
+.mcpx td.n, .mcpx th.n, .adm td.n, .adm th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.mcpx td.mono, .mcpx .mono, .adm td.mono, .adm .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
+.mcpx .pill, .adm .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.mcpx .pill.hot, .adm .pill.hot { background: var(--peach); color: var(--plum); }
+.mcpx .pill.yes, .adm .pill.yes { background: #E8DCEA; color: var(--plum); }
+.mcpx .pill.no, .adm .pill.no { background: var(--mark); color: #7A2414; }
+.adm .pill.live { background: var(--sage); color: var(--sage-ink); }
+.adm .pill.inc { background: #F8E3B5; color: var(--amber); }
+.adm .pill.later { background: var(--peach); color: var(--plum); }
+.adm .overview tr.incubating td { background: var(--sand); }
+.adm .costs tr.incubating td { background: #FDECE2; }
+.adm .mcp tr.incubating td { background: var(--mark); }
+.adm .overview td.zero { color: #A095A0; }
 .mcpx code.chip { font-size: 12px; background: var(--tint); color: var(--plum); border: none; border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
 .mcpx td.flag { background: var(--mark); } .mcpx tr.few td { color: var(--muted); }
-.mcpx .pair { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
-.mcpx .pair section { flex: 1 1 520px; min-width: 0; }
-.mcpx .back { font-size: 13px; color: var(--muted); }
+.mcpx .pair, .adm .pair { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.mcpx .pair section, .adm .pair > div { flex: 1 1 460px; min-width: 0; }
+.adm .pair h3 { margin-top: 0; }
+.mcpx .back, .topbar { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 12px; }
+.topbar a { text-decoration: none; font-weight: 500; }
+.topbar a:hover { text-decoration: underline; }
 """
 
+# Kept as an alias for callers that expect _CSS; both pages use the unified plum theme.
+_CSS = _MCP_CSS
 
-# --- the page -----------------------------------------------------------------------------
-
-_CSS = """
-:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fff; --muted: #666; --line: #ddd; --mark: #fff3cd; }
-@media (prefers-color-scheme: dark) { :root { --fg: #eee; --bg: #161616; --muted: #aaa; --line: #3a3a3a; --mark: #4a3d0c; } }
-body { font: 14px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); margin: 0; padding: 24px 16px; }
-main { max-width: 1200px; margin: 0 auto; }
-h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 28px 0 8px; }
-h3 { font-size: 14px; margin: 20px 0 6px; }
-p { color: var(--muted); margin: 0 0 12px; max-width: 80ch; }
-.scroll { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
-td.wrap { white-space: normal; min-width: 22ch; }
-th { font-weight: 600; color: var(--muted); }
-td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
-tr.incubating td { background: var(--mark); }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 8px 0 4px; }
-.card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
-.card .label, .sub, .muted { color: var(--muted); }
-.card .label { font-size: 12px; } .sub { font-size: 12px; }
-.big { font-size: 24px; font-weight: 700; } .big.alarm { color: #b3261e; }
-@media (prefers-color-scheme: dark) { .big.alarm { color: #ff8a80; } }
-svg.spark { display: block; margin-top: 6px; } svg.spark polyline { stroke: currentColor; stroke-width: 1.5; }
-svg.spark .tick { stroke: var(--muted); }
-code.chip { font-size: 12px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
-.pill { padding: 1px 8px; border-radius: 999px; font-weight: 600; }
-.pill.ok { background: var(--line); } .pill.bad { background: var(--mark); }
-td.flag { background: var(--mark); } tr.few td { color: var(--muted); }
-"""
+_FAVICON = (
+    '<link rel="icon" href="data:image/svg+xml,'
+    "%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E"
+    "%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%233E1A40%22/%3E"
+    '%3Ccircle cx=%2216%22 cy=%2216%22 r=%227%22 fill=%22%23E8735A%22/%3E%3C/svg%3E">'
+)
 
 
 def loop_when(first_at: str, last_at: str) -> str:
@@ -1099,6 +1116,21 @@ def _cell(value, cls: str = "") -> str:
     return f"<td{f' class={cls!r}' if cls else ''}>{html.escape(text)}</td>"
 
 
+def _num_cell(value: int) -> str:
+    return _cell(value, "n zero" if value == 0 else "n")
+
+
+def _state_cell(state: str) -> str:
+    pill = "live" if state == scope.LIVE else "inc"
+    return f'<td><span class="pill {pill}">{html.escape(state)}</span></td>'
+
+
+def _read_cell(read: str) -> str:
+    if read == scope.READ_LATER:
+        return f'<td><span class="pill later">{html.escape(read)}</span></td>'
+    return _cell(read, "muted")
+
+
 def _rows_table(rows: list[Row], first_column: str) -> str:
     head = "".join(
         f"<th{' class=n' if n else ''}>{html.escape(h)}</th>"
@@ -1111,7 +1143,7 @@ def _rows_table(rows: list[Row], first_column: str) -> str:
             ("Waiting to be read", 1),
             ("First collected", 0),
             ("Last seen", 0),
-            ("Days collected", 1),
+            ("Days", 1),
             ("Sources", 1),
             ("Ready?", 0),
         )
@@ -1119,15 +1151,15 @@ def _rows_table(rows: list[Row], first_column: str) -> str:
     body = "".join(
         f"<tr class={html.escape(r.state)!r}>"
         + _cell(r.name)
-        + _cell(r.state)
-        + _cell(r.read)
-        + _cell(r.stored, "n")
-        + _cell(r.open_now, "n")
-        + _cell(r.waiting, "n")
+        + _state_cell(r.state)
+        + _read_cell(r.read)
+        + _num_cell(r.stored)
+        + _num_cell(r.open_now)
+        + _num_cell(r.waiting)
         + _cell(r.first_day)
         + _cell(r.last_day)
-        + _cell(r.days, "n")
-        + _cell(r.sources, "n")
+        + _num_cell(r.days)
+        + _num_cell(r.sources)
         + _cell(r.ready.text() if r.ready else "", "wrap")
         + "</tr>"
         for r in rows
@@ -1157,12 +1189,89 @@ def mcp_page(t: McpTelemetry | None, now: str) -> str:
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Hiring Radar admin: MCP calls</title><style>{_CSS}{_MCP_CSS}</style></head>
+{_FAVICON}
+<title>Hiring Radar admin: MCP calls</title><style>{_MCP_CSS}</style></head>
 <body><main>
-<p class=back><a href="/admin">← Admin</a> · As of {html.escape(now[:16].replace("T", " "))} UTC</p>
+<div class=topbar>
+<span><a href="/admin">← Overview</a> · As of {html.escape(now[:16].replace("T", " "))} UTC</span>
+<nav class=buttons aria-label="Admin sections"><a href="/admin" class=btn>Overview</a><span class="btn on">MCP calls</span></nav>
+</div>
 {body}
 </main></body></html>
 """
+
+
+def _overview_cards(
+    places: list[Row],
+    tracks: list[Row],
+    spending: list[Spend],
+    now: str,
+    mcp_days: list[mcp_usage.Day] | None,
+) -> str:
+    basis = tracks or places
+    open_total = sum(r.open_now for r in basis)
+    stored_total = sum(r.stored for r in basis)
+    waiting_total = sum(r.waiting for r in basis)
+    inc_places = sum(1 for r in places if r.state == scope.INCUBATING)
+    inc_tracks = sum(1 for r in tracks if r.state == scope.INCUBATING)
+    inc_parts = []
+    if inc_places:
+        inc_parts.append(_n(inc_places, "incubating city", "incubating cities"))
+    if inc_tracks:
+        inc_parts.append(_n(inc_tracks, "incubating track"))
+    inc_note = ", ".join(inc_parts) if inc_parts else "all live"
+
+    spend_val = spending[0].used.split(" (")[0] if spending else "–"
+    spend_labels = ("JSearch", "Brave")
+    spend_lines = [
+        html.escape(f"{label}: {s.used}")
+        for label, s in zip(spend_labels, spending[1:3], strict=False)
+    ] or [f"spending in {now[:7]}"]
+
+    if mcp_days is not None:
+        mcp_calls = sum(d.calls for d in mcp_days)
+        mcp_crashes = sum(d.crashes for d in mcp_days)
+        mcp_val = f"{mcp_calls:,}"
+        mcp_lines = [
+            f"<b class=alarm>{_n(mcp_crashes, 'crash', 'crashes')}</b> in last {MCP_DAYS} days"
+            if mcp_crashes
+            else f"no crashes in last {MCP_DAYS} days",
+            f'<a href="{MCP_PAGE}">MCP calls →</a>',
+        ]
+        mcp_alarm = mcp_crashes > 0
+    else:
+        mcp_val = "–"
+        mcp_lines = [f'<a href="{MCP_PAGE}">MCP calls →</a>']
+        mcp_alarm = False
+
+    return "".join(
+        [
+            _card(
+                "Open postings",
+                f"{open_total:,}",
+                [
+                    html.escape(f"{stored_total:,} stored across {len(places)} cities"),
+                    html.escape(f"{len(tracks)} career tracks"),
+                ],
+            ),
+            _card(
+                "Waiting to be read",
+                f"{waiting_total:,}",
+                [html.escape(inc_note), "queued or held for next read"],
+            ),
+            _card(
+                f"Model spend ({now[:7]})",
+                spend_val,
+                spend_lines,
+            ),
+            _card(
+                f"MCP calls ({MCP_DAYS}d)",
+                mcp_val,
+                mcp_lines,
+                alarm=mcp_alarm,
+            ),
+        ]
+    )
 
 
 def page(
@@ -1175,33 +1284,49 @@ def page(
     """The whole page as HTML. Pure; every value is escaped. `model_costs` left out leaves
     the model-cost section off; `mcp_days` left out (None) the MCP use section. The MCP calls
     section has its own page (`mcp_page`), linked from here (HIR-762)."""
+    places = [r for r in rows if r.kind == PLACE]
+    tracks = [r for r in rows if r.kind == TRACK]
     spend_rows = "".join(
         "<tr>" + _cell(s.what) + _cell(s.used) + _cell(s.limit) + _cell(s.note, "wrap") + "</tr>"
         for s in spending
     )
+    cards = _overview_cards(places, tracks, spending, now, mcp_days)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+{_FAVICON}
 <title>Hiring Radar admin</title><style>{_CSS}</style></head>
 <body><main>
+<div class=topbar>
+<span>Read-only · As of {html.escape(now[:16].replace("T", " "))} UTC</span>
+<nav class=buttons aria-label="Admin sections"><span class="btn on">Overview</span><a href="{MCP_PAGE}" class=btn>MCP calls</a></nav>
+</div>
+<div class=adm>
+<header class=top>
+<div>
+<p class=eyebrow>Hiring Radar admin</p>
 <h1>What is collected</h1>
-<p>Every city and career track, live or incubating (collected in the background and shown nowhere public).
-Read-only: switching one to live is a reviewed change to the list of places and tracks. As of {html.escape(now)}.</p>
+<p class=muted>Every city and career track, live or incubating (collected in the background and shown nowhere public).</p>
+</div>
+</header>
+<div class=cards>{cards}</div>
+<section class=overview>
 <h2>Cities</h2>
-{_rows_table([r for r in rows if r.kind == PLACE], "City")}
+{_rows_table(places, "City")}
+</section>
+<section class=overview>
 <h2>Career tracks</h2>
-{_rows_table([r for r in rows if r.kind == TRACK], "Career track")}
-<p>A posting for two cities counts in both rows. "Waiting to be read" counts every stored posting the model has
-still to read, held back on purpose or not. "Days collected" runs from the first collection day to the day a
-posting was last seen.</p>
+{_rows_table(tracks, "Career track")}
+<p class=footnote>A posting for two cities counts in both rows. "Waiting to be read" counts every stored posting the model has
+still to read, held back on purpose or not. "Days" runs from the first collection day to the day a posting was last seen.</p>
+</section>
+<section class=spending>
 <h2>Spending in {html.escape(now[:7])}</h2>
 <div class=scroll><table><thead><tr><th>What</th><th>Used this month</th><th>Limit</th><th>Note</th></tr></thead>
 <tbody>{spend_rows}</tbody></table></div>
+</section>
 {_costs_html(model_costs) if model_costs else ""}
-<h2>MCP calls</h2>
-<p><a href="{MCP_PAGE}">MCP calls →</a> How each call an assistant made ended, retry loops, clients, empty
-searches, trends and the robot benchmark, on their own page.</p>
 {_mcp_html(mcp_days) if mcp_days is not None else ""}
-</main>{_FLAGGER_SCRIPT}</body></html>
+</div></main>{_FLAGGER_SCRIPT}</body></html>
 """
