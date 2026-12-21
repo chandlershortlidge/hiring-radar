@@ -1,0 +1,31 @@
+{
+  "base_commit": "c3071a43a682038a989d6b8bd35f1add0f4729f2",
+  "bug_memory": null,
+  "diff_loc": 322,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-21T17:53:17Z",
+  "files": [
+    "scripts/merge_reviewed.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [],
+  "id": "pr1017-r1-reviewer-pass-175317",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1017,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
