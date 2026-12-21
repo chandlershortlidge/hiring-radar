@@ -888,11 +888,11 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
             + _cell(tool, "mono")
             + "".join(
                 (
-                    f"<td class='n{' flag' if c.changed else ''}'>{c.p50_ms:,.0f} ms · "
-                    f"{_e(c.result_count if c.result_count is not None else '–')} results"
-                    + (" <b>count changed</b>" if c.changed else "")
+                    f"<td class='n wrap{' flag' if c.changed else ''}'>{c.p50_ms:,.0f} ms · "
+                    f"{_e(_n(c.result_count, 'result') if c.result_count is not None else '–')}"
+                    + ("<br><b>count changed</b>" if c.changed else "")
                     + (
-                        " <span class=muted>(a poll ran in between)</span>"
+                        "<br><span class=muted>(a poll ran in between)</span>"
                         if c.poll_between
                         else ""
                     )
