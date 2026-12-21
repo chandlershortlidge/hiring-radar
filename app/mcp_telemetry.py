@@ -352,6 +352,7 @@ class Group:
     result_count: int | None = None
     durations: list[float] = field(default_factory=list, repr=False)
     counts: list[int] = field(default_factory=list, repr=False)
+    first_at: str = field(default="", repr=False)
 
 
 def _raw_groups(conn: sqlite3.Connection, where: str, params: dict) -> list[Group]:
@@ -359,7 +360,7 @@ def _raw_groups(conn: sqlite3.Connection, where: str, params: dict) -> list[Grou
     groups: dict[tuple, Group] = {}
     for r in conn.execute(
         f"SELECT substr(called_at, 1, 10), tool, COALESCE({_NAME}, client),"
-        f" COALESCE(release, 'unknown'), {_OUTCOME}, duration_ms, result_count"
+        f" COALESCE(release, 'unknown'), {_OUTCOME}, duration_ms, result_count, called_at"
         f" FROM mcp_call WHERE {where}",
         params,
     ):
@@ -370,6 +371,8 @@ def _raw_groups(conn: sqlite3.Connection, where: str, params: dict) -> list[Grou
         g.durations.append(r[5])
         if r[6] is not None:
             g.counts.append(r[6])
+        if not g.first_at or r[7] < g.first_at:
+            g.first_at = r[7]
     for g in groups.values():
         g.p50_ms = _pick(g.durations, 50) or 0.0
         g.p95_ms = _pick(g.durations, 95) or 0.0
@@ -453,9 +456,10 @@ def deploys(conn: sqlite3.Connection, since_day: str) -> list[tuple[str, str]]:
     counts here, since it calls right after every deploy."""
     first: dict[str, str] = {}
     for g in groups(conn, since_day) + groups(conn, since_day, robot=True):
-        if g.release not in first or g.day < first[g.release]:
-            first[g.release] = g.day
-    return sorted(first.items(), key=lambda kv: (kv[1], kv[0]))
+        at = g.first_at or day_start(g.day)
+        if g.release not in first or at < first[g.release]:
+            first[g.release] = at
+    return [(r, at[:10]) for r, at in sorted(first.items(), key=lambda kv: (kv[1], kv[0]))]
 
 
 # --- the robot benchmark ----------------------------------------------------------------------
@@ -477,10 +481,13 @@ class Benchmark:
 
 
 def _release_order(gs: list[Group]) -> list[str]:
+    """Releases oldest first by earliest call timestamp (falling back to day for pruned rows),
+    so multiple releases on the same day never sort alphabetically by git SHA (HIR-1268)."""
     first: dict[str, str] = {}
     for g in gs:
-        if g.release not in first or g.day < first[g.release]:
-            first[g.release] = g.day
+        at = g.first_at or day_start(g.day)
+        if g.release not in first or at < first[g.release]:
+            first[g.release] = at
     return [r for r, _ in sorted(first.items(), key=lambda kv: (kv[1], kv[0]))]
 
 

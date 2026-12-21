@@ -644,6 +644,43 @@ def test_the_robot_benchmark_flags_a_count_that_moved_with_no_poll_between(db_pa
     assert (cell.changed, cell.poll_between) == (False, True)
 
 
+def test_same_day_releases_sort_chronologically_not_by_sha(db_path):  # noqa: F811
+    # HIR-1268: releases on the same day whose SHAs sort opposite to deploy order must still
+    # appear in deploy order, and a poll between them must not trigger false "count changed".
+    robot = dict(client_name=mcp_usage.ROBOT, tool="search_jobs")
+    put(db_path, called_at="2026-12-21T08:00:00Z", release="f47a9ee0", result_count=114, **robot)
+    put(db_path, called_at="2026-12-21T09:00:00Z", release="f13794e7", result_count=114, **robot)
+    put(db_path, called_at="2026-12-21T11:00:00Z", release="ec9cb018", result_count=116, **robot)
+    put(db_path, called_at="2026-12-21T12:00:00Z", release="eb72451c", result_count=116, **robot)
+    c = db.connect(db_path)
+    c.execute(
+        "INSERT INTO feed_run (day, ran_at, label, kind, ok) VALUES (?, ?, 'x', 'board', 1)",
+        ("2026-12-21", "2026-12-21T10:00:00Z"),
+    )
+    c.commit()
+    bench = tel.robot_benchmark(c)
+    assert bench.releases == ["f47a9ee0", "f13794e7", "ec9cb018", "eb72451c"]
+    cells = bench.tools["search_jobs"]
+    assert not any(cell.changed for cell in cells.values())
+    assert cells["ec9cb018"].poll_between and not cells["eb72451c"].poll_between
+    # before_after uses the same chronological order for human calls on the same day.
+    put(db_path, called_at="2026-12-21T08:30:00Z", release="f47a9ee0", client_name="claude-ai")
+    put(db_path, called_at="2026-12-21T12:30:00Z", release="eb72451c", client_name="claude-ai")
+    ba = tel.before_after(c, "2026-12-21")
+    assert (ba.before, ba.after) == ("f47a9ee0", "eb72451c")
+    # Singular "1 result" in the rendered benchmark table.
+    put(
+        db_path,
+        called_at="2026-12-21T12:00:00Z",
+        release="eb72451c",
+        client_name=mcp_usage.ROBOT,
+        tool="get_job",
+        result_count=1,
+    )
+    html_ = section(db_path)
+    assert "1 result<" in html_ and "1 results" not in html_
+
+
 def test_before_after_flags_only_with_enough_calls(db_path):  # noqa: F811
     for i in range(tel.MIN_CALLS):
         put(db_path, called_at=at(days_ago=3, minutes=i), release="r1", duration_ms=100)
