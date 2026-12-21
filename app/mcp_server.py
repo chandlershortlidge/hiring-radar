@@ -40,6 +40,7 @@ import secrets
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -1264,6 +1265,7 @@ class SharedCounts:
         self.path = str(path)
         self.timeout = timeout
         self._secret = secret
+        self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
         self._failed_at: float | None = None
         self._logged_fallback = False
@@ -1278,12 +1280,13 @@ class SharedCounts:
         return folder / f"hiring-radar-mcp-limit-{key}.db"
 
     def _close(self) -> None:
-        if self._conn is not None:
-            try:
-                self._conn.close()
-            except sqlite3.Error:
-                pass
-            self._conn = None
+        with self._lock:
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                except sqlite3.Error:
+                    pass
+                self._conn = None
 
     @property
     def in_fallback(self) -> bool:
@@ -1311,34 +1314,38 @@ class SharedCounts:
         self._logged_fallback = False
 
     def _db(self) -> sqlite3.Connection:
-        if self._conn is None:
-            # Pre-create the file owner-only (0o600) so there is no window where it is
-            # world-readable (HIR-1169). Ignore OSError here so invalid paths (e.g. a
-            # directory) still reach sqlite3.connect and trigger the sqlite3.Error fallback.
-            try:
-                fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
-                os.close(fd)
-            except OSError:
-                pass
-            # One request at a time per process (the event loop), so one connection does.
-            conn = sqlite3.connect(
-                self.path, timeout=self.timeout, isolation_level=None, check_same_thread=False
-            )
-            try:
-                conn.execute("PRAGMA journal_mode = WAL")
-                conn.execute("PRAGMA synchronous = OFF")  # a lost count after a crash costs nothing
-                conn.execute(
-                    "CREATE TABLE IF NOT EXISTS bucket (kind TEXT NOT NULL, who TEXT NOT NULL,"
-                    " tokens REAL NOT NULL, at REAL NOT NULL, PRIMARY KEY (kind, who)) WITHOUT ROWID"
+        with self._lock:
+            if self._conn is None:
+                # Pre-create the file owner-only (0o600) so there is no window where it is
+                # world-readable (HIR-1169). Ignore OSError here so invalid paths (e.g. a
+                # directory) still reach sqlite3.connect and trigger the sqlite3.Error fallback.
+                try:
+                    fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
+                    os.close(fd)
+                except OSError:
+                    pass
+                # Guarded by self._lock because periodic pruning runs on a worker thread
+                # while request rate-limiting runs on the event loop thread (HIR-1169).
+                conn = sqlite3.connect(
+                    self.path, timeout=self.timeout, isolation_level=None, check_same_thread=False
                 )
-                conn.execute("CREATE INDEX IF NOT EXISTS bucket_at ON bucket (at)")
-                conn.execute("CREATE INDEX IF NOT EXISTS bucket_kind_at ON bucket (kind, at)")
-                _restrict_file_mode(self.path)
-            except BaseException:
-                conn.close()
-                raise
-            self._conn = conn
-        return self._conn
+                try:
+                    conn.execute("PRAGMA journal_mode = WAL")
+                    conn.execute(
+                        "PRAGMA synchronous = OFF"
+                    )  # a lost count after a crash costs nothing
+                    conn.execute(
+                        "CREATE TABLE IF NOT EXISTS bucket (kind TEXT NOT NULL, who TEXT NOT NULL,"
+                        " tokens REAL NOT NULL, at REAL NOT NULL, PRIMARY KEY (kind, who)) WITHOUT ROWID"
+                    )
+                    conn.execute("CREATE INDEX IF NOT EXISTS bucket_at ON bucket (at)")
+                    conn.execute("CREATE INDEX IF NOT EXISTS bucket_kind_at ON bucket (kind, at)")
+                    _restrict_file_mode(self.path)
+                except BaseException:
+                    conn.close()
+                    raise
+                self._conn = conn
+            return self._conn
 
     def _name(self, who: str) -> str:
         return hmac.new(
@@ -1348,55 +1355,61 @@ class SharedCounts:
         ).hexdigest()
 
     def has(self, kind: str, who: str) -> bool:
-        row = (
-            self._db()
-            .execute("SELECT 1 FROM bucket WHERE kind = ? AND who = ?", (kind, self._name(who)))
-            .fetchone()
-        )
-        return row is not None
+        with self._lock:
+            row = (
+                self._db()
+                .execute("SELECT 1 FROM bucket WHERE kind = ? AND who = ?", (kind, self._name(who)))
+                .fetchone()
+            )
+            return row is not None
 
     def prune(self, now: float | None = None) -> int:
         """Delete bucket rows idle for at least `_SHARED_FORGET_S` (1 hour, HIR-1169)."""
         cutoff = (time.time() if now is None else now) - _SHARED_FORGET_S
-        c = self._db()
-        c.execute("BEGIN IMMEDIATE")
-        try:
-            removed = c.execute("DELETE FROM bucket WHERE at <= ?", (cutoff,)).rowcount
-            c.execute("COMMIT")
-            return removed
-        except BaseException:
-            if c.in_transaction:
-                c.execute("ROLLBACK")
-            raise
+        with self._lock:
+            c = self._db()
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                removed = c.execute("DELETE FROM bucket WHERE at <= ?", (cutoff,)).rowcount
+                c.execute("COMMIT")
+                return removed
+            except BaseException:
+                if c.in_transaction:
+                    c.execute("ROLLBACK")
+                raise
 
     def take(self, kind: str, who: str, burst: float, rate: float, now: float) -> float:
         """Buckets.take on the shared row, in one write transaction, so two processes
         cannot both spend the last token."""
-        c, name = self._db(), self._name(who)
-        c.execute("BEGIN IMMEDIATE")
-        try:
-            row = c.execute(
-                "SELECT tokens, at FROM bucket WHERE kind = ? AND who = ?", (kind, name)
-            ).fetchone()
-            # max(0, ...): a wall clock set back must not drain anyone's bucket.
-            tokens = burst if row is None else min(burst, row[0] + max(0.0, now - row[1]) * rate)
-            wait = (1 - tokens) / rate if tokens < 1 else 0.0
-            c.execute(
-                "INSERT OR REPLACE INTO bucket (kind, who, tokens, at) VALUES (?, ?, ?, ?)",
-                (kind, name, tokens if wait else tokens - 1, now),
-            )
-            # Prune expired rows for this kind on every write (indexed on `(kind, at)`,
-            # RAM-disk WAL) so low traffic or frequent restarts never leave rows older than
-            # 1 hour (HIR-1169).
-            c.execute(
-                "DELETE FROM bucket WHERE kind = ? AND at <= ?", (kind, now - _SHARED_FORGET_S)
-            )
-            c.execute("COMMIT")
-        except BaseException:
-            if c.in_transaction:
-                c.execute("ROLLBACK")
-            raise
-        return wait
+        name = self._name(who)
+        with self._lock:
+            c = self._db()
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                row = c.execute(
+                    "SELECT tokens, at FROM bucket WHERE kind = ? AND who = ?", (kind, name)
+                ).fetchone()
+                # max(0, ...): a wall clock set back must not drain anyone's bucket.
+                tokens = (
+                    burst if row is None else min(burst, row[0] + max(0.0, now - row[1]) * rate)
+                )
+                wait = (1 - tokens) / rate if tokens < 1 else 0.0
+                c.execute(
+                    "INSERT OR REPLACE INTO bucket (kind, who, tokens, at) VALUES (?, ?, ?, ?)",
+                    (kind, name, tokens if wait else tokens - 1, now),
+                )
+                # Prune expired rows for this kind on every write (indexed on `(kind, at)`,
+                # RAM-disk WAL) so low traffic or frequent restarts never leave rows older than
+                # 1 hour (HIR-1169).
+                c.execute(
+                    "DELETE FROM bucket WHERE kind = ? AND at <= ?", (kind, now - _SHARED_FORGET_S)
+                )
+                c.execute("COMMIT")
+            except BaseException:
+                if c.in_transaction:
+                    c.execute("ROLLBACK")
+                raise
+            return wait
 
 
 class Buckets:

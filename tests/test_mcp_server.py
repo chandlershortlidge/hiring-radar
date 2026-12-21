@@ -2103,6 +2103,46 @@ def test_shared_counts_prunes_rows_older_than_one_hour_across_restarts(tmp_path)
     assert recent > 0
 
 
+def test_shared_counts_concurrent_take_and_prune_are_thread_safe(tmp_path):
+    """Concurrent take() (event loop thread) and prune() (worker thread) on one
+    SharedCounts instance must not collide on the shared SQLite connection or trigger
+    fallback (HIR-1169)."""
+    import threading
+
+    path = tmp_path / "radar-mcp-limit.db"
+    sc = mcp_server.SharedCounts(path, secret="test-secret")
+    buckets = mcp_server.Buckets(300, 5.0, lambda: 1_000_000.0, shared=sc, kind="address")
+    barrier = threading.Barrier(2)
+    errors: list[Exception] = []
+
+    def writer():
+        try:
+            barrier.wait()
+            for i in range(500):
+                buckets.take(f"198.51.100.{i % 250}")
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    def pruner():
+        try:
+            barrier.wait()
+            for i in range(500):
+                sc.prune(1_000_000.0 + i)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    t1 = threading.Thread(target=writer)
+    t2 = threading.Thread(target=pruner)
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+    sc._close()
+
+    assert errors == []
+    assert sc.in_fallback is False
+
+
 # The refusal (HIR-218): a JSON-RPC error the client hands its model, saying which limit,
 # its numbers and how long to wait.
 
