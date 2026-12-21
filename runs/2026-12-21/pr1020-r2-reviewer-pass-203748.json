@@ -1,0 +1,42 @@
+{
+  "base_commit": "aaa536e9e9fdcdf160ae9b43568af359c90cc28b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 506,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-21T20:37:48Z",
+  "files": [
+    "app/__main__.py",
+    "app/accounts.py",
+    "app/api.py",
+    "app/mcp_server.py",
+    "deploy/backup.sh",
+    "testbench/serve.py",
+    "tests/test_accounts.py",
+    "tests/test_backup.py",
+    "tests/test_mcp_server.py",
+    "web/e2e/bench/assistant.spec.js"
+  ],
+  "findings": [],
+  "id": "pr1020-r2-reviewer-pass-203748",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1020,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
