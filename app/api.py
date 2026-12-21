@@ -49,6 +49,7 @@ from app import (
     flags,
     mcp_server,
     queries as q,
+    rate_limit,
     robot_sign_in,
 )
 from app import sentry_hook
@@ -163,6 +164,9 @@ def create_app(
     robot_secret: str | None = None,
     alert_dispatcher: sentry_hook.Dispatcher | None = None,
     max_in_flight: int = busy.DEFAULT_LIMIT,
+    api_rate_burst: int = rate_limit.DEFAULT_BURST,
+    api_rate_per_sec: float = rate_limit.DEFAULT_RATE,
+    api_rate_shared: mcp_server.SharedCounts | None = None,
 ) -> FastAPI:
     tax = taxonomy or Taxonomy.load()
     # The day each skill joined the list; only "what's rising" (here and in the MCP) reads it.
@@ -274,6 +278,18 @@ def create_app(
     app = FastAPI(title="Hiring Radar", version="0.1.0", lifespan=lifespan)
     # Past this many public reads under way, "busy, try again" at once (app/busy.py, HIR-801).
     app.add_middleware(busy.InFlightLimit, limit=max_in_flight)
+    # Per-IP rate limit on public /api/* reads, shared across workers (app/rate_limit.py, HIR-1265).
+    shared_api_limit = (
+        api_rate_shared
+        if api_rate_shared is not None
+        else mcp_server.SharedCounts(mcp_server.SharedCounts.path_for(db_path))
+    )
+    app.add_middleware(
+        rate_limit.PublicApiRateLimit,
+        burst=api_rate_burst,
+        rate=api_rate_per_sec,
+        shared=shared_api_limit,
+    )
     # An oversized archived-jobs check is refused before it is read (app/body_limit.py,
     # HIR-972). Added last, so it runs first: a refused request is never counted as busy.
     app.add_middleware(body_limit.BodyLimit)
