@@ -4,12 +4,17 @@ site would work out afresh."""
 
 import asyncio
 import random
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
 
 from app import api as api_module, db
-from tests.test_api import api  # noqa: F401 — the fixture
+from tests.test_api import TAX, api  # noqa: F401 — the fixture
 from tests.test_queries import add, ts
 
 READS = [
@@ -43,6 +48,25 @@ def test_a_repeat_click_is_answered_from_memory_with_the_same_bytes(
     assert opened == []  # the database was not read
 
 
+def test_job_bytes_match_fastapi_with_flags_salary_and_unicode(api, tmp_path):  # noqa: F811
+    c = db.connect(tmp_path / "t.db")
+    job = add(c, "München ☀", "AI Engineer", "Berlin", "paste", ts(0), [])
+    c.execute(
+        "INSERT INTO job_facts (job_id, facts_version, model, read_at, salary_min,"
+        " salary_max, salary_currency, salary_period) VALUES (?, 'f1', 'm', ?, 100, 150, 'USD', 'year')",
+        (job, ts(0)),
+    )
+    c.commit()
+    c.close()
+    assert api.post(f"/api/jobs/{job}/flag", json={"view": {}}).status_code == 200
+    kept = api.post("/api/jobs/by-ids", json={"job_ids": [job]})
+    row = kept.json()["jobs"][0]
+    assert row["flagged"] and row["salary"]["min"] == 100
+    for r in (kept, api.get("/api/jobs?city=Berlin&city=Munich"), api.get("/api/jobs?offset=200")):
+        assert r.status_code == 200 and r.headers["content-type"] == "application/json"
+        assert r.content == JSONResponse(jsonable_encoder(r.json())).body
+
+
 def test_a_write_reaches_the_next_answer(api):  # noqa: F811
     jobs = api.get("/api/jobs").json()["jobs"]
     job_id = jobs[0]["id"]
@@ -50,6 +74,41 @@ def test_a_write_reaches_the_next_answer(api):  # noqa: F811
     assert api.post(f"/api/jobs/{job_id}/flag", json={"view": {}}).status_code == 200
     after = {j["id"]: j for j in api.get("/api/jobs").json()["jobs"]}
     assert after[job_id]["flagged"]  # not the answer kept from before the flag
+
+
+def test_cache_hits_can_finish_while_a_cold_read_waits_for_a_slot(
+    api,  # noqa: F811
+    tmp_path,
+    monkeypatch,
+):
+    attempted = threading.Event()
+    slots = []
+
+    class ObservedSemaphore(threading.BoundedSemaphore):
+        def __init__(self, value):
+            assert value == 2
+            super().__init__(value)
+            slots.append(self)
+
+        def __enter__(self):
+            attempted.set()
+            return super().__enter__()
+
+    monkeypatch.setattr(api_module, "BoundedSemaphore", ObservedSemaphore)
+    client = TestClient(api_module.create_app(tmp_path / "t.db", TAX))
+    cached = client.get("/api/stats")
+    assert cached.status_code == 200
+    assert len(slots) == 1
+    slot = slots[0]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        # Occupy both fill slots without relying on real query timings.
+        with slot, slot:
+            attempted.clear()
+            miss = pool.submit(client.get, "/api/jobs?city=Berlin")
+            assert attempted.wait(5)
+            assert pool.submit(client.get, "/api/stats").result(timeout=5).content == cached.content
+            assert not miss.done()
+        assert miss.result(timeout=5).json()["total"] == 1
 
 
 def test_a_new_job_reaches_the_counts_and_the_chart(api, tmp_path):  # noqa: F811

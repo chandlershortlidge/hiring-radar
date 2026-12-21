@@ -565,6 +565,9 @@ def test_the_page_needs_the_admin_login(address):
         "its own `handle` block with basic auth before opening the rest of the site"
     )
     assert not asks_for_password(caddyfile, "/mcp")  # the check can tell an open path
+    assert not asks_for_password(caddyfile, "/assets/index.js", "GET")
+    assert not asks_for_password(caddyfile, "/assets/index.js", "HEAD")
+    assert asks_for_password(caddyfile, "/assets/index.js", "POST")
 
 
 def test_the_login_check_fails_on_a_site_opened_without_a_block_for_the_admin_page():

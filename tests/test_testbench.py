@@ -201,6 +201,8 @@ def test_the_bench_web_server_keeps_the_live_rules_and_changes_only_address_port
     assert "hiringradar.app {" not in made and "sslip.io" not in made
     assert "127.0.0.1:8000" not in made and "reverse_proxy 127.0.0.1:8011" in made
     assert f"{ADMIN_USER} HASH" in made and "REPLACE_WITH_BCRYPT_HASH" not in made
+    assert "/opt/hiring-radar/app/web/dist" not in made
+    assert f'root * "{ROOT / "web" / "dist"}"' in made
     # What is open and what asks for the password is the live block, line for line.
     start = live.index("hiringradar.app {")
     block = live[start : live.index("\nwww.hiringradar.app")]

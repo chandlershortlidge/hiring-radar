@@ -885,6 +885,21 @@ def test_the_state_never_shows_another_accounts_email(env):
     assert bob.get("/api/auth/state").json()["user"]["email"] == "bob@example.com"
 
 
+def test_signed_out_auth_state_opens_no_database_connection(env, monkeypatch):
+    from app import db
+
+    c = env.client()
+    opened = []
+    real_connect, real_ro = db.connect, db.connect_readonly
+    monkeypatch.setattr(db, "connect", lambda *a, **k: opened.append("rw") or real_connect(*a, **k))
+    monkeypatch.setattr(
+        db, "connect_readonly", lambda *a, **k: opened.append("ro") or real_ro(*a, **k)
+    )
+    r = c.get("/api/auth/state")
+    assert r.status_code == 200 and r.json()["user"] is None
+    assert opened == []
+
+
 def test_the_stored_rows_pass_the_account_checks(env):
     from app import invariants
 

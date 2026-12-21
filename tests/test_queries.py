@@ -269,6 +269,99 @@ def test_open_clause_and_status_agree_on_every_case(tmp_path):
     assert sql_open == py_open
 
 
+def test_status_cutoffs_follow_each_request_clock(conn):
+    feed = add(conn, "Board", "AI Engineer", "Berlin", "lever", ts(2), [])
+    manual = add(conn, "Manual", "AI Engineer", "Berlin", "paste", ts(30), [])
+    # A fresher search result cannot extend the board deadline.
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen)"
+        " VALUES (?, 'jsearch', 'search', ?, ?)",
+        (feed, ts(1), ts(1)),
+    )
+    conn.execute("UPDATE job SET last_seen=? WHERE id=?", (ts(1), feed))
+    dead = add(conn, "Gone", "AI Engineer", "Berlin", "paste", NOW, [])
+    back = add(conn, "Back", "AI Engineer", "Berlin", "paste", NOW, [])
+    conn.executemany(
+        "INSERT INTO posting_check (job_id, url, outcome, checked_at, dead_at)"
+        " VALUES (?, 'url', 'gone', ?, ?)",
+        [(dead, NOW, NOW), (back, ts(1), ts(1))],
+    )
+    for now, expected, gone in [
+        ("2026-10-17T11:59:59Z", "open", "open"),
+        (NOW, "open", "closed"),
+        ("2026-10-17T12:00:01Z", "closed", "closed"),
+    ]:
+        want = {feed: expected, manual: expected, dead: gone, back: "open"}
+        listed = q.list_jobs(conn, q.Filters(window="all"), now)["jobs"]
+        for rows in (listed, q.jobs_by_ids(conn, list(want), now)):
+            assert {j["id"]: j["status"] for j in rows if j["id"] in want} == want
+        assert {k: q.job_detail(conn, k, now)["status"] for k in want} == want
+        opened = {j["id"] for j in q.list_jobs(conn, q.Filters(), now)["jobs"]}
+        assert opened & want.keys() == {k for k, v in want.items() if v == "open"}
+
+
+def test_status_date_work_is_constant_per_nonempty_page(conn, monkeypatch):
+    calls = []
+    real = q._days_ago
+
+    def counted(now, days):
+        calls.append(days)
+        return real(now, days)
+
+    monkeypatch.setattr(q, "_days_ago", counted)
+    for limit in (1, 200):
+        calls.clear()
+        rows = q.list_jobs(conn, q.Filters(window="all"), NOW, limit=limit)["jobs"]
+        assert len(rows) == min(limit, 5)
+        assert sorted(calls) == [2, 30]
+    calls.clear()
+    assert not q.list_jobs(conn, q.Filters(window="all"), NOW, offset=5)["jobs"]
+    assert not q.jobs_by_ids(conn, [999999], NOW)
+    assert not calls
+
+
+@pytest.mark.parametrize("requirement", ["required", "all"])
+def test_city_totals_include_jobs_without_mentions_and_only_visible_places(
+    conn, monkeypatch, requirement
+):
+    add(conn, "Empty", "AI Engineer", "Berlin; Munich; Hamburg", "lever", NOW, [])
+    monkeypatch.setattr(q.scope, "incubating_places", lambda: ("Hamburg",))
+    for cities in [(), ("Munich",), ("Hamburg",)]:
+        f = q.Filters(cities=cities, requirement=requirement)
+        result = q.skill_frequency(conn, f, NOW, with_city_totals=True)
+        totals = result.pop("city_totals")
+        assert result == q.skill_frequency(conn, f, NOW)
+        assert totals == q.city_totals(conn, f, NOW)
+        assert "Hamburg" not in totals
+        if not cities:
+            assert totals == {"Berlin": 3, "Munich": 1, "San Francisco": 1}
+
+
+def test_empty_stats_read_the_public_jobs_once(tmp_path):
+    conn = db.connect(tmp_path / "empty.db")
+    db.migrate(conn)
+    statements = []
+    conn.set_trace_callback(statements.append)
+    stats = q.stats(conn, NOW, 3)
+    assert len(statements) == 1
+    assert stats == {
+        "jobs": 0,
+        "open": 0,
+        "open_by_city": {},
+        "open_by_family": {},
+        "open_by_family_city": {},
+        "companies": 0,
+        "skills_tracked": 3,
+        "last_updated": None,
+        "legacy": 0,
+        "too_short": 0,
+        "open_german_required": 0,
+        "open_degree_required": 0,
+        "open_production_required": 0,
+        "open_rule": {"feed_days": 2, "manual_days": 30},
+    }
+
+
 def test_skill_frequency_required_only_over_open_jobs(conn):
     r = q.skill_frequency(conn, q.Filters(), NOW)
     assert r["total"] == 3

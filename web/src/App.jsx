@@ -1,6 +1,6 @@
 import ThemeButton from "./ThemeButton.jsx";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, fetchSkills, relatedUrl, skillsUrl, withRetry } from "./api.js";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, fetchSkills, listQuery, relatedUrl, skillsUrl, withRetry } from "./api.js";
 import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, roleJobs, searchedWords, timeAgo } from "./format.js";
 import { ABOUT_PATH, HOME, goAbout, parsePath, pathFor, referrerRoute, withFamily } from "./routes.js";
 import { AboutPage } from "./AboutData.jsx";
@@ -15,16 +15,17 @@ import QueryFilters, { JobCount } from "./QueryFilters.jsx";
 import { Tagline, heroPlace } from "./HomeHero.jsx";
 import { ConnectPage, ConnectPill } from "./ConnectClaude.jsx";
 import SkillChart, { ChartStatus } from "./SkillChart.jsx";
-import CompareChart from "./CompareChart.jsx";
 import CityFit from "./CityFit.jsx";
 import JobList, { MATCH, SORTS } from "./JobList.jsx";
 import RelatedSkills from "./RelatedSkills.jsx";
 import RisingSkills from "./RisingSkills.jsx";
-import ProfileDrawer from "./ProfileDrawer.jsx";
 import JobPage from "./JobPage.jsx";
 import Panel from "./Panel.jsx";
 import { useAccount } from "./account.js";
 import { AccountButton, AccountNote, AccountPage, SignInDrawer } from "./Account.jsx";
+
+const ProfileDrawer = lazy(() => import("./ProfileDrawer.jsx"));
+const CompareChart = lazy(() => import("./CompareChart.jsx"));
 
 // The time windows the server accepts, with the wording a person reads. Keys here and on
 // the server have to match; tests/test_frontend_lists.py fails if they drift (HIR-203).
@@ -339,10 +340,16 @@ export default function App() {
   // list or the counts cannot be had, the page keeps its empty defaults.
   const loadStats = useCallback(() => { withRetry(() => api.stats()).then(setStats, () => {}); }, []);
   const reload = useCallback(() => { loadStats(); setRefresh((n) => n + 1); }, [loadStats]);
-  // On opening, only the counts and the skill list: the chart, the job list and the counts
-  // ask for themselves when they first draw. Bumping `refresh` here as well sent each of
-  // them twice (HIR-856).
-  useEffect(() => { withRetry(() => api.taxonomy()).then(setTax, () => {}); loadStats(); }, [loadStats]);
+  // The landing page only needs the picker counts. A restored search or a direct
+  // job link needs the taxonomy and market data immediately.
+  const landing = route.view === "home";
+  const started = useRef(false);
+  useEffect(() => {
+    if (landing || started.current) return;
+    started.current = true;
+    withRetry(() => api.taxonomy()).then(setTax, () => {});
+    loadStats();
+  }, [landing, loadStats]);
   // The answer is tagged with the family it was asked for, so the market cards never show a
   // new family's order over the previous family's numbers while a request is in flight.
   // A request that fails clears the old numbers and is remembered (HIR-318), so the chart
@@ -353,11 +360,12 @@ export default function App() {
   const skillsWanted = skillsQuery(market.view, filters);
   const skillsAsk = useMemo(() => skillsWanted, [skillsUrl(skillsWanted)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (landing) return;
     let live = true;
     setSkillsFailed(false);
     fetchSkills(skillsAsk).then((r) => { if (live) { setSkills(r.data); setSkillsFailed(r.failed); } });
     return () => { live = false; };
-  }, [skillsAsk, skillsWiped, refresh]);
+  }, [landing, skillsAsk, skillsWiped, refresh]);
   // The related-skills rows, fetched here and not in the panel: the panel draws them and the
   // chip row's add-skill popover suggests them, both from this one request and in its order.
   // On the Market tab with nothing selected they are the top skill's, as an example (HIR-605).
@@ -370,14 +378,14 @@ export default function App() {
   // The answer carries the filters it was asked with, so a number is never shown beside
   // another selection's names. A request that fails says so on the Market tab.
   useEffect(() => {
-    if (!relatedFilters.skillIds.length) { setRelated(null); return; }
+    if (landing || !relatedFilters.skillIds.length) { setRelated(null); return; }
     let live = true;
     api.relatedSkills(relatedFilters).then(
       (r) => { if (live) setRelated({ ...r, asked: relatedFilters }); },
       () => { if (live) setRelated({ skills: [], failed: true, asked: relatedFilters }); },
     );
     return () => { live = false; };
-  }, [relatedFilters, refresh]);
+  }, [landing, relatedFilters, refresh]);
   // "98 of 143 jobs" and the number beside each menu option (HIR-671): the job list's own
   // jobs, so the count in the query row and the list's count agree. Tagged with the filters
   // it was asked with, so a number is never shown beside another selection.
@@ -404,7 +412,8 @@ export default function App() {
   // "Frankfurt 72" over a list of 82 jobs counted only jobs still open, before any filter. Asked
   // with every German city, so "All of Germany" is the list's own count, each job once:
   // adding the cities up counted a job posted for Berlin and Munich twice.
-  const placeAsk = useMemo(() => listAsk({ ...listFilters, cities: placeCities(ALL_GERMANY.slug) }), [listFilters]);
+  const placeWanted = listAsk({ ...listFilters, cities: placeCities(ALL_GERMANY.slug) });
+  const placeAsk = useMemo(() => placeWanted, [listQuery(placeWanted)]); // eslint-disable-line react-hooks/exhaustive-deps
   const [placeAnswer, setPlaceAnswer] = useState(null);
   useEffect(() => {
     let live = true;
@@ -646,8 +655,8 @@ export default function App() {
                 without skills in the profile. */}
             {filters.compare && <CityFit profile={profile} filters={filters} cities={compareCities} refreshKey={refresh} />}
             {!skills || !filters.compare ? <ChartStatus failed={skillsFailed} onRetry={reload} />
-              : <CompareChart data={skills} selected={filters.skillIds} onSelect={selectSkill} cities={compareCities} note={chartNote}
-                  onSelectCity={(id, city) => { set({ skillIds: [id] }); goMarket({ ...HOME, view: "city", place: placeByName(city)?.slug || null, family: market.family }); }} />}
+              : <Suspense fallback={null}><CompareChart data={skills} selected={filters.skillIds} onSelect={selectSkill} cities={compareCities} note={chartNote}
+                  onSelectCity={(id, city) => { set({ skillIds: [id] }); goMarket({ ...HOME, view: "city", place: placeByName(city)?.slug || null, family: market.family }); }} /></Suspense>}
           </section></Panel>
           <Panel label="Related skills"><RelatedSkills filters={relatedFilters} skillNames={skillNames} onAdd={addSkill} data={relatedNow} /></Panel>
         </>}
@@ -673,8 +682,8 @@ export default function App() {
 
       {/* "cv": the opened job's "Upload your CV" button opens the drawer at its CV upload (HIR-698) */}
       {drawer === "signin" && <Panel label="The sign-in panel"><SignInDrawer providers={account.state?.providers} onClose={() => setDrawer(null)} /></Panel>}
-      {drawer && drawer !== "signin" && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs}
-        cities={market.view === "city" ? placeCities(market.place) : []} account={account} /></Panel>}
+      {drawer && drawer !== "signin" && <Panel label="The profile drawer"><Suspense fallback={null}><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs}
+        cities={market.view === "city" ? placeCities(market.place) : []} account={account} /></Suspense></Panel>}
     </>
   );
 }

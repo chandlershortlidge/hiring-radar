@@ -59,14 +59,27 @@ describe("opening a city page", () => {
 });
 
 describe('pressing "View jobs" on the home page', () => {
+  it("loads only account state and picker counts on a first visit", async () => {
+    localStorage.clear();
+    await mount("/");
+    expect(asked.map((u) => u.pathname + u.search).sort()).toEqual([
+      "/api/auth/state",
+      "/api/jobs/places?city=Berlin&city=Hamburg&city=Frankfurt&city=Munich&family=ai-engineer&requirement=required&window=all&german=any&production=any&degree=any",
+    ]);
+  });
+
   it("asks only for the chosen city and family", async () => {
     await mount("/");
     expect(host.querySelector(".hero")).not.toBeNull();
+    expect(asked.map((u) => u.pathname).sort()).toEqual(["/api/auth/state", "/api/jobs/places"]);
     asked = [];
     const go = [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("View jobs"));
     act(() => go.click());
     await settle();
     expect(window.location.pathname).not.toBe("/");
+    expect(asked.filter((u) => u.pathname === "/api/taxonomy")).toHaveLength(1);
+    expect(asked.filter((u) => u.pathname === "/api/stats")).toHaveLength(1);
+    expect(asked.filter((u) => u.pathname === "/api/jobs/places")).toHaveLength(0);
     const sent = scoped();
     expect(sent.length).toBeGreaterThan(0);
     for (const u of sent) {

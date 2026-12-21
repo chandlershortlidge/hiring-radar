@@ -313,3 +313,24 @@ def test_a_full_cache_of_small_answers_holds_about_the_cap_in_memory_not_12_time
     assert len(cache._entries) < 60_000  # the cap was reached and older answers dropped
     assert held <= cap * 1.1
     assert held >= cap * 0.5  # and the cap is not so cautious it keeps far fewer
+
+
+def test_aget_returns_fresh_hit_without_dispatching_to_thread(monkeypatch):
+    import asyncio
+
+    box = Box()
+    cache, _ = make(box, stale_ok=False)
+    assert cache.get("k") == "k@1"
+    dispatched = []
+    real_to_thread = asyncio.to_thread
+
+    async def spy(*a, **k):
+        dispatched.append(1)
+        return await real_to_thread(*a, **k)
+
+    monkeypatch.setattr(asyncio, "to_thread", spy)
+    assert asyncio.run(cache.aget("k")) == "k@1"
+    assert dispatched == []
+    box.version = 2
+    assert asyncio.run(cache.aget("k")) == "k@2"
+    assert dispatched == [1]
