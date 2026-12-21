@@ -63,7 +63,17 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from app import caretaker as ct
-from app import boards_to_add, fixes_only, geo, mcp_usage, misses, poll, redteam, run_cost
+from app import (
+    boards_to_add,
+    fixes_only,
+    geo,
+    mcp_telemetry,
+    mcp_usage,
+    misses,
+    poll,
+    redteam,
+    run_cost,
+)
 from app.caretaker import Budget, FeedRun, Finding
 from app.sources import jsearch, registry
 
@@ -92,6 +102,7 @@ BOOKKEEPING = (
     "urgent_sent",
     "miss_ticket",
     "fix_ticket",
+    "mcp_ticket",
     "rerun_done",
     "hit_rate_issue",
     "hit_rate_history",
@@ -245,6 +256,21 @@ def cost_findings(conn: sqlite3.Connection, day: str) -> list[Finding]:
         for r in run_cost.over_alert(run_cost.runs(conn, _day(day, 1), day))
         if r.id not in seen
     ]
+
+
+def mcp_health_findings(conn: sqlite3.Connection, day: str, now: datetime) -> list[Finding]:
+    """Read the last 24h of MCP telemetry, the robot benchmark, and the latest release diff,
+    and hand them to the pure rules in app/caretaker.py (HIR-1271)."""
+    until = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    since = (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        summary = mcp_telemetry.summary(conn, since, until)
+        tools = mcp_telemetry.per_tool(conn, since, until)
+        benchmark = mcp_telemetry.robot_benchmark(conn)
+        ba = mcp_telemetry.before_after(conn, _day(day, 14))
+    except sqlite3.OperationalError:  # a database from before mcp_call existed
+        return []
+    return ct.judge_mcp_health(summary, tools, benchmark, ba)
 
 
 # --- the morning judgement ---------------------------------------------------------------
@@ -405,6 +431,7 @@ def morning(
         found += ct.judge_server_health(health)
     found += ct.spend_findings(budget)
     found += cost_findings(conn, day)
+    found += mcp_health_findings(conn, day, now)
     if budget.spent > start_spent:
         found.append(
             Finding(
@@ -625,6 +652,7 @@ def report(
     hit_rate_issue(conn, day, post, log, feeds)
     hit_rate_history(conn, day, history, log)
     fix_ticket(conn, day, post, log, dry_run)
+    mcp_ticket(conn, day, post, log, dry_run)
     miss_tickets(conn, day, post, log, dry_run)
     boards_to_add.file_ticket(
         conn,
@@ -692,6 +720,53 @@ def fix_ticket(
                 "none",
                 title,
                 {"posted": posted, "fixes": [_fix_key(r) for r in fixes.values()]},
+            )
+        ],
+        day,
+        dry_run,
+    )
+    return title
+
+
+def _mcp_issue_key(r: dict) -> list:
+    """What makes two MCP health findings the same issue: tool subject + finding kind."""
+    return [r["subject"], r["finding"]]
+
+
+def mcp_ticket(
+    conn: sqlite3.Connection, day: str, post=None, log=print, dry_run: bool = False
+) -> str | None:
+    """File `day`'s MCP health regressions/benchmark issues as one Linear ticket (HIR-1271),
+    deduped over FIX_QUIET_DAYS just like `fix_ticket`."""
+    if MODE != "act":
+        return None
+    today = log_rows(conn, day, day)
+    if any(r["finding"] == "mcp_ticket" for r in today):
+        return None
+    filed = [
+        k
+        for r in log_rows(conn, _day(day, FIX_QUIET_DAYS - 1), day)
+        if r["finding"] == "mcp_ticket" and r["data"].get("posted")
+        for k in r["data"].get("issues", [])
+    ]
+    issues: dict[tuple[str, str], dict] = {}
+    for r in newest_morning(today):
+        if r["finding"] in ct.MCP_TICKET_FINDINGS and _mcp_issue_key(r) not in filed:
+            issues[(r["subject"], r["finding"])] = r
+    if not issues:
+        return None
+    title, body = ct.mcp_ticket_text(list(issues.values()), day)
+    posted = post(title, body) if post else None
+    log(f"{title}\n{body}" + (f"posted as {posted}" if posted else _not_posted(dry_run)))
+    _record(
+        conn,
+        [
+            Finding(
+                "caretaker",
+                "mcp_ticket",
+                "none",
+                title,
+                {"posted": posted, "issues": [_mcp_issue_key(r) for r in issues.values()]},
             )
         ],
         day,
