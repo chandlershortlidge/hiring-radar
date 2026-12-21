@@ -298,3 +298,42 @@ def test_the_admin_page_shows_cost_by_day_and_kind_per_model_and_evals(conn, tmp
     )  # the run over the alert stands out
     assert "20261125T091600Z_dev_x2-abc" in out
     assert "<h2>Model cost</h2>" not in admin.page([], [], "2026-11-28T09:00:00Z")
+
+
+def test_per_model_skips_malformed_and_zero_usage_and_uses_covering_index(conn):
+    """HIR-1266: SQL json_extract aggregation skips bad/zero usage and scans only the
+    covering index extraction_log_created_model_usage (never raw_output blobs)."""
+    with conn:
+        for created, raw_usage in (
+            ("2026-11-20T02:00:00Z", "not json"),
+            ("2026-11-21T02:00:00Z", "[1, 2, 3]"),
+            ("2026-11-22T02:00:00Z", json.dumps({"input_tokens": 0, "output_tokens": 0})),
+            ("2026-11-23T02:00:00Z", json.dumps({"input_tokens": None, "output_tokens": 500})),
+        ):
+            conn.execute(
+                "INSERT INTO extraction_log (job_id, extractor_version, taxonomy_version, model,"
+                " created_at, raw_output, usage, input_sha256) VALUES (NULL, 'v', 1, ?, ?, '{}', ?, 'h')",
+                (MODEL, created, raw_usage),
+            )
+    models = run_cost.per_model(conn, "2026-10-01")
+    assert [(m.model, m.readings, m.first_day, m.last_day) for m in models] == [
+        (MODEL, 1, "2026-11-23", "2026-11-23")
+    ]
+    assert models[0].eur_per_reading == pytest.approx(
+        price_eur(Tokens(0, 500, 0, 0), MODEL, batch=True)
+    )
+
+    extracts = [f"coalesce(json_extract(usage, '$.{k}'), 0)" for k in run_cost.USAGE_KEYS]
+    has_tokens = " OR ".join(f"{e} != 0" for e in extracts)
+    sums = ", ".join(f"sum({e})" for e in extracts)
+    plan = " ".join(
+        str(r[3])
+        for r in conn.execute(
+            f"EXPLAIN QUERY PLAN SELECT model, count(*), min(created_at), max(created_at), {sums}"
+            f" FROM extraction_log"
+            f" WHERE created_at >= ? AND json_valid(usage) AND json_type(usage) = 'object'"
+            f" AND ({has_tokens}) GROUP BY model ORDER BY min(created_at), model",
+            ("2026-10-01",),
+        )
+    )
+    assert "COVERING INDEX extraction_log_created_model_usage" in plan

@@ -53,7 +53,7 @@ from app import (
     robot_sign_in,
 )
 from app import sentry_hook
-from app.response_cache import ResponseCache, data_version
+from app.response_cache import ResponseCache, data_version, file_fingerprint
 from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
 from app.ingest import now_iso
 from app.skill_tree import skill_tree
@@ -587,18 +587,31 @@ def create_app(
     # not check who asks: the web server's password does (deploy/Caddyfile), and
     # tests/test_admin.py fails when that file would answer this address without it.
 
-    @app.get("/admin", include_in_schema=False, response_class=HTMLResponse)
-    def get_admin(conn=Depends(conn_dep)):
+    def admin_html(_key) -> str:
         now = now_iso()
-        rows = admin.overview(conn, now, extractor_version(tax, EXTRACT_MODEL))
-        return HTMLResponse(
-            admin.page(
+        with db.readonly(db_path) as c:
+            rows = admin.overview(c, now, extractor_version(tax, EXTRACT_MODEL))
+            return admin.page(
                 rows,
-                admin.spend(conn, now[:7]),
+                admin.spend(c, now[:7]),
                 now,
-                admin.costs(conn, now),
-                admin.mcp_use(conn, now),
-            ),
+                admin.costs(c, now),
+                admin.mcp_use(c, now),
+            )
+
+    # /admin reads tables beyond `job` (model_run, extraction_log, caretaker_log, feed_run,
+    # mcp_call), so guard it with file_fingerprint rather than data_version (HIR-1266).
+    admin_cache = ResponseCache(
+        admin_html,
+        lambda: file_fingerprint(db_path),
+        max_age=300,
+        stale_ok=False,
+    )
+
+    @app.get("/admin", include_in_schema=False, response_class=HTMLResponse)
+    async def get_admin():
+        return HTMLResponse(
+            await admin_cache.aget(now_iso()[:10]),
             headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
         )
 

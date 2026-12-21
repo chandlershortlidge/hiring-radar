@@ -384,6 +384,43 @@ def pending_count(
     return conn.execute(f"SELECT count(*) FROM job j WHERE {where}", params).fetchone()[0]
 
 
+def pending_counts_by_place(
+    conn: sqlite3.Connection,
+    version: str,
+    *,
+    include_held: bool = False,
+    now: str | None = None,
+) -> dict[str, int]:
+    """`pending_count` grouped by place in a single pass (HIR-1266). Same queue definition
+    as `pending_count(..., place=p)` so the counts cannot disagree."""
+    where, params = _pending_clause(version, now, include_held)
+    rows = conn.execute(
+        f"SELECT jp.place, count(*) FROM job j"
+        f" JOIN job_place jp ON jp.job_id = j.id"
+        f" WHERE {where} GROUP BY jp.place",
+        params,
+    ).fetchall()
+    return {r[0]: r[1] for r in rows}
+
+
+def pending_counts_by_family(
+    conn: sqlite3.Connection,
+    version: str,
+    *,
+    include_held: bool = False,
+    now: str | None = None,
+) -> dict[str, int]:
+    """`pending_count` grouped by career track in a single pass (HIR-1266). Same queue
+    definition as `pending_count(..., family=f)` so the counts cannot disagree."""
+    where, params = _pending_clause(version, now, include_held)
+    rows = conn.execute(
+        f"SELECT j.family, count(*) FROM job j"
+        f" WHERE {where} AND j.family IS NOT NULL GROUP BY j.family",
+        params,
+    ).fetchall()
+    return {r[0]: r[1] for r in rows}
+
+
 def jobs_needing_extraction(
     conn: sqlite3.Connection,
     version: str,
