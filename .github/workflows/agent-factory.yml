@@ -1,0 +1,271 @@
+name: Agent Factory (Gemini 24/7)
+
+# 24/7 event-driven and scheduled autonomous engineering factory on Gemini (HIR-1267).
+#
+# Job 1 (`plan`) spends 0 LLM tokens and exits in <5 seconds whenever AGENTS PAUSED is
+# open in Linear, the daily spending cap is reached, required secrets are missing, or no
+# non-overlapping autopilot tickets are ready.
+#
+# Job 2 (`work`) runs only when `plan` selects tickets and `dry_run` is not true. Each
+# matrix worker executes in an isolated runner using headless `@google/gemini-cli` with
+# role-specific Gemini models resolved from `config/models.json`, followed by fresh
+# headless `bug-hunter` and `reviewer` passes. Merging is always delegated to
+# `.github/workflows/merge-reviewed.yml` after CI + `review-passed` are green; this
+# workflow never merges directly and never overrides `needs-chandler` or `rules_gate.py`.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  repository_dispatch:
+    types:
+      - linear-ticket-ready
+      - sentry-alert
+      - site-watch-failure
+  workflow_dispatch:
+    inputs:
+      ticket_id:
+        description: "Optional Linear ticket ID to target (e.g. HIR-1234)"
+        required: false
+        type: string
+        default: ""
+      max_workers:
+        description: "Maximum parallel workers for this run (capped by config/lead_agent.json)"
+        required: false
+        type: string
+        default: "3"
+      dry_run:
+        description: "Plan dispatch only without launching Gemini workers"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-factory
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan dispatch (0 tokens)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.dispatch.outputs.run }}
+      reason: ${{ steps.dispatch.outputs.reason }}
+      tickets: ${{ steps.dispatch.outputs.tickets }}
+      count: ${{ steps.dispatch.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets & run deterministic 0-token dispatcher
+        id: dispatch
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TICKET_ID: ${{ inputs.ticket_id || github.event.client_payload.ticket_id || '' }}
+          INPUT_MAX_WORKERS: ${{ inputs.max_workers || github.event.client_payload.max_workers || '3' }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run || github.event.client_payload.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+          missing=()
+          if [ -z "${LINEAR_API_KEY}" ]; then
+            missing+=("LINEAR_API_KEY")
+          fi
+          if [ -z "${GEMINI_API_KEY}" ]; then
+            missing+=("GEMINI_API_KEY")
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            msg="Missing required repository secret(s): ${missing[*]}. Skipping agent factory dispatch."
+            echo "::notice::${msg}"
+            {
+              echo "run=false"
+              echo "reason=missing_secrets"
+              echo "count=0"
+              echo "tickets=[]"
+            } >> "$GITHUB_OUTPUT"
+            echo "### Agent Factory Dispatch" >> "$GITHUB_STEP_SUMMARY"
+            echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          args=(
+            scripts/factory_dispatch.py
+            --provider gemini
+            --repo "${GITHUB_REPOSITORY}"
+            --max-workers "${INPUT_MAX_WORKERS}"
+            --github-output "$GITHUB_OUTPUT"
+          )
+          if [ -n "${INPUT_TICKET_ID}" ]; then
+            args+=(--ticket-id "${INPUT_TICKET_ID}")
+          fi
+          if [ "${INPUT_DRY_RUN}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+
+          plan_json="$(python3 "${args[@]}")"
+          echo "${plan_json}"
+          {
+            echo "### Agent Factory Dispatch"
+            echo '```json'
+            echo "${plan_json}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  work:
+    name: Worker (${{ matrix.ticket.id }})
+    needs: plan
+    if: >-
+      needs.plan.outputs.run == 'true' &&
+      inputs.dry_run != true &&
+      github.event.client_payload.dry_run != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      checks: read
+    strategy:
+      fail-fast: false
+      matrix:
+        ticket: ${{ fromJson(needs.plan.outputs.tickets) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GH_PAT || github.token }}
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix web
+
+      - name: Configure git hooks, branch, and ticket context
+        id: branch
+        env:
+          TICKET_ID: ${{ matrix.ticket.id }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git config core.hooksPath .githooks
+          git config user.name "Hiring Radar Gemini Factory"
+          git config user.email "gemini-factory@users.noreply.github.com"
+
+          ticket_lower="$(echo "${TICKET_ID}" | tr '[:upper:]' '[:lower:]')"
+          branch_name="gemini-factory/${ticket_lower}-${RUN_ID}"
+          git checkout -b "${branch_name}"
+          printf '%s\n' "${TICKET_ID}" > TICKET
+          printf 'gemini-factory/%s\n' "${TICKET_ID}" > AGENT
+          echo "name=${branch_name}" >> "$GITHUB_OUTPUT"
+
+      - name: Run headless Gemini worker
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          AGENT_SESSION: "1"
+          HR_AGENT: gemini-factory/${{ matrix.ticket.id }}
+          TICKET_ID: ${{ matrix.ticket.id }}
+          TICKET_TITLE: ${{ matrix.ticket.title }}
+          WORKER_MODEL: ${{ matrix.ticket.worker_model }}
+          BRANCH_NAME: ${{ steps.branch.outputs.name }}
+        run: |
+          set -euo pipefail
+          prompt="$(cat <<EOF
+          You are the autonomous Gemini worker for ticket ${TICKET_ID} (${TICKET_TITLE}).
+          Follow process/README.md, process/roles/worker.md, and AGENTS.md strictly.
+
+          Steps:
+          1. Inspect ${TICKET_ID} (title, acceptance criteria, and relevant codebase files) and search decisions with python3 scripts/decision_index.py search "<keywords>" when needed.
+          2. Implement the ticket cleanly on the current branch (${BRANCH_NAME}) with TICKET=${TICKET_ID}.
+          3. Run all applicable guardrail layers before committing:
+             - python3 scripts/guardrail_lint.py
+             - uv run pytest -q (relevant Python + Hypothesis property tests)
+             - uv run ruff check . && uv run ruff format --check .
+             - npm test --prefix web (if frontend changed)
+             - npm run verify:ui --prefix web (if frontend changed)
+          4. Commit with AGENT_SESSION=1 HR_AGENT=gemini-factory/${TICKET_ID}, push to origin, and open a PR against main using the full template from .github/pull_request_template.md.
+          5. Run python3 scripts/paperwork_check.py --repo ${GITHUB_REPOSITORY} --pr <PR_NUM> and fix any paperwork issues.
+
+          Hard rules:
+          - NEVER merge the PR directly (merge-reviewed.yml merges after CI + review-passed).
+          - NEVER override needs-chandler or rules_gate.py.
+          - If the ticket requires a Chandler decision or hits a path stop without approval, label needs-chandler or stop cleanly without forcing merge.
+          EOF
+          )"
+          npx -y @google/gemini-cli --model "${WORKER_MODEL}" --yolo -p "${prompt}"
+
+      - name: Locate opened PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          BRANCH_NAME: ${{ steps.branch.outputs.name }}
+        run: |
+          set -euo pipefail
+          pr_num="$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${BRANCH_NAME}" --state open --json number --jq '.[0].number // empty')"
+          echo "pr_number=${pr_num}" >> "$GITHUB_OUTPUT"
+          if [ -z "${pr_num}" ]; then
+            echo "::notice::No open PR found for branch ${BRANCH_NAME}; skipping bug-hunter and reviewer passes."
+          else
+            echo "Found open PR #${pr_num} for branch ${BRANCH_NAME}."
+          fi
+
+      - name: Run fresh headless Gemini bug-hunter
+        if: steps.pr.outputs.pr_number != ''
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          AGENT_SESSION: "1"
+          HR_AGENT: bug-hunter/${{ matrix.ticket.id }}
+          TICKET_ID: ${{ matrix.ticket.id }}
+          PR_NUM: ${{ steps.pr.outputs.pr_number }}
+          HUNTER_MODEL: ${{ matrix.ticket.hunter_model }}
+        run: |
+          set -euo pipefail
+          prompt="$(cat <<EOF
+          You are a fresh, independent bug-hunter reviewing PR #${PR_NUM} for ticket ${TICKET_ID} in ${GITHUB_REPOSITORY}.
+          Follow process/roles/bug-hunter.md strictly.
+          Inspect the PR diff, tests, and guardrail lint output; check for edge cases, regressions, and recurring bug patterns; and post your structured findings as a comment on PR #${PR_NUM}.
+          Do NOT edit code, do NOT merge the PR, and do NOT override needs-chandler or rules_gate.py.
+          EOF
+          )"
+          npx -y @google/gemini-cli --model "${HUNTER_MODEL}" --yolo -p "${prompt}"
+
+      - name: Run fresh headless Gemini reviewer
+        if: steps.pr.outputs.pr_number != ''
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          AGENT_SESSION: "1"
+          HR_AGENT: reviewer/${{ matrix.ticket.id }}
+          TICKET_ID: ${{ matrix.ticket.id }}
+          PR_NUM: ${{ steps.pr.outputs.pr_number }}
+          REVIEWER_MODEL: ${{ matrix.ticket.reviewer_model }}
+        run: |
+          set -euo pipefail
+          prompt="$(cat <<EOF
+          You are a fresh, independent reviewer for PR #${PR_NUM} (ticket ${TICKET_ID}) in ${GITHUB_REPOSITORY}.
+          Follow process/roles/reviewer.md and AGENTS.md strictly.
+          Verify the PR against the ticket's acceptance criteria, the bug-hunter comment, python3 scripts/paperwork_check.py --repo ${GITHUB_REPOSITORY} --pr ${PR_NUM}, and Chandler's decision list.
+          Post your review comment and apply the appropriate label (review-passed, sent-back, or needs-chandler).
+          Let .github/workflows/merge-reviewed.yml handle merging once CI and review-passed are green.
+          NEVER merge directly and NEVER override needs-chandler or rules_gate.py.
+          EOF
+          )"
+          npx -y @google/gemini-cli --model "${REVIEWER_MODEL}" --yolo -p "${prompt}"
