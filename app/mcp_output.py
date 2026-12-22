@@ -29,11 +29,14 @@ import json
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+
+from app.html_text import VOID_ELEMENTS, attrs_hide
 
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "mcp_output.json"
 
@@ -226,10 +229,6 @@ def tool_note(tool: str) -> str:
 # --- cleaning -------------------------------------------------------------------------------
 
 _FLAGS = re.IGNORECASE | re.DOTALL
-_HIDDEN_STYLE = (
-    r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:\.0*)?(?![\d.])"
-    r"|opacity\s*:\s*0(?:\.0*)?(?![\d.])|\shidden(?=[\s=/>]|$)"
-)
 _ELEMENTS = "|".join(
     sorted(
         [
@@ -348,21 +347,114 @@ _ELEMENTS = "|".join(
         reverse=True,
     )
 )
-# (what the log calls it, pattern), applied in this order.
-_REMOVALS = (
-    ("script or style blocks", re.compile(r"<(script|style)\b[^>]*>.*?(?:</\1\s*>|$)", _FLAGS)),
-    ("HTML comments", re.compile(r"<!--.*?(?:-->|$)", _FLAGS)),
-    (
-        "hidden HTML elements",
-        re.compile(
-            rf"<(?P<tag>[a-z][\w-]*)(?=\s)[^>]*?(?:{_HIDDEN_STYLE})[^>]*>.*?</(?P=tag)\s*>", _FLAGS
-        ),
-    ),
+_ELEMENTS_SET = frozenset(_ELEMENTS.split("|"))
+
+
+class _HiddenElementScanner(HTMLParser):
+    """Single-pass HTML5 scanner that records raw `[start, end)` spans of hidden elements in
+    `text` using the shared rule in `app/html_text.py` (HIR-1234)."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self._text = text
+        self._line_starts = [0]
+        idx = 0
+        while (nl := text.find("\n", idx)) != -1:
+            idx = nl + 1
+            self._line_starts.append(idx)
+        self.spans: list[tuple[int, int]] = []
+        self._hidden_tag: str | None = None
+        self._hidden_start = 0
+        self._depth = 0
+
+    def _offset(self) -> int:
+        line, col = self.getpos()
+        return self._line_starts[line - 1] + col
+
+    def set_cdata_mode(self, *args: Any, **kwargs: Any) -> None:
+        # Keep scanning tags inside <textarea>, <plaintext>, <xmp>, etc.
+        pass
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._hidden_tag is None:
+            if tag in _ELEMENTS_SET and tag not in VOID_ELEMENTS and attrs_hide(attrs):
+                self._hidden_tag = tag
+                self._hidden_start = self._offset()
+                self._depth = 1
+        elif tag == self._hidden_tag:
+            self._depth += 1
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if (
+            self._hidden_tag is None
+            and tag in _ELEMENTS_SET
+            and tag not in VOID_ELEMENTS
+            and attrs_hide(attrs)
+        ):
+            raw = self.get_starttag_text() or ""
+            start = self._offset()
+            self.spans.append((start, start + len(raw)))
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._hidden_tag is not None and tag == self._hidden_tag:
+            self._depth -= 1
+            if self._depth == 0:
+                gt = self._text.find(">", self._offset())
+                end = gt + 1 if gt != -1 else len(self._text)
+                self.spans.append((self._hidden_start, end))
+                self._hidden_tag = None
+
+    def parse_endtag(self, i: int) -> int:
+        before = len(self.spans)
+        j = super().parse_endtag(i)
+        if len(self.spans) > before and j > i:
+            start, _ = self.spans[-1]
+            self.spans[-1] = (start, self._offset() + (j - i))
+        return j
+
+    def close(self) -> None:
+        super().close()
+        if self._hidden_tag is not None:
+            self.spans.append((self._hidden_start, len(self._text)))
+            self._hidden_tag = None
+
+
+def _strip_hidden_elements(text: str) -> tuple[str, int]:
+    """Remove HTML elements whose opening tag hides them according to `app/html_text.attrs_hide`
+    in a single linear pass: only known HTML elements are inspected, void and self-closing tags
+    hold no body and are left for the tag stripper, and unclosed non-void hidden elements are
+    dropped through EOF."""
+    if "<" not in text:
+        return text, 0
+    scanner = _HiddenElementScanner(text)
+    scanner.feed(text)
+    scanner.close()
+    if not scanner.spans:
+        return text, 0
+    out: list[str] = []
+    pos = 0
+    for start, end in scanner.spans:
+        out.append(text[pos:start])
+        pos = end
+    out.append(text[pos:])
+    return "".join(out), len(scanner.spans)
+
+
+def _regex_remover(pattern: str) -> Callable[[str], tuple[str, int]]:
+    compiled = re.compile(pattern, _FLAGS)
+    return lambda text: compiled.subn("", text)
+
+
+# (what the log calls it, remover), applied in this order.
+_REMOVALS: tuple[tuple[str, Callable[[str], tuple[str, int]]], ...] = (
+    ("script or style blocks", _regex_remover(r"<(script|style)\b[^>]*>.*?(?:</\1\s*>|$)")),
+    ("HTML comments", _regex_remover(r"<!--.*?(?:-->|$)")),
+    ("hidden HTML elements", _strip_hidden_elements),
     # Real HTML elements only: plain postings hold `List<String>` and "<your name>".
-    ("HTML tags", re.compile(rf"<(?:/?(?:{_ELEMENTS})(?=[\s/>])|!|\?)[^<>]*>", _FLAGS)),
+    ("HTML tags", _regex_remover(rf"<(?:/?(?:{_ELEMENTS})(?=[\s/>])|!|\?)[^<>]*>")),
     (
         "marker look-alikes",
-        re.compile(r"\[\s*EMPLOYER\s+(?:POSTING|TEXT)\s+(?:START|END)\b[^\]]*\]?", _FLAGS),
+        _regex_remover(r"\[\s*EMPLOYER\s+(?:POSTING|TEXT)\s+(?:START|END)\b[^\]]*\]?"),
     ),
 )
 HIDDEN_CHARS = "hidden characters"
@@ -396,8 +488,8 @@ def clean(text: str) -> tuple[str, Counter]:
     text = kept
     while True:
         before = text
-        for name, pattern in _REMOVALS:
-            text, n = pattern.subn("", text)
+        for name, remove in _REMOVALS:
+            text, n = remove(text)
             if n:
                 removed[name] += n
         if text == before:
