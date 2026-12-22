@@ -1,0 +1,92 @@
+{
+  "base_commit": "c65723bccf4cbd592b3b66d436e5c2d3e42bcf86",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 445,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T23:23:24Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_geo.py",
+    "tests/test_places_hir650.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `app/geo.py:2093-2094`",
+      "file": "app/geo.py",
+      "line": 2093,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Input:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`geo.places_of(\"London\", \"AI Engineer\", \"Location: Remote - Europe (UK-only)\\nOffice in London.\")`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`geo.places_of(\"Berlin\", \"AI Engineer\", \"Location: EMEA (Remote) \u2014 candidates must be based in the UK.\\nOffice in Berlin.\")`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** Both return `[\"London\", \"Remote (EU)\"]` and `[\"Berlin\", \"Remote (EU)\"]`. Because `\"Europe\"` / `\"EMEA\"` sits in the same sentence as the UK restriction, `_non_eu_residence_alone(text)` returns `False` (`_EU_WIDE.search(sentence)` is `True`). Unlike `_ROLE_REMOTE_IN_EUROPE` (line 2080) and `_WORK_ANYWHERE_EU` (line 2101), `_LOCATION_EU_REMOTE` never calls `_non_eu_limit_alone(_sentence_around(text, m))`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** Return `[\"London\"]` and `[\"Berlin\"]` (no `Remote (EU)`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix & test:** Iterate `for m in _LOCATION_EU_REMOTE.finditer(text):` and skip matches where `_non_eu_limit_alone(_sentence_around(text, m))` is true; add tests for both inputs.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1072-r2-reviewer-sent_back-232324",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1072,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
