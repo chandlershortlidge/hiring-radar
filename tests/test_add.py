@@ -47,15 +47,8 @@ def test_a_posting_with_no_company_is_refused():
 def test_a_page_with_almost_no_text_is_refused_and_says_how_little_there_was():
     d = add.decide(result(posting(text="Python.")))
     assert d.action == add.TOO_SHORT and d.characters == 7 and not d.stores
-
-
-def test_the_minimum_text_is_the_callers_to_set():
-    """The CLI refuses a near-empty page; the dashboard stores it and the chart leaves it out
-    as "short" (DECISIONS 2026-10-21). Which is right is a separate question (HIR-205), so
-    the two callers pass different minimums through one rule set rather than two."""
-    short = result(posting(text="Python."))
-    assert add.decide(short, min_text=add.MIN_ADD_TEXT).action == add.TOO_SHORT
-    assert add.decide(short, min_text=0).stores
+    assert add.decide(result(posting(text="x" * (add.MIN_ADD_TEXT - 1)))).action == add.TOO_SHORT
+    assert add.decide(result(posting(text="x" * add.MIN_ADD_TEXT))).stores
 
 
 def test_a_page_posting_must_have_a_known_city_but_a_board_posting_need_not():

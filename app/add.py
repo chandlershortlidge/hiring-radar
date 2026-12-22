@@ -58,11 +58,8 @@ class AddDecision:
         return self.action == STORE
 
 
-def decide(r: CheckResult, min_text: int = MIN_ADD_TEXT) -> AddDecision:
-    """The whole rule set, in the order the rules apply. Pure.
-
-    `min_text` is the shortest page text that may be stored; 0 accepts any readable page.
-    """
+def decide(r: CheckResult) -> AddDecision:
+    """The whole rule set, in the order the rules apply. Pure."""
     if r.verdict == "found":
         # Ingest's own dedup is symmetric Jaccard, which a full careers page can fail against
         # a shorter stored transcript; the check's containment match already said it is stored.
@@ -74,7 +71,7 @@ def decide(r: CheckResult, min_text: int = MIN_ADD_TEXT) -> AddDecision:
         # duplicate (DECISIONS 2026-11-06 "A job is never stored without a company").
         return AddDecision(NEEDS_COMPANY)
     n = len(r.posting.description_text)
-    if n < min_text:
+    if n < MIN_ADD_TEXT:
         # A page that rendered nothing readable would be stored as an empty job with no skills.
         return AddDecision(TOO_SHORT, characters=n)
     # Board postings keep their feed source and id, so a later poll sees them as still-listed;

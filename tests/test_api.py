@@ -454,6 +454,10 @@ def test_the_removed_write_routes_answer_404(api, path):
     )
 
 
+def test_the_removed_proposed_get_route_answers_404(api):
+    assert api.get("/api/proposed").status_code == 404
+
+
 def test_the_removed_write_routes_answer_404_when_the_built_site_is_served(tmp_path, monkeypatch):
     """The live site serves the built pages from a catch-all GET route, which would answer a
     POST to any unknown path with 405 and a GET with the home page; under /api it is 404."""
@@ -464,6 +468,7 @@ def test_the_removed_write_routes_answer_404_when_the_built_site_is_served(tmp_p
     client = TestClient(create_app(tmp_path / "t.db", TAX))
     for path in ("/api/add/url", "/api/add/text", "/api/add/screenshot", "/api/proposed/resolve"):
         assert client.post(path, json={}).status_code == 404
+    assert client.get("/api/proposed").status_code == 404
     assert client.get("/api/nothing-here").status_code == 404
     assert client.get("/api/stats").status_code == 200  # the real routes are untouched
     assert client.get("/berlin").text == "<html>home</html>"  # and so are the pages

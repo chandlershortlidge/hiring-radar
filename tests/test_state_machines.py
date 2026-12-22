@@ -32,7 +32,6 @@ from app.extract import (
 )
 from app.ingest import SKIPPED_UNREADABLE, ingest_one, now_iso
 from app.pipeline import extract_pending, forget_stale_drops, store_extraction
-from app.queries import resolve_proposed
 from app.sources import Posting
 from app.taxonomy import Taxonomy
 
@@ -310,19 +309,13 @@ def test_the_database_refuses_every_transition_the_flag_table_leaves_out(conn, w
 # --- a skill the model proposed ------------------------------------------------------
 
 PENDING, ACCEPTED, REJECTED, GONE = "pending", "accepted", "rejected", "gone"
-ACCEPT, REJECT, REREAD = "accept as Rust", "reject", "job read again"
+REREAD = "job read again"
 
 PROPOSAL = {
-    (PENDING, ACCEPT): ACCEPTED,
-    (PENDING, REJECT): REJECTED,
     # A re-read replaces the job's pending suggestions with the new reading's.
     (PENDING, REREAD): GONE,
-    # A decided proposal is final: nothing moves it, and a re-read keeps it.
-    (ACCEPTED, ACCEPT): ACCEPTED,
-    (ACCEPTED, REJECT): ACCEPTED,
+    # A decided proposal is final: a re-read keeps it.
     (ACCEPTED, REREAD): ACCEPTED,
-    (REJECTED, ACCEPT): REJECTED,
-    (REJECTED, REJECT): REJECTED,
     (REJECTED, REREAD): REJECTED,
 }
 
@@ -351,19 +344,17 @@ def proposal_state(conn, pid):
     return r["status"]
 
 
-def act(conn, job_id, pid, action):
-    if action == ACCEPT:
-        resolve_proposed(conn, [pid], "accepted", "rust", 3)
-    elif action == REJECT:
-        resolve_proposed(conn, [pid], "rejected", None, 3)
-    else:  # the new reading suggests something else (ids can be reused, so the label tells them apart)
-        read(conn, job_id, proposed=("Zig",))
+def set_proposal_status(conn, pid, status):
+    skill_id = "rust" if status == ACCEPTED else None
+    conn.execute(
+        "UPDATE proposed_skill SET status = ?, resolved_skill_id = ? WHERE id = ?",
+        (status, skill_id, pid),
+    )
+    conn.commit()
 
 
 def test_the_proposal_table_covers_every_state_and_action():
-    assert set(PROPOSAL) == {
-        (s, a) for s in (PENDING, ACCEPTED, REJECTED) for a in (ACCEPT, REJECT, REREAD)
-    }
+    assert set(PROPOSAL) == {(s, REREAD) for s in (PENDING, ACCEPTED, REJECTED)}
 
 
 @pytest.mark.parametrize("before,action", sorted(PROPOSAL))
@@ -372,22 +363,18 @@ def test_a_proposal_moves_to_exactly_one_next_state(conn, before, action):
     read(conn, job_id, proposed=("Rustlang",))
     pid = conn.execute("SELECT id FROM proposed_skill WHERE job_id=?", (job_id,)).fetchone()[0]
     if before != PENDING:
-        act(conn, job_id, pid, ACCEPT if before == ACCEPTED else REJECT)
+        set_proposal_status(conn, pid, before)
     assert proposal_state(conn, pid) == before
-    act(conn, job_id, pid, action)
+    # The new reading suggests something else (ids can be reused, so the label tells them apart).
+    read(conn, job_id, proposed=("Zig",))
     assert proposal_state(conn, pid) == PROPOSAL[(before, action)]
-    has_rust = conn.execute(
-        "SELECT 1 FROM skill_mention WHERE job_id=? AND skill_id='rust'", (job_id,)
-    ).fetchone()
-    # Accepting puts the skill on the job; a re-read writes the job's skills afresh.
-    assert bool(has_rust) == (PROPOSAL[(before, action)] == ACCEPTED and action != REREAD)
 
 
 def test_a_rejected_label_is_not_proposed_again_by_a_re_read(conn):
     job_id = stored_job(conn)
     read(conn, job_id, proposed=("Rustlang",))
     pid = conn.execute("SELECT id FROM proposed_skill WHERE job_id=?", (job_id,)).fetchone()[0]
-    resolve_proposed(conn, [pid], "rejected", None, 3)
+    set_proposal_status(conn, pid, REJECTED)
     read(conn, job_id, proposed=("rustlang",))
     assert (
         conn.execute(

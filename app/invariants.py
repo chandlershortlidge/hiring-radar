@@ -269,7 +269,7 @@ def read_with_no_skills(conn):
 
 def skills_from_another_reading(conn):
     """Skills on a read job that its current reading did not write. 'review' marks a skill
-    a person added by accepting a proposal (queries.resolve_proposed), which is allowed."""
+    a person added by accepting a proposal (historically, before HIR-418), which is allowed."""
     return _ids(
         conn,
         "SELECT m.job_id FROM skill_mention m JOIN job j ON j.id = m.job_id"
@@ -719,7 +719,7 @@ RULES: tuple[Rule, ...] = (
         "proposal-resolved",
         "An accepted proposed skill names the skill it became, and only an accepted one does.",
         "An accepted proposal with no skill behind it is a suggestion that went nowhere.",
-        "app/queries.py resolve_proposed",
+        "migration 001 (proposed_skill)",
         CONSTRAINT,
         "proposals",
         proposal_half_resolved,
