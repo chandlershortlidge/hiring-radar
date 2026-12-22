@@ -525,3 +525,178 @@ def test_a_run_from_before_the_bug_memory_is_one_without_it(tmp_path):
     ev.check_same_run(tmp_path, dict(same, memory=False))
     with pytest.raises(SystemExit, match="memory"):
         ev.check_same_run(tmp_path, dict(same, memory=True))
+
+
+# --- recorded effort in live-mode replays (HIR-1222) -----------------------------------
+
+
+def test_claude_passes_effort_flag_only_when_set(monkeypatch):
+    calls = []
+
+    class Done:
+        returncode, stdout, stderr = 0, json.dumps({"result": "ok", "total_cost_usd": 0.1}), ""
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd, kw["env"]))
+        return Done()
+
+    monkeypatch.setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
+    monkeypatch.setattr(ev.subprocess, "run", fake_run)
+
+    ev.claude("p", model="m", cwd=Path("/tmp"), tools=True, effort="high")
+    ev.claude("p", model="m", cwd=Path("/tmp"), tools=True, effort=None)
+    ev.claude("p", model="m", cwd=Path("/tmp"), tools=True, effort="")
+    ev.claude("p", model="m", cwd=Path("/tmp"), tools=True, effort="   ")
+
+    cmd_with, env_with = calls[0]
+    idx = cmd_with.index("--effort")
+    assert cmd_with[idx + 1] == "high"
+    assert "CLAUDE_CODE_EFFORT_LEVEL" not in env_with
+
+    for cmd_without, env_without in calls[1:]:
+        assert "--effort" not in cmd_without
+        assert env_without["CLAUDE_CODE_EFFORT_LEVEL"] == "low"
+    # No-effort calls are identical to the default call.
+    assert calls[1][0] == calls[2][0] == calls[3][0]
+
+
+def test_live_replay_uses_recorded_effort_and_writes_it_in_prompt_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(ev, "_git_has", lambda obj: True)
+    monkeypatch.setattr(ev, "reviewer_instructions", lambda spec, agent="reviewer": "INSTR")
+    monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-today")
+    monkeypatch.setattr(
+        ev,
+        "live_cases",
+        lambda: {
+            460: {"model": "claude-live-1", "round": 1, "effort": "xhigh"},
+            670: {"model": "claude-live-2", "round": 1, "effort": None},
+        },
+    )
+
+    cmds = {}
+
+    class Done:
+        returncode, stdout, stderr = 0, json.dumps({"result": "PASS", "total_cost_usd": 0.1}), ""
+
+    def fake_run(cmd, **kw):
+        if cmd[0] == "claude":
+            cmds[kw["cwd"].name] = cmd
+        return Done()
+
+    monkeypatch.setattr(ev.subprocess, "run", fake_run)
+    work = tmp_path / "work"
+    work.mkdir()
+    cases = ev.load_cases([460, 670])
+    for c in cases:
+        (work / f"pr-{c['pr']}.body.md").write_text(f"body of {c['pr']}")
+
+    ev.review("lv-effort", work, cases, None, None, 1, mode="live")
+    assert "--effort" in cmds["pr-460"]
+    assert cmds["pr-460"][cmds["pr-460"].index("--effort") + 1] == "xhigh"
+    assert "--effort" not in cmds["pr-670"]
+
+    files = ev.write_prompts("lv-effort-prompts", work, cases, None, "reviewer", mode="live")
+    by_name = {f.name: f.read_text() for f in files}
+    assert by_name["460.prompt.md"].startswith(
+        f"Working directory: {work / 'pr-460'}\nModel: claude-live-1\nEffort: xhigh\n\n"
+    )
+    assert by_name["670.prompt.md"].startswith(
+        f"Working directory: {work / 'pr-670'}\nModel: claude-live-2\n\n"
+    )
+    assert "Effort:" not in by_name["670.prompt.md"]
+
+
+@pytest.mark.parametrize("raw_effort", [None, "", "  "])
+def test_live_replay_without_recorded_effort_is_unchanged(tmp_path, monkeypatch, raw_effort):
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(ev, "_git_has", lambda obj: True)
+    monkeypatch.setattr(ev, "reviewer_instructions", lambda spec, agent="reviewer": "INSTR")
+    monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-today")
+    entry = {"model": "claude-live-1", "round": 1}
+    if raw_effort is not None:
+        entry["effort"] = raw_effort
+    monkeypatch.setattr(ev, "live_cases", lambda: {460: entry})
+
+    seen_cmds = []
+
+    class Done:
+        returncode, stdout, stderr = 0, json.dumps({"result": "PASS", "total_cost_usd": 0.1}), ""
+
+    def fake_run(cmd, **kw):
+        if cmd[0] == "claude":
+            seen_cmds.append(cmd)
+        return Done()
+
+    monkeypatch.setattr(ev.subprocess, "run", fake_run)
+    work = tmp_path / "work"
+    work.mkdir()
+    case = ev.load_cases([460])[0]
+    (work / "pr-460.body.md").write_text("body")
+
+    ev.review("lv-none", work, [case], None, None, 1, mode="live")
+    assert len(seen_cmds) == 1
+    assert "--effort" not in seen_cmds[0]
+
+    prompt_file = ev.write_prompts("lv-none-p", work, [case], None, "reviewer", mode="live")[0]
+    text = prompt_file.read_text()
+    assert text.startswith(f"Working directory: {work / 'pr-460'}\nModel: claude-live-1\n\n")
+    assert "Effort:" not in text
+
+
+def test_hunt_mode_and_bug_hunter_ignore_live_effort(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(ev, "reviewer_instructions", lambda spec, agent="reviewer": "INSTR")
+    monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-today")
+    monkeypatch.setattr(
+        ev,
+        "live_cases",
+        lambda: {460: {"model": "claude-live-1", "round": 1, "effort": "high"}},
+    )
+
+    seen_efforts = []
+
+    def fake_claude(prompt, **kw):
+        seen_efforts.append(kw.get("effort"))
+        return {"result": "PASS", "total_cost_usd": 0.1}
+
+    monkeypatch.setattr(ev, "claude", fake_claude)
+    work = tmp_path / "work"
+    work.mkdir()
+    case = ev.load_cases([460])[0]
+    (work / "pr-460.body.md").write_text("body")
+
+    # Hunt mode ignores live.json completely.
+    ev.review("hunt-run", work, [case], None, None, 1, agent="reviewer", mode="hunt")
+    hunt_prompt = ev.write_prompts("hunt-p", work, [case], None, "reviewer", mode="hunt")[0]
+    assert "Effort:" not in hunt_prompt.read_text()
+
+    # Bug hunter in live mode does not inherit the reviewer's recorded effort.
+    ev.review("bh-live", work, [case], None, None, 1, agent="bug-hunter", mode="live")
+    bh_prompt = ev.write_prompts("bh-p", work, [case], None, "bug-hunter", mode="live")[0]
+    assert "Effort:" not in bh_prompt.read_text()
+
+    assert seen_efforts == [None, None]
+    assert ev.replay_effort({"effort": "high"}, "reviewer") == "high"
+    assert ev.replay_effort({"effort": "high"}, "bug-hunter") is None
+
+
+@pytest.mark.parametrize("bad_effort", [3, True, {"level": "high"}, ["high"]])
+def test_non_string_effort_is_ignored_by_replay_effort_and_claude(monkeypatch, bad_effort):
+    assert ev.replay_effort({"effort": bad_effort}, "reviewer") is None
+
+    seen = []
+
+    class Done:
+        returncode, stdout, stderr = 0, json.dumps({"result": "ok", "total_cost_usd": 0.1}), ""
+
+    def fake_run(cmd, **kw):
+        seen.append((cmd, kw["env"]))
+        return Done()
+
+    monkeypatch.setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
+    monkeypatch.setattr(ev.subprocess, "run", fake_run)
+    ev.claude("p", model="m", cwd=Path("/tmp"), tools=True, effort=bad_effort)
+    assert len(seen) == 1
+    assert "--effort" not in seen[0][0]
+    assert seen[0][1]["CLAUDE_CODE_EFFORT_LEVEL"] == "low"
