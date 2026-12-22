@@ -1,0 +1,45 @@
+{
+  "base_commit": "f74ae95e8b36246c3fbd1d5933c9888e61be8538",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 349,
+  "duration_s": 502,
+  "effort": null,
+  "ended_at": "2026-12-22T23:01:19Z",
+  "files": [
+    "app/titles.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr1069-r1-reviewer-pass-230119",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "6b4f6f07083e",
+  "pr": 1069,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T22:52:57Z",
+  "tokens": null,
+  "verdict": "pass"
+}
