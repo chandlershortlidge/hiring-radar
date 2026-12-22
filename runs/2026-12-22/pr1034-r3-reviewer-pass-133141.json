@@ -1,0 +1,39 @@
+{
+  "base_commit": "f09c952700e57a42c228332955c8a5583663b1c9",
+  "bug_memory": null,
+  "diff_loc": 1977,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T13:31:41Z",
+  "files": [
+    ".env.example",
+    "app/__main__.py",
+    "app/admin.py",
+    "app/api.py",
+    "app/migrations/058_site_speed.sql",
+    "app/site_speed.py",
+    "deploy/hiring-radar-site-speed.service",
+    "deploy/hiring-radar-site-speed.timer",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_site_speed.py"
+  ],
+  "findings": [],
+  "id": "pr1034-r3-reviewer-pass-133141",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1034,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
