@@ -1,0 +1,52 @@
+{
+  "base_commit": "aecf4c7787e16e86ed76a92bc1d1d541d9eaa09b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 328,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T22:16:47Z",
+  "files": [
+    "app/html_text.py",
+    "app/mcp_output.py",
+    "tests/test_mcp_output.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`_HiddenElementScanner` does not override `handle_startendtag`. Default `HTMLParser.handle_startendtag` calls `handle_starttag` and immediately `handle_endtag` while `getpos()` still points at the start of the opening tag. `handle_endtag` then executes `self._text.find(\">\", self._offset())`, which stops at a `>` inside a quoted attribute and slices the tag in half, leaking the remainder of the attribute as visible text.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Similarly, on an end tag with a quoted `>` (which `HTMLParser.parse_endtag` accepts via `locatetagend`), `self._text.find(\">\", self._offset())` stops at the quoted `>` and leaks the rest of the end tag.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1058-r4-reviewer-sent_back-221647",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1058,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
