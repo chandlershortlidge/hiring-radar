@@ -48,6 +48,7 @@ import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
 import { flagView } from "./flagView.js";
 import { MarkedPosting, hasMarks } from "./postingText.jsx";
 import { OLDER_STARTS_OPEN, completeSections, jobCount, splitByAge } from "./ageSections.js";
+import { consumePageSlice, pageLeft, pageReach, requestLimit, startLoadMore } from "./jobListPaging.js";
 import { ABOUT_PATH, goAbout } from "./routes.js";
 
 // The sorts the server does, with the plain names the spec gives them (§8a: no window in
@@ -356,7 +357,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // A section's count shows only once all its jobs are loaded (HIR-885): before that it
   // would count the first page, "This week · 20 jobs" over a week of 60. Archived jobs not
   // loaded yet never show, so with only those left the list is complete (HIR-1071).
-  const reach = Math.max(0, page.total - (page.repeats || 0));   // see fetchMore (HIR-1162)
+  const reach = pageReach(page.total, page.repeats);   // see fetchMore (HIR-1162)
   const allIn = page.jobs.length + archivedAhead >= reach;
   const whole = useMemo(() => (sectioned ? completeSections(page.jobs, allIn) : new Set()),
     [sectioned, page.jobs, allIn]);
@@ -369,7 +370,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // Newest pages from the server, so a folded Older stops the paging: what it would load
   // lands under the fold. Show opens it and "Load more" comes back.
   const left = byMatch ? listed.length - rows.length
-    : olderHidden ? 0 : Math.max(0, reach - page.jobs.length - archivedAhead);
+    : olderHidden ? 0 : pageLeft(page.total, page.jobs.length, archivedAhead, page.repeats);
   // A click adds exactly the number on the button (HIR-1071). The server pages by its own
   // count, archived jobs included, so each request also covers the archived jobs known to be
   // ahead (at least a page, at most what one request carries): a long run of them costs one
@@ -381,37 +382,50 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // A job that arrived above the loaded rows since the first page pushes every later job one
   // place down (HIR-1162): the next page then starts with a job already listed. It is skipped,
   // not added twice, and still counted in the server's offset (`page.nextOffset`, which runs ahead
-  // of the rows by every repeat skipped). The job that caused it sits above the rows, out of
-  // "Load more"'s reach until the list is loaded afresh, so what the list can still load and
-  // the foot's "Showing X of Y" leave one job out per repeat (`reach`). The heading keeps the
-  // server's total: it and the city numbers beside it are one answer and must add up (HIR-663).
+  // of the rows by every repeat skipped). If that earlier job later closes before the next
+  // "Load more" (HIR-1247), the server list shifts back up, so each Load more starts with an
+  // overlap of `page.repeats` (sized into `limit` so still-present repeats cost no extra request)
+  // and recomputes `repeats` from `nextOffset - have.size`. The job that caused a still-present
+  // repeat sits above the rows, out of "Load more"'s reach until the list is loaded afresh, so
+  // what the list can still load and the foot's "Showing X of Y" leave one job out per repeat
+  // (`reach`). The heading keeps the server's total: it and the city numbers beside it are one
+  // answer and must add up (HIR-663).
   const fetchMore = async (asked) => {
-    let need = Math.min(PAGE, left);
     // Track the next server offset under our own key (`nextOffset`): `/api/jobs` echoes the
     // request's start `offset` (`0` on the first page), not where the next page begins.
-    let offset = page.nextOffset ?? page.jobs.length;
-    let repeats = page.repeats || 0;
+    let cursor = startLoadMore({
+      nextOffset: page.nextOffset,
+      loadedCount: page.jobs.length,
+      repeats: page.repeats || 0,
+      need: Math.min(PAGE, left),
+    });
     const have = new Set(page.jobs.map((j) => j.id));
     const ahead = new Set(aheadIds);
     const got = [];
     let r;
     do {
-      const at = offset;
-      const limit = ahead.size ? Math.min(FIT_MAX, Math.max(PAGE, need + ahead.size)) : need;
-      r = await withRetry(() => api.jobs(ask, { sort, limit, offset: at }));
+      const limit = requestLimit({
+        need: cursor.need,
+        aheadCount: ahead.size,
+        skipLeft: cursor.skipLeft,
+        pageSize: PAGE,
+        maxLimit: FIT_MAX,
+      });
+      r = await withRetry(() => api.jobs(ask, { sort, limit, offset: cursor.offset }));
       if (generation.current !== asked) return null;
-      let take = 0;
-      for (const j of r.jobs) {
-        if (need === 0) break;
-        take += 1;
-        if (have.has(j.id)) { repeats += 1; continue; }
-        have.add(j.id);
-        got.push(j);
-        if (hidden.has(j.id)) ahead.delete(j.id); else need -= 1;
-      }
-      offset += take;
-    } while (need > 0 && r.jobs.length > 0 && offset < r.total);
-    return { ...r, nextOffset: offset, repeats, jobs: got };
+      cursor = consumePageSlice({
+        jobs: r.jobs,
+        total: r.total,
+        need: cursor.need,
+        offset: cursor.offset,
+        skipLeft: cursor.skipLeft,
+        have,
+        hidden,
+        ahead,
+        got,
+      });
+    } while (!cursor.done);
+    return { ...r, nextOffset: cursor.offset, repeats: cursor.repeats, jobs: got };
   };
   // Keyboard focus through "Load more" (HIR-1162): the last page removes the button, and
   // focus fell to the page, where the next Enter opened the job at the j/k cursor. When the
