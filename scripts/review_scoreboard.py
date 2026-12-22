@@ -746,7 +746,7 @@ def live_step_issues(key, post=None):
     while True:
         d = lin.q(
             """query($team: ID!, $label: String!, $after: String) {
-            issues(first: 100, after: $after, filter: {
+            issues(first: 20, after: $after, filter: {
                 team: {id: {eq: $team}},
                 labels: {some: {name: {eq: $label}}},
                 state: {type: {nin: ["completed", "canceled"]}}
@@ -757,8 +757,8 @@ def live_step_issues(key, post=None):
                     createdAt
                     updatedAt
                     state { name type }
-                    labels { nodes { name } }
-                    history(first: 100) {
+                    labels(first: 20) { nodes { name } }
+                    history(first: 50) {
                         nodes { createdAt addedLabels { name } }
                     }
                 }

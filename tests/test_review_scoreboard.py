@@ -502,7 +502,11 @@ def test_live_step_issues_queries_open_issues_and_paginates():
 
     out = sb.live_step_issues("key", post=post)
     assert len(calls) == 2
-    assert 'nin: ["completed", "canceled"]' in calls[0]["query"]
+    q = calls[0]["query"]
+    assert 'nin: ["completed", "canceled"]' in q
+    assert "issues(first: 20," in q
+    assert "labels(first: 20)" in q
+    assert "history(first: 50)" in q
     assert calls[0]["variables"]["label"] == "live-step-owed"
     assert out["HIR-541"]["owed_since"] == "2026-12-20T12:00:00Z"
     assert out["HIR-12"]["owed_since"] is None
