@@ -531,7 +531,7 @@ button.ring { cursor: pointer; }
 .pane-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 /* Apply is the main action (solid plum); Save is quiet (white, grey edge); "Add your
    profile" is secondary (plum edge). Their looks are in the button section at the top. */
-.btn.apply { height: 40px; font-weight: 600; text-decoration: none; }
+.btn.apply { height: 40px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .btn.save, .btn.add-profile { height: 40px; font-weight: 600; }
 .btn.save.on svg { fill: currentColor; }
 /* HIR-788: Archive is Save's twin (same quiet secondary looks); its outline icon stays
@@ -976,7 +976,8 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
      (full width) and Save. The pane is already light grey, so the strip is white. */
   .pane-title { order: 1; flex-basis: 100%; }
   .pane-head .match-box { order: 2; flex: 1 1 100%; width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); text-align: left; }
-  .pane-acts { order: 3; flex: 1 1 100%; flex-wrap: nowrap; }
+  /* HIR-1146: allow wrapping so Apply, Save and Archive stay inside .pane at 320px. */
+  .pane-acts { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
   .pane-acts .btn.apply { flex: 1 1 auto; justify-content: center; }
   .match-box .ring { width: 56px; height: 56px; }
   .match-box .n { font-size: 14px; } /* "100%" is ~38 px at 14 px; the 56 px ring is ~44 px inside (HIR-783) */

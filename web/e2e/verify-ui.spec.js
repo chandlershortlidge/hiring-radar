@@ -400,4 +400,89 @@ test.describe("Runtime UI verification (process/FEATURE_MAP.md)", () => {
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("; ")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("; ")}`).toEqual([]);
   });
+
+  test("320px phone open job keeps Apply, Save, and Archive inside .pane at >=44px tall (HIR-1146)", async ({ browser }) => {
+    mkdirSync(OUT, { recursive: true });
+    const context = await browser.newContext({
+      viewport: { width: 320, height: 568 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await context.newPage();
+    const pageErrors = [];
+    const consoleErrors = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+
+    await mountOfflineApp(page);
+    await page.goto("/berlin/ai-engineer/jobs/102");
+    await expect(page.getByText(/Kestrel Robotics seeks an Applied ML Engineer/i)).toBeVisible();
+
+    const pane = page.locator(".pane");
+    const acts = page.locator(".pane-acts");
+    const apply = page.locator(".pane-acts .btn.apply");
+    const save = page.locator(".pane-acts .btn.save:not(.archive)");
+    const archive = page.locator(".pane-acts .btn.save.archive");
+
+    await expect(apply).toBeVisible();
+    await expect(save).toBeVisible();
+    await expect(archive).toBeVisible();
+
+    const [paneBox, actsBox, applyBox, saveBox, archiveBox] = await Promise.all([
+      pane.boundingBox(),
+      acts.boundingBox(),
+      apply.boundingBox(),
+      save.boundingBox(),
+      archive.boundingBox(),
+    ]);
+
+    expect(paneBox).not.toBeNull();
+    expect(actsBox).not.toBeNull();
+    expect(applyBox).not.toBeNull();
+    expect(saveBox).not.toBeNull();
+    expect(archiveBox).not.toBeNull();
+
+    const paneRight = paneBox.x + paneBox.width;
+    expect(actsBox.x + actsBox.width, "pane-acts right <= pane right").toBeLessThanOrEqual(paneRight + 0.5);
+    for (const [label, box] of [["Apply", applyBox], ["Save", saveBox], ["Archive", archiveBox]]) {
+      expect(box.x, `${label} left >= pane left`).toBeGreaterThanOrEqual(paneBox.x - 0.5);
+      expect(box.x + box.width, `${label} right <= pane right`).toBeLessThanOrEqual(paneRight + 0.5);
+      expect(box.height, `${label} height >= 44px`).toBeGreaterThanOrEqual(44);
+    }
+
+    // "Apply ↗" stays on a single line (no vertical wrap)
+    const applyLineCount = await apply.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    });
+    expect(applyLineCount, "Apply ↗ stays on one line").toBe(1);
+
+    await acts.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(OUT, "10-phone-320-job-detail.png"), fullPage: false });
+
+    // Also verify 375px and 390px keep all three buttons on one row inside .pane.
+    for (const vp of [{ width: 375, height: 667 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      const [pBox, aBox, sBox, arBox] = await Promise.all([
+        pane.boundingBox(),
+        apply.boundingBox(),
+        save.boundingBox(),
+        archive.boundingBox(),
+      ]);
+      const pRight = pBox.x + pBox.width;
+      expect(aBox.x + aBox.width).toBeLessThanOrEqual(pRight + 0.5);
+      expect(sBox.x + sBox.width).toBeLessThanOrEqual(pRight + 0.5);
+      expect(arBox.x + arBox.width).toBeLessThanOrEqual(pRight + 0.5);
+      expect(Math.abs(aBox.y - arBox.y), `${vp.width}px keeps Apply and Archive on one row`).toBeLessThan(2);
+    }
+
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(pageErrors, `Uncaught page errors: ${pageErrors.join("; ")}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join("; ")}`).toEqual([]);
+    await context.close();
+  });
 });
+
