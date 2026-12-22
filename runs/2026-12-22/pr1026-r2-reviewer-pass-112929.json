@@ -1,0 +1,55 @@
+{
+  "base_commit": "55c5482b5ca7659b9e39ea023b1304e2e9a99f8d",
+  "bug_memory": null,
+  "diff_loc": 462,
+  "duration_s": 867,
+  "effort": null,
+  "ended_at": "2026-12-22T11:29:29Z",
+  "files": [
+    "scripts/review_scoreboard.py",
+    "tests/test_review_scoreboard.py"
+  ],
+  "findings": [],
+  "id": "pr1026-r2-reviewer-pass-112929",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "Linear HIR-1238",
+    "PR #1026 description, diff, and comments",
+    "bug-hunter comment 7948558301 at fbd91c752f4dd4ae2361739ac72b92fdcc3e06d9",
+    "CI check-runs on fbd91c752f4dd4ae2361739ac72b92fdcc3e06d9"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "49e6230b3b67",
+  "pr": 1026,
+  "previous_findings": [
+    {
+      "claim": "Count only open tickets carrying live-step-owed (exclude completed/canceled states, do not restrict to recent changes window)",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Compute age from when live-step-owed was added and show how many are older than 3 days with their IDs in one line",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Cover zero (including closed/canceled), some recent, and some >3 days old tickets in unit tests",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-22T11:15:02Z",
+  "tokens": null,
+  "verdict": "pass"
+}
