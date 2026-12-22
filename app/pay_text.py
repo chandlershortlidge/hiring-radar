@@ -103,7 +103,7 @@ _AMOUNT = re.compile(
     # "+" is a floor ("$90K+"), unless it stands apart and extras follow it ("€90k + equity",
     # HIR-746). One touching the figure is a floor whatever follows: "$150K+ Bonus" is at
     # least $150K, with a bonus on top (HIR-895)
-    r"(?P<plus>\+|\s\+(?!\s*(?:(?:meaningful|generous|significant|competitive|attractive)\s+)?"
+    r"(?P<plus>\+|\s\+(?!\s*(?:(?i:meaningful|generous|significant|competitive|attractive|annual|performance|discretionary)\s+)?"
     # (in any case: "£165,000 + Bonus + Equity", job 2126, HIR-822)
     r"(?i:equity|stock|options|esop|vsop|bonus|benefits|rsus?|shares)\b))?"
     r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b))?"
@@ -117,7 +117,8 @@ _FLOOR = re.compile(
     # "over €60,000", "upwards of $90K", "in excess of", "no less than" (HIR-923)
     r"|over|above|upwards\s+of|in\s+excess\s+of|(?:no|not)\s+less\s+than|more\s+than"
     r"|über|mehr\s+als|meer\s+dan|minimaal)"
-    r"|≥|>=?"
+    # "≥", ">", ">=" as a floor, but not arrows ("->", "=>", ">>") or HTML tags ("<b>") (HIR-1175)
+    r"|≥|(?<![-–—=>\w\"'/])>=?"
     # a label that names the figure a minimum: "Minimum salary: $120,000", "Minimum base
     # salary:", a lone "Minimum Pay Range" line, "Salary floor:", "Mindestgehalt:" (HIR-923)
     r"|\b(?:minimum|min\.?)\s+(?:(?:annual|yearly|monthly|hourly|base|gross|starting)\s+)*"
@@ -128,12 +129,21 @@ _FLOOR = re.compile(
 )
 # The same said after the figure: "€60,000 or more", "$90K or higher", "£60,000 upwards",
 # "€60,000 minimum", "60.000 € oder mehr" (HIR-923). A period may stand between ("€60,000 a
-# year or more").
+# year or more"). Ambiguous branches ("and up", "and over/above", "minimum", "und mehr") are
+# guarded so a following perk or count ("minimum 30 days holiday", "and up to 30 days
+# holiday", "and over 20 days holiday", "und mehr Urlaub") is not misread as a salary floor,
+# while real floors ("$120,000 or more commensurate with experience") stay floors (HIR-1175).
 _FLOOR_AFTER = re.compile(
     r"(?:\s*(?:/|per|a|an|pro|im)\s*(?:year|yr|annum|jahr|month|monat|hour|stunde)\b\.?)?"
-    r"\s*,?\s*(?:or\s+(?:more|higher|above|over|greater)|and\s+(?:up|upwards|above|over|higher)"
-    r"|upwards|minimum\b|min\.?(?![a-z])|oder\s+mehr|und\s+mehr|of\s+meer|of\s+hoger"
-    r"|en\s+hoger)",
+    r"\s*,?\s*(?:or\s+(?:more|higher|above|over|greater)\b"
+    r"|and\s+(?:upwards|higher)\b"
+    r"|and\s+up\b(?!\s+to\b)"
+    r"|and\s+(?:above|over)\b(?!\s+\d)"
+    r"|upwards\b"
+    r"|(?:minimum\b|min(?:\.|(?![a-z.])))(?!\s+(?:of\s+)?\d)"
+    r"|oder\s+mehr\b"
+    r"|und\s+mehr\b(?!\s+(?:urlaub\w*|ferien|freizeit|tage\w*|benefits?|flexibilit\w*|\d))"
+    r"|of\s+meer\b|of\s+hoger\b|en\s+hoger\b)",
     re.I,
 )
 
@@ -176,13 +186,16 @@ _PERK_THING = re.compile(
 # A stipend or allowance paid to interns or trainees, or an hourly rate, is their pay, not a
 # perk: "Interns receive a stipend of $8,000 per month plus a travel allowance" (HIR-895).
 # Only a stipend or allowance: an interns' home office budget is still a perk, and company
-# money ("$2 billion in payments per hour") is never pay.
+# money ("$2 billion in payments per hour") is never pay. A named perk stipend/allowance
+# ("wellness stipend", "home office stipend", "lunch allowance") offered to general staff or
+# below MONTH_MIN is still a perk (HIR-1175).
 _STIPEND = re.compile(r"stipend|allowance", re.I)
-_TRAINEE_PAY = re.compile(
-    r"\bintern(?:s|ship)?\b|\btrainees?\b|praktik|werkstudent|hourly|per\s+hour|an\s+hour"
-    r"|/\s?(?:hour|hr|h)\b",
-    re.I,
+_PERK_STIPEND = re.compile(
+    r"(?:" + _PERK_THING.pattern + r")\w*[\s-]+(?:stipend|allowance)\b", re.I
 )
+_TRAINEE_PAY = re.compile(r"\bintern(?:s|ship)?\b|\btrainees?\b|praktik|werkstudent", re.I)
+_HOURLY_PAY = re.compile(r"\bhourly\b|\bper\s+hour\b|\ban\s+hour\b|/\s?(?:hour|hr|h)\b", re.I)
+_GENERAL_STAFF = re.compile(r"\b(?:employees?|staff|team\s+members?|everyone|full[- ]time)\b", re.I)
 # Words that make it more than a perk: the sentence is then read as before.
 _PERK_NOT = re.compile(r"bonus|equity|stock|\brsu|commission|\bote\b|incentive|variable", re.I)
 # A perk named with no figure before the salary of the same sentence ("wellbeing budget, and
@@ -295,6 +308,14 @@ PERIOD_WORDS = (
 # semicolon, bracket or full stop, and back from them to the clause's start ("Jahresgehalt:
 # 65.000 €"). "€70,000 – €90,000, plus a monthly team event" has no period word of its own.
 _CLAUSE_END = re.compile(r"[,;()\[\]]|\.(?=\s|$)")
+# After the figures, a conjunction or "+" introducing an extra ("plus annual bonus", "and 30
+# vacation days per year", "with an annual review") ends the figures' own period suffix so a
+# time word in that tail cannot override an explicit label before the figures (HIR-1175).
+_AFTER_CLAUSE_END = re.compile(
+    r"[,;()\[\]]|\.(?=\s|$)|\+"
+    r"|\b(?:plus|and|und|with|mit|without|ohne|sowie|zzgl\.?|zuzüglich|including|inkl\.?|excluding|exkl\.?)\b",
+    re.I,
+)
 
 # --- places a pay sentence names (HIR-689 round 1) ----------------------------------------
 # Pay stated for a named place that is not one of the job's ("the range across Switzerland"
@@ -603,7 +624,7 @@ def _period(
     an hour from Berlin" are yearly. A year word elsewhere still counts at any size, so
     "USD 121, per year" stays a year and is refused as too small. With no word, by size."""
     end = len(sentence) if end is None else end
-    stop = _CLAUSE_END.search(sentence, end)
+    stop = _AFTER_CLAUSE_END.search(sentence, end)
     after = sentence[end : stop.start() if stop else len(sentence)]
     before = sentence[:start]
     cut = [m.end() for m in _CLAUSE_END.finditer(before)]
@@ -820,6 +841,27 @@ def _units(text: str):
         i += 1
 
 
+def _is_trainee_stipend(sentence: str, money: list) -> bool:
+    """True when a stipend or allowance sentence may be trainee or hourly pay rather than a
+    perk (HIR-895, HIR-1175). An hourly stipend/allowance is always pay. When interns or
+    trainees are named, a bare stipend/allowance ("Interns receive a stipend of $8,000 per
+    month plus a travel allowance") is pay, whereas a named perk stipend/allowance ("wellness
+    stipend", "home office stipend", "lunch allowance") is still a perk when its figures are
+    below MONTH_MIN or it is offered to general staff as well."""
+    if not _STIPEND.search(sentence):
+        return False
+    if _HOURLY_PAY.search(sentence):
+        return True
+    if not _TRAINEE_PAY.search(sentence):
+        return False
+    if _STIPEND.search(_PERK_STIPEND.sub("", sentence)):
+        return True
+    return not (
+        all(a.value is not None and a.value < MONTH_MIN for a in money)
+        or _GENERAL_STAFF.search(sentence) is not None
+    )
+
+
 def _other_money(sentence: str, found: list) -> bool:
     """True when the sentence names no pay and its money is the company's (every amount in
     millions or billions) or a perk budget (HIR-822): it states no salary and blocks none."""
@@ -833,7 +875,7 @@ def _other_money(sentence: str, found: list) -> bool:
         and _PERK_MONEY.search(sentence) is not None
         and _PERK_THING.search(sentence) is not None
         and not _PERK_NOT.search(sentence)
-        and not (_STIPEND.search(sentence) and _TRAINEE_PAY.search(sentence))
+        and not _is_trainee_stipend(sentence, money)
     )
 
 
