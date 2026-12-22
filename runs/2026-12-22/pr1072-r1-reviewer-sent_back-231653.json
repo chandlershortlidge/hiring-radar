@@ -1,0 +1,92 @@
+{
+  "base_commit": "c65723bccf4cbd592b3b66d436e5c2d3e42bcf86",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 390,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T23:16:53Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_geo.py",
+    "tests/test_places_hir650.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `app/geo.py:2060-2068`",
+      "file": "app/geo.py",
+      "line": 2060,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Input:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`geo.places_of(\"Berlin\", \"AI Engineer\", \"We are a remote-first company where eligible teams work from anywhere in the EU.\\nThis role is not remote.\")`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`geo.places_of(\"Berlin\", \"AI Engineer\", \"We are a remote-first company where eligible teams work from anywhere in the EU.\\nThis is a fully on-site position in Berlin.\")`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** Both return `[\"Berlin\", \"Remote (EU)\"]`. Line 2067 only checks `not _non_eu_residence_alone(text) and not required_office_time(text)`, omitting `not _ONSITE_ONLY.search(text)` and `not _NOT_REMOTE.search(text)` (which are checked on lines 2052\u20132053 for `_LOCATION_EU_REMOTE`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** Both return `[\"Berlin\"]`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix & test:** Guard the `_REMOTE_FIRST_OR_FULL` + `_WORK_ANYWHERE_EU` branch with `not _ONSITE_ONLY.search(text)` and `not _NOT_REMOTE.search(text)`, and add regression tests for both inputs.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1072-r1-reviewer-sent_back-231653",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1072,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
