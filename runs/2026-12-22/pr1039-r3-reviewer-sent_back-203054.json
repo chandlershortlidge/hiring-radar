@@ -1,0 +1,56 @@
+{
+  "base_commit": "1894db89a8b5ad69693d50c07b3d80050ae747cd",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 477,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T20:30:54Z",
+  "files": [
+    "app/backfill_places.py",
+    "app/geo.py",
+    "app/repair.py",
+    "app/sources/jsearch.py",
+    "tests/test_backfill_places.py",
+    "tests/test_places_hir1180.py",
+    "tests/test_sources.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Fixed:** `DELETE FROM job_source` is gone (`git diff origin/main...HEAD` has zero matches). `_move_sources` now updates `job_source` rows in place with `UPDATE OR IGNORE`, and the `Paperwork` CI check on `30f8c52ef1e40a1b2cdc5c3d17dee679eb70d360` is now **green** (`success`), along with `Rules gate`, `Eval gate`, `Frontend build`, `Web tests`, `Robot visitor (this build)`, and `Test bench (known jobs)`.",
+      "file": "origin/main...HEAD",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`**Bug hunt: none found**` is posted at `30f8c52ef1e40a1b2cdc5c3d17dee679eb70d360`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1039-r3-reviewer-sent_back-203054",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1039,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
