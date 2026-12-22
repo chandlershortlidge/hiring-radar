@@ -1,0 +1,52 @@
+{
+  "base_commit": "aecf4c7787e16e86ed76a92bc1d1d541d9eaa09b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 355,
+  "duration_s": 747,
+  "effort": null,
+  "ended_at": "2026-12-22T22:37:21Z",
+  "files": [
+    "app/html_text.py",
+    "app/mcp_output.py",
+    "tests/test_mcp_output.py"
+  ],
+  "findings": [],
+  "id": "pr1058-r5-reviewer-pass-223721",
+  "inputs_seen": [
+    "Linear HIR-1234",
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "PR #1058 metadata, comments, check-runs, and git diff origin/main...HEAD",
+    "local guardrail_lint, ruff check, pytest (137 passed), paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "83d7fa445e1b",
+  "pr": 1058,
+  "previous_findings": [
+    {
+      "claim": "CDATA/RCDATA/plaintext elements blind _HiddenElementScanner and leak hidden payloads",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 4
+    },
+    {
+      "claim": "handle_startendtag and handle_endtag slice at '>' inside quoted attributes",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 4
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 5,
+  "source": "reviewer",
+  "started_at": "2026-12-22T22:24:54Z",
+  "tokens": null,
+  "verdict": "pass"
+}
