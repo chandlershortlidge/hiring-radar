@@ -564,6 +564,8 @@ _LEAD_MODE = re.compile(
     re.I,
 )
 # A slogan after ":" ("Spatial AI Engineer: From Vision Breakthroughs to Product", job 3748).
+# Kept for scripts/retrack_cut_ai_titles_hir927.py, which reads _COLON_TAIL directly.
+_COLON_TAIL = re.compile(r":\s+([^:]+)$")
 # HIR-894: cut only up to the next separator so a specialism after it stays.
 _COLON_SEP = re.compile(r":\s+")
 _COLON_PIECE_END = re.compile(_SEPARATOR.pattern + r"|:\s+")
