@@ -145,8 +145,8 @@ def test_a_posting_with_no_company_never_matches(blank_company, new, stored):
 # --- The same company, however its name is written (HIR-494) ---------------------------
 #
 # Postings were stored twice because one company's name arrived spelled two ways: "Zeta
-# Global" and "zetaglobal", "Control Risks" and "Control Risks Group Holdings Ltd" (HIR-250,
-# open). Companies must match before any text is compared, so a name that reads as two
+# Global" and "zetaglobal", "Control Risks" and "Control Risks Group Holdings Ltd" (HIR-250).
+# Companies must match before any text is compared, so a name that reads as two
 # companies hides every duplicate behind it.
 
 NAME_WORDS = (

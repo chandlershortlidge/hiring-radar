@@ -980,3 +980,84 @@ def test_retired_candidate_still_matches_when_texts_agree():
     retired = [dedup.Candidate(231, "Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired=True)]
     match = dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired)
     assert match is not None and match.job_id == 231
+
+
+# --- HIR-250: company-name spellings and doubled postings --------------------------------
+
+
+def test_hir250_company_name_pairs_normalize_to_the_same_company():
+    """Company names differing only in case, spacing, or legal/holding suffix share one key."""
+    assert dedup.company_key("Zeta Global") == dedup.company_key("zetaglobal")
+    assert dedup.company_key("Control Risks") == dedup.company_key(
+        "Control Risks Group Holdings Ltd"
+    )
+    assert dedup.company_key("Control Risks") == dedup.company_key(
+        "Control Risks Group Holdings Ltd."
+    )
+    assert dedup.company_key("Zeta") == dedup.company_key("Zeta Group Holdings")
+    assert dedup.company_key("Botgenossen") == dedup.company_key("Botgenossen GmbH")
+    assert dedup.company_key("Caspar Health") == dedup.company_key("Caspar Health GmbH")
+    assert dedup.company_key("almedia") == dedup.company_key("Almedia")
+
+
+def test_hir250_different_companies_do_not_collide():
+    """Genuinely different companies (and aggregator names like Aimlroles) stay distinct."""
+    assert dedup.company_key("Caspar Health") != dedup.company_key("Aimlroles")
+    assert dedup.company_key("Zeta Global") != dedup.company_key("Zeta")
+    assert dedup.company_key("Control Risks") != dedup.company_key("Control Systems")
+    assert dedup.company_key("Group Health") != dedup.company_key("Health")
+    assert dedup.company_key("Almedia") != dedup.company_key("Almedia Labs")
+    # Same title and short/different text under genuinely different companies never merges.
+    for company_a, company_b, title in (
+        ("Zeta Global", "Zeta", "Senior Data Scientist, Data Cloud Acceleration"),
+        ("Control Risks", "Control Systems", "AI Engineer"),
+        ("Caspar Health", "Aimlroles", "Senior Backend AI Engineer"),
+    ):
+        cands = [dedup.Candidate(1, company_a, title, JD)]
+        assert dedup.find_match(company_b, title, JD_OTHER, cands) is None, (company_a, company_b)
+
+
+def test_hir250_doubled_postings_match_across_company_spellings():
+    """Regression tests for the five pairs in HIR-250 (aggregator job 289 stays out of scope)."""
+    # Zeta Global: 167 ("Zeta Global") and 357 ("zetaglobal").
+    zeta_title = "Senior Data Scientist, Data Cloud Acceleration"
+    m = dedup.find_match(
+        "zetaglobal", zeta_title, JD_REPOST, [dedup.Candidate(167, "Zeta Global", zeta_title, JD)]
+    )
+    assert m is not None and m.job_id == 167
+
+    # Control Risks: 813 ("Control Risks") and 908 ("Control Risks Group Holdings Ltd").
+    m = dedup.find_match(
+        "Control Risks Group Holdings Ltd",
+        "AI Engineer",
+        JD_REPOST,
+        [dedup.Candidate(813, "Control Risks", "AI Engineer", JD)],
+    )
+    assert m is not None and m.job_id == 813
+
+    # Botgenossen: 378 and 799, slightly different titles.
+    m = dedup.find_match(
+        "Botgenossen GmbH",
+        "KI Entwickler / AI Engineer deutschlandweit remote",
+        JD_REPOST,
+        [
+            dedup.Candidate(
+                378, "Botgenossen", "KI Entwickler / AI Engineer (m/w/d) deutschlandweit remote", JD
+            )
+        ],
+    )
+    assert m is not None and m.job_id == 378
+
+    # Caspar Health: 228 and 293 (aggregator 289 "Aimlroles" stays out of scope).
+    caspar_title = "Senior Backend AI Engineer"
+    caspar_kept = [dedup.Candidate(228, "Caspar Health", caspar_title, JD)]
+    m = dedup.find_match("Caspar Health GmbH", caspar_title, JD_REPOST, caspar_kept)
+    assert m is not None and m.job_id == 228
+    assert dedup.find_match("Aimlroles", caspar_title, JD, caspar_kept) is None
+
+    # Almedia (Nov 25): 75 ("almedia") and 1884 ("Almedia").
+    almedia_title = "Junior Engineer (Typescript / Python / DevOps / AI)"
+    m = dedup.find_match(
+        "Almedia", almedia_title, JD_REPOST, [dedup.Candidate(75, "almedia", almedia_title, JD)]
+    )
+    assert m is not None and m.job_id == 75
