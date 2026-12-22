@@ -787,4 +787,169 @@ describe("a profile kept in this browser and a newer one saved on another device
     expect(withoutStaleProfile({ profile: { value: PROFILE, n: "q" }, ops: [] }, null).profile).not.toBeNull();   // kept before times were kept, account still empty
     expect(withoutStaleProfile({ profile: { value: PROFILE, n: "q" }, ops: [] }, "t0").profile).toBeNull();
   });
+
+  // HIR-1167 (889-1): Tab B reads the old profile while its saved-jobs read is slow; Tab A
+  // saves rust, sql, go. Tab B's stale read must not drop go or rewind the browser to python.
+  it("with two tabs open, a waiting edit survives a slow load in the second tab that read an older profile (HIR-1167)", async () => {
+    const SQL = { ...PROFILE, skills: ["python", "rust", "sql"] };
+    const GO = { ...PROFILE, skills: ["python", "rust", "sql", "go"] };
+    let account = { profile: PROFILE, at: "t0" };
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));   // in step at t0
+    setSynced(ADA.email);
+
+    vi.resetModules();
+    const tabB = await import("./account.js");
+    const tabBSync = await import("./accountSync.js");
+    let finishSaved;
+    const tabBApi = {
+      profile: async () => ({ profile: PROFILE, updated_at: "t0" }),
+      saved: () => new Promise((r) => { finishSaved = () => r({ job_ids: [] }); }),
+      archived: async () => ({ job_ids: [] }),
+    };
+
+    let finishSql;
+    const tabAApi = {
+      putProfile: vi.fn()
+        .mockImplementationOnce(async (p) => { account = { profile: p, at: "t1" }; return { profile: p, updated_at: "t1" }; })
+        .mockImplementationOnce((p) => new Promise((r) => { account = { profile: p, at: "t2" }; finishSql = () => r({ profile: p, updated_at: "t2" }); }))
+        .mockImplementationOnce(async (p) => { account = { profile: p, at: "t3" }; return { profile: p, updated_at: "t3" }; }),
+    };
+
+    try {
+      const syncingB = tabB.syncAccount(ADA, tabBApi);
+      await tick();   // Tab B has read t0, waiting on saved()
+
+      storeProfile(RUST); pushProfile(RUST, tabAApi);
+      await tick();   // rust lands at t1
+      storeProfile(SQL); pushProfile(SQL, tabAApi);
+      await tick();   // sql is in flight (server at t2, response unread)
+      storeProfile(GO); pushProfile(GO, tabAApi);   // go waits behind sql
+
+      finishSaved();
+      const note = await syncingB;
+      expect(note).toBeNull();
+      expect(loadProfile()).toEqual(GO);
+      expect(readPending().profile?.value).toEqual(GO);
+
+      finishSql();
+      await tick(); await tick();
+      expect(account).toEqual({ profile: GO, at: "t3" });
+      expect(loadProfile()).toEqual(GO);
+      expect(profileAt()).toBe("t3");
+      expect(readPending().profile).toBeNull();
+    } finally { tabBSync.setSynced(null); tabBSync.setLoading(null); }
+  });
+
+  it("a profile cleared in one tab while a second tab's load is slow is not resurrected by the second tab's stale read (HIR-1167)", async () => {
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setSynced(ADA.email);
+
+    vi.resetModules();
+    const tabB = await import("./account.js");
+    const tabBSync = await import("./accountSync.js");
+    let finishSaved;
+    const tabBApi = {
+      profile: async () => ({ profile: PROFILE, updated_at: "t0" }),
+      saved: () => new Promise((r) => { finishSaved = () => r({ job_ids: [] }); }),
+      archived: async () => ({ job_ids: [] }),
+    };
+    const tabAApi = { clearProfile: vi.fn(async () => ({ profile: null, updated_at: null })) };
+
+    try {
+      const syncingB = tabB.syncAccount(ADA, tabBApi);
+      await tick();
+      storeProfile(null); pushProfile(null, tabAApi);
+      await tick();
+      finishSaved();
+      expect(await syncingB).toBeNull();
+      expect(loadProfile()).toBeNull();
+      expect(profileAt()).toBeNull();
+    } finally { tabBSync.setSynced(null); tabBSync.setLoading(null); }
+  });
+
+  // HIR-1167 (889-2): Tab B reads the account at t0 while its load is slow, Tab A's rust save
+  // lands at t1, and sql is added in Tab B while loading. No other device was involved: sql
+  // must survive and be sent, with no "another device" note.
+  it("with two tabs open, an edit made in the loading tab after the first tab's save lands survives without blaming another device (HIR-1167)", async () => {
+    const SQL = { ...PROFILE, skills: ["python", "rust", "sql"] };
+    let account = { profile: PROFILE, at: "t0" };
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setSynced(ADA.email);
+
+    vi.resetModules();
+    const tabB = await import("./account.js");
+    const tabBSync = await import("./accountSync.js");
+    let finishSaved;
+    const tabBApi = {
+      profile: async () => ({ profile: PROFILE, updated_at: "t0" }),
+      saved: () => new Promise((r) => { finishSaved = () => r({ job_ids: [] }); }),
+      archived: async () => ({ job_ids: [] }),
+      putProfile: vi.fn(async (p) => { account = { profile: p, at: "t2" }; return { profile: p, updated_at: "t2" }; }),
+    };
+    const tabAApi = {
+      putProfile: vi.fn(async (p) => { account = { profile: p, at: "t1" }; return { profile: p, updated_at: "t1" }; }),
+    };
+
+    try {
+      tabBSync.setLoading(ADA.email);
+      const syncingB = tabB.syncAccount(ADA, tabBApi);
+      await tick();   // Tab B has read t0, still loading
+
+      storeProfile(RUST); pushProfile(RUST, tabAApi);
+      await tick();   // Tab A's rust save lands at t1
+
+      // User adds sql in Tab B while Tab B is still loading.
+      storeProfile(SQL); tabBSync.pushProfile(SQL, tabBApi);
+
+      finishSaved();
+      const note = await syncingB;
+      expect(note).toBeNull();
+      expect(loadProfile()).toEqual(SQL);
+      tabBSync.setLoading(null); tabBSync.setSynced(ADA.email);
+      await tabBSync.sendPending(tabBApi);
+      expect(tabBApi.putProfile).toHaveBeenCalledWith(SQL);
+      expect(account).toEqual({ profile: SQL, at: "t2" });
+      expect(loadProfile()).toEqual(SQL);
+      expect(readPending().profile).toBeNull();
+    } finally { tabBSync.setSynced(null); tabBSync.setLoading(null); }
+  });
+
+  it("an edit made while loading is still dropped with the another-device note when another device saved after this browser's tab did (HIR-1167)", async () => {
+    const SQL = { ...PROFILE, skills: ["python", "rust", "sql"] };
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setSynced(ADA.email);
+
+    vi.resetModules();
+    const tabB = await import("./account.js");
+    const tabBSync = await import("./accountSync.js");
+    let finishProfile;
+    const tabBApi = {
+      profile: () => new Promise((r) => { finishProfile = () => r({ profile: PHONE, updated_at: "t2" }); }),
+      saved: async () => ({ job_ids: [] }),
+      archived: async () => ({ job_ids: [] }),
+      putProfile: vi.fn(async () => ({})),
+    };
+    const tabAApi = {
+      putProfile: vi.fn(async (p) => ({ profile: p, updated_at: "t1" })),
+    };
+
+    try {
+      tabBSync.setLoading(ADA.email);
+      const syncingB = tabB.syncAccount(ADA, tabBApi);
+      await tick();
+
+      // Tab A saves rust -> t1; then the phone saves PHONE -> t2; user adds sql in Tab B on t1.
+      storeProfile(RUST); pushProfile(RUST, tabAApi);
+      await tick();
+      storeProfile(SQL); tabBSync.pushProfile(SQL, tabBApi);
+
+      finishProfile();
+      const note = await syncingB;
+      expect(note).toBe(EDIT_DROPPED);
+      expect(loadProfile()).toEqual(PHONE);
+      tabBSync.setLoading(null); tabBSync.setSynced(ADA.email);
+      await tabBSync.sendPending(tabBApi);
+      expect(tabBApi.putProfile).not.toHaveBeenCalled();
+    } finally { tabBSync.setSynced(null); tabBSync.setLoading(null); }
+  });
 });

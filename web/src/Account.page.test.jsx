@@ -855,6 +855,36 @@ describe("after Sign out, the next search", () => {
     expect(stored(SEARCH_KEY)?.path).toBe("/berlin");
     expect(stored(SEARCH_KEY)?.menus.seniorities).toEqual(["junior"]);
   });
+
+  // HIR-1167 (827-1): signing out on a city page (or on /account opened from it), going home
+  // via the logo, and clicking View jobs back to that same city must remember the search.
+  it("is stored when signing out on a city page, clicking the logo, and clicking View jobs (HIR-1167)", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE)); server.profile = PROFILE;
+    await mount("/berlin/ai-engineer");
+    await signOut();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(host.querySelector("a.home"));
+    expect(window.location.pathname).toBe("/");
+    await click(viewJobs());
+    expect(window.location.pathname).toBe("/berlin/ai-engineer");
+    expect(stored(SEARCH_KEY)?.path).toBe("/berlin/ai-engineer");
+  });
+
+  it("is stored when signing out on /account from a city page, clicking the logo, and clicking View jobs (HIR-1167)", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE)); server.profile = PROFILE;
+    await mount("/berlin/ai-engineer");
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Account"));
+    expect(window.location.pathname).toBe("/account");
+    await click(byText(".account-page button", "Sign out"));
+    await act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(host.querySelector("a.home"));
+    expect(window.location.pathname).toBe("/");
+    await click(viewJobs());
+    expect(window.location.pathname).toBe("/berlin/ai-engineer");
+    expect(stored(SEARCH_KEY)?.path).toBe("/berlin/ai-engineer");
+  });
 });
 
 // HIR-1056: a sign-in that ended is found by the next thing the page sends, often only the

@@ -262,7 +262,12 @@ export default function App() {
   const pageNow = useRef();
   pageNow.current = { path: marketPath, sort: sortPick };
   useEffect(() => {
-    if (!marketPath) return;
+    if (!marketPath) {
+      // Leaving a city/comparison for the home page resets the last-seen path so picking that
+      // same city again from home ("View jobs") is remembered as a search (HIR-1167).
+      searchWas.current = { path: null, mine: mineKey, sort: sortPick, query: filters.query };
+      return;
+    }
     const was = searchWas.current;
     searchWas.current = { path: marketPath, mine: mineKey, sort: sortPick, query: filters.query };
     // Same page, sort and search box, and the menus either followed a new profile or are
