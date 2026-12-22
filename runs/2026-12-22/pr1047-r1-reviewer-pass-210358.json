@@ -1,0 +1,38 @@
+{
+  "base_commit": "f1ce21a6b07653bc6fdb7f9b310fbc4bca56ef54",
+  "bug_memory": null,
+  "diff_loc": 107,
+  "duration_s": 600,
+  "effort": null,
+  "ended_at": "2026-12-22T21:03:58Z",
+  "files": [
+    "web/e2e/verify-ui.spec.js",
+    "web/src/styles.css",
+    "web/src/tapTargets.test.js"
+  ],
+  "findings": [],
+  "id": "pr1047-r1-reviewer-pass-210358",
+  "inputs_seen": [
+    "Linear issue HIR-1146",
+    "PR #1047 metadata, diff, commits, comments, check-runs",
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "web/src/styles.css",
+    "config/lead_agent.json",
+    "local guardrail_lint.py, tapTargets.test.js, verify:ui, paperwork_check.py"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "527cdafae037",
+  "pr": 1047,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T20:53:58Z",
+  "tokens": null,
+  "verdict": "pass"
+}
