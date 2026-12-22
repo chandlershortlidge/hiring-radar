@@ -674,6 +674,37 @@ def has_sentry_rows(conn: sqlite3.Connection, day: str | None = None) -> bool:
     return row is not None
 
 
+def has_uptime_row(conn: sqlite3.Connection, day: str) -> bool:
+    row = conn.execute("SELECT 1 FROM site_uptime_day WHERE day = ? LIMIT 1", (day,)).fetchone()
+    return row is not None
+
+
+def _backfill_completed(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT backfill_completed_at FROM site_speed_sync_state WHERE id = 1"
+    ).fetchone()
+    return row is not None and row[0] is not None
+
+
+def _mark_backfill_completed(conn: sqlite3.Connection, day: str) -> None:
+    with conn:
+        conn.execute(
+            "INSERT INTO site_speed_sync_state (id, backfill_completed_at) VALUES (1, ?)"
+            " ON CONFLICT(id) DO UPDATE SET backfill_completed_at = excluded.backfill_completed_at",
+            (day,),
+        )
+
+
+def _format_sync_error(day: str, kind: str, exc: BaseException) -> str:
+    """Sanitized one-line error summary; never includes auth headers, tokens, or response bodies."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"{day} {kind}: HTTP {exc.code}"
+    if isinstance(exc, urllib.error.URLError):
+        reason = type(exc.reason).__name__ if exc.reason is not None else "URLError"
+        return f"{day} {kind}: URLError ({reason})"
+    return f"{day} {kind}: {type(exc).__name__}"
+
+
 # --- daily sync & backfill -----------------------------------------------------------------
 
 
@@ -685,22 +716,42 @@ def sync_day(
     *,
     force: bool = False,
 ) -> SyncResult:
-    """Sync one UTC day from Sentry (speed + uptime when `day >= UPTIME_START_DAY`)."""
+    """Sync one UTC day from Sentry (speed + uptime when `day >= UPTIME_START_DAY`).
+
+    Speed and uptime are checked and fetched independently, so a failure on one endpoint
+    does not prevent retrying the missing half on the next run. Network/HTTP errors are
+    caught and recorded as sanitized messages in `res.errors`.
+    """
     res = SyncResult()
-    if not force and has_sentry_rows(conn, day):
+    need_speed = force or not has_sentry_rows(conn, day)
+    need_uptime = (
+        fetch_uptime is not None
+        and day >= UPTIME_START_DAY
+        and (force or not has_uptime_row(conn, day))
+    )
+    if not need_speed and not need_uptime:
         res.skipped_days += 1
         return res
 
-    rows = fetch_speed(day)
-    if rows:
-        res.speed_rows += store_speed_day(conn, day, rows, source=SENTRY_SOURCE)
-        res.days_synced += 1
+    if need_speed:
+        try:
+            rows = fetch_speed(day)
+        except (urllib.error.URLError, TimeoutError) as exc:
+            res.errors.append(_format_sync_error(day, "speed", exc))
+        else:
+            if rows:
+                res.speed_rows += store_speed_day(conn, day, rows, source=SENTRY_SOURCE)
+                res.days_synced += 1
 
-    if fetch_uptime is not None and day >= UPTIME_START_DAY:
-        uptime = fetch_uptime(day)
-        if uptime is not None:
-            store_uptime_day(conn, uptime)
-            res.uptime_days += 1
+    if need_uptime and fetch_uptime is not None:
+        try:
+            uptime = fetch_uptime(day)
+        except (urllib.error.URLError, TimeoutError) as exc:
+            res.errors.append(_format_sync_error(day, "uptime", exc))
+        else:
+            if uptime is not None:
+                store_uptime_day(conn, uptime)
+                res.uptime_days += 1
 
     return res
 
@@ -717,12 +768,20 @@ def backfill(
     """Backfill every day Sentry still holds, walking backwards from yesterday up to `max_days`.
 
     Preserves the captured baseline and week-after seed rows for any days Sentry no longer holds.
+    Marks backfill completed only when the scan finishes with zero errors so partial failures
+    automatically retry missing speed/uptime days on the next `daily_sync`.
     """
     res = SyncResult()
     empty_streak = 0
     for offset in range(1, max_days + 1):
         day = _prev_day(today, offset)
-        if not force and has_sentry_rows(conn, day):
+        need_speed = force or not has_sentry_rows(conn, day)
+        need_uptime = (
+            fetch_uptime is not None
+            and day >= UPTIME_START_DAY
+            and (force or not has_uptime_row(conn, day))
+        )
+        if not need_speed and not need_uptime:
             res.skipped_days += 1
             empty_streak = 0
             continue
@@ -730,16 +789,20 @@ def backfill(
         res.days_synced += day_res.days_synced
         res.speed_rows += day_res.speed_rows
         res.uptime_days += day_res.uptime_days
-        if day_res.speed_rows == 0:
+        res.errors.extend(day_res.errors)
+        speed_errored = any(e.startswith(f"{day} speed:") for e in day_res.errors)
+        if need_speed and day_res.speed_rows == 0 and not speed_errored:
             empty_streak += 1
             # Keep scanning at least back through the 13 Dec baseline week; after that,
             # three empty days in a row means Sentry has aged out older data.
             if empty_streak >= 3 and day < BEFORE_WEEK_DAYS[0]:
                 break
-        else:
+        elif need_speed:
             empty_streak = 0
 
     res.seeded_rows = ensure_seed_data(conn)
+    if not res.errors:
+        _mark_backfill_completed(conn, today)
     return res
 
 
@@ -751,8 +814,9 @@ def daily_sync(
     *,
     max_backfill_days: int = 30,
 ) -> SyncResult:
-    """First run: backfill every day Sentry still holds. Subsequent runs: sync yesterday."""
-    if not has_sentry_rows(conn):
+    """First run (or after an incomplete backfill): backfill every day Sentry still holds.
+    Subsequent runs: sync yesterday."""
+    if not _backfill_completed(conn):
         return backfill(
             conn,
             today,

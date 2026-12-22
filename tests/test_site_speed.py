@@ -236,7 +236,7 @@ def test_daily_sync_backfills_on_first_run_and_syncs_yesterday_after(conn):
 
     def fake_uptime(day: str) -> site_speed.UptimeDay | None:
         uptime_calls.append(day)
-        if day == "2026-12-21":
+        if day in ("2026-12-20", "2026-12-21"):
             return site_speed.UptimeDay(day, 0.997, 1, 4.0, None)
         return None
 
@@ -245,7 +245,8 @@ def test_daily_sync_backfills_on_first_run_and_syncs_yesterday_after(conn):
     first = site_speed.daily_sync(conn, "2026-12-22", fake_speed, fake_uptime, max_backfill_days=25)
     assert first.days_synced == 2
     assert first.speed_rows == 2
-    assert first.uptime_days == 1
+    assert first.uptime_days == 2
+    assert first.errors == []
     assert all(d >= "2026-12-13" for d in uptime_calls)
 
     # Verify 2026-12-20 was overwritten with source='sentry' and p99 stored
@@ -261,10 +262,16 @@ def test_daily_sync_backfills_on_first_run_and_syncs_yesterday_after(conn):
     ).fetchone()
     assert r06["source"] == "seed"
 
-    # Re-running backfill is idempotent: skips days already synced from Sentry
+    # Re-running backfill is idempotent: skips days that already have both speed and uptime
     speed_calls.clear()
+    uptime_calls.clear()
     again = site_speed.backfill(conn, "2026-12-22", fake_speed, fake_uptime, max_days=2)
-    assert again.skipped_days == 2 and again.days_synced == 0 and speed_calls == []
+    assert (
+        again.skipped_days == 2
+        and again.days_synced == 0
+        and speed_calls == []
+        and uptime_calls == []
+    )
 
     # Subsequent daily_sync on the next day only queries yesterday (2026-12-22)
     speed_calls.clear()
@@ -273,6 +280,102 @@ def test_daily_sync_backfills_on_first_run_and_syncs_yesterday_after(conn):
     assert speed_calls == ["2026-12-22"]
     assert uptime_calls == ["2026-12-22"]
     assert next_run.days_synced == 0
+
+
+def test_partial_failure_during_first_run_backfill_recovers_on_next_daily_sync(conn):
+    """If fetch_uptime fails with HTTP 429/500 or fetch_speed times out mid-backfill,
+    speed rows already fetched are kept, errors are sanitized (no token leaked), backfill is
+    not marked complete, and the next daily_sync retries only the missing uptime/speed days."""
+    secret = "sntryu_secret_token_never_leak"
+    fail_phase = {"active": True}
+    speed_calls: list[str] = []
+    uptime_calls: list[str] = []
+
+    def fake_speed(day: str) -> list[site_speed.SpeedRow]:
+        speed_calls.append(day)
+        if fail_phase["active"] and day == "2026-12-19":
+            raise TimeoutError(f"timed out with {secret}")
+        if day in ("2026-12-19", "2026-12-20", "2026-12-21"):
+            return [
+                site_speed.SpeedRow(
+                    day=day,
+                    address="/api/skills",
+                    sampled_requests=12000,
+                    p50_ms=8.0,
+                    p95_ms=210.0,
+                    p99_ms=650.0,
+                )
+            ]
+        return []
+
+    def fake_uptime(day: str) -> site_speed.UptimeDay | None:
+        uptime_calls.append(day)
+        if fail_phase["active"] and day == "2026-12-21":
+            raise urllib.error.HTTPError(
+                f"https://de.sentry.io/uptime?token={secret}",
+                429,
+                f"Too Many Requests ({secret})",
+                {},  # type: ignore[arg-type]
+                None,
+            )
+        if fail_phase["active"] and day == "2026-12-20":
+            raise urllib.error.HTTPError(
+                "https://de.sentry.io/uptime",
+                500,
+                "Internal Server Error",
+                {},  # type: ignore[arg-type]
+                None,
+            )
+        if day in ("2026-12-19", "2026-12-20", "2026-12-21"):
+            return site_speed.UptimeDay(day, 0.999, 0, 0.0, None)
+        return None
+
+    # First run: day 1 (2026-12-21) stores speed, fails uptime 429; day 2 fails uptime 500;
+    # day 3 (2026-12-19) times out on speed.
+    first = site_speed.daily_sync(conn, "2026-12-22", fake_speed, fake_uptime, max_backfill_days=5)
+    assert first.days_synced == 2
+    assert first.uptime_days == 1  # 2026-12-19 uptime succeeded even though speed timed out
+    assert "2026-12-21 uptime: HTTP 429" in first.errors
+    assert "2026-12-20 uptime: HTTP 500" in first.errors
+    assert "2026-12-19 speed: TimeoutError" in first.errors
+    assert all(secret not in e for e in first.errors)
+    assert site_speed.has_sentry_rows(conn, "2026-12-21")
+    assert not site_speed.has_uptime_row(conn, "2026-12-21")
+    assert not site_speed._backfill_completed(conn)
+
+    # Next run after Sentry recovers: daily_sync re-runs backfill, skips already-stored speed
+    # on 2026-12-21 and 2026-12-20, recovers their missing uptime rows, and fetches 2026-12-19 speed.
+    fail_phase["active"] = False
+    speed_calls.clear()
+    uptime_calls.clear()
+    second = site_speed.daily_sync(conn, "2026-12-22", fake_speed, fake_uptime, max_backfill_days=5)
+    assert second.errors == []
+    assert "2026-12-21" not in speed_calls and "2026-12-20" not in speed_calls
+    assert "2026-12-19" in speed_calls
+    assert "2026-12-21" in uptime_calls and "2026-12-20" in uptime_calls
+    assert "2026-12-19" not in uptime_calls  # already stored on first run
+    assert site_speed.has_uptime_row(conn, "2026-12-21")
+    assert site_speed.has_uptime_row(conn, "2026-12-20")
+    assert site_speed.has_sentry_rows(conn, "2026-12-19")
+    assert site_speed._backfill_completed(conn)
+
+    # Now that backfill completed cleanly, the following day's daily_sync only fetches yesterday.
+    speed_calls.clear()
+    uptime_calls.clear()
+    third = site_speed.daily_sync(conn, "2026-12-23", fake_speed, fake_uptime, max_backfill_days=5)
+    assert speed_calls == ["2026-12-22"]
+    assert uptime_calls == ["2026-12-22"]
+    assert third.errors == []
+
+
+def test_systemd_site_speed_service_waits_for_network_online():
+    from pathlib import Path
+
+    unit = (
+        Path(__file__).resolve().parent.parent / "deploy" / "hiring-radar-site-speed.service"
+    ).read_text()
+    assert "After=network-online.target" in unit
+    assert "Wants=network-online.target" in unit
 
 
 def test_cli_site_speed_sync_skips_cleanly_without_token(tmp_path, monkeypatch, capsys):

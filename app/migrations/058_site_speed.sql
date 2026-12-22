@@ -30,6 +30,13 @@ CREATE TABLE IF NOT EXISTS site_uptime_day (
     outage_notes TEXT                       -- optional JSON summary of outage timestamps/durations
 );
 
+CREATE TABLE IF NOT EXISTS site_speed_sync_state (
+    id                    INTEGER PRIMARY KEY CHECK (id = 1),
+    backfill_completed_at TEXT              -- YYYY-MM-DD (UTC) when initial backfill finished cleanly
+);
+
+INSERT OR IGNORE INTO site_speed_sync_state (id, backfill_completed_at) VALUES (1, NULL);
+
 -- Seed the first marker: the 13 Dec 2026 memory upgrade.
 INSERT OR IGNORE INTO site_speed_marker (day, label)
 VALUES ('2026-12-13', 'Server memory doubled, 13 Dec 2026');

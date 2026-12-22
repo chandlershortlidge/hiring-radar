@@ -1,5 +1,7 @@
 [Unit]
 Description=hiring-radar: sync daily site speed and uptime from Sentry EU into SQLite (HIR-789)
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot

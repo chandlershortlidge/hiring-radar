@@ -1091,6 +1091,8 @@ def cmd_site_speed_sync(args):
             max_backfill_days=args.days,
         )
     print(res.line())
+    for err in res.errors:
+        print(f"  error: {err}")
 
 
 def cmd_migrate(args):
