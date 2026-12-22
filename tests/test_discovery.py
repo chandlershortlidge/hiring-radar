@@ -111,8 +111,36 @@ def test_the_discovery_pages_win_over_the_built_site(tmp_path, monkeypatch):
     monkeypatch.setattr("app.api.WEB_DIST", dist)
     with TestClient(create_app(tmp_path / "t.db", TAX)) as c:
         for path in discovery.OPEN_PATHS:
-            assert c.get(path).text != "<html>home</html>", path
+            r = c.get(path)
+            assert r.status_code == 200, path
+            assert r.text != "<html>home</html>", path
         assert c.get("/berlin").text == "<html>home</html>"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/.well-known",
+        "/.well-known/",
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-authorization-server",
+        "/.well-known/openid-configuration",
+        "/.well-known/other",
+        "/.well-known/mcp/unknown.json",
+    ],
+)
+def test_unknown_well_known_paths_return_404_not_index_html(tmp_path, monkeypatch, path):
+    """HIR-1281: MCP clients probe OAuth metadata under /.well-known/* expecting 404 when
+    no OAuth server is configured, not 200 OK with the SPA's index.html."""
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html>home</html>")
+    monkeypatch.setattr("app.api.WEB_DIST", dist)
+    with TestClient(create_app(tmp_path / "t.db", TAX)) as c:
+        r = c.get(path)
+        assert r.status_code == 404, path
+        assert not r.headers.get("content-type", "").startswith("text/html"), path
+        assert r.text != "<html>home</html>", path
 
 
 @pytest.mark.parametrize("path", discovery.OPEN_PATHS)

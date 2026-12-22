@@ -767,6 +767,12 @@ def create_app(
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str):
+            # Unknown /.well-known/* paths (not registered in discovery.OPEN_PATHS) must
+            # return 404, not index.html (HIR-1281): MCP clients probe OAuth metadata paths
+            # expecting 404 when the server does not use OAuth.
+            norm = path.lstrip("/")
+            if norm == ".well-known" or norm.startswith(".well-known/"):
+                raise HTTPException(404, "no such route")
             # Only serve files inside the built site; any other path gets the page.
             root = WEB_DIST.resolve()
             try:
