@@ -98,10 +98,8 @@ MAX_JOBS = 50  # per call; page with `offset` for more
 # salary is refused here rather than crashing the query (HIR-973; the website does the same,
 # HIR-907). No job id, offset or salary in use comes anywhere near it.
 MAX_SQL_INT = 2**63 - 1
-# The longest `text` a search takes. The full-text search slows with every word (80,000
-# words took 40 seconds, a 3 MB text never finished), so a longer one is refused before it
-# runs (HIR-1009). A real search is a few words; this is about 200 of them.
-MAX_TEXT = 1000
+# The longest `text` a search takes (shared with the website's job search, HIR-1009, HIR-1239).
+MAX_TEXT = q.MAX_TEXT
 
 # The degree a person holds, for match_profile: the dashboard profile's values, with "none"
 # in place of its empty string. tests/test_mcp_server.py checks they stay equal.

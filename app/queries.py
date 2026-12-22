@@ -205,6 +205,13 @@ class Filters:
 # --- the job set ----------------------------------------------------------------------
 
 
+# The longest `text` a search takes. The full-text search slows down faster than the number of
+# words (80,000 words took 40s on MCP; 25,000 words in 50,000 chars took 3.7s on /api/jobs), so
+# a longer one is refused before it runs (HIR-1009, HIR-1239). A real search is a few words;
+# this is about 200 of them.
+MAX_TEXT = 1000
+
+
 def make_filters(
     known_skills,
     *,
@@ -243,6 +250,10 @@ def make_filters(
     for skill_id in skill_ids:
         if skill_id not in known_skills:
             raise ValueError(f"unknown skill {skill_id!r}")
+    if len(text) > MAX_TEXT:
+        raise ValueError(
+            f"text must be at most {MAX_TEXT} characters (it has {len(text)}): search for a few words"
+        )
     return Filters(
         cities=tuple(cities),
         seniorities=tuple(seniorities),
