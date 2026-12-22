@@ -1,6 +1,12 @@
-name: Agent Factory (Gemini 24/7)
+name: Agent Factory (Gemini Emergency-Only)
 
-# 24/7 event-driven and scheduled autonomous engineering factory on Gemini (HIR-1267).
+# Emergency-only autonomous engineering factory on Gemini (HIR-1267).
+#
+# Normal Linear backlog runs in Antigravity (€0 API spend). This GitHub Actions
+# workflow is strictly emergency-only — triggered only by Sentry alerts, site-watch
+# failures, or explicit manual dispatch (defaulting to dry_run=true and max_workers=1)
+# so it never runs on a timer and never burns paid GEMINI_API_KEY tokens on the
+# normal Linear backlog.
 #
 # Job 1 (`plan`) spends 0 LLM tokens and exits in <5 seconds whenever AGENTS PAUSED is
 # open in Linear, the daily spending cap is reached, required secrets are missing, or no
@@ -14,11 +20,8 @@ name: Agent Factory (Gemini 24/7)
 # workflow never merges directly and never overrides `needs-chandler` or `rules_gate.py`.
 
 on:
-  schedule:
-    - cron: "*/30 * * * *"
   repository_dispatch:
     types:
-      - linear-ticket-ready
       - sentry-alert
       - site-watch-failure
   workflow_dispatch:
@@ -29,15 +32,15 @@ on:
         type: string
         default: ""
       max_workers:
-        description: "Maximum parallel workers for this run (capped by config/lead_agent.json)"
+        description: "Maximum parallel workers for this run (capped to 1 by default)"
         required: false
         type: string
-        default: "3"
+        default: "1"
       dry_run:
         description: "Plan dispatch only without launching Gemini workers"
         required: false
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -71,7 +74,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GH_TOKEN: ${{ github.token }}
           INPUT_TICKET_ID: ${{ inputs.ticket_id || github.event.client_payload.ticket_id || '' }}
-          INPUT_MAX_WORKERS: ${{ inputs.max_workers || github.event.client_payload.max_workers || '3' }}
+          INPUT_MAX_WORKERS: ${{ inputs.max_workers || github.event.client_payload.max_workers || '1' }}
           INPUT_DRY_RUN: ${{ inputs.dry_run || github.event.client_payload.dry_run || 'false' }}
         run: |
           set -euo pipefail
@@ -127,7 +130,7 @@ jobs:
       inputs.dry_run != true &&
       github.event.client_payload.dry_run != true
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 12
     env:
       GEMINI_CLI_TRUST_WORKSPACE: "true"
     permissions:

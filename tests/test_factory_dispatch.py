@@ -423,16 +423,15 @@ def test_agent_factory_workflow_yaml_and_required_fields():
     # PyYAML parses bare `on:` as boolean True in YAML 1.1
     triggers = data.get("on") or data.get(True)
     assert isinstance(triggers, dict)
-    assert any(item.get("cron") == "*/30 * * * *" for item in triggers["schedule"])
+    assert "schedule" not in triggers
     assert set(triggers["repository_dispatch"]["types"]) == {
-        "linear-ticket-ready",
         "sentry-alert",
         "site-watch-failure",
     }
     wd_inputs = triggers["workflow_dispatch"]["inputs"]
     assert "ticket_id" in wd_inputs
-    assert wd_inputs["max_workers"]["default"] == "3"
-    assert wd_inputs["dry_run"]["default"] is False
+    assert wd_inputs["max_workers"]["default"] == "1"
+    assert wd_inputs["dry_run"]["default"] is True
 
     assert data["concurrency"]["group"] == "agent-factory"
     assert data["concurrency"]["cancel-in-progress"] is False
@@ -452,7 +451,7 @@ def test_agent_factory_workflow_yaml_and_required_fields():
 
     work = jobs["work"]
     assert work["needs"] == "plan"
-    assert work["timeout-minutes"] == 35
+    assert work["timeout-minutes"] <= 15
     assert work["strategy"]["fail-fast"] is False
     assert "fromJson(needs.plan.outputs.tickets)" in str(work["strategy"]["matrix"]["ticket"])
     assert "needs.plan.outputs.run == 'true'" in work["if"]
