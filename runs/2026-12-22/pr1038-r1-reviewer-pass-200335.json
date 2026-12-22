@@ -1,0 +1,46 @@
+{
+  "base_commit": "1894db89a8b5ad69693d50c07b3d80050ae747cd",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 385,
+  "duration_s": 408,
+  "effort": null,
+  "ended_at": "2026-12-22T20:03:35Z",
+  "files": [
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMore.test.jsx",
+    "web/src/guardrailState.property.test.js",
+    "web/src/jobListPaging.js"
+  ],
+  "findings": [],
+  "id": "pr1038-r1-reviewer-pass-200335",
+  "inputs_seen": [
+    "Linear HIR-1247 (description, labels, comments)",
+    "PR #1038 metadata, body, comments, CI check-runs",
+    "git diff origin/main...HEAD",
+    "web/src/jobListPaging.js",
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMore.test.jsx",
+    "web/src/guardrailState.property.test.js",
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "scripts/rules_gate.py",
+    "guardrail_lint.py + vitest + paperwork_check.py"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "e004db326729",
+  "pr": 1038,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T19:56:47Z",
+  "tokens": null,
+  "verdict": "pass"
+}
