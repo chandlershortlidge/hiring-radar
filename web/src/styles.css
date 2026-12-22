@@ -518,7 +518,7 @@ button.ring { cursor: pointer; }
 /* The number is in the page's own font, not the typewriter font the site's other counts
    (.n) use, and without their left margin, which pushed "100%" off centre (HIR-783). */
 .match-box .n { margin: 0; font-family: var(--sans); font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; }
-.match-box.none .n, .match-box.add .n { color: var(--data-2); }
+.match-box.none .n, .match-box.add .n { color: var(--text-quiet); }
 .match-box .l { margin-top: 3px; font-size: 9px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-quiet); }
 .match-box.scored .ring-in .l { color: var(--text); }
 .match-box .match-side { display: flex; flex-direction: column; gap: 2px; }

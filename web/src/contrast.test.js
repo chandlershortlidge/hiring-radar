@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { look, resolve } from "./cssLooks.testutil.js";
 
 // Night mode (HIR-555): text stays readable in both themes. WCAG AA asks 4.5:1 for normal
 // text; every pair below is text the site actually draws on that fill (styles.css). The
@@ -48,4 +49,21 @@ describe("text contrast meets WCAG AA (4.5:1) in both themes", () => {
   it("the ratio sum is right: black on white is 21:1", () => {
     expect(ratio("#000000", "#FFFFFF")).toBeCloseTo(21, 5);
   });
+});
+
+describe("empty match-ring placeholder contrast meets WCAG AA (4.5:1) in both themes (HIR-1113)", () => {
+  // Desktop draws the ring on --page; phones draw it on --card at 14px (needs 4.5:1, not 3:1).
+  for (const sel of [".match-box.none .n", ".match-box.add .n"]) {
+    const color = look(css, [".match-box .n", sel]).color;
+    for (const [theme, t] of [["light", light], ["dark", dark]]) {
+      for (const bg of ["--page", "--card"]) {
+        it(`${theme}: ${sel} (${color}) on ${bg}`, () => {
+          const fg = resolve(color, t);
+          expect(fg, `${sel} color "${color}" did not resolve to a hex colour`).toMatch(/^#[0-9A-Fa-f]{6}$/);
+          expect(t[bg], `${bg} has no hex value`).toBeTruthy();
+          expect(ratio(fg, t[bg])).toBeGreaterThanOrEqual(4.5);
+        });
+      }
+    }
+  }
 });
