@@ -262,3 +262,36 @@ def test_folded_older_duplicate_does_not_readd_search_town_on_backfill(conn, ret
     ]
     assert bp.backfill(conn).gains == []
     assert places(conn, kept) == {"Munich"}
+    assert (
+        conn.execute("SELECT count(*) FROM job_source WHERE job_id=?", (older,)).fetchone()[0] == 0
+    )
+
+
+def test_merge_jobs_preserves_kept_first_and_relative_order_of_folded_sources(conn):
+    """HIR-1180: when `drop` has multiple links (both older and newer than `keep`), `keep`'s
+    own links stay lowest by id and `drop`'s links keep their relative order."""
+    from app.repair import merge_jobs
+
+    older = add(conn, "Acme", "Munich", "Munich", text=MUNICH_TEXT)
+    _source(conn, older, "greenhouse", "https://boards.greenhouse.io/acme/jobs/1", "g1")
+
+    kept = add(conn, "Acme", "Munich", "Berlin", text=MUNICH_TEXT)
+    _source(conn, kept, "jsearch", "https://de.jooble.org/desc/123", "j1")
+
+    _source(conn, older, "lever", "https://jobs.lever.co/acme/2", "l1")
+
+    merge_jobs(conn, keep=kept, drop=older, retire=True)
+    conn.commit()
+
+    urls = [
+        r[0] for r in conn.execute("SELECT url FROM job_source WHERE job_id=? ORDER BY id", (kept,))
+    ]
+    assert urls == [
+        "https://de.jooble.org/desc/123",
+        "https://boards.greenhouse.io/acme/jobs/1",
+        "https://jobs.lever.co/acme/2",
+    ]
+    assert (
+        conn.execute("SELECT count(*) FROM job_source WHERE job_id=?", (older,)).fetchone()[0] == 0
+    )
+    assert bp.backfill(conn).gains == []
