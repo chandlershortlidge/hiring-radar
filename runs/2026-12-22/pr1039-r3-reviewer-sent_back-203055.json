@@ -1,0 +1,63 @@
+{
+  "base_commit": "1894db89a8b5ad69693d50c07b3d80050ae747cd",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 477,
+  "duration_s": 860,
+  "effort": null,
+  "ended_at": "2026-12-22T20:30:55Z",
+  "files": [
+    "app/backfill_places.py",
+    "app/geo.py",
+    "app/repair.py",
+    "app/sources/jsearch.py",
+    "tests/test_backfill_places.py",
+    "tests/test_places_hir1180.py",
+    "tests/test_sources.py"
+  ],
+  "findings": [
+    {
+      "category": "regression",
+      "claim": "Python tests CI failed (7 failures in test_fold_summary_copies_hir832_script.py and test_merge_pairs_hir1132_script.py) because _move_sources bumps drop's job_source.id values, invalidating pre-merge moved ID snapshots in scripts/fold_summary_copies_hir832.py, scripts/merge_pairs_hir1132.py, and scripts/merge_pairs_hir1215.py",
+      "file": "app/repair.py",
+      "line": 141,
+      "outcome": null,
+      "severity": "blocking"
+    }
+  ],
+  "id": "pr1039-r3-reviewer-sent_back-203055",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "Linear HIR-1180",
+    "PR #1039 metadata, comments, CI check runs, and git diff origin/main...HEAD",
+    "Python tests CI failure log (job 157998613851)",
+    "scripts/fold_summary_copies_hir832.py",
+    "scripts/merge_pairs_hir1132.py",
+    "scripts/merge_pairs_hir1215.py",
+    "local guardrail_lint.py, ruff check, paperwork_check.py, targeted pytest"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "e004db326729",
+  "pr": 1039,
+  "previous_findings": [
+    {
+      "claim": "Paperwork CI check failed because app/repair.py added DELETE FROM job_source triggering HIR-610 path stop",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-22T20:16:35Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
