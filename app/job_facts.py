@@ -682,6 +682,8 @@ class FactsReport:
     succeeded: int = 0
     failed: list[tuple[int, str]] = field(default_factory=list)
     cost_eur: float = 0.0
+    tokens: Tokens = field(default_factory=Tokens)
+    model: str = ""
     skipped_over_cap: int = 0
 
     def line(self) -> str:
@@ -747,7 +749,9 @@ def _apply(conn, row, response_or_exc, version, model, report, batch, log):
     store(conn, row["id"], facts, version, model)
     report.succeeded += 1
     if facts.usage:
-        report.cost_eur += price_eur(_tokens(facts.usage), model, batch=batch)
+        t = _tokens(facts.usage)
+        report.tokens = report.tokens + t
+        report.cost_eur += price_eur(t, model, batch=batch)
 
 
 def switched_off() -> bool:
@@ -769,7 +773,7 @@ def read_pending(
     log=print,
 ) -> FactsReport:
     """Read every queued job (or the named ones). `batch=True` sends one Message Batch."""
-    report = FactsReport()
+    report = FactsReport(model=model)
     if switched_off():
         return report
     version = facts_version(model)

@@ -337,3 +337,134 @@ def test_per_model_skips_malformed_and_zero_usage_and_uses_covering_index(conn):
         )
     )
     assert "COVERING INDEX extraction_log_created_model_usage" in plan
+
+
+# --- opened-job facts readings (HIR-546) ----------------------------------------------------
+
+
+def test_migration_059_preserves_existing_rows_index_and_triggers_and_allows_facts(tmp_path):
+    pre_dir = tmp_path / "pre_059"
+    pre_dir.mkdir()
+    for sql in sorted(db.MIGRATIONS_DIR.glob("*.sql")):
+        if int(sql.name[:3]) < 59:
+            (pre_dir / sql.name).write_bytes(sql.read_bytes())
+
+    c = db.connect(tmp_path / "upgrade.db")
+    db.migrate(c, pre_dir)
+    with c:
+        c.execute(
+            "INSERT INTO model_run (id, kind, model, batch, started_at, finished_at, attempted,"
+            " readings, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,"
+            " cost_eur) VALUES (7, 'poll', ?, 1, '2026-11-20T02:00:00Z', '2026-11-20T02:05:00Z',"
+            " 12, 11, 1000, 200, 3000, 400, 0.42)",
+            (MODEL,),
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        add_run(c, "facts", "2026-11-20T02:06:00Z", 0.03)
+
+    assert db.migrate(c) == [59]
+
+    existing = dict(c.execute("SELECT * FROM model_run WHERE id = 7").fetchone())
+    assert existing == {
+        "id": 7,
+        "kind": "poll",
+        "model": MODEL,
+        "batch": 1,
+        "started_at": "2026-11-20T02:00:00Z",
+        "finished_at": "2026-11-20T02:05:00Z",
+        "attempted": 12,
+        "readings": 11,
+        "input_tokens": 1000,
+        "output_tokens": 200,
+        "cache_read_tokens": 3000,
+        "cache_write_tokens": 400,
+        "cost_eur": pytest.approx(0.42),
+    }
+
+    add_run(c, "facts", "2026-11-20T02:06:00Z", 0.03, readings=11)
+    assert [r["kind"] for r in c.execute("SELECT kind FROM model_run ORDER BY id")] == [
+        "poll",
+        "facts",
+    ]
+    with pytest.raises(sqlite3.IntegrityError):
+        add_run(c, "nightly", "2026-11-20T02:07:00Z", 0.01)
+
+    indexes = {r["name"] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert "model_run_started" in indexes
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        c.execute("UPDATE model_run SET cost_eur = 0")
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        c.execute("DELETE FROM model_run")
+
+
+def test_poll_that_reads_facts_records_one_facts_row_with_tokens_and_cost(conn, monkeypatch):
+    from app import job_facts
+
+    facts_report = job_facts.FactsReport(
+        attempted=3,
+        succeeded=2,
+        cost_eur=0.04,
+        tokens=Tokens(2_000, 400, 8_000, 0),
+        model=MODEL,
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(
+        cli,
+        "extract_pending",
+        lambda c, tax, **kw: pipeline.extract_pending(
+            c, TAX, read_with_usage, MODEL, log=lambda *_: None
+        ),
+    )
+    monkeypatch.setattr(job_facts, "read_pending", lambda *a, **kw: facts_report)
+
+    cli.run_extraction(conn, cost_kind=run_cost.POLL, batch=True)
+
+    rows = conn.execute("SELECT * FROM model_run ORDER BY id").fetchall()
+    assert [r["kind"] for r in rows] == ["poll", "facts"]
+    facts_row = rows[1]
+    assert (
+        facts_row["model"],
+        facts_row["batch"],
+        facts_row["attempted"],
+        facts_row["readings"],
+        facts_row["input_tokens"],
+        facts_row["output_tokens"],
+        facts_row["cache_read_tokens"],
+        facts_row["cache_write_tokens"],
+    ) == (MODEL, 1, 3, 2, 2_000, 400, 8_000, 0)
+    assert facts_row["cost_eur"] == pytest.approx(0.04)
+
+
+def test_facts_run_that_read_nothing_writes_no_row(conn, monkeypatch):
+    from app import job_facts
+
+    monkeypatch.setattr(
+        job_facts, "read_pending", lambda *a, **kw: job_facts.FactsReport(model=MODEL)
+    )
+    cli.read_facts(conn, batch=True)
+    assert conn.execute("SELECT count(*) FROM model_run").fetchone()[0] == 0
+
+
+def test_facts_shows_as_its_own_line_on_admin_page_and_monday_summary(conn, monkeypatch, tmp_path):
+    add_run(conn, "poll", "2026-11-12T02:00:00Z", 0.75, readings=500)
+    add_run(conn, "facts", "2026-11-12T02:05:00Z", 0.05, readings=500)
+
+    costs = admin.costs(conn, "2026-11-12T09:00:00Z", tmp_path)
+    assert [(d.day, d.kind, round(d.cost_eur, 2)) for d in costs.days] == [
+        ("2026-11-12", "poll", 0.75),
+        ("2026-11-12", "facts", 0.05),
+    ]
+    out = admin.page([], [], "2026-11-12T09:00:00Z", costs)
+    assert "<tr><td>2026-11-12</td><td>job facts</td>" in out
+
+    model_spend, *_ = admin.spend(conn, "2026-11")
+    assert model_spend.used == "€0.80 (2 runs)"
+
+    monkeypatch.setattr(run, "EVAL_RESULTS", tmp_path)
+    posted = []
+    run.report(conn, "2026-11-16", lambda t, b: posted.append(b) or "HIR-900", log=lambda *_: None)
+    assert any(
+        "Model spend 2026-11-09 to 2026-11-15: €0.80 (daily collection €0.75, job facts €0.05);"
+        " the daily collection paid €0.0015 a posting read." in b
+        for b in posted
+    )

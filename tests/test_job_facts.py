@@ -355,6 +355,7 @@ def test_a_batch_run_stores_results_like_direct_ones(conn):
 
     r = job_facts.read_pending(conn, batch=True, batch_fn=batch, log=lambda *_: None)
     assert (r.succeeded, len(r.failed)) == (1, 1)
+    assert r.model == job_facts.DEFAULT_MODEL and r.tokens.input > 0 and r.tokens.output > 0
     assert job_facts.facts_for(conn, a)["summary"].startswith("Build search")
 
 

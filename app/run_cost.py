@@ -32,7 +32,15 @@ from app.reread_cost import USAGE_KEYS, Tokens, price_eur
 # in the morning caretaker's "needs you now" note (and an eval run prints a warning).
 RUN_ALERT_EUR = 5.0
 
-POLL, LAUNCH, REREAD, BULK_READ, ADD, EVAL = "poll", "launch", "re-read", "bulk-read", "add", "eval"
+POLL, LAUNCH, REREAD, BULK_READ, ADD, FACTS, EVAL = (
+    "poll",
+    "launch",
+    "re-read",
+    "bulk-read",
+    "add",
+    "facts",
+    "eval",
+)
 # Order on the page and in the Monday line; the plain words each kind is shown as.
 KIND_WORDS = {
     POLL: "daily collection",
@@ -40,6 +48,7 @@ KIND_WORDS = {
     REREAD: "re-read",
     BULK_READ: "bulk read",
     ADD: "added by hand",
+    FACTS: "job facts",
     EVAL: "eval",
 }
 
@@ -72,9 +81,9 @@ class Run:
 
 
 def record(conn: sqlite3.Connection, kind: str, report, started_at: str, batch: bool) -> int | None:
-    """Write the run `report` (a pipeline.ExtractReport) describes. Returns the row id, or
-    None when the run sent nothing to the model and so cost nothing."""
-    if report.skipped_busy or not report.attempted:
+    """Write the run `report` (a pipeline.ExtractReport or job_facts.FactsReport) describes.
+    Returns the row id, or None when the run sent nothing to the model and so cost nothing."""
+    if getattr(report, "skipped_busy", False) or not report.attempted:
         return None
     t: Tokens = report.tokens
     with conn:
