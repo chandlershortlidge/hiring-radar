@@ -1,0 +1,52 @@
+{
+  "base_commit": "f5c372a81fdf273c9fff729083e310dc4b349b0c",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 349,
+  "duration_s": 523,
+  "effort": null,
+  "ended_at": "2026-12-22T21:36:16Z",
+  "files": [
+    "app/titles.py",
+    "tests/test_titles.py",
+    "tests/test_titles_properties.py"
+  ],
+  "findings": [],
+  "id": "pr1052-r2-reviewer-pass-213616",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "linear:HIR-894",
+    "github:pr/1052",
+    "github:pr/1052/comments",
+    "github:pr/1052/diff",
+    "github:commits/131d0fe05d75ada88988c27aa3b61341e6123f41/check-runs",
+    "local:guardrail_lint",
+    "local:ruff",
+    "local:pytest(test_retrack_cut_ai_titles_hir927.py,test_titles*.py)",
+    "local:paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "db8694792488",
+  "pr": 1052,
+  "previous_findings": [
+    {
+      "claim": "Removing _COLON_TAIL from app/titles.py broke scripts/retrack_cut_ai_titles_hir927.py:78 (7 AttributeError failures in tests/test_retrack_cut_ai_titles_hir927.py)",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-22T21:27:33Z",
+  "tokens": null,
+  "verdict": "pass"
+}
