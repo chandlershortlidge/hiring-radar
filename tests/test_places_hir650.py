@@ -70,10 +70,12 @@ def test_352_remote_course_title_is_not_berlin():
 
 
 def test_1753_a_posting_that_names_the_city_keeps_it():
-    # Makersite names its Berlin office, so the board's Berlin is not contradicted.
+    # Makersite names its Berlin office, so the board's Berlin is not contradicted (HIR-650);
+    # since HIR-655 its "Location: EU\n(Remote)" / "Remote-First … anywhere in the EU" text
+    # also lists it under Remote (EU).
     title = "Senior Data Scientist - Research EU/UK (m/f/x)"
     assert geo.own_location(["Berlin"], title, MAKERSITE) is None
-    assert geo.places_of("Berlin", title, MAKERSITE) == ["Berlin"]
+    assert geo.places_of("Berlin", title, MAKERSITE) == ["Berlin", geo.REMOTE_EU]
 
 
 def test_3355_location_line_naming_another_tracked_city_wins():
