@@ -1133,14 +1133,132 @@ _HOME_AREA: dict[str, str] = {
     "Austin": r"Texas|(?-i:TX)",
     "Seattle": r"Washington|(?-i:WA)",
     "Chicago": r"Illinois|(?-i:IL)",
-    "Berlin": r"Germany|Deutschland|(?-i:DE)",
-    "Hamburg": r"Germany|Deutschland|(?-i:DE)",
+    "Berlin": r"Germany|Deutschland|Brandenburg|(?-i:DE)",
+    "Hamburg": r"Germany|Deutschland|Schleswig[- ]Holstein|Lower\s+Saxony|Niedersachsen|(?-i:DE)",
     "Frankfurt": r"Germany|Deutschland|Hesse|Hessen|(?-i:DE)",
     "Munich": r"Germany|Deutschland|Bavaria|Bayern|(?-i:DE)",
-    "London": r"England|United\s+Kingdom|(?-i:UK|U\.K\.|GB)",
-    "Amsterdam": r"(?:the\s+)?Netherlands|Holland|Nederland|(?-i:NL)",
+    "London": (
+        r"England|United\s+Kingdom|Greater\s+London|Berkshire|Surrey|Hertfordshire"
+        r"|Essex|Kent|Buckinghamshire|Middlesex|(?-i:UK|U\.K\.|GB)"
+    ),
+    "Amsterdam": r"(?:the\s+)?Netherlands|(?:(?:North|Noord)[- ])?Holland|Nederland|(?-i:NL)",
 }
 _HOME_AREA_RE = {c: re.compile(rf"^\s*(?:{a})(?!\w)", re.I) for c, a in _HOME_AREA.items()}
+_US_HOME_RE = re.compile(r"^\s*(?:United\s+States|(?-i:USA|U\.S\.A\.|U\.S\.|US))(?!\w)", re.I)
+# Known suburbs per tracked US metro when an office names the country instead of the state
+# ("Menlo Park, USA", HIR-1180), so non-tracked US cities ("Denver, USA", "McLean, USA") still
+# leave the metro city.
+_US_SUBURBS: dict[str, frozenset[str]] = {
+    "San Francisco": frozenset(
+        {
+            "menlo park",
+            "redwood city",
+            "san mateo",
+            "burlingame",
+            "emeryville",
+            "oakland",
+            "berkeley",
+            "foster city",
+            "south san francisco",
+            "san bruno",
+            "san rafael",
+            "walnut creek",
+            "pleasanton",
+            "palo alto",
+            "mountain view",
+            "sunnyvale",
+            "cupertino",
+            "santa clara",
+        }
+    ),
+    "San Jose": frozenset(
+        {
+            "menlo park",
+            "milpitas",
+            "campbell",
+            "los gatos",
+            "saratoga",
+            "fremont",
+            "morgan hill",
+            "redwood city",
+        }
+    ),
+    "Los Angeles": frozenset(
+        {
+            "el segundo",
+            "culver city",
+            "burbank",
+            "glendale",
+            "pasadena",
+            "beverly hills",
+            "west hollywood",
+            "marina del rey",
+            "venice",
+            "playa vista",
+            "torrance",
+            "inglewood",
+            "long beach",
+            "irvine",
+            "costa mesa",
+        }
+    ),
+    "New York": frozenset(
+        {
+            "white plains",
+            "yonkers",
+            "long island city",
+            "astoria",
+            "flushing",
+            "staten island",
+            "bronx",
+        }
+    ),
+    "Boston": frozenset(
+        {
+            "waltham",
+            "cambridge",
+            "somerville",
+            "newton",
+            "brookline",
+            "burlington",
+            "lexington",
+            "watertown",
+            "quincy",
+            "needham",
+            "bedford",
+            "framingham",
+        }
+    ),
+    "Austin": frozenset(
+        {"round rock", "cedar park", "pflugerville", "lakeway", "bee cave", "georgetown"}
+    ),
+    "Seattle": frozenset(
+        {
+            "kirkland",
+            "bellevue",
+            "redmond",
+            "bothell",
+            "renton",
+            "issaquah",
+            "mercer island",
+            "tukwila",
+            "shoreline",
+            "woodinville",
+        }
+    ),
+    "Chicago": frozenset(
+        {
+            "evanston",
+            "oak brook",
+            "schaumburg",
+            "naperville",
+            "skokie",
+            "deerfield",
+            "downers grove",
+            "lincolnshire",
+        }
+    ),
+}
 _OTHER_GERMAN_TOWN = re.compile(r"^\s*" + _OTHER_GERMAN_CITY + r"(?!\w)", re.I)
 
 # Californian cities that are no suburb of Los Angeles or the Bay Area (HIR-1131).
@@ -1151,11 +1269,17 @@ def _near_any(place: str, cities: list[str]) -> bool:
     """Is a "Town, State" (or "Town, Country") office in the same state or country as one
     of `cities` (HIR-890)? A large German city we do not track (Stuttgart, Leipzig, …) is
     never near: it is a city of its own, not a suburb (HIR-939); nor is San Diego or
-    Carlsbad (HIR-1131)."""
+    Carlsbad (HIR-1131). A US country spelling ("Town, USA") matches only known suburbs of
+    the metro city (HIR-1180)."""
     town, _, area = place.partition(",")
     if _OTHER_GERMAN_TOWN.match(town) or _OTHER_CALIFORNIA_TOWN.match(town):
         return False
-    return any(c in _HOME_AREA_RE and _HOME_AREA_RE[c].match(area) for c in cities)
+    if any(c in _HOME_AREA_RE and _HOME_AREA_RE[c].match(area) for c in cities):
+        return True
+    norm_town = " ".join(town.split()).lower()
+    return bool(_US_HOME_RE.match(area)) and any(
+        norm_town in _US_SUBURBS.get(c, ()) for c in cities
+    )
 
 
 def link_town_elsewhere(url: str | None) -> bool:
@@ -1546,15 +1670,18 @@ def _leading_list(clause: str) -> str:
 # for each city the hire may work in. The city must end right at its state code.
 _PAY_LINE = re.compile(r",\s*(?-i:[A-Z]{2})\s*:\s*\$\s?\d")
 _AMAZON_PAY_LINE = re.compile(
-    r"^[ \t*•·-]*([^\n,]{2,40}),\s*(?-i:[A-Z]{2}),\s*(?:(?-i:USA|US)|United States)\s*[-–—:]\s*"
-    r"\$?\s?\d[\d,.]*\s*(?:USD)?\s*(?:annually|per\s+year|/\s*y(?:ea)?r|hourly|per\s+hour)\b",
+    r"^[ \t*•·-]*(?P<town>[^\n,]{2,40}),\s*(?P<state>(?-i:[A-Z]{2})),\s*"
+    r"(?:(?-i:USA|US)|United States)\s*[-–—:]\s*"
+    r"\$?\s?\d[\d,.]*(?:\s*[-–—]\s*\$?\s?\d[\d,.]*)?\s*(?:USD)?\s*"
+    r"(?:annually|per\s+year|/\s*y(?:ea)?r|hourly|per\s+hour)\b",
     re.I | re.M,
 )
 
 # The same lines with the country first (HIR-1131: "USA, NY, New York - 158,100.00 -
 # 213,800.00 USD annually", AWS, job 4493).
 _AMAZON_PAY_LINE_US_FIRST = re.compile(
-    r"^[ \t*•·-]*(?:(?-i:USA|US)|United States),\s*(?-i:[A-Z]{2}),\s*([^\n,]{2,40}?)\s+[-–—]\s*"
+    r"^[ \t*•·-]*(?:(?-i:USA|US)|United States),\s*(?P<state>(?-i:[A-Z]{2})),\s*"
+    r"(?P<town>[^\n,]{2,40}?)\s+[-–—]\s*"
     r"\$?\s?\d[\d,.]*(?:\s*[-–—]\s*\$?\s?\d[\d,.]*)?\s*(?:USD)?\s*"
     r"(?:annually|per\s+year|/\s*y(?:ea)?r|hourly|per\s+hour)\b",
     re.I | re.M,
@@ -1573,10 +1700,11 @@ def pay_line_cities(text: str | None) -> list[str]:
                 found.append(city)
     # HIR-769: Amazon's lines, one per city at the start of a line ("Boston, MA, USA -
     # 129,000.00 USD Annually", AWS, job 3827). The city must start the line, so "East Palo
-    # Alto, CA, USA" is not Palo Alto (San Jose).
+    # Alto, CA, USA" is not Palo Alto (San Jose). Include the state code so "Bellevue, WA"
+    # and "Cambridge, MA" match Seattle and Boston (HIR-1180).
     for line in (_AMAZON_PAY_LINE, _AMAZON_PAY_LINE_US_FIRST):
         for m in line.finditer(text or ""):
-            place = m.group(1)
+            place = f"{m.group('town').strip()}, {m.group('state')}"
             for city, pat in _PATTERNS.items():
                 h = pat.search(place)
                 if h and h.start() == 0:
@@ -1862,7 +1990,8 @@ _NOT_REMOTE = re.compile(
     r"|\bthis\s+is\s+not\s+"
     r"(?!(?:(?:your|our|the|a|an)\s+)?(?:only|just|another|typical|average|ordinary|usual"
     r"|regular|standard|traditional|classic)\b)(?:\w+\s+){0,3})(?:(?:100\s?%|fully)\s+)?remote\b"
-    r"|\bnot\s+an?\s+(?:(?:100\s?%|fully)\s+)?remote\s+(?:role|position|job|opportunity)\b",
+    r"|\bnot\s+an?\s+(?:(?:100\s?%|fully)\s+)?remote\s+(?:(?-i:US|U\.S\.)\s+)?"
+    r"(?:(?:full|part)[-‑\s]time\s+)?(?:role|position|job|opportunity)\b",
     re.I,
 )
 
@@ -2047,7 +2176,9 @@ GERMAN_CITIES: tuple[str, ...] = ("Berlin", "Hamburg", "Frankfurt", "Munich")
 # ("fully remote, as long as you are registered in Germany" is the person).
 _THE_COMPANY = (
     r"\b(?:compan(?:y|ies)|start[- ]?ups?|scale[- ]?ups?|employer|firm|consultancy|agency|gmbh"
-    r"|business\s+(?:based|registered|located)|headquarter\w*|hq|founded|incorporated)\b"
+    r"|organi[sz]ations?|teams?"
+    r"|business\s+(?:based|registered|located)|headquarter\w*|hq|founded|incorporated"
+    r"|(?:first|friendly)(?:,\s*|\s+and\s+|\s+)(?:based|located|registered))\b"
 )
 _REMOTE_START = r"\b(?:remote|remotely|mobile\s+work\w*|work(?:ing)?\s+from\s+home)\b"
 _GERMANY_ONLY = re.compile(
@@ -2055,6 +2186,11 @@ _GERMANY_ONLY = re.compile(
     # Alliance, 2202), "working fully remotely from anywhere in Germany" (Findr, 4162)
     _REMOTE_START + r"[^.\n]{0,40}?\bwithin\s+germany\b"
     r"|" + _REMOTE_START + r"(?:(?!" + _THE_COMPANY + r")[^.\n]){0,40}?\bin\s+germany\b"
+    # "the company can only hire in Germany", "our company only employs staff in Germany" (HIR-1180)
+    r"|(?<!\bnot\s)(?<!n't\s)(?<!n’t\s)(?<!\bnever\s)\bonly\s+"
+    r"(?:hires?|hiring|employs?|employing)\b[^.\n]{0,30}?\b(?:in|from)\s+germany\b"
+    r"|(?<!\bnot\s)(?<!n't\s)(?<!n’t\s)(?<!\bnever\s)\b"
+    r"(?:hires?|hiring|employs?|employing)\b[^.\n]{0,30}?\b(?:in|from)\s+germany\s+only\b"
     r"|\banywhere\s+in\s+germany\b"
     # "as long as you have a residency in Germany" (Synera, 1064 / 1910)
     r"|\bresiden(?:cy|ce|t)\s+in\s+germany\b"

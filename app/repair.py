@@ -118,9 +118,12 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
         conn.execute(f"DELETE FROM {table} WHERE job_id=?", (drop,))
     _keep_latest_click(conn, keep, drop)
     for table, col in tables_referencing_job(conn):
-        # OR IGNORE, then delete what could not move: a row the kept job already has (one
-        # screenshot per job) is dropped rather than moved, as it was before.
-        conn.execute(f"UPDATE OR IGNORE {table} SET {col}=? WHERE {col}=?", (keep, drop))
+        if table == "job_source":
+            _move_sources(conn, keep, drop)
+        else:
+            # OR IGNORE, then delete what could not move: a row the kept job already has (one
+            # screenshot per job) is dropped rather than moved, as it was before.
+            conn.execute(f"UPDATE OR IGNORE {table} SET {col}=? WHERE {col}=?", (keep, drop))
         conn.execute(f"DELETE FROM {table} WHERE {col}=?", (drop,))
     _one_of_saved_or_archived(conn, keep)
     conn.execute(
@@ -133,6 +136,29 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
         conn.execute("UPDATE job SET duplicate_of=? WHERE id=?", (keep, drop))
         return
     conn.execute("DELETE FROM job WHERE id=?", (drop,))
+
+
+def _move_sources(conn: sqlite3.Connection, keep: int, drop: int) -> None:
+    """Move `drop`'s `job_source` rows onto `keep`, bumping their ids only when `drop` has
+    a row older than `keep`'s own first sighting so `keep`'s first sighting — the one
+    `job.location_raw` came from — stays lowest by `id` (HIR-1180)."""
+    keep_min = conn.execute("SELECT MIN(id) FROM job_source WHERE job_id=?", (keep,)).fetchone()[0]
+    drop_ids = [
+        r[0]
+        for r in conn.execute(
+            "SELECT id FROM job_source WHERE job_id=? ORDER BY id", (drop,)
+        ).fetchall()
+    ]
+    if keep_min is None or not any(row_id < keep_min for row_id in drop_ids):
+        conn.execute("UPDATE OR IGNORE job_source SET job_id=? WHERE job_id=?", (keep, drop))
+        return
+    for row_id in drop_ids:
+        conn.execute(
+            "UPDATE OR IGNORE job_source "
+            "SET id = (SELECT COALESCE(MAX(id), 0) + 1 FROM job_source), job_id = ? "
+            "WHERE id = ?",
+            (keep, row_id),
+        )
 
 
 _CLICK_TIMES = {"user_saved_job": "saved_at", "user_archived_job": "archived_at"}

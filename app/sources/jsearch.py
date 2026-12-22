@@ -147,9 +147,12 @@ def is_headline(title: str, employer_name: str | None = None) -> bool:
     )
 
 
+_ANYWHERE = frozenset({"anywhere", "beliebiger ort"})
+
+
 def is_anywhere(location: str | None) -> bool:
-    """Is this location JSearch's bare "Anywhere", which names no place at all?"""
-    return bool(location) and location.strip().lower() == "anywhere"
+    """Is this location JSearch's bare "Anywhere" (or German "Beliebiger Ort"), which names no place at all?"""
+    return bool(location) and " ".join(location.split()).lower() in _ANYWHERE
 
 
 # Google's "• über <board>" / "• via <board>" ending on `job_location` (HIR-300). German on

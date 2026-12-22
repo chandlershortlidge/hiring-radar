@@ -83,7 +83,8 @@ def backfill(conn: sqlite3.Connection, city: str | None = None, apply: bool = Tr
     }
     result = Backfill(applied=apply)
     for r in conn.execute(
-        "SELECT id, company, title, location_raw, description_text FROM job ORDER BY id"
+        "SELECT id, company, title, location_raw, description_text FROM job"
+        " WHERE duplicate_of IS NULL ORDER BY id"
     ):
         location = r["location_raw"]
         listed = arbeitsagentur.standorte(r["description_text"]) if r["id"] in federal else []
