@@ -1,0 +1,40 @@
+{
+  "base_commit": "c65723bccf4cbd592b3b66d436e5c2d3e42bcf86",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 68,
+  "duration_s": 453,
+  "effort": null,
+  "ended_at": "2026-12-22T23:17:04Z",
+  "files": [
+    "app/ingest.py",
+    "tests/test_ingest.py"
+  ],
+  "findings": [],
+  "id": "pr1070-r1-reviewer-pass-231704",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "aece8f3fc607",
+  "pr": 1070,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T23:09:31Z",
+  "tokens": null,
+  "verdict": "pass"
+}
