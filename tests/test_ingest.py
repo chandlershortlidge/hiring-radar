@@ -332,6 +332,78 @@ def test_in_scope_title_accepts_domain_plus_role(title):
     assert in_scope_title(title) is True
 
 
+# HIR-1125: "robot learning" is ML for robots, so the exact phrase satisfies DOMAIN_PATTERN
+# while plain robotics or bare "learning" titles stay out.
+@pytest.mark.parametrize(
+    "title,family",
+    [
+        ("Robot Learning Engineer, Entry-Level", "ai-engineer"),
+        ("Forward Deployed Researcher (Robot Learning)", "forward-deployed-engineer"),
+        ("Humanoid Robot Learning Engineer — Manipulation & AI", "ai-engineer"),
+        ("Robot Learning Researcher", "research"),
+        ("Robot Learning Scientist", "research"),
+    ],
+)
+def test_robot_learning_titles_are_in_scope_and_bucketed(title, family):
+    assert in_scope_title(title) is True
+    assert family_of(title) == family
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Robotics Systems Engineer",
+        "Senior Robotic Systems Engineer",
+        "Robotics Engineer",
+        "Robot Systems Engineer",
+        "Learning & Development Engineer",
+        "Learning Architect",
+        "Robot Learning Product Manager",  # domain without a technical role
+        "Robot Learning Sales Engineer",  # sales titles stay out
+    ],
+)
+def test_plain_robotics_and_bare_learning_titles_stay_out_of_scope(title):
+    assert in_scope_title(title) is False
+
+
+def test_robot_learning_postings_ingest_while_plain_robotics_are_skipped(conn):
+    r = ingest(
+        conn,
+        [
+            posting(
+                sid="c1",
+                company="Clera",
+                title="Robot Learning Engineer, Entry-Level",
+                location="Munich",
+            ),
+            posting(
+                sid="m1",
+                company="MicroAGI",
+                title="Forward Deployed Researcher (Robot Learning)",
+                location="Munich",
+            ),
+            posting(
+                sid="c2",
+                company="Clera",
+                title="Robotics Systems Engineer",
+                location="Munich",
+            ),
+            posting(
+                sid="c3",
+                company="Clera",
+                title="Senior Robotic Systems Engineer",
+                location="Munich",
+            ),
+        ],
+    )
+    assert (r.new, r.skipped_title) == (2, 2)
+    rows = conn.execute("SELECT title, family FROM job ORDER BY id").fetchall()
+    assert [(row["title"], row["family"]) for row in rows] == [
+        ("Robot Learning Engineer, Entry-Level", "ai-engineer"),
+        ("Forward Deployed Researcher (Robot Learning)", "forward-deployed-engineer"),
+    ]
+
+
 @pytest.mark.parametrize("title", LEAKED_TITLES)
 def test_leaked_titles_are_not_ingested(conn, title):
     assert ingest_one(conn, posting(title=title)).kind == "skipped_title"
