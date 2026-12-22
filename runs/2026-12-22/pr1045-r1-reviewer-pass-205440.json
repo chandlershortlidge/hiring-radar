@@ -1,0 +1,38 @@
+{
+  "base_commit": "f1ce21a6b07653bc6fdb7f9b310fbc4bca56ef54",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 315,
+  "duration_s": 499,
+  "effort": null,
+  "ended_at": "2026-12-22T20:54:40Z",
+  "files": [
+    "tests/test_pay_facts_lists.py"
+  ],
+  "findings": [],
+  "id": "pr1045-r1-reviewer-pass-205440",
+  "inputs_seen": [
+    "Linear issue HIR-796 (description, Done when, comments, labels)",
+    "PR #1045 metadata, diff (tests/test_pay_facts_lists.py), and comments (including Bug hunt: none found at 778055dbb0fb957282a90933eedd7e290de22d87)",
+    "app/job_facts.py, app/pay_text.py, web/src/jobFacts.js, app/migrations/034_job_facts.sql, config/lead_agent.json",
+    "process/roles/reviewer.md and AGENTS.md",
+    "GitHub Actions check-runs on 778055dbb0fb957282a90933eedd7e290de22d87 (all green)",
+    "Local checks: guardrail_lint.py, ruff check ., pytest tests/test_frontend_lists.py tests/test_pay_facts_lists.py, paperwork_check.py --pr 1045"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "527cdafae037",
+  "pr": 1045,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T20:46:21Z",
+  "tokens": null,
+  "verdict": "pass"
+}
