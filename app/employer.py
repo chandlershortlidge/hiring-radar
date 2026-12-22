@@ -258,6 +258,12 @@ REPOSTERS = frozenset(
         "E-Solutions, Inc.",
         "Business Needs Inc",
         "Tech Junction Ltd",
+        # Follow-up to the 2026-12-19 audit (HIR-1232): IT staffing firms whose full postings
+        # carry "Client: To Be Discussed Later" (1572, 1640, 2085, 3158; 2898) and whose short
+        # board summaries write only the firm's name (3186, 3019, 3004, 2199, 1961, 1720;
+        # 4300, 3731, 1968).
+        "Robotics Technologies",
+        "Ethereum Technologies",
     )
 )
 
@@ -692,6 +698,10 @@ DISPLAY_ALIASES = {
     "slalomconsulting": "Slalom",  # 2703
     "andurilindustries": "Anduril",  # 1853
     "wovenbytoyota": "Woven by Toyota",  # 3197, 3198
+    # Follow-up to the 2026-12-19 audit (HIR-1232): Aristocrat Gaming is Aristocrat's
+    # land-based gaming unit; 3505 and 4576 both open "Aristocrat is seeking an AI/ML
+    # Engineer for its Gaming Analytics team".
+    "aristocratgaming": "Aristocrat",  # 3505
 }
 
 # A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
@@ -993,6 +1003,17 @@ _PLACE_WORDS = frozenset(
         " german deutsch english englisch french französisch spanish italian dutch polish"
         # The same in Dutch (HIR-687): "Engels is een pré".
         " engels nederlands duits frans"
+        # US states and postal abbreviations (HIR-1232): "Robotics Technologies LLC in Boston, MA
+        # is seeking" (1720) and "in San Jose, CA seeks" (1968, 2199) otherwise read "MA" or "CA"
+        # as the employer.
+        " al ak az ar ca co ct de dc fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv"
+        " nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy"
+        " alabama alaska arizona arkansas california colorado connecticut delaware"
+        " districtofcolumbia florida georgia hawaii idaho illinois indiana iowa kansas kentucky"
+        " louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana"
+        " nebraska nevada newhampshire newjersey newmexico newyork northcarolina northdakota ohio"
+        " oklahoma oregon pennsylvania rhodeisland southcarolina southdakota tennessee texas utah"
+        " vermont virginia washington westvirginia wisconsin wyoming"
     ).split()
 )
 # Written as their names and keyed through company_key, so "Weights & Biases" matches
@@ -1232,6 +1253,7 @@ _TITLE_NAMES = {
         "via Business Needs": ("Business Needs Inc",),
         "via Tech Junction": ("Tech Junction Ltd",),
         "via GamblingCareers.com": ("GamblingCareers.com",),
+        "Aristocrat": ("Aristocrat Gaming",),
     }.items()
 }
 
@@ -1510,7 +1532,14 @@ _JOINERS = re.compile(r"\s+(?:&|and)\s+", re.IGNORECASE)
 # (HIR-1224): "Adaptive Solutions" in "E-Solutions", "Biotech Junction" in "Tech Junction". Only
 # the whole name is theirs.
 _WHOLE_NAME_ONLY = frozenset(
-    dedup.company_key(n) for n in ("E-Solutions, Inc.", "Business Needs Inc", "Tech Junction Ltd")
+    dedup.company_key(n)
+    for n in (
+        "E-Solutions, Inc.",
+        "Business Needs Inc",
+        "Tech Junction Ltd",
+        "Robotics Technologies",
+        "Ethereum Technologies",
+    )
 )
 
 

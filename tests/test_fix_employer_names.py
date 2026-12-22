@@ -726,3 +726,48 @@ def test_the_2026_12_19_audit_jobs_are_repaired_once(conn):
     script.apply(conn, found, commit=True)
     assert _company(conn, bare) == "United"
     assert script.renames(conn) == []
+
+
+def test_hir_1232_staffing_summaries_and_aristocrat_gaming_are_repaired_once(conn):
+    """HIR-1232: short summaries for Robotics Technologies and Ethereum Technologies, plus
+    Aristocrat Gaming beside Aristocrat, repair in one pass while bare United stays."""
+    robotics = _add(
+        conn,
+        "Robotics Technologies",
+        "Robotics Technologies LLC in Boston, MA is seeking an AI Platform Engineer.",
+        title="A",
+    )
+    ethereum = _add(
+        conn,
+        "Ethereum Technologies",
+        "Ethereum Technologies is seeking an experienced AI/ML Engineer.",
+        title="B",
+    )
+    aristocrat_gaming = _add(
+        conn,
+        "Aristocrat Gaming",
+        "Aristocrat is seeking an AI/ML Engineer for its Gaming Analytics team.",
+        title="C",
+    )
+    _add(
+        conn,
+        "Aristocrat",
+        "Aristocrat is seeking an AI/ML Engineer for its Gaming Analytics team.",
+        title="D",
+    )
+    united = _add(
+        conn,
+        "United",
+        "United is seeking a Forward Deployed Engineer to embed with business teams.",
+        title="E",
+        url="https://www.jobleads.com/us/job/forward-deployed-ai-engineer-enterprise-impact-travel--chicago--eb21582257e197a08193fc8c999c75862",
+    )
+    found = script.renames(conn)
+    assert {c["id"]: c["new"] for c in found} == {
+        robotics: "via Robotics Technologies",
+        ethereum: "via Ethereum Technologies",
+        aristocrat_gaming: "Aristocrat",
+    }
+    script.apply(conn, found, commit=True)
+    assert _company(conn, united) == "United"
+    assert script.renames(conn) == []
