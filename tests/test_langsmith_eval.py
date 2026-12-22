@@ -36,6 +36,7 @@ class FakeClient:
         self.feedback_kw = []
         self.projects = []
         self.closed = []
+        self.flushed = 0
 
     def read_dataset(self, dataset_name=None):
         if dataset_name not in self._datasets:
@@ -69,6 +70,9 @@ class FakeClient:
 
     def update_project(self, project_id, **kw):
         self.closed.append((project_id, kw))
+
+    def flush(self):
+        self.flushed += 1
 
     def create_feedback(self, run_id=None, key=None, score=None, **kw):
         # The real client rejects this combination; a live run found it the hard way, so
@@ -200,6 +204,71 @@ def test_finish_puts_the_whole_run_scores_on_the_experiment():
         }
     ]
     assert kw["end_time"] is not None
+    assert client.flushed == 1
+
+
+def test_a_flush_failure_still_closes_the_experiment(capsys):
+    client = FakeClient()
+
+    def broken():
+        raise RuntimeError("502 bad gateway")
+
+    client.flush = broken
+    project = SimpleNamespace(id=uuid4(), name="x2-abc-t")
+    exp = ls.Experiment(client, project, {})
+    exp.finish(META, {"f1": {"mean": 0.8}}, [{"precision": 0.9, "n_errors": 0}])
+    assert len(client.closed) == 1
+    assert "continuing without it" in capsys.readouterr().err
+
+
+def test_the_key_alone_posts_a_trace_for_each_golden_of_each_repeat_and_flushes(monkeypatch):
+    """HIR-1155: `langsmith.trace` posts only when the library's own tracing switch is on,
+    so with only LANGSMITH_API_KEY set an eval run created an empty experiment. The real
+    `langsmith.trace` is kept here; only the client is a mock."""
+    from unittest.mock import MagicMock
+
+    import langsmith
+    import langsmith.utils as ls_utils
+
+    monkeypatch.setenv("LANGSMITH_API_KEY", "x")
+    for var in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2", "LANGSMITH_TRACING_V2"):
+        monkeypatch.delenv(var, raising=False)
+
+    assert ls_utils.tracing_is_enabled() is False
+
+    client = MagicMock(spec=langsmith.Client)
+    client.read_dataset.return_value = SimpleNamespace(id=uuid4())
+    client.list_examples.return_value = []
+    project_id = uuid4()
+    client.create_project.return_value = SimpleNamespace(id=project_id, name="x2-abc-t")
+    monkeypatch.setattr(langsmith, "Client", lambda *a, **k: client)
+
+    goldens = [golden("g1"), golden("g2")]
+    exp = ls.start(goldens, {**META, "n_goldens": 2, "repeats": 2})
+    assert exp is not None
+
+    def extract_fn(text):
+        return Extraction(mentions=[Mention("python", "required", "Python")])
+
+    runs = [ev.run_once(goldens, extract_fn, trace=exp.trace) for _ in range(2)]
+    assert ls_utils.tracing_is_enabled() is False  # override does not leak past trace()
+
+    exp.finish(META, {"f1": {"mean": 1.0}}, [r.summary for r in runs])
+
+    root_calls = [
+        call
+        for call in client.create_run.call_args_list
+        if call.kwargs.get("parent_run_id") is None
+    ]
+    assert [call.kwargs["name"] for call in root_calls] == ["g1", "g2", "g1", "g2"]
+    root_ids = {call.kwargs["id"] for call in root_calls}
+    assert client.create_feedback.call_count > 0
+    assert all(
+        call.kwargs["trace_id"] in root_ids and call.kwargs["session_id"] == project_id
+        for call in client.create_feedback.call_args_list
+    )
+    assert client.flush.call_count == 1
+    assert client.update_project.call_count == 1
 
 
 # --- the span ---------------------------------------------------------------------
@@ -398,7 +467,11 @@ def _experiment_with_traces(monkeypatch, repeats=2, golden_ids=("g1",)):
         roots.append(rt)
         yield rt
 
-    monkeypatch.setitem(sys.modules, "langsmith", SimpleNamespace(trace=trace))
+    monkeypatch.setitem(
+        sys.modules,
+        "langsmith",
+        SimpleNamespace(trace=trace, tracing_context=lambda **kw: nullcontext()),
+    )
     exp = ls.Experiment(FakeClient(), SimpleNamespace(id=uuid4(), name="x2-abc-t"), {})
     for _ in range(repeats):
         for gid in golden_ids:

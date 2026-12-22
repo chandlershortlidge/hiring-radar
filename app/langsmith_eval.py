@@ -270,20 +270,26 @@ class Experiment:
         """
         import langsmith
 
+        from app.langsmith_live import _force_enabled
+
         span = None
         try:
-            with langsmith.trace(
-                name=golden["id"],
-                run_type="chain",
-                inputs={"job_description": golden["job_description"]},
-                project_name=self.name,
-                client=self.client,
-                reference_example_id=self.examples.get(golden["id"]),
-                metadata={"golden_id": golden["id"]},
-            ) as run_tree:
-                self._first.setdefault(golden["id"], run_tree)
-                span = Span(self.client, run_tree, getattr(self.project, "id", None))
-                yield span
+            # `langsmith.trace` posts only when the library's own tracing switch is on, not
+            # when the key alone is set (HIR-238, HIR-1155); turn it on for this trace and
+            # every nested model call, as live tracing and the red-team report do.
+            with _force_enabled():
+                with langsmith.trace(
+                    name=golden["id"],
+                    run_type="chain",
+                    inputs={"job_description": golden["job_description"]},
+                    project_name=self.name,
+                    client=self.client,
+                    reference_example_id=self.examples.get(golden["id"]),
+                    metadata={"golden_id": golden["id"]},
+                ) as run_tree:
+                    self._first.setdefault(golden["id"], run_tree)
+                    span = Span(self.client, run_tree, getattr(self.project, "id", None))
+                    yield span
         finally:
             if span is not None:
                 span.flush()
@@ -315,6 +321,7 @@ class Experiment:
         properties of the run, not of any one posting, so they go on the experiment itself
         rather than being invented as feedback on an arbitrary trace.
         """
+        _safe("flush", self.client.flush)  # the traces post in the background
         pid = getattr(self.project, "id", None)
         if pid is None:
             return
