@@ -1719,8 +1719,14 @@ def pay_line_cities(text: str | None) -> list[str]:
 
 # A bare city-only footer at the end of a posting ("Berlin | Hamburg | München", HIR-655)
 # is the company's office bar, not this job's places, unless it opens with "In " or names a
-# work mode / choice ("Hybrid", "Remote", "oder", "or").
+# work mode / choice ("Hybrid", "Remote", "oder", "or"). Also handles a trailing copyright /
+# imprint line right below the office bar.
 _FOOTER_KEEP = re.compile(r"^\s*[\s*•·-]*in\b|\b(?:hybrid|remote|oder|or)\b", re.I)
+_COPYRIGHT_LINE = re.compile(
+    r"^\s*(?:©|\(c\)|copyright\b|impressum\b|imprint\b"
+    r"|all\s+rights\s+reserved\b|alle\s+rechte\s+vorbehalten\b)",
+    re.I,
+)
 
 
 def work_cities(text: str | None) -> list[str]:
@@ -1737,7 +1743,9 @@ def work_cities(text: str | None) -> list[str]:
     found: list[str] = []
     lines = text.splitlines()
     non_empty = [idx for idx, ln in enumerate(lines) if ln.strip()]
-    last_non_empty = non_empty[-1] if non_empty else -1
+    footer_idx = non_empty[-1] if non_empty else -1
+    if len(non_empty) >= 2 and _COPYRIGHT_LINE.match(lines[footer_idx]):
+        footer_idx = non_empty[-2]
     about = False
     for i, line in enumerate(lines):
         label = _WORK_LABEL.match(line)
@@ -1767,14 +1775,15 @@ def work_cities(text: str | None) -> list[str]:
             for part in parts:
                 found += _cities_in(_clause(part))
             continue
-        if not (i == last_non_empty and len(non_empty) >= 4 and not _FOOTER_KEEP.search(line)):
+        if not (i == footer_idx and len(non_empty) >= 4 and not _FOOTER_KEEP.search(line)):
             found += _list_line_cities(line)
     return [c for c in CITIES if c in found]
 
 
-# Qualifiers allowed in the same title-tail item as a tracked city (HIR-655: "… - Hybrid,
-# Berlin/Frankfurt", job 1118). Any other leftover word ("Boston Dynamics", "New York Times",
-# "London Bridge") rejects that item so company or project names in a title never add a city.
+# Qualifiers allowed in a title-tail place list (HIR-655: "… - Hybrid, Berlin/Frankfurt",
+# job 1118). Every item in the split piece must be made only of tracked/known cities and
+# these qualifiers so company names ("London & Partners", "New York & Company") and prose
+# clauses ("Supporting our London, Berlin and Munich teams") reject the whole piece.
 _TITLE_CITY_QUALIFIERS = frozenset(
     """
     am main city area metro de germany deutschland uk us usa nl ca ny tx wa ma il
@@ -1789,9 +1798,10 @@ def title_work_cities(title: str | None) -> list[str]:
     """Tracked cities listed in the part of a title after the role (HIR-655), in CITIES order.
 
     Reads tail pieces after `_TITLE_TAIL` ("… - Hybrid, Berlin/Frankfurt", "… (Berlin / Munich)")
-    and keeps a city only when its list item contains no words beyond the city name and place or
-    work-mode qualifiers (`_TITLE_CITY_QUALIFIERS`), so "… - Boston Dynamics" or "… (New York
-    Times)" adds nothing."""
+    and keeps cities from a piece only when every item in that piece contains no words beyond
+    city names and place/work-mode qualifiers (`_TITLE_CITY_QUALIFIERS`), so "… - Boston
+    Dynamics", "… - London & Partners", or "… - Supporting our London, Berlin and Munich teams"
+    adds nothing."""
     if not title:
         return []
     found: list[str] = []
@@ -1799,30 +1809,35 @@ def title_work_cities(title: str | None) -> list[str]:
         cleaned = piece.strip(" ()[].,;:")
         if not cleaned:
             continue
+        piece_cities: list[str] = []
+        valid_piece = True
         for item in _TITLE_LIST_SPLIT.split(cleaned):
             item = item.strip(" ()[].,;:")
             if not item:
                 continue
             cities = _cities_in(item)
-            if not cities:
-                continue
             rest = item
             for city in cities:
                 rest = _PATTERNS[city].sub(" ", rest)
             leftover = [
                 w
                 for w in re.findall(r"[a-zäöüß0-9]+", rest.lower())
-                if w not in _TITLE_CITY_QUALIFIERS
+                if w not in _TITLE_CITY_QUALIFIERS and w not in _STEPSTONE_OTHER_CITIES
             ]
-            if not leftover:
-                found.extend(cities)
+            if leftover:
+                valid_piece = False
+                break
+            piece_cities.extend(cities)
+        if valid_piece and piece_cities:
+            found.extend(piece_cities)
     return [c for c in CITIES if c in found]
 
 
 # StepStone job listing URLs encode the listing's own work locations between the title and the
 # employer name (HIR-655: PTA, job 204, "…-Berlin-Dresden-Duesseldorf-Frankfurt-Hamburg-…-
 # Muenchen-u-a-PTA-GmbH--14670162-inline.html"). Only a contiguous run of 2+ German/European
-# cities counts, and US cities / known company-name collisions ("Munich-Re") are excluded.
+# cities counts, and US cities / city-prefixed employer names ("Berlin-Chemie-AG",
+# "Hamburg-Sued", "Frankfurt-School-of-Finance", "Munich-Re") are excluded.
 _STEPSTONE_SLUG = re.compile(
     r"^https?://(?:www\.)?stepstone\.(?:de|at)/stellenangebote--([^?#]+?)--\d+(?:-inline)?\.html(?:[?#]|$)",
     re.I,
@@ -1849,13 +1864,27 @@ _STEPSTONE_OTHER_CITIES = frozenset(
     wolfsburg wuerzburg würzburg wuppertal zuerich zürich zurich
     """.split()
 )
+# Employer/institution/legal tokens that, immediately following a city token in a StepStone
+# slug, mark a city-prefixed employer name ("Berlin-Chemie-AG", "Hamburg-Sued",
+# "Frankfurt-School-of-Finance", "Munich-Re") rather than a work location.
+_STEPSTONE_EMPLOYER_NEXT = frozenset(
+    """
+    academy ag airlines airport allgemeine bank brands capital chemie clinic college
+    commercial consulting corp digital energy ev flughafen gmbh group health hospital inc
+    institut institute kg labs ltd media messe nord ohg ost partners pharma re rundschau
+    school se solutions sparkasse stadtwerke sud sued süd systems technologies ug
+    universitaet universität university ventures verkehrsbetriebe verlag wasserbetriebe
+    west zeitung
+    """.split()
+)
 
 
 def stepstone_link_cities(url: str | None) -> list[str]:
     """Tracked cities from a multi-city run in a StepStone `.de`/`.at` listing URL (HIR-655),
     in CITIES order. Requires a contiguous run of at least two distinct cities in the URL slug
     so single-city listings and employer names ("Boston-Consulting-Group", "Munich-Re",
-    "Bank-of-Berlin") never add a city."""
+    "Berlin-Chemie-AG", "Hamburg-Sued", "Frankfurt-School-of-Finance", "Bank-of-Berlin")
+    never add a city."""
     m = _STEPSTONE_SLUG.match(url or "")
     if not m:
         return []
@@ -1874,11 +1903,11 @@ def stepstone_link_cities(url: str | None) -> list[str]:
     while i < len(tokens):
         tok = tokens[i]
         nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
-        if tok == "munich" and nxt == "re":
-            _flush()
-            i += 2
-            continue
         if tok in _STEPSTONE_TRACKED:
+            if nxt in _STEPSTONE_EMPLOYER_NEXT:
+                _flush()
+                i += 2
+                continue
             city = _STEPSTONE_TRACKED[tok]
             run_cities.append(city)
             run_tracked.append(city)
@@ -1889,6 +1918,10 @@ def stepstone_link_cities(url: str | None) -> list[str]:
             i += 1
             continue
         if tok in _STEPSTONE_OTHER_CITIES:
+            if nxt in _STEPSTONE_EMPLOYER_NEXT:
+                _flush()
+                i += 2
+                continue
             run_cities.append(tok)
             i += 1
             continue
@@ -2004,12 +2037,16 @@ def _non_eu_limit_alone(sentence: str) -> bool:
 
 # A "Location: EU\n(Remote)" or "Location: Europe (Remote)" block (HIR-655: Makersite, job
 # 1753, "Location: EU\n\n(Remote)"). Requires an EU-wide region (not Germany alone, which is
-# HIR-498's GERMAN_CITIES) and a remote marker on the same line or the next non-blank line.
+# HIR-498's GERMAN_CITIES) and either a same-line remote marker (never "Remote: No") or a
+# standalone "(Remote)" / "Remote" / "Remote: Yes" line right below it.
 _LOCATION_EU_REMOTE = re.compile(
     r"^[\s*•·-]*(?:job\s+|work\s+)?location\s*:[ \t]*"
     r"(?:(?:the\s+)?(?:Europe|European\s+Union|(?-i:EU|EEA|EMEA))"
-    r"(?:[ \t]*[,/–—-][ \t]*|[ \t]+|[ \t\u00a0]*\n[\s\u00a0]*)\(?[ \t]*(?:fully\s+|100\s?%\s+)?remote\b"
-    r"|\(?[ \t]*(?:fully\s+|100\s?%\s+)?remote\b[ \t)*,/-]*"
+    r"(?:(?:[ \t]*[,/–—-][ \t]*|[ \t]+)\(?[ \t]*(?:fully\s+|100\s?%\s+)?remote\b(?!\s*:\s*no\b)"
+    r"|[ \t\u00a0]*\n[\s\u00a0]*(?:\([ \t]*(?:fully\s+|100\s?%\s+)?remote"
+    r"(?:\s*[-–—,/]\s*(?:eu|eea|emea|europe))?[ \t]*\)"
+    r"|(?:fully\s+|100\s?%\s+)?remote(?:\s*:\s*yes)?)[ \t\u00a0]*$)"
+    r"|\(?[ \t]*(?:fully\s+|100\s?%\s+)?remote\b(?!\s*:\s*no\b)[ \t)*,/-]*"
     r"(?:(?:in|within|across)\s+)?(?:the\s+)?(?:Europe|European\s+Union|(?-i:EU|EEA|EMEA))(?!\w))",
     re.I | re.M,
 )
@@ -2046,26 +2083,26 @@ def remote_open_to_europe(text: str | None) -> bool:
             continue
         if not required_office_time(text):
             return True
-    if (
-        _LOCATION_EU_REMOTE.search(text)
-        and not required_office_time(text)
-        and not _ONSITE_ONLY.search(text)
-        and not _NOT_REMOTE.search(text)
-        and not _non_eu_residence_alone(text)
-    ):
+    blocked = bool(
+        required_office_time(text)
+        or _ONSITE_ONLY.search(text)
+        or _NOT_REMOTE.search(text)
+        or _non_eu_residence_alone(text)
+        or _germany_sentences(text)
+    )
+    if _LOCATION_EU_REMOTE.search(text) and not blocked:
         return True
     for para in text.split("\n"):
         if _STRONG_REMOTE_TEXT.search(para) and _LIVING_IN_EUROPE.search(para):
             return True
-        if not _REMOTE_FIRST_OR_FULL.search(para):
+        if blocked or not _REMOTE_FIRST_OR_FULL.search(para):
             continue
         for m in _WORK_ANYWHERE_EU.finditer(para):
             if _TIME_PER_YEAR.match(para, m.end()) or _non_eu_limit_alone(
                 _sentence_around(para, m)
             ):
                 continue
-            if not _non_eu_residence_alone(text) and not required_office_time(text):
-                return True
+            return True
     return False
 
 

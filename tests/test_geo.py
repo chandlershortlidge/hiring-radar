@@ -833,6 +833,10 @@ def test_hir655_204_stepstone_multi_city_link_adds_tracked_cities():
         "https://www.stepstone.de/stellenangebote--AI-Engineer-Berlin-Boston-Consulting-Group--14999999-inline.html",
         # Known employer-name collision ("Munich Re")
         "https://www.stepstone.de/stellenangebote--AI-Engineer-Berlin-Munich-Re--14999999-inline.html",
+        # City-prefixed German employer names right after a single-city listing
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Hamburg-Berlin-Chemie-AG--14999999-inline.html",
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Berlin-Hamburg-Sued--14999999-inline.html",
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Berlin-Frankfurt-School-of-Finance--14999999-inline.html",
         # City in employer name separated by non-city words
         "https://www.stepstone.de/stellenangebote--AI-Engineer-Hamburg-Bank-of-Berlin--14999999-inline.html",
         # Non-StepStone boards
@@ -895,6 +899,9 @@ def test_hir655_1118_title_city_list_adds_frankfurt_and_respects_stored_title():
         "Boston Dynamics ML Engineer",
         "AI Engineer - London Bridge Project",
         "AI Engineer - Relocation to San Francisco",
+        "AI Engineer - London & Partners",
+        "AI Engineer - New York & Company",
+        "AI Engineer - Supporting our London, Berlin and Munich teams",
     ],
 )
 def test_hir655_title_work_cities_rejects_company_and_project_names(title):
@@ -939,10 +946,19 @@ def test_hir655_1753_makersite_location_eu_remote_and_remote_first_anywhere_in_e
         "Location: EU\n\n(Remote)\n2 days per week in the office in Berlin.",
         # Non-EU residence restriction overrides EU-remote.
         "Location: EU\n\n(Remote)\nCandidates must be based in the UK. Office in Berlin.",
+        # Explicit not-remote / fully on-site overrides remote-first + anywhere in EU.
+        "We are a remote-first company where eligible teams work from anywhere in the EU.\nThis role is not remote.",
+        "We are a remote-first company where eligible teams work from anywhere in the EU.\nThis is a fully on-site position in Berlin.",
+        # Negated or prose remote lines after "Location: EMEA/Europe\n".
+        "Location: EMEA\nRemote: No\nOffice in Berlin.",
+        "Location: Europe\n\nRemote work is not offered for this role. Office in Berlin.",
+        # Explicit Germany residence requirement overrides "Location: EU\n(Remote)".
+        "Location: EU\n(Remote)\nCandidates must reside in Germany. Office in Berlin.",
     ],
 )
 def test_hir655_city_plus_remote_eu_negative_guards(text):
     assert REMOTE_EU not in geo.places_of("Berlin (remote)", "Senior Data Scientist", text)
+    assert REMOTE_EU not in geo.places_of("Berlin", "AI Engineer", text)
 
 
 def test_hir655_bare_multi_city_footer_adds_no_cities():
@@ -955,6 +971,10 @@ def test_hir655_bare_multi_city_footer_adds_no_cities():
     )
     assert geo.work_cities(text) == []
     assert geo.places_of("Berlin", "Senior AI Engineer", text) == ["Berlin"]
+    # Trailing copyright / imprint line below the bare city footer is also skipped.
+    with_copyright = text + "\n© 2026 Acme GmbH"
+    assert geo.work_cities(with_copyright) == []
+    assert geo.places_of("Berlin", "Senior AI Engineer", with_copyright) == ["Berlin"]
     # A labelled footer still counts.
     labelled = text.replace("Berlin | Hamburg | München", "Standorte: Berlin | Hamburg | München")
     assert geo.work_cities(labelled) == ["Berlin", "Hamburg", "Munich"]
