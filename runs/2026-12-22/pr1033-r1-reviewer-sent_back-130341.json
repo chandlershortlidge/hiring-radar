@@ -1,0 +1,43 @@
+{
+  "base_commit": "f09c952700e57a42c228332955c8a5583663b1c9",
+  "bug_memory": null,
+  "diff_loc": 422,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T13:03:41Z",
+  "files": [
+    "app/job_facts.py",
+    "app/pay_text.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_job_facts.py",
+    "tests/test_pay_text.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Repro 1 (12\u00d7 wrong pay \u2014 `year` \u2192 `month`):**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1033-r1-reviewer-sent_back-130341",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1033,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
