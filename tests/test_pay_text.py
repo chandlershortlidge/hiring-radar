@@ -1835,6 +1835,18 @@ def test_states_floor_matches_hir_1175(quote, value, floor):
         ("Annual salary: £18,000 paid monthly", "London", (18000, 18000, "GBP", "year")),
         ("Annual salary: £60,000 paid monthly", "London", (60000, 60000, "GBP", "year")),
         ("Salary: €65,000 annual paid monthly", "Berlin", (65000, 65000, "EUR", "year")),
+        # 735-2 non-regression (PR #1033 review): without a period label before, "paid annually" /
+        # "paid per year" after the figure beats a trailing monthly perk
+        (
+            "Base salary: £18,000 paid annually, with monthly wellness perks",
+            "London",
+            (18000, 18000, "GBP", "year"),
+        ),
+        (
+            "Salary: €18,000 paid per year, plus a monthly team event",
+            "Berlin",
+            (18000, 18000, "EUR", "year"),
+        ),
         # Swiss-pay decision log preserved: without an annual label, 10k-19.9k paid monthly stays monthly
         ("Salary: £18,000, paid monthly", "London", (18000, 18000, "GBP", "month")),
         ("Salary: CHF 15,000, paid monthly", "Zurich", (15000, 15000, "CHF", "month")),
@@ -1845,10 +1857,14 @@ def test_states_floor_matches_hir_1175(quote, value, floor):
             "Berlin",
             (60000, 70000, "EUR", "year"),
         ),
-        # 855-4 non-regression (HIR-1175): spaced '+' before bonus/extras stays a salary
+        # 855-4 non-regression (HIR-1175 / PR #1033 review): spaced '+' before perks/extras stays a salary
         ("Salary: 90.000 € + Bonus", "Berlin", (90000, 90000, "EUR", "year")),
         ("Salary: €60,000 + bonus", "Berlin", (60000, 60000, "EUR", "year")),
         ("Hourly pay: $50 - $70 + Annual Bonus", "New York", (50, 70, "USD", "hour")),
+        ("Salary: 60.000 € + Urlaubsgeld", "Berlin", (60000, 60000, "EUR", "year")),
+        ("Salary: 60.000 - 80.000 € + Urlaubsgeld", "Berlin", (60000, 80000, "EUR", "year")),
+        ("Salary: 60.000 - 80.000 € + holiday pay", "Berlin", (60000, 80000, "EUR", "year")),
+        ("Salary: 60.000 - 80.000 € + 30 days holiday", "Berlin", (60000, 80000, "EUR", "year")),
         # 855-5 non-regression: legitimate bare numbers (year, holiday days, street, headcount, zip)
         (
             "Salary: $120,000 - $150,000 (effective 2026)",
@@ -1870,6 +1886,26 @@ def test_states_floor_matches_hir_1175(quote, value, floor):
             "New York",
             (120000, 150000, "USD", "year"),
         ),
+        (
+            "Salary: $120,000 - $150,000 serving 50,000 active users",
+            "New York",
+            (120000, 150000, "USD", "year"),
+        ),
+        (
+            "Salary: $120,000 - $150,000 at a company with 25,000+ global employees",
+            "New York",
+            (120000, 150000, "USD", "year"),
+        ),
+        (
+            "Salary: $120,000 - $150,000 for 50k+ monthly active users",
+            "New York",
+            (120000, 150000, "USD", "year"),
+        ),
+        (
+            "Salary: €60,000 - €80,000 in a team of 20,000+ worldwide employees",
+            "Berlin",
+            (60000, 80000, "EUR", "year"),
+        ),
         ("Salary: €60,000 - €80,000 (10115 Berlin)", "Berlin", (60000, 80000, "EUR", "year")),
     ],
 )
@@ -1883,6 +1919,8 @@ def test_hir_1176_valid_pay_lines_and_non_regressions(text, place, want):
 @pytest.mark.parametrize(
     "text, place",
     [
+        # 735-2 non-regression (PR #1033 review): small monthly pay must not be hijacked by "an hour"
+        ("Pay: £500 paid monthly, with an hour for lunch", "London"),
         # 810-2: common minimum wordings before and after the figure
         ("Minimum salary of €60,000 per year", "Berlin"),
         ("The minimum salary for this role is €60,000", "Berlin"),
@@ -1911,6 +1949,7 @@ def test_hir_1176_valid_pay_lines_and_non_regressions(text, place, want):
         ("Salary: 150,000 USD+", "New York"),
         # 855-5: unsigned second pay figure in the same salary sentence
         ("Salary: $120,000 - $150,000 and 200,000 for senior staff", "New York"),
+        ("Salary: $120,000 - $150,000 and 200,000 for senior engineers", "New York"),
         ("Salary: $120,000 - $150,000 and 200k for senior staff", "New York"),
         ("Gehalt: 60.000 - 80.000 € und 100.000 für Senior", "Berlin"),
         ("Salary: $120,000 - $150,000 for mid-level, 180,000 - 200,000 for senior", "New York"),

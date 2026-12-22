@@ -110,7 +110,7 @@ _AMOUNT = re.compile(
     r"(?P<num>\d(?:[\d.,]*\d)?)"
     r"(?P<k>\s?[kK](?![A-Za-z]))?"
     r"(?P<plus>" + _PLUS + r")?"
-    r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b)(?P<post_plus>" + _PLUS + r")?)?"
+    r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b)(?P<post_plus>\+)?)?"
 )
 # What may stand between the two ends of a range.
 _BETWEEN = re.compile(r"\s*(?:-|‐|‑|‒|–|—|―|−|to|bis|tot|and|und|en)\s*", re.I)
@@ -324,13 +324,12 @@ PERIOD_WORDS = (
 # semicolon, bracket or full stop, and back from them to the clause's start ("Jahresgehalt:
 # 65.000 €"). "€70,000 – €90,000, plus a monthly team event" has no period word of its own.
 _CLAUSE_END = re.compile(r"[,;()\[\]]|\.(?=\s|$)")
-# After the figures, a conjunction, "+", or payout cadence ("paid monthly", HIR-1176) ends the
-# figures' own period suffix so a time word in that tail cannot override an explicit label before
-# the figures (HIR-1175). Without a label before ("Salary: £18,000, paid monthly"), the
-# sentence-level check still reads monthly for figures under 20,000.
+# After the figures, a conjunction or "+" introducing an extra ("plus annual bonus", "and 30
+# vacation days per year", "with an annual review") ends the figures' own period suffix so a
+# time word in that tail cannot override an explicit label before the figures (HIR-1175).
 _AFTER_CLAUSE_END = re.compile(
     r"[,;()\[\]]|\.(?=\s|$)|\+"
-    r"|\b(?:paid|plus|and|und|with|mit|without|ohne|sowie|zzgl\.?|zuzüglich|including|inkl\.?|excluding|exkl\.?)\b",
+    r"|\b(?:plus|and|und|with|mit|without|ohne|sowie|zzgl\.?|zuzüglich|including|inkl\.?|excluding|exkl\.?)\b",
     re.I,
 )
 
@@ -646,12 +645,20 @@ def _period(
     before = sentence[:start]
     cut = [m.end() for m in _CLAUSE_END.finditer(before)]
     before = before[cut[-1] :] if cut else before
-    hits = [(m.start(), name) for name, words in PERIOD_WORDS for m in words.finditer(after)]
+    before_hits = [(m.end(), name) for name, words in PERIOD_WORDS for m in words.finditer(before)]
+    # When `before` already carries an explicit period label ("Annual salary: £18,000 paid
+    # monthly"), ignore a payout-cadence suffix starting at "paid" in `after` (HIR-1176).
+    # Otherwise keep `after` intact so "paid annually" / "paid monthly" beats trailing perks.
+    after_for_hits = after
+    if before_hits and (paid := re.search(r"\bpaid\b", after, re.I)):
+        after_for_hits = after[: paid.start()]
+    hits = [
+        (m.start(), name) for name, words in PERIOD_WORDS for m in words.finditer(after_for_hits)
+    ]
     if hits:
         return min(hits)[1]
-    hits = [(m.end(), name) for name, words in PERIOD_WORDS for m in words.finditer(before)]
-    if hits:
-        return max(hits)[1]
+    if before_hits:
+        return max(before_hits)[1]
     top = hi if hi is not None else lo
     fits = {
         "hour": top < MONTH_RANGE[0],
@@ -967,7 +974,8 @@ _PAY_JOIN = re.compile(
     re.I,
 )
 _NON_PAY_UNIT = re.compile(
-    r"\s*(?:%|\b(?:days?|hours?|hrs?|months?|years?|yrs?|weeks?|tage\w*|stunden|monate\w*|jahre\w*"
+    r"\s*\+?\s*(?:%|\b(?:(?!(?:for|at|in|per|as|if|to|with|from|f(?:ü|ue)r|bei)\b)[A-Za-zÀ-ÿ-]+\s+){0,2}"
+    r"(?:days?|hours?|hrs?|months?|years?|yrs?|weeks?|tage\w*|stunden|monate\w*|jahre\w*"
     r"|employees?|people|users?|customers?|clients?|engineers?|members?|companies|patients|students"
     r"|mitarbeiter\w*|kunden|nutzer\w*|sq\.?\s*ft|km|miles?|meters?)\b)",
     re.I,
