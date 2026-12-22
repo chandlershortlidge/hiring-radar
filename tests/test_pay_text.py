@@ -2138,6 +2138,48 @@ def test_job_597_multi_level_bands_stay_empty_by_rule():
             "The base salary range for this role is $180,000 - $220,000 per year",
             False,
         ),
+        # Multi-line quotes must keep exclusion/add-on guards active per line
+        (
+            "Base salary: $180,000 - $220,000 (not including equity).\nRemote in the US.",
+            "Base salary: $180,000 - $220,000 (not including equity).\nRemote in the US.",
+            False,
+        ),
+        (
+            "Base salary: $180,000 - $220,000 + benefits including equity.\n"
+            "Full-time, San Francisco.",
+            "Base salary: $180,000 - $220,000 + benefits including equity.\n"
+            "Full-time, San Francisco.",
+            False,
+        ),
+        (
+            "The base salary range is $180,000 - $220,000.\n"
+            "The salary range does not include other components, including equity.\n"
+            "Benefits include health and dental.",
+            "The base salary range is $180,000 - $220,000.\n"
+            "The salary range does not include other components, including equity.\n"
+            "Benefits include health and dental.",
+            True,
+        ),
+        # Typographical apostrophe in "doesn’t include"
+        (
+            "The base salary range is $180,000 - $220,000 per year. "
+            "This range doesn’t include other components of total compensation, including equity.",
+            "The base salary range is $180,000 - $220,000 per year.",
+            True,
+        ),
+        # "plus" and "along with" add-on wordings
+        (
+            "Base salary: $180,000 - $220,000 plus benefits including equity.",
+            "Base salary: $180,000 - $220,000 plus benefits including equity.",
+            False,
+        ),
+        (
+            "Base salary: $180,000 - $220,000, along with a comprehensive benefits package "
+            "including equity.",
+            "Base salary: $180,000 - $220,000, along with a comprehensive benefits package "
+            "including equity.",
+            False,
+        ),
     ],
 )
 def test_exclusions_addons_and_total_comp_wrappers_are_not_equity_total_hir_1061(
@@ -2148,3 +2190,22 @@ def test_exclusions_addons_and_total_comp_wrappers_are_not_equity_total_hir_1061
         pay = read_pay(text, ["San Francisco"])
         assert pay is not None
         assert (pay.min, pay.max, pay.currency, pay.period) == (180000, 220000, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    "text, quote",
+    [
+        (
+            "$180,000 - $400,000 (excluding bonus, including equity).",
+            "$180,000 - $400,000 (excluding bonus, including equity).",
+        ),
+        (
+            "Excluding relocation, the compensation band is $180,000 - $400,000 covering base "
+            "and equity.",
+            "$180,000 - $400,000",
+        ),
+    ],
+)
+def test_excluding_another_item_does_not_mask_equity_total_hir_1061(text, quote):
+    assert states_total_pay(text, quote)
+    assert read_pay(text, ["San Francisco"]) is None

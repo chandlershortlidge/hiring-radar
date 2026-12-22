@@ -320,11 +320,14 @@ _EQUITY_TOTAL = re.compile(
     re.I,
 )
 _EQUITY_EXCLUSION = re.compile(
-    r"\b(?:not\s+inclu(?:ding|sive\s+of)|(?:does|do)\s+not\s+include|doesn't\s+include"
-    r"|don't\s+include|exclud(?:es?|ing))\b.*$"
-    r"|\bin\s+addition\s+to\b.*$"
-    r"|\bpart\s+of\s+(?:(?:a|an|the|our|your)\s+)?total\s+(?:target\s+)?(?:cash\s+)?compensation\b.*$"
-    r"|\s+\+\s+(?:benefits|perks|bonus(?:es)?|equity|stock|options|rsus?|shares)\b.*$",
+    r"\b(?:not\s+inclu(?:ding|sive\s+of)|exclud(?:es?|ing))\b[^,;.()\n]*"
+    r"|\b(?:(?:does|do)\s+not\s+include|doesn['’]t\s+include|don['’]t\s+include)\b[^\n]*"
+    r"|\bin\s+addition\s+to\b[^\n]*"
+    r"|\bpart\s+of\s+(?:(?:a|an|the|our|your)\s+)?total\s+(?:target\s+)?(?:cash\s+)?compensation\b[^\n]*"
+    r"|(?:,\s*|\s+)(?:\+|\bplus\b|\balong\s+with\b)\s+"
+    r"(?:(?:a|an|our|the)\s+)?"
+    r"(?:(?:comprehensive|competitive|full|generous|meaningful|attractive|additional)\s+)?"
+    r"(?:benefits(?:\s+package)?|perks|bonus(?:es)?|equity|stock|options|rsus?|shares)\b[^\n]*",
     re.I,
 )
 
