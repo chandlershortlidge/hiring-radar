@@ -337,6 +337,79 @@ def test_dispatch_resolves_gemini_models_from_models_json():
     assert entry["provider"] == "gemini"
 
 
+def test_dispatch_tier_override_fast_resolves_all_three_roles_to_fast_tier():
+    models_cfg = model_config.load_config()
+    expected_fast = models_cfg["providers"]["gemini"]["fast"][0]["model"]
+    assert expected_fast == "gemini-3.8-flash"
+
+    state = _base_state(tickets=[_ticket("HIR-2021")])
+    out = factory_dispatch.dispatch(
+        state,
+        config=_base_config(),
+        models_config=models_cfg,
+        provider="gemini",
+        tier_override="fast",
+    )
+    assert out["run"] is True
+    assert out["models"] == {
+        "provider": "gemini",
+        "worker_model": expected_fast,
+        "hunter_model": expected_fast,
+        "reviewer_model": expected_fast,
+    }
+    entry = out["tickets"][0]
+    assert entry["worker_model"] == expected_fast
+    assert entry["hunter_model"] == expected_fast
+    assert entry["reviewer_model"] == expected_fast
+
+
+def test_cli_tier_override_fast_resolves_all_roles_and_rejects_unknown_tier(tmp_path, capsys):
+    state_file = tmp_path / "state.json"
+    gh_out = tmp_path / "github_output.txt"
+    state_file.write_text(
+        json.dumps(_base_state(tickets=[_ticket("HIR-2022", title="Emergency flash test")])),
+        encoding="utf-8",
+    )
+    expected_fast = model_config.load_config()["providers"]["gemini"]["fast"][0]["model"]
+
+    rc = factory_dispatch.main(
+        [
+            "--state-json",
+            str(state_file),
+            "--provider",
+            "gemini",
+            "--tier-override",
+            "fast",
+            "--github-output",
+            str(gh_out),
+            "--dry-run",
+        ]
+    )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["run"] is True
+    entry = payload["tickets"][0]
+    assert entry["worker_model"] == expected_fast
+    assert entry["hunter_model"] == expected_fast
+    assert entry["reviewer_model"] == expected_fast
+
+    rc_bad = factory_dispatch.main(
+        [
+            "--state-json",
+            str(state_file),
+            "--provider",
+            "gemini",
+            "--tier-override",
+            "nonexistent-tier",
+            "--dry-run",
+        ]
+    )
+    assert rc_bad == 1
+    bad_payload = json.loads(capsys.readouterr().out)
+    assert bad_payload["run"] is False
+    assert "nonexistent-tier" in bad_payload["error"]
+
+
 # --- CLI & --github-output formatting -------------------------------------------------------
 
 
@@ -448,6 +521,7 @@ def test_agent_factory_workflow_yaml_and_required_fields():
     assert "run" in plan["outputs"]
     assert "tickets" in plan["outputs"]
     assert "scripts/factory_dispatch.py" in raw
+    assert "--tier-override fast" in raw
 
     work = jobs["work"]
     assert work["needs"] == "plan"

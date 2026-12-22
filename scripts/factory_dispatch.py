@@ -50,9 +50,32 @@ def load_lead_config(path: Path | None = None) -> dict:
 def resolve_factory_models(
     provider: str = DEFAULT_PROVIDER,
     models_config: dict | None = None,
+    tier_override: str | None = None,
 ) -> dict[str, str]:
     """Resolve worker, bug-hunter, and reviewer model IDs via `scripts/model_config.py`."""
     cfg = models_config if models_config is not None else model_config.load_config()
+    tier = (tier_override or "").strip() or None
+    if tier is not None:
+        prov = provider or cfg.get("default_provider")
+        providers = cfg.get("providers") or {}
+        if prov not in providers:
+            raise ValueError(
+                f"unknown provider {prov!r}; known providers: {', '.join(sorted(providers))}"
+            )
+        ladder = providers[prov].get(tier) or []
+        if not ladder:
+            raise ValueError(f"provider {prov!r} defines no models for tier {tier!r}")
+        reserved = {m.lower() for m in cfg.get("reserved_for_human") or []}
+        for entry in ladder:
+            if entry["model"].lower() in reserved:
+                raise ValueError(f"model {entry['model']!r} is reserved for human use only")
+        model_id = ladder[0]["model"]
+        return {
+            "provider": prov,
+            "worker_model": model_id,
+            "hunter_model": model_id,
+            "reviewer_model": model_id,
+        }
     worker = model_config.resolve_role("worker", provider=provider, config=cfg)
     hunter = model_config.resolve_role("bug-hunter", provider=provider, config=cfg)
     reviewer = model_config.resolve_role("reviewer", provider=provider, config=cfg)
@@ -237,10 +260,15 @@ def dispatch(
     ticket_id: str | None = None,
     max_workers: int = DEFAULT_MAX_WORKERS,
     provider: str = DEFAULT_PROVIDER,
+    tier_override: str | None = None,
     dry_run: bool = False,
 ) -> dict:
     """Pure deterministic dispatch decision: 0 LLM tokens, 0 I/O."""
-    models = resolve_factory_models(provider=provider, models_config=models_config)
+    models = resolve_factory_models(
+        provider=provider,
+        models_config=models_config,
+        tier_override=tier_override,
+    )
 
     # 1. Pause switch (`AGENTS PAUSED` in Linear or explicit `paused: true` in state).
     if state.get("paused") is True or lead_state.paused(state.get("pause_issues") or []):
@@ -530,6 +558,11 @@ def main(argv: list[str] | None = None) -> int:
         help=f"Model provider key from config/models.json (default {DEFAULT_PROVIDER})",
     )
     parser.add_argument(
+        "--tier-override",
+        default=None,
+        help="Optional tier override from config/models.json (e.g. fast) applied to worker, bug-hunter, and reviewer",
+    )
+    parser.add_argument(
         "--state-json",
         type=Path,
         default=None,
@@ -579,6 +612,7 @@ def main(argv: list[str] | None = None) -> int:
             ticket_id=args.ticket_id,
             max_workers=args.max_workers,
             provider=args.provider,
+            tier_override=args.tier_override,
             dry_run=args.dry_run,
         )
     except (RuntimeError, ValueError, OSError, json.JSONDecodeError) as exc:

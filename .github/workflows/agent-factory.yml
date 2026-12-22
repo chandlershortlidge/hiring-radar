@@ -14,10 +14,11 @@ name: Agent Factory (Gemini Emergency-Only)
 #
 # Job 2 (`work`) runs only when `plan` selects tickets and `dry_run` is not true. Each
 # matrix worker executes in an isolated runner using headless `@google/gemini-cli` with
-# role-specific Gemini models resolved from `config/models.json`, followed by fresh
-# headless `bug-hunter` and `reviewer` passes. Merging is always delegated to
-# `.github/workflows/merge-reviewed.yml` after CI + `review-passed` are green; this
-# workflow never merges directly and never overrides `needs-chandler` or `rules_gate.py`.
+# models resolved from `config/models.json` via the `fast` tier (`gemini-3.8-flash`) for
+# all 3 steps (`worker`, `bug-hunter`, `reviewer`) to keep cost to pennies per incident.
+# Merging is always delegated to `.github/workflows/merge-reviewed.yml` after CI +
+# `review-passed` are green; this workflow never merges directly and never overrides
+# `needs-chandler` or `rules_gate.py`.
 
 on:
   repository_dispatch:
@@ -102,6 +103,7 @@ jobs:
           args=(
             scripts/factory_dispatch.py
             --provider gemini
+            --tier-override fast
             --repo "${GITHUB_REPOSITORY}"
             --max-workers "${INPUT_MAX_WORKERS}"
             --github-output "$GITHUB_OUTPUT"
