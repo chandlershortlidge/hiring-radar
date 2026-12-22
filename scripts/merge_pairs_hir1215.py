@@ -156,8 +156,9 @@ def fold(conn: sqlite3.Connection, p: Pair, now: str) -> tuple[bool, str]:
     if reason := _why_not(conn, p, rows):
         return False, f"{head}: skipped, {reason}"
     keep, copy = rows[p.keep], rows[p.copy]
-    own = apply_url(_sources(conn, p.keep))
-    moved = {r["id"] for r in _sources(conn, p.copy)}
+    own_sources = _sources(conn, p.keep)
+    own = apply_url(own_sources)
+    own_ids = {r["id"] for r in own_sources}
     was_open = _is_open(conn, p.keep, now)
     # A savepoint opened outside a transaction would commit on release: open one first, so
     # the dry run's rollback still undoes every fold.
@@ -165,6 +166,7 @@ def fold(conn: sqlite3.Connection, p: Pair, now: str) -> tuple[bool, str]:
         conn.execute("BEGIN")
     conn.execute("SAVEPOINT fold")
     merge_jobs(conn, p.keep, p.copy, retire=True)
+    moved = {r["id"] for r in _sources(conn, p.keep)} - own_ids
     is_open = _is_open(conn, p.keep, now)
     held = None
     if is_open and not was_open:

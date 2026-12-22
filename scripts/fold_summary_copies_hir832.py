@@ -242,9 +242,11 @@ def fold_pair(
     if not conn.in_transaction:
         conn.execute("BEGIN")
     conn.execute("SAVEPOINT fold")
-    moved = {r["id"] for r in _sources(conn, copy)}
-    link_before = apply_url(_sources(conn, full))
+    own_sources = _sources(conn, full)
+    own_ids = {r["id"] for r in own_sources}
+    link_before = apply_url(own_sources)
     merge_jobs(conn, full, copy, retire=True)
+    moved = {r["id"] for r in _sources(conn, full)} - own_ids
     held = None
     # A copy's dead link moves with it: the fold must not close a job either of the two
     # kept open (HIR-968), not only an open copy's.
