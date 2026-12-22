@@ -1,0 +1,44 @@
+{
+  "base_commit": "1f41ee5ff4c78b45fcd300ff9296581cbe9f9376",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 263,
+  "duration_s": 795,
+  "effort": null,
+  "ended_at": "2026-12-22T20:39:20Z",
+  "files": [
+    "web/src/Account.page.test.jsx",
+    "web/src/App.jsx",
+    "web/src/account.js",
+    "web/src/account.test.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [],
+  "id": "pr1042-r1-reviewer-pass-203920",
+  "inputs_seen": [
+    "PR #1042 metadata, commits, diff, and comments",
+    "Linear ticket HIR-1167 (via Linear MCP)",
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "CI check-runs on f1a690f488f07c325c8876fc2fd122a7e1414032",
+    "python3 scripts/guardrail_lint.py",
+    "python3 scripts/paperwork_check.py --repo chandlershortlidge/hiring-radar --pr 1042",
+    "npm test --prefix web -- src/account.test.js src/Account.page.test.jsx"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "e004db326729",
+  "pr": 1042,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T20:26:05Z",
+  "tokens": null,
+  "verdict": "pass"
+}
