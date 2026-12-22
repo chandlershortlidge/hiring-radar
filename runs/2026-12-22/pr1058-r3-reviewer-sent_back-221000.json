@@ -1,0 +1,52 @@
+{
+  "base_commit": "aecf4c7787e16e86ed76a92bc1d1d541d9eaa09b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 332,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T22:10:00Z",
+  "files": [
+    "app/html_text.py",
+    "app/mcp_output.py",
+    "tests/test_mcp_output.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Replace the quote-matching subpattern in `_TAG_TOKEN` with a small O(N) linear tag scanner (matching HTML5 / `HTMLParser`: quotes only enter quoted-value mode immediately after `=`, so quotes inside unquoted attribute values are plain characters and unclosed quotes cannot cause regex backtracking or skip the tag), or match tag boundaries consistently with `HTMLParser`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Add regression tests in `tests/test_mcp_output.py` covering stray `'` and `\"` inside unquoted attribute values on both outer hidden tags and nested same-name tags (while still preserving O(N) runtime on pathological inputs like `\"<div \" + 'a=\"x ' * 2000`).",
+      "file": "tests/test_mcp_output.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1058-r3-reviewer-sent_back-221000",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1058,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
