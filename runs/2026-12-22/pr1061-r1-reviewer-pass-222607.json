@@ -1,0 +1,39 @@
+{
+  "base_commit": "a79beb3602a837c14b19a93554e4c7abc1ada0bc",
+  "bug_memory": null,
+  "diff_loc": 44,
+  "duration_s": 805,
+  "effort": null,
+  "ended_at": "2026-12-22T22:26:07Z",
+  "files": [
+    "app/ingest.py",
+    "tests/test_ingest.py"
+  ],
+  "findings": [],
+  "id": "pr1061-r1-reviewer-pass-222607",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "Linear HIR-961 (direct)",
+    "PR #1061 metadata, diff, and comments (including Bug hunt: none found at 198aff2bccf42e82c2c481d97cb52c5e456b65f3)",
+    "app/ingest.py",
+    "tests/test_ingest.py",
+    "config/lead_agent.json",
+    "CI check-runs on 198aff2bccf42e82c2c481d97cb52c5e456b65f3",
+    "guardrail_lint.py, ruff check, pytest tests/test_ingest.py, paperwork_check.py"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "30c8bbe703eb",
+  "pr": 1061,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T22:12:42Z",
+  "tokens": null,
+  "verdict": "pass"
+}
