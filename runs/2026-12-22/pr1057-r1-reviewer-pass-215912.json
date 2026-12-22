@@ -1,0 +1,35 @@
+{
+  "base_commit": "01607c309e2d79ebf2baacc5eb8f8145397d02df",
+  "bug_memory": null,
+  "diff_loc": 88,
+  "duration_s": 484,
+  "effort": null,
+  "ended_at": "2026-12-22T21:59:12Z",
+  "files": [
+    "app/titles.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr1057-r1-reviewer-pass-215912",
+  "inputs_seen": [
+    "Linear HIR-962 (full description and comments)",
+    "PR #1057 metadata, diff, commits, and comments (including Bug hunt: none found at 3eda33e07123e45a408d25efaf784b63a7181166)",
+    "GitHub Actions check-runs on 3eda33e07123e45a408d25efaf784b63a7181166",
+    "process/roles/reviewer.md and AGENTS.md",
+    "Local guardrail_lint, ruff check, pytest tests/test_titles*.py, and paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "83d7fa445e1b",
+  "pr": 1057,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T21:51:08Z",
+  "tokens": null,
+  "verdict": "pass"
+}
