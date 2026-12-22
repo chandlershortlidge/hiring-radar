@@ -1,0 +1,31 @@
+{
+  "base_commit": "f5c372a81fdf273c9fff729083e310dc4b349b0c",
+  "bug_memory": null,
+  "diff_loc": 36,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T21:22:23Z",
+  "files": [
+    "app/api.py",
+    "tests/test_discovery.py"
+  ],
+  "findings": [],
+  "id": "pr1050-r1-reviewer-pass-212223",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1050,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
