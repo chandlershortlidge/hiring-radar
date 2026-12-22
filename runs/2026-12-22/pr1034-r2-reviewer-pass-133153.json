@@ -1,0 +1,54 @@
+{
+  "base_commit": "f09c952700e57a42c228332955c8a5583663b1c9",
+  "bug_memory": null,
+  "diff_loc": 1977,
+  "duration_s": 507,
+  "effort": null,
+  "ended_at": "2026-12-22T13:31:53Z",
+  "files": [
+    ".env.example",
+    "app/__main__.py",
+    "app/admin.py",
+    "app/api.py",
+    "app/migrations/058_site_speed.sql",
+    "app/site_speed.py",
+    "deploy/hiring-radar-site-speed.service",
+    "deploy/hiring-radar-site-speed.timer",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_site_speed.py"
+  ],
+  "findings": [],
+  "id": "pr1034-r2-reviewer-pass-133153",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "PR #1034 description, diff (88831350..59f4d729 and origin/main...59f4d729), comments, and check-runs",
+    "Linear HIR-789 description and comments (including 20 Dec week-after numbers)",
+    "app/migrations/058_site_speed.sql",
+    "app/admin.py",
+    "deploy/hiring-radar-site-speed.service",
+    "deploy/hiring-radar-site-speed.timer",
+    "local guardrail_lint.py, ruff check, paperwork_check.py, pytest (101 passed)"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "f09c952700e5",
+  "pr": 1034,
+  "previous_findings": [
+    {
+      "claim": "CI failure in Python tests (tests/test_mcp_telemetry.py::test_the_section_has_its_own_admin_page): app/admin.py rendered _uptime_card(\"Last 30 days\", s.uptime_30d) on /admin, colliding with the HIR-762 assertion assert \"Last 30 days\" not in main",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-22T13:23:26Z",
+  "tokens": null,
+  "verdict": "pass"
+}
