@@ -134,11 +134,14 @@ _JSON_STRING_RE = re.compile(r'"(?:[^"\\]|\\.)*"', re.S)
 # followed by that many bytes of raw text (React's streaming format).
 _TEXT_ROW_RE = re.compile(r"(?:^|\n)[0-9a-f]+:T(?P<n>[0-9a-f]+),")
 
-# Workable job links: https://apply.workable.com/<account>/j/<shortcode>/ (optional /apply).
+# Workable job links: https://apply.workable.com/<account>/j/<shortcode>/ or
+# https://apply.workable.com/<account>/jobs/view/<shortcode> (optional /apply).
 # Not an ATS pattern either: there is no Workable source, the posting is stored as a page
 # (source=url) — but read through Workable's public job API, see `posting_from_workable`.
 _WORKABLE_HOST = "apply.workable.com"
-_WORKABLE_PATH_RE = re.compile(r"^/(?P<account>[^/]+)/j/(?P<code>[0-9A-Za-z]+)")
+_WORKABLE_PATH_RE = re.compile(
+    r"^/(?P<account>[^/]+)/(?:j|jobs/view)/(?P<code>[0-9A-Za-z]+)(?:/|$)"
+)
 
 # Workday job links: https://<tenant>.wd501.myworkdayjobs.com/[en-US/]<site>/job/<place>/<Title_ReqId>
 # (optional /apply). Like Workable, read through the vendor's public job API rather than
@@ -788,7 +791,8 @@ def posting_from_html(
 
 
 def workable_api_url(url: str) -> str | None:
-    """A Workable job link (`apply.workable.com/<account>/j/<shortcode>`) → the public API
+    """A Workable job link (`apply.workable.com/<account>/j/<shortcode>` or
+    `apply.workable.com/<account>/jobs/view/<shortcode>`) → the public API
     address that returns that posting as JSON. Anything else → None."""
     u = urllib.parse.urlsplit(url.strip())
     if (u.hostname or "").lower() != _WORKABLE_HOST:

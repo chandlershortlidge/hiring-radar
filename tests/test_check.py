@@ -1229,7 +1229,31 @@ def workable_fetch(api=None):
             "https://APPLY.workable.com/control-risks-6/j/7E5B35DAF9/apply/?utm_source=linkedin",
             WORKABLE_API,
         ),
+        ("https://apply.workable.com/control-risks-6/jobs/view/7E5B35DAF9", WORKABLE_API),
+        ("https://apply.workable.com/control-risks-6/jobs/view/7E5B35DAF9/", WORKABLE_API),
+        (
+            "https://apply.workable.com/joinbeam/jobs/view/EB42E81FB7",
+            "https://apply.workable.com/api/v2/accounts/joinbeam/jobs/EB42E81FB7",
+        ),
+        (
+            "https://apply.workable.com/joinbeam/jobs/view/EB42E81FB7/",
+            "https://apply.workable.com/api/v2/accounts/joinbeam/jobs/EB42E81FB7",
+        ),
+        (
+            "https://apply.workable.com/joinbeam/jobs/view/EB42E81FB7?utm_source=linkedin",
+            "https://apply.workable.com/api/v2/accounts/joinbeam/jobs/EB42E81FB7",
+        ),
+        (
+            "https://apply.workable.com/crewai/jobs/view/0B7C27A003",
+            "https://apply.workable.com/api/v2/accounts/crewai/jobs/0B7C27A003",
+        ),
+        (
+            "https://APPLY.workable.com/crewai/jobs/view/0B7C27A003/apply/?utm_source=email",
+            "https://apply.workable.com/api/v2/accounts/crewai/jobs/0B7C27A003",
+        ),
         ("https://apply.workable.com/control-risks-6/", None),  # the company's job list
+        ("https://apply.workable.com/joinbeam/jobs/view/", None),
+        ("https://apply.workable.com/joinbeam/jobs/EB42E81FB7", None),
         ("https://www.workable.com/j/7E5B35DAF9", None),
         ("https://acme.com/control-risks-6/j/7E5B35DAF9", None),
     ],
@@ -1262,6 +1286,77 @@ def test_workable_link_is_read_through_the_api(conn):
     assert "read posting from the Workable API" in r.notes
     assert r.verdict == "not_found" and r.diagnosis.startswith("not a hosted ATS page")
     assert "dropped" not in r.diagnosis  # the location no longer fails the city filter
+
+
+@pytest.mark.parametrize(
+    "short_url,view_url,api_url,company,title",
+    [
+        (
+            "https://apply.workable.com/joinbeam/j/EB42E81FB7/",
+            "https://apply.workable.com/joinbeam/jobs/view/EB42E81FB7",
+            "https://apply.workable.com/api/v2/accounts/joinbeam/jobs/EB42E81FB7",
+            "Beam AI",
+            "AI Engineer",
+        ),
+        (
+            "https://apply.workable.com/joinbeam/j/EB42E81FB7/",
+            "https://apply.workable.com/joinbeam/jobs/view/EB42E81FB7/?utm_source=linkedin",
+            "https://apply.workable.com/api/v2/accounts/joinbeam/jobs/EB42E81FB7",
+            "Beam AI",
+            "AI Engineer",
+        ),
+        (
+            "https://apply.workable.com/crewai/j/0B7C27A003/",
+            "https://apply.workable.com/crewai/jobs/view/0B7C27A003",
+            "https://apply.workable.com/api/v2/accounts/crewai/jobs/0B7C27A003",
+            "CrewAI",
+            "Forward Deployed AI Engineer (Berlin, DACH)",
+        ),
+    ],
+)
+def test_workable_jobs_view_gives_same_verdict_as_short_link(
+    conn, short_url, view_url, api_url, company, title
+):
+    """HIR-685: `/<account>/jobs/view/<code>` links must be read through the Workable API and
+    produce the exact same verdict and posting fields as `/<account>/j/<code>/` links."""
+    page_html = f"<html><head><title>{title} - {company}</title></head><body></body></html>"
+    api_payload = json.dumps(
+        {
+            "title": title,
+            "location": {"city": "Berlin", "region": "Berlin", "country": "Germany"},
+            "description": "<p>Build production LLM agents and AI pipelines in Python.</p>",
+            "published": "2026-12-07T00:00:00.000Z",
+        }
+    )
+
+    def fetch(url):
+        if url in (short_url, view_url):
+            return page_html
+        assert url == api_url, url
+        return api_payload
+
+    r_short = check_url(conn, short_url, FEEDS, fetch_page=fetch, fetch_board=no_fetch)
+    r_view = check_url(conn, view_url, FEEDS, fetch_page=fetch, fetch_board=no_fetch)
+
+    assert r_view.verdict == r_short.verdict == "not_found"
+    assert r_view.diagnosis == r_short.diagnosis
+    assert r_view.miss == r_short.miss
+    assert r_view.notes == r_short.notes
+    assert "read posting from the Workable API" in r_view.notes
+    assert "dropped" not in r_view.diagnosis
+    assert (
+        r_view.posting.company,
+        r_view.posting.title,
+        r_view.posting.location_raw,
+        r_view.posting.description_text,
+        r_view.posting.posted_at,
+    ) == (
+        r_short.posting.company,
+        r_short.posting.title,
+        r_short.posting.location_raw,
+        r_short.posting.description_text,
+        r_short.posting.posted_at,
+    )
 
 
 def test_workable_flags_override_the_api(conn):
