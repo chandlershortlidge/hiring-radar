@@ -170,3 +170,20 @@ describe("the More sheet on a phone", () => {
     expect(px(phoneDecls(".qmenu-pop")["scroll-padding-bottom"])).toBeGreaterThanOrEqual(footTall);
   });
 });
+
+// HIR-1146: at 320px wide, Apply, Save and Archive overflowed .pane because .pane-acts had
+// flex-wrap: nowrap and "Apply ↗" wrapped onto two lines.
+describe("the open job's action buttons on a narrow phone (HIR-1146)", () => {
+  const phone = parseRules(mediaBody(css, "max-width: 720px") || "");
+  const phoneDecls = (sel) => Object.assign({}, ...phone.filter((r) => r.selectors.includes(sel)).map((r) => r.decls));
+
+  it("allows .pane-acts to wrap on a phone so buttons stay inside .pane", () => {
+    expect(phoneDecls(".pane-acts")["flex-wrap"]).toBe("wrap");
+  });
+
+  it("keeps Apply ↗ on a single line", () => {
+    const baseApply = Object.assign({}, ...parseRules(css).filter((r) => r.selectors.includes(".btn.apply")).map((r) => r.decls));
+    expect(baseApply["white-space"]).toBe("nowrap");
+  });
+});
+
