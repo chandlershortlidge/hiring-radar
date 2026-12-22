@@ -1173,6 +1173,50 @@ HIR_961_CASES = [
 ]
 _HIR_961_TITLES = {p.values[0] for p in HIR_961_CASES}
 
+# HIR-1073: titles starting with "Azure Engineer" that go on to name AI/ML/MLOps/LLM work
+# keep their AI track, while plain "Azure Engineer", neutral qualifiers (Lead, Risk, EMEA)
+# and "AI Search" (job 4389) stay software-engineer.
+HIR_1073_CASES = [
+    # positive AI-track cases (ml-platform)
+    pytest.param("Azure Engineer, MLOps", "ml-platform", id="azure-mlops"),
+    pytest.param("Azure Engineer - ML Platform", "ml-platform", id="azure-ml-platform"),
+    pytest.param("Azure Engineer - ML-Platform", "ml-platform", id="azure-ml-hyphen-platform"),
+    pytest.param("Azure Engineer - ML Ops", "ml-platform", id="azure-ml-ops"),
+    pytest.param("Azure Engineer, ML Infrastructure", "ml-platform", id="azure-ml-infra"),
+    pytest.param("Senior Azure Engineer, MLOps", "ml-platform", id="senior-azure-mlops"),
+    # positive AI-track cases (ai-engineer)
+    pytest.param("Azure Engineer – Machine Learning", "ai-engineer", id="azure-machine-learning"),
+    pytest.param("Azure Engineer - Generative AI", "ai-engineer", id="azure-generative-ai"),
+    pytest.param("Azure Engineer, OpenAI & LLM Applications", "ai-engineer", id="azure-openai-llm"),
+    pytest.param("Azure Engineer / AI Engineer", "ai-engineer", id="azure-slash-ai-engineer"),
+    pytest.param("Azure Engineer - GenAI", "ai-engineer", id="azure-genai"),
+    pytest.param("Azure Engineer, Applied AI", "ai-engineer", id="azure-applied-ai"),
+    pytest.param("Azure Engineer - Agentic AI", "ai-engineer", id="azure-agentic-ai"),
+    pytest.param("Azure Engineer, AI Platform", "ai-engineer", id="azure-ai-platform"),
+    pytest.param("Azure Engineer, AI/ML", "ai-engineer", id="azure-ai-ml"),
+    pytest.param(
+        "Staff / Principal Azure Engineer - Large Language Models",
+        "ai-engineer",
+        id="staff-principal-azure-llm",
+    ),
+    pytest.param(
+        "Azure Engineer, Deep Learning & Computer Vision",
+        "ai-engineer",
+        id="azure-dl-cv",
+    ),
+    # stay-out cases (software-engineer)
+    pytest.param("Azure Engineer", SWE, id="azure-plain"),
+    pytest.param("Senior Azure Engineer", SWE, id="azure-senior"),
+    pytest.param("Lead Azure Engineer", SWE, id="azure-lead"),
+    pytest.param("Staff / Principal Azure Engineer", SWE, id="azure-staff-principal"),
+    pytest.param("Azure Engineer - Risk", SWE, id="azure-risk"),
+    pytest.param("Azure Engineer (EMEA)", SWE, id="azure-emea"),
+    pytest.param("Azure Engineer, AI Search", SWE, id="azure-ai-search"),
+    pytest.param("Azure Engineer, Cloud & Security", SWE, id="azure-cloud-security"),
+    pytest.param("Azure Engineer, DevOps & MLOps", SWE, id="azure-devops-mlops"),
+]
+_HIR_1073_TITLES = {p.values[0] for p in HIR_1073_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -1187,6 +1231,7 @@ _HIR_536_MOVED = (
     | _HIR_938_TITLES
     | _HIR_961_TITLES
     | _HIR_999_TITLES
+    | _HIR_1073_TITLES
     | _HIR_1130_TITLES
     | _HIR_1174_TITLES
     | _HIR_1226_TITLES
@@ -1207,6 +1252,7 @@ _HIR_536_MOVED = (
     + HIR_938_CASES
     + HIR_961_CASES
     + HIR_999_CASES
+    + HIR_1073_CASES
     + HIR_1130_CASES
     + HIR_1174_CASES
     + HIR_1226_CASES,
@@ -1228,6 +1274,7 @@ def test_family_of_only_returns_known_families():
         + HIR_938_CASES
         + HIR_961_CASES
         + HIR_999_CASES
+        + HIR_1073_CASES
         + HIR_1130_CASES
         + HIR_1174_CASES
         + HIR_1226_CASES

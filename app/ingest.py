@@ -664,15 +664,20 @@ _NOT_AI_ROLE = re.compile(
     # that write and run tests and stays, like "AI Test Engineer" (HIR-688).
     rf"|^(?!.*{_AI_TEST_PREFIX}test\s+automation\s+engineer).*\btest\s+automation\s+engineer"
     r"|\blinux\s+compute\s+engineer"
-    # HIR-999 (audit of 2026-12-17): "AI Value Engineer" writes business cases for AI
-    # spending (other "Value Engineer" titles are not touched); a title that opens with
-    # "Azure Engineer" runs Azure accounts ("Azure AI Engineer" is AI work and stays); an
-    # engineer whose subject is the "AI-Powered Release" builds release tooling (only when
-    # nothing follows, so "AI-Powered Release Notes" stays); and an AI systems engineer for
-    # trusted or secure execution runs keys, identities and attestation (every other "AI
-    # Systems Engineer" stays).
+    # HIR-999 (audit of 2026-12-17) / HIR-1073: "AI Value Engineer" writes business cases for
+    # AI spending (other "Value Engineer" titles are not touched); a title that opens with
+    # "Azure Engineer" runs Azure accounts (including "AI Search", job 4389), unless it goes on
+    # to name AI/ML/MLOps/LLM work ("Azure Engineer, MLOps", "Azure Engineer – Machine
+    # Learning", "Azure Engineer - Generative AI", "Azure Engineer, OpenAI & LLM Applications");
+    # "Azure AI Engineer" is AI work and stays; an engineer whose subject is the "AI-Powered
+    # Release" builds release tooling (only when nothing follows, so "AI-Powered Release Notes"
+    # stays); and an AI systems engineer for trusted or secure execution runs keys, identities
+    # and attestation (every other "AI Systems Engineer" stays).
     r"|\bai\s+value\s+engineer"
-    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*azure\s+engineer\b"
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)(?:\s*/\s*|\s+))*azure\s+engineer\b"
+    r"(?!.*\b(?:mlops|ml|machine[\s-]learning|deep[\s-]learning|generative\s+ai|gen[\s-]?ai"
+    r"|llms?|large\s+language\s+models?|openai|agentic|ai\s+agents?|applied\s+ai"
+    r"|ai\s+platform|computer\s+vision|nlp)\b)"
     r"|\bengineer\s*,\s*ai[\s-]powered\s+release\b(?!\s+\w)"
     r"|\bai\s+systems\s+engineer\s*[:,|–—-]\s*(?:trusted|secure)\s+execution\b"
     # HIR-1130 (audit of 2026-12-18) / HIR-1174: an application security engineer, unless
