@@ -1,0 +1,40 @@
+{
+  "base_commit": "1894db89a8b5ad69693d50c07b3d80050ae747cd",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 217,
+  "duration_s": 689,
+  "effort": null,
+  "ended_at": "2026-12-22T20:03:12Z",
+  "files": [
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval.py"
+  ],
+  "findings": [],
+  "id": "pr1037-r1-reviewer-pass-200312",
+  "inputs_seen": [
+    "Linear HIR-1222",
+    "PR #1037 description, commits, diff, comments, and check runs",
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "config/lead_agent.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval.py"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "e004db326729",
+  "pr": 1037,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T19:51:43Z",
+  "tokens": null,
+  "verdict": "pass"
+}
