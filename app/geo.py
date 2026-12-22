@@ -2037,16 +2037,23 @@ def _non_eu_limit_alone(sentence: str) -> bool:
 
 # A "Location: EU\n(Remote)" or "Location: Europe (Remote)" block (HIR-655: Makersite, job
 # 1753, "Location: EU\n\n(Remote)"). Requires an EU-wide region (not Germany alone, which is
-# HIR-498's GERMAN_CITIES) and either a same-line remote marker (never "Remote: No") or a
-# standalone "(Remote)" / "Remote" / "Remote: Yes" line right below it.
+# HIR-498's GERMAN_CITIES) and either a same-line remote marker (never negated: "Remote: No",
+# "Remote: Nein", "Remote not available", "Non-remote") or a standalone "(Remote)" / "Remote"
+# / "Remote: Yes" line right below it.
+_REMOTE_NEGATED_AFTER = (
+    r"(?!\s*(?::\s*(?:no|nein|false|none|not|nicht|unavailable)\b"
+    r"|(?:work\s+)?(?:is\s+)?(?:not|nicht)\b"
+    r"|unavailable\b))"
+)
 _LOCATION_EU_REMOTE = re.compile(
     r"^[\s*•·-]*(?:job\s+|work\s+)?location\s*:[ \t]*"
     r"(?:(?:the\s+)?(?:Europe|European\s+Union|(?-i:EU|EEA|EMEA))"
-    r"(?:(?:[ \t]*[,/–—-][ \t]*|[ \t]+)\(?[ \t]*(?:fully\s+|100\s?%\s+)?remote\b(?!\s*:\s*no\b)"
-    r"|[ \t\u00a0]*\n[\s\u00a0]*(?:\([ \t]*(?:fully\s+|100\s?%\s+)?remote"
+    r"(?:(?:[ \t]*[,/–—-][ \t]*|[ \t]+)\(?[ \t]*(?:fully\s+|100\s?%\s+)?(?<!non-)remote\b"
+    + _REMOTE_NEGATED_AFTER
+    + r"|[ \t\u00a0]*\n[\s\u00a0]*(?:\([ \t]*(?:fully\s+|100\s?%\s+)?(?<!non-)remote"
     r"(?:\s*[-–—,/]\s*(?:eu|eea|emea|europe))?[ \t]*\)"
-    r"|(?:fully\s+|100\s?%\s+)?remote(?:\s*:\s*yes)?)[ \t\u00a0]*$)"
-    r"|\(?[ \t]*(?:fully\s+|100\s?%\s+)?remote\b(?!\s*:\s*no\b)[ \t)*,/-]*"
+    r"|(?:fully\s+|100\s?%\s+)?(?<!non-)remote(?:\s*:\s*yes)?)[ \t\u00a0]*$)"
+    r"|\(?[ \t]*(?:fully\s+|100\s?%\s+)?(?<!non-)remote\b" + _REMOTE_NEGATED_AFTER + r"[ \t)*,/-]*"
     r"(?:(?:in|within|across)\s+)?(?:the\s+)?(?:Europe|European\s+Union|(?-i:EU|EEA|EMEA))(?!\w))",
     re.I | re.M,
 )
@@ -2086,12 +2093,18 @@ def remote_open_to_europe(text: str | None) -> bool:
     blocked = bool(
         required_office_time(text)
         or _ONSITE_ONLY.search(text)
+        or _ONSITE_LOCATION.search(text)
+        or primary_work_site(text)
         or _NOT_REMOTE.search(text)
         or _non_eu_residence_alone(text)
         or _germany_sentences(text)
     )
-    if _LOCATION_EU_REMOTE.search(text) and not blocked:
-        return True
+    if not blocked:
+        for m in _LOCATION_EU_REMOTE.finditer(text):
+            sentence = _sentence_around(text, m)
+            if _TIME_PER_YEAR.search(sentence) or _non_eu_limit_alone(sentence):
+                continue
+            return True
     for para in text.split("\n"):
         if _STRONG_REMOTE_TEXT.search(para) and _LIVING_IN_EUROPE.search(para):
             return True

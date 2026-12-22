@@ -934,31 +934,60 @@ def test_hir655_1753_makersite_location_eu_remote_and_remote_first_anywhere_in_e
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("location", "text"),
     [
         # Germany-only is not EU-wide (HIR-498).
-        "Location: Germany\n\n(Remote)\n\nOffice in Berlin.",
+        ("Berlin (remote)", "Location: Germany\n\n(Remote)\n\nOffice in Berlin."),
         # Days-per-year workation perk (HIR-1076).
-        "Remote-First mindset – Work from anywhere in the EU for up to 30 days a year. Office in Berlin.",
+        (
+            "Berlin (remote)",
+            "Remote-First mindset – Work from anywhere in the EU for up to 30 days a year. Office in Berlin.",
+        ),
         # No strong remote phrase in the paragraph.
-        "Workation benefit: Work from anywhere in the EU. Office in Berlin.",
+        ("Berlin (remote)", "Workation benefit: Work from anywhere in the EU. Office in Berlin."),
         # Required office attendance overrides EU-remote.
-        "Location: EU\n\n(Remote)\n2 days per week in the office in Berlin.",
+        ("Berlin (remote)", "Location: EU\n\n(Remote)\n2 days per week in the office in Berlin."),
         # Non-EU residence restriction overrides EU-remote.
-        "Location: EU\n\n(Remote)\nCandidates must be based in the UK. Office in Berlin.",
+        (
+            "Berlin (remote)",
+            "Location: EU\n\n(Remote)\nCandidates must be based in the UK. Office in Berlin.",
+        ),
         # Explicit not-remote / fully on-site overrides remote-first + anywhere in EU.
-        "We are a remote-first company where eligible teams work from anywhere in the EU.\nThis role is not remote.",
-        "We are a remote-first company where eligible teams work from anywhere in the EU.\nThis is a fully on-site position in Berlin.",
+        (
+            "Berlin",
+            "We are a remote-first company where eligible teams work from anywhere in the EU.\nThis role is not remote.",
+        ),
+        (
+            "Berlin",
+            "We are a remote-first company where eligible teams work from anywhere in the EU.\nThis is a fully on-site position in Berlin.",
+        ),
         # Negated or prose remote lines after "Location: EMEA/Europe\n".
-        "Location: EMEA\nRemote: No\nOffice in Berlin.",
-        "Location: Europe\n\nRemote work is not offered for this role. Office in Berlin.",
+        ("Berlin", "Location: EMEA\nRemote: No\nOffice in Berlin."),
+        (
+            "Berlin",
+            "Location: Europe\n\nRemote work is not offered for this role. Office in Berlin.",
+        ),
         # Explicit Germany residence requirement overrides "Location: EU\n(Remote)".
-        "Location: EU\n(Remote)\nCandidates must reside in Germany. Office in Berlin.",
+        ("Berlin", "Location: EU\n(Remote)\nCandidates must reside in Germany. Office in Berlin."),
+        # Same-line non-EU restrictions on Location: EU/Europe/EMEA (Remote).
+        ("London", "Location: Remote - Europe (UK-only)\nOffice in London."),
+        (
+            "Berlin",
+            "Location: EMEA (Remote) — candidates must be based in the UK.\nOffice in Berlin.",
+        ),
+        # Explicit on-site location line overrides remote-first company paragraph.
+        (
+            "Berlin",
+            "Location: On-site\n\nAbout us: We are a remote-first company where eligible teams work from anywhere in the EU.",
+        ),
+        # Same-line negated remote wording beyond "Remote: No".
+        ("Berlin", "Location: Europe - Remote not available\nOffice in Berlin."),
+        ("Berlin", "Location: Europe - Remote: Nein\nOffice in Berlin."),
+        ("Berlin", "Location: Non-remote, Europe\nOffice in Berlin."),
     ],
 )
-def test_hir655_city_plus_remote_eu_negative_guards(text):
-    assert REMOTE_EU not in geo.places_of("Berlin (remote)", "Senior Data Scientist", text)
-    assert REMOTE_EU not in geo.places_of("Berlin", "AI Engineer", text)
+def test_hir655_city_plus_remote_eu_negative_guards(location, text):
+    assert REMOTE_EU not in geo.places_of(location, "AI Engineer", text)
 
 
 def test_hir655_bare_multi_city_footer_adds_no_cities():
