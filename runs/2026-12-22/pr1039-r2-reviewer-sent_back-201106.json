@@ -1,0 +1,66 @@
+{
+  "base_commit": "1894db89a8b5ad69693d50c07b3d80050ae747cd",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 434,
+  "duration_s": 230,
+  "effort": null,
+  "ended_at": "2026-12-22T20:11:06Z",
+  "files": [
+    "app/backfill_places.py",
+    "app/geo.py",
+    "app/repair.py",
+    "app/sources/jsearch.py",
+    "tests/test_backfill_places.py",
+    "tests/test_places_hir1180.py",
+    "tests/test_sources.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Paperwork CI check failed on HEAD a196eb5b because app/repair.py:151 adds 'DELETE FROM job_source WHERE job_id=?', tripping the HIR-610 destructive-SQL path stop on unapproved ticket HIR-1180; move job_source rows in place with UPDATE OR IGNORE and fresh higher IDs instead.",
+      "file": "app/repair.py",
+      "line": 151,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1039-r2-reviewer-sent_back-201106",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "Linear HIR-1180",
+    "PR #1039 metadata, diff, comments, and CI check-runs",
+    "Paperwork CI failure log (job 157990857691)",
+    "Local guardrail_lint.py, ruff check, paperwork_check.py, and targeted pytest (1359 passed, 1 xfailed)"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "e004db326729",
+  "pr": 1039,
+  "previous_findings": [
+    {
+      "claim": "792-2 (_HOME_AREA): _US_HOME matches any non-tracked US city to every US metro",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "858-1 (_GERMANY_ONLY): negated hiring statements falsely classify EU-remote jobs as Germany-only",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-22T20:07:16Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
