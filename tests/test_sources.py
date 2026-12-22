@@ -718,6 +718,41 @@ def test_jsearch_location_drops_the_job_board_ending_and_keeps_the_place():
     assert jsearch._without_publisher(None) is None
 
 
+def test_jsearch_beliebiger_ort_treated_like_anywhere_when_not_flagged_remote():
+    """HIR-1180 (793-1): Google's German 'Beliebiger Ort' is the same region-less placeholder
+    as 'Anywhere'."""
+    from app import geo
+    from app.sources import jsearch
+
+    assert jsearch.is_anywhere("Anywhere")
+    assert jsearch.is_anywhere("Beliebiger Ort")
+    assert jsearch.is_anywhere("  Beliebiger   Ort ")
+    assert not jsearch.is_anywhere("Berlin")
+
+    base = _recorded_job()
+    text = "Fully remote within Germany."
+    de_job = {
+        **base,
+        "job_city": None,
+        "job_location": "Beliebiger Ort • über XING",
+        "job_is_remote": False,
+        "job_description": text,
+    }
+    en_job = {
+        **de_job,
+        "job_location": "Anywhere • via LinkedIn",
+    }
+    (de_p,) = jsearch.parse({"data": [de_job]})
+    (en_p,) = jsearch.parse({"data": [en_job]})
+    assert de_p.location_raw is None and en_p.location_raw is None
+    assert geo.places_of(de_p.location_raw, de_p.title, de_p.description_text, de_p.url) == list(
+        geo.GERMAN_CITIES
+    )
+    assert geo.places_of(de_p.location_raw, de_p.title, de_p.description_text, de_p.url) == (
+        geo.places_of(en_p.location_raw, en_p.title, en_p.description_text, en_p.url)
+    )
+
+
 def _recorded_job(employer="VRG GmbH"):
     """One real posting from the recorded response, as a dict a test may change."""
     return next(
