@@ -1124,16 +1124,15 @@ _HYBRID_OTHER_TOWN = re.compile(
 # the same state or country is taken as a suburb of the city ("our headquarters in Menlo
 # Park, California" on a San Francisco Bay Area job; "Garching, Germany" on a Munich one), not
 # as a place elsewhere. The two-letter codes are matched in capitals only.
-_US_HOME = r"United\s+States|(?-i:USA|U\.S\.A\.|U\.S\.|US)"
 _HOME_AREA: dict[str, str] = {
-    "San Francisco": rf"California|(?-i:CA)|{_US_HOME}",
-    "San Jose": rf"California|(?-i:CA)|{_US_HOME}",
-    "Los Angeles": rf"California|(?-i:CA)|{_US_HOME}",
-    "New York": rf"New\s+York|(?-i:NY)|{_US_HOME}",
-    "Boston": rf"Massachusetts|(?-i:MA)|{_US_HOME}",
-    "Austin": rf"Texas|(?-i:TX)|{_US_HOME}",
-    "Seattle": rf"Washington|(?-i:WA)|{_US_HOME}",
-    "Chicago": rf"Illinois|(?-i:IL)|{_US_HOME}",
+    "San Francisco": r"California|(?-i:CA)",
+    "San Jose": r"California|(?-i:CA)",
+    "Los Angeles": r"California|(?-i:CA)",
+    "New York": r"New\s+York|(?-i:NY)",
+    "Boston": r"Massachusetts|(?-i:MA)",
+    "Austin": r"Texas|(?-i:TX)",
+    "Seattle": r"Washington|(?-i:WA)",
+    "Chicago": r"Illinois|(?-i:IL)",
     "Berlin": r"Germany|Deutschland|Brandenburg|(?-i:DE)",
     "Hamburg": r"Germany|Deutschland|Schleswig[- ]Holstein|Lower\s+Saxony|Niedersachsen|(?-i:DE)",
     "Frankfurt": r"Germany|Deutschland|Hesse|Hessen|(?-i:DE)",
@@ -1145,6 +1144,121 @@ _HOME_AREA: dict[str, str] = {
     "Amsterdam": r"(?:the\s+)?Netherlands|(?:(?:North|Noord)[- ])?Holland|Nederland|(?-i:NL)",
 }
 _HOME_AREA_RE = {c: re.compile(rf"^\s*(?:{a})(?!\w)", re.I) for c, a in _HOME_AREA.items()}
+_US_HOME_RE = re.compile(r"^\s*(?:United\s+States|(?-i:USA|U\.S\.A\.|U\.S\.|US))(?!\w)", re.I)
+# Known suburbs per tracked US metro when an office names the country instead of the state
+# ("Menlo Park, USA", HIR-1180), so non-tracked US cities ("Denver, USA", "McLean, USA") still
+# leave the metro city.
+_US_SUBURBS: dict[str, frozenset[str]] = {
+    "San Francisco": frozenset(
+        {
+            "menlo park",
+            "redwood city",
+            "san mateo",
+            "burlingame",
+            "emeryville",
+            "oakland",
+            "berkeley",
+            "foster city",
+            "south san francisco",
+            "san bruno",
+            "san rafael",
+            "walnut creek",
+            "pleasanton",
+            "palo alto",
+            "mountain view",
+            "sunnyvale",
+            "cupertino",
+            "santa clara",
+        }
+    ),
+    "San Jose": frozenset(
+        {
+            "menlo park",
+            "milpitas",
+            "campbell",
+            "los gatos",
+            "saratoga",
+            "fremont",
+            "morgan hill",
+            "redwood city",
+        }
+    ),
+    "Los Angeles": frozenset(
+        {
+            "el segundo",
+            "culver city",
+            "burbank",
+            "glendale",
+            "pasadena",
+            "beverly hills",
+            "west hollywood",
+            "marina del rey",
+            "venice",
+            "playa vista",
+            "torrance",
+            "inglewood",
+            "long beach",
+            "irvine",
+            "costa mesa",
+        }
+    ),
+    "New York": frozenset(
+        {
+            "white plains",
+            "yonkers",
+            "long island city",
+            "astoria",
+            "flushing",
+            "staten island",
+            "bronx",
+        }
+    ),
+    "Boston": frozenset(
+        {
+            "waltham",
+            "cambridge",
+            "somerville",
+            "newton",
+            "brookline",
+            "burlington",
+            "lexington",
+            "watertown",
+            "quincy",
+            "needham",
+            "bedford",
+            "framingham",
+        }
+    ),
+    "Austin": frozenset(
+        {"round rock", "cedar park", "pflugerville", "lakeway", "bee cave", "georgetown"}
+    ),
+    "Seattle": frozenset(
+        {
+            "kirkland",
+            "bellevue",
+            "redmond",
+            "bothell",
+            "renton",
+            "issaquah",
+            "mercer island",
+            "tukwila",
+            "shoreline",
+            "woodinville",
+        }
+    ),
+    "Chicago": frozenset(
+        {
+            "evanston",
+            "oak brook",
+            "schaumburg",
+            "naperville",
+            "skokie",
+            "deerfield",
+            "downers grove",
+            "lincolnshire",
+        }
+    ),
+}
 _OTHER_GERMAN_TOWN = re.compile(r"^\s*" + _OTHER_GERMAN_CITY + r"(?!\w)", re.I)
 
 # Californian cities that are no suburb of Los Angeles or the Bay Area (HIR-1131).
@@ -1155,11 +1269,17 @@ def _near_any(place: str, cities: list[str]) -> bool:
     """Is a "Town, State" (or "Town, Country") office in the same state or country as one
     of `cities` (HIR-890)? A large German city we do not track (Stuttgart, Leipzig, …) is
     never near: it is a city of its own, not a suburb (HIR-939); nor is San Diego or
-    Carlsbad (HIR-1131)."""
+    Carlsbad (HIR-1131). A US country spelling ("Town, USA") matches only known suburbs of
+    the metro city (HIR-1180)."""
     town, _, area = place.partition(",")
     if _OTHER_GERMAN_TOWN.match(town) or _OTHER_CALIFORNIA_TOWN.match(town):
         return False
-    return any(c in _HOME_AREA_RE and _HOME_AREA_RE[c].match(area) for c in cities)
+    if any(c in _HOME_AREA_RE and _HOME_AREA_RE[c].match(area) for c in cities):
+        return True
+    norm_town = " ".join(town.split()).lower()
+    return bool(_US_HOME_RE.match(area)) and any(
+        norm_town in _US_SUBURBS.get(c, ()) for c in cities
+    )
 
 
 def link_town_elsewhere(url: str | None) -> bool:
@@ -2067,8 +2187,10 @@ _GERMANY_ONLY = re.compile(
     _REMOTE_START + r"[^.\n]{0,40}?\bwithin\s+germany\b"
     r"|" + _REMOTE_START + r"(?:(?!" + _THE_COMPANY + r")[^.\n]){0,40}?\bin\s+germany\b"
     # "the company can only hire in Germany", "our company only employs staff in Germany" (HIR-1180)
-    r"|\bonly\s+(?:hires?|hiring|employs?|employing)\b[^.\n]{0,30}?\b(?:in|from)\s+germany\b"
-    r"|\b(?:hires?|hiring|employs?|employing)\b[^.\n]{0,30}?\b(?:in|from)\s+germany\s+only\b"
+    r"|(?<!\bnot\s)(?<!n't\s)(?<!n’t\s)(?<!\bnever\s)\bonly\s+"
+    r"(?:hires?|hiring|employs?|employing)\b[^.\n]{0,30}?\b(?:in|from)\s+germany\b"
+    r"|(?<!\bnot\s)(?<!n't\s)(?<!n’t\s)(?<!\bnever\s)\b"
+    r"(?:hires?|hiring|employs?|employing)\b[^.\n]{0,30}?\b(?:in|from)\s+germany\s+only\b"
     r"|\banywhere\s+in\s+germany\b"
     # "as long as you have a residency in Germany" (Synera, 1064 / 1910)
     r"|\bresiden(?:cy|ce|t)\s+in\s+germany\b"

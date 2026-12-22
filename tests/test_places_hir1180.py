@@ -50,6 +50,9 @@ def test_792_2_suburban_office_spellings_keep_their_metro_city(board, town, city
         ("Berlin", "Stuttgart, Germany"),
         ("Los Angeles", "San Diego, USA"),
         ("Los Angeles", "Carlsbad, USA"),
+        ("Austin", "McLean, USA"),
+        ("New York", "Denver, USA"),
+        ("San Francisco Bay Area", "Miami, United States"),
     ],
 )
 def test_792_2_other_states_and_non_suburb_cities_still_leave_the_city(board, town):
@@ -79,8 +82,18 @@ def test_858_1_company_founded_in_germany_stays_remote_eu():
     assert geo.places_of("Remote", TITLE, text) == [R]
 
 
-def test_858_1_company_only_hiring_in_germany_or_austria_stays_remote_eu():
-    text = "Remote, but the company can only hire in Germany or Austria."
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Remote, but the company can only hire in Germany or Austria.",
+        "Fully remote. We don't only hire in Germany.",
+        "Fully remote. We don\u2019t only hire in Germany.",
+        "Fully remote. We are not only hiring in Germany.",
+        "Fully remote. We do not hire in Germany only.",
+        "Fully remote. We never only hire in Germany.",
+    ],
+)
+def test_858_1_negated_or_multi_country_hiring_stays_remote_eu(text):
     assert not geo.germany_only_remote(TITLE, text)
     assert geo.places_of("Remote", TITLE, text) == [R]
 
