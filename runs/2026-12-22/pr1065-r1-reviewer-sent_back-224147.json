@@ -1,0 +1,47 @@
+{
+  "base_commit": "d7661a8083d7ce489ea6fbbd6c1f03cb48100aa3",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 77,
+  "duration_s": 553,
+  "effort": null,
+  "ended_at": "2026-12-22T22:41:47Z",
+  "files": [
+    "app/ingest.py",
+    "tests/test_ingest.py"
+  ],
+  "findings": [
+    {
+      "category": "done_when",
+      "claim": "HIR-1125 Done when #3 requires listing which jobs on the boards we follow would newly come in, but the PR relies on real-diff.yml which only compares family_of on already-stored open jobs and does not scan config/feeds.json boards.",
+      "file": "PR #1065 description",
+      "line": null,
+      "outcome": null,
+      "severity": "blocking"
+    }
+  ],
+  "id": "pr1065-r1-reviewer-sent_back-224147",
+  "inputs_seen": [
+    "Linear HIR-1125 (description, labels, comments)",
+    "PR #1065 metadata, body, diff, and comments (including bug-hunter and real-diff)",
+    "app/ingest.py, tests/test_ingest.py, scripts/real_diff.py, .github/workflows/real-diff.yml",
+    "CI check-runs on 9abe23c69c4b285ba9c14f6555833db964e9ed21",
+    "Local checks: guardrail_lint.py, ruff check, pytest tests/test_ingest.py, paperwork_check.py"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "6b4f6f07083e",
+  "pr": 1065,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T22:32:34Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
