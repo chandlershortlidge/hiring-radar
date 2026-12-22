@@ -1,0 +1,37 @@
+{
+  "base_commit": "1f41ee5ff4c78b45fcd300ff9296581cbe9f9376",
+  "bug_memory": null,
+  "diff_loc": 445,
+  "duration_s": 705,
+  "effort": null,
+  "ended_at": "2026-12-22T20:36:30Z",
+  "files": [
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/cases.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval.py"
+  ],
+  "findings": [],
+  "id": "pr1041-r1-reviewer-pass-203630",
+  "inputs_seen": [
+    "Linear HIR-1203 (description, Done when, agent notes, labels, comments)",
+    "PR #1041 metadata, commits, diff (4 files), comments (including bug-hunt none found at 1650df9988dc3e549d9df4dbea1e3ed25b7f9cd4)",
+    "process/roles/reviewer.md and AGENTS.md",
+    "GitHub Actions check-runs on 1650df9988dc3e549d9df4dbea1e3ed25b7f9cd4 (all green)",
+    "Local checks: guardrail_lint.py, ruff check, pytest tests/test_review_eval*.py (124 passed), paperwork_check.py"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "e004db326729",
+  "pr": 1041,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T20:24:45Z",
+  "tokens": null,
+  "verdict": "pass"
+}
