@@ -1641,6 +1641,9 @@ def test_too_small_for_a_salary_924():
         # 1. explicit period label before figures beats a time word in a trailing extra/perk
         ("Hourly pay: $50 - $70 plus annual bonus", "New York", (50, 70, "USD", "hour")),
         ("Hourly pay: $50 - $70 + annual bonus", "New York", (50, 70, "USD", "hour")),
+        ("Hourly pay: $50 - $70 + Annual Bonus", "New York", (50, 70, "USD", "hour")),
+        ("Hourly pay: $50 - $70 + Performance Bonus", "New York", (50, 70, "USD", "hour")),
+        ("Hourly pay: $50 - $70 + Discretionary Bonus", "New York", (50, 70, "USD", "hour")),
         (
             "Monthly gross salary: €4,500 - €5,500 and 30 vacation days per year",
             "Berlin",
@@ -1665,6 +1668,21 @@ def test_too_small_for_a_salary_924():
         # 2. _FLOOR_AFTER must not fire on holiday/vacation day counts after the salary
         (
             "Salary: €60,000 per year, minimum 30 days holiday.",
+            "Berlin",
+            (60000, 60000, "EUR", "year"),
+        ),
+        (
+            "Salary: €60,000 per year, min. 30 days holiday.",
+            "Berlin",
+            (60000, 60000, "EUR", "year"),
+        ),
+        (
+            "Salary: €60,000 per year, min. of 30 days holiday.",
+            "Berlin",
+            (60000, 60000, "EUR", "year"),
+        ),
+        (
+            "Salary: €60,000 per year, min. 25 vacation days.",
             "Berlin",
             (60000, 60000, "EUR", "year"),
         ),
@@ -1742,6 +1760,8 @@ def test_salary_beside_bonus_holiday_arrows_or_intern_perks_hir_1175(text, place
         ("Salary: $120,000 or higher subject to experience.", "New York"),
         ("Salary: €60,000 upwards commensurate with experience.", "Berlin"),
         ("Gehalt: 60.000 € oder mehr möglich.", "Berlin"),
+        ("GEHALT: 60.000 € PRO JAHR UND MEHR MÖGLICH.", "Berlin"),
+        ("Gehalt: 60.000 € pro Jahr und mehr Brutto.", "Berlin"),
         ("Salary: €60,000 a year and up commensurate with experience.", "Berlin"),
         # real > / >= floors stay empty
         ("Salary: > $120,000 per year", "New York"),
@@ -1776,6 +1796,9 @@ def test_real_floors_and_trainee_pay_stay_empty_hir_1175(text, place):
     "quote, value, floor",
     [
         ("Salary: €60,000 per year, minimum 30 days holiday.", 60000, False),
+        ("Salary: €60,000 per year, min. 30 days holiday.", 60000, False),
+        ("Salary: €60,000 per year, min. of 30 days holiday.", 60000, False),
+        ("Salary: €60,000 per year, min. 25 vacation days.", 60000, False),
         ("€60,000 a year and up to 30 days holiday", 60000, False),
         ("€60,000 per year and over 20 days holiday", 60000, False),
         ("€60,000 pro Jahr und mehr Urlaub", 60000, False),
@@ -1795,6 +1818,8 @@ def test_real_floors_and_trainee_pay_stay_empty_hir_1175(text, place):
         ("Salary: $120,000 or higher subject to experience.", 120000, True),
         ("Salary: €60,000 upwards commensurate with experience.", 60000, True),
         ("Gehalt: 60.000 € oder mehr möglich.", 60000, True),
+        ("GEHALT: 60.000 € PRO JAHR UND MEHR MÖGLICH.", 60000, True),
+        ("Gehalt: 60.000 € pro Jahr und mehr Brutto.", 60000, True),
         ("Salary: €60,000 a year and up commensurate with experience.", 60000, True),
     ],
 )

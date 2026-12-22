@@ -103,7 +103,7 @@ _AMOUNT = re.compile(
     # "+" is a floor ("$90K+"), unless it stands apart and extras follow it ("€90k + equity",
     # HIR-746). One touching the figure is a floor whatever follows: "$150K+ Bonus" is at
     # least $150K, with a bonus on top (HIR-895)
-    r"(?P<plus>\+|\s\+(?!\s*(?:(?:meaningful|generous|significant|competitive|attractive|annual|performance|discretionary)\s+)?"
+    r"(?P<plus>\+|\s\+(?!\s*(?:(?i:meaningful|generous|significant|competitive|attractive|annual|performance|discretionary)\s+)?"
     # (in any case: "£165,000 + Bonus + Equity", job 2126, HIR-822)
     r"(?i:equity|stock|options|esop|vsop|bonus|benefits|rsus?|shares)\b))?"
     r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b))?"
@@ -140,9 +140,9 @@ _FLOOR_AFTER = re.compile(
     r"|and\s+up\b(?!\s+to\b)"
     r"|and\s+(?:above|over)\b(?!\s+\d)"
     r"|upwards\b"
-    r"|(?:minimum\b|min\.?(?![a-z]))(?!\s+(?:of\s+)?\d)"
+    r"|(?:minimum\b|min(?:\.|(?![a-z.])))(?!\s+(?:of\s+)?\d)"
     r"|oder\s+mehr\b"
-    r"|und\s+mehr\b(?!\s+(?:(?-i:[A-ZÄÖÜ])|urlaub\w*|ferien|freizeit|tage\w*|benefits?|flexibilit\w*|\d))"
+    r"|und\s+mehr\b(?!\s+(?:urlaub\w*|ferien|freizeit|tage\w*|benefits?|flexibilit\w*|\d))"
     r"|of\s+meer\b|of\s+hoger\b|en\s+hoger\b)",
     re.I,
 )
