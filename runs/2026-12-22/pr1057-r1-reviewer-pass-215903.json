@@ -1,0 +1,31 @@
+{
+  "base_commit": "01607c309e2d79ebf2baacc5eb8f8145397d02df",
+  "bug_memory": null,
+  "diff_loc": 88,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T21:59:03Z",
+  "files": [
+    "app/titles.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr1057-r1-reviewer-pass-215903",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1057,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
