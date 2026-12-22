@@ -1,0 +1,35 @@
+{
+  "base_commit": "aecf4c7787e16e86ed76a92bc1d1d541d9eaa09b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 355,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T22:37:10Z",
+  "files": [
+    "app/html_text.py",
+    "app/mcp_output.py",
+    "tests/test_mcp_output.py"
+  ],
+  "findings": [],
+  "id": "pr1058-r5-reviewer-pass-223710",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1058,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 5,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
