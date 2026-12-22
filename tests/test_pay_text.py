@@ -2082,3 +2082,69 @@ def test_job_597_multi_level_bands_stay_empty_by_rule():
     # Per HIR-689, a posting with separate bands per level (I4/I5/I6) intentionally leaves
     # salary empty rather than guessing a level or combining bands.
     assert read_pay(DOORDASH_597, ["San Francisco"]) is None
+
+
+@pytest.mark.parametrize(
+    "text, quote, expect_read_pay",
+    [
+        # Negated "not including" / "not inclusive of"
+        (
+            "Base salary: $180,000 - $220,000 (not including equity).",
+            "Base salary: $180,000 - $220,000 (not including equity).",
+            False,
+        ),
+        (
+            "Base salary: $180,000 - $220,000 per year. "
+            "This range is base salary only, not including equity.",
+            "Base salary: $180,000 - $220,000 per year.",
+            True,
+        ),
+        (
+            "Salary: $180,000 - $220,000 per year. The above salary is not inclusive of equity.",
+            "Salary: $180,000 - $220,000 per year.",
+            True,
+        ),
+        # Following sentence explaining exclusions, add-ons, or total-comp package structure
+        (
+            "The base salary range for this position is $180,000 - $220,000 per year. "
+            "The salary range does not include other components of total compensation, "
+            "including equity and bonus.",
+            "The base salary range for this position is $180,000 - $220,000 per year.",
+            True,
+        ),
+        (
+            "The base salary range for this role is $180,000 - $220,000 per year. "
+            "In addition to this salary, employees are eligible for benefits including equity "
+            "and 401(k).",
+            "The base salary range for this role is $180,000 - $220,000 per year.",
+            True,
+        ),
+        (
+            "The base salary range for this role is $180,000 - $220,000 per year. "
+            "This salary is one part of our total compensation package, which includes base "
+            "salary and equity.",
+            "The base salary range for this role is $180,000 - $220,000 per year.",
+            True,
+        ),
+        # Same-sentence add-on or separate total-comp clause after an explicit base salary
+        (
+            "Base salary: $180,000 - $220,000 + benefits including equity.",
+            "Base salary: $180,000 - $220,000 + benefits including equity.",
+            False,
+        ),
+        (
+            "The base salary range for this role is $180,000 - $220,000 per year, as part of "
+            "a total compensation package that includes base salary and equity.",
+            "The base salary range for this role is $180,000 - $220,000 per year",
+            False,
+        ),
+    ],
+)
+def test_exclusions_addons_and_total_comp_wrappers_are_not_equity_total_hir_1061(
+    text, quote, expect_read_pay
+):
+    assert not states_total_pay(text, quote)
+    if expect_read_pay:
+        pay = read_pay(text, ["San Francisco"])
+        assert pay is not None
+        assert (pay.min, pay.max, pay.currency, pay.period) == (180000, 220000, "USD", "year")

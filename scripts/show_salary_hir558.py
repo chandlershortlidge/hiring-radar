@@ -34,7 +34,10 @@ from app.html_text import clean_posting_text  # noqa: E402
 JOBS = (1138, 614, 605, 1621, 597, 428)
 # A money figure: a currency sign or code beside digits, or digits with a k ("180k").
 MONEY = re.compile(
-    r"[$€£]\s?\d|\d\s?(?:[$€£]|USD|EUR|GBP)|\b(?:USD|EUR|GBP)\s?\d|\b\d{2,3}(?:[.,]\d)?\s?[kK]\b"
+    r"[$€£]\s?\d[\d.,]*(?:\s?[kK]\b)?"
+    r"|\b(?:USD|EUR|GBP)\s?\d[\d.,]*(?:\s?[kK]\b)?"
+    r"|\d[\d.,]*(?:\s?[kK])?\s?(?:[$€£]|\b(?:USD|EUR|GBP)\b)"
+    r"|\b\d{2,3}(?:[.,]\d)?\s?[kK]\b"
 )
 LINE_MAX = 400
 LABEL_MAX = 40

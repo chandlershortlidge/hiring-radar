@@ -319,6 +319,20 @@ _EQUITY_TOTAL = re.compile(
     r"|\b(?:range|band|figure|amount|salary|pay)\s+includes?\b[^.]{0,60}?\b" + _EQUITY_KIND + r"\b",
     re.I,
 )
+_EQUITY_EXCLUSION = re.compile(
+    r"\b(?:not\s+inclu(?:ding|sive\s+of)|(?:does|do)\s+not\s+include|doesn't\s+include"
+    r"|don't\s+include|exclud(?:es?|ing))\b.*$"
+    r"|\bin\s+addition\s+to\b.*$"
+    r"|\bpart\s+of\s+(?:(?:a|an|the|our|your)\s+)?total\s+(?:target\s+)?(?:cash\s+)?compensation\b.*$"
+    r"|\s+\+\s+(?:benefits|perks|bonus(?:es)?|equity|stock|options|rsus?|shares)\b.*$",
+    re.I,
+)
+
+
+def _states_equity_total(words: str) -> bool:
+    return bool(_EQUITY_TOTAL.search(_EQUITY_EXCLUSION.sub("", words)))
+
+
 # "TC" (total compensation) right after a figure: "£750k+ TC" (HIR-940, job 2979).
 _TC_AFTER = re.compile(r"[ \t]*TC\b")
 _POINTS_BACK = re.compile(
@@ -1361,7 +1375,7 @@ def states_total_pay(text: str, quote: str | None) -> bool:
     on its own words."""
     if not isinstance(quote, str) or not quote:
         return False
-    if TOTAL_PAY.search(quote) or _EQUITY_TOTAL.search(quote) or _called_tc(text, quote):
+    if TOTAL_PAY.search(quote) or _states_equity_total(quote) or _called_tc(text, quote):
         return True
     if not isinstance(text, str) or (at := text.find(quote)) < 0:
         return bool(TOTAL_COMP.search(quote)) and not BASE_NAMED.search(quote)
@@ -1374,8 +1388,8 @@ def states_total_pay(text: str, quote: str | None) -> bool:
         after = text[slice(*spans[i + 1])] if i + 1 < len(spans) else ""
         if TOTAL_PAY.search(own + " " + after):
             return True
-        if _EQUITY_TOTAL.search(own) or (
-            _EQUITY_TOTAL.search(after) and _POINTS_BACK.search(after)
+        if _states_equity_total(own) or (
+            _states_equity_total(after) and _POINTS_BACK.search(after)
         ):
             return True
         if base:

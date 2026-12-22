@@ -109,3 +109,13 @@ def test_standalone_level_labels_are_preserved():
         "I5: $152,000—$223,500 USD",
         "I6: $184,300—$271,000 USD",
     ]
+
+
+def test_figure_crossing_line_max_is_not_truncated():
+    import show_salary_hir558
+
+    line = "a" * 397 + "$150,000 per year"
+    lines = show_salary_hir558.pay_lines(line)
+    assert len(lines) == 1
+    assert len(lines[0]) <= show_salary_hir558.LINE_MAX
+    assert "$150,000" in lines[0]
