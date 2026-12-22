@@ -1,0 +1,31 @@
+{
+  "base_commit": "a062c834519ead3a32574a8580c9c9218b10f64b",
+  "bug_memory": null,
+  "diff_loc": 262,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T11:39:06Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_pay_text.py"
+  ],
+  "findings": [],
+  "id": "pr1030-r1-reviewer-pass-113906",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1030,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
