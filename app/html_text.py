@@ -68,21 +68,24 @@ _ANIMATED = re.compile(
     rf"{_DECL}(?:transform|transition|animation|will-change)(?:-[a-z-]+)?\s*:", re.IGNORECASE
 )
 # Elements with no closing tag: one of these marked hidden holds no text to drop.
-_VOID = {
-    "area",
-    "base",
-    "br",
-    "col",
-    "embed",
-    "hr",
-    "img",
-    "input",
-    "link",
-    "meta",
-    "source",
-    "track",
-    "wbr",
-}
+VOID_ELEMENTS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "source",
+        "track",
+        "wbr",
+    }
+)
+_VOID = VOID_ELEMENTS
 # Elements whose closing tag is often left out, and the tags that end them when it is: so
 # `<p hidden>a<p>b` and `<p hidden>a<div>b` drop "a" and keep "b", as a browser shows them.
 _CLOSES_P = {

@@ -36,7 +36,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-from app.html_text import attrs_hide
+from app.html_text import VOID_ELEMENTS, attrs_hide
 
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "mcp_output.json"
 
@@ -347,8 +347,9 @@ _ELEMENTS = "|".join(
         reverse=True,
     )
 )
-_OPEN_TAG = re.compile(
-    r"<(?P<tag>[a-z][\w-]*)(?=\s)(?P<attrs>(?:\"[^\"]*\"|'[^']*'|[^<>\"'])*)>",
+_TAG_TOKEN = re.compile(
+    r"</(?P<end_tag>[a-z][\w-]*)\s*>"
+    r"|<(?P<start_tag>[a-z][\w-]*)(?P<attrs>(?:\s(?:\"[^\"]*\"|'[^']*'|[^<>\"'])*|/)?)>",
     _FLAGS,
 )
 
@@ -374,43 +375,44 @@ def _tag_hides(opening_tag: str) -> bool:
     return attrs_hide(parser.attrs)
 
 
-def _find_close(text: str, tag: str, start: int) -> int | None:
-    """End offset of the closing tag matching an opening `<tag>` at `start`, or None."""
-    token = re.compile(
-        rf"</{re.escape(tag)}\s*>|<{re.escape(tag)}(?=[\s/>])(?:\"[^\"]*\"|'[^']*'|[^<>\"'])*>",
-        _FLAGS,
-    )
-    depth = 1
-    for m in token.finditer(text, start):
-        s = m.group(0)
-        if s.startswith("</"):
-            depth -= 1
-            if depth == 0:
-                return m.end()
-        elif not s[:-1].rstrip().endswith("/"):
-            depth += 1
-    return None
-
-
 def _strip_hidden_elements(text: str) -> tuple[str, int]:
-    """Remove HTML elements whose opening tag hides them according to `app/html_text.attrs_hide`."""
+    """Remove HTML elements whose opening tag hides them according to `app/html_text.attrs_hide`
+    in a single linear pass: void and self-closing tags hold no body and are left for the tag
+    stripper; unclosed non-void hidden elements are dropped through EOF."""
     out: list[str] = []
     pos = 0
+    hidden_tag: str | None = None
+    depth = 0
     removed = 0
-    while True:
-        m = _OPEN_TAG.search(text, pos)
-        if m is None:
-            out.append(text[pos:])
-            return "".join(out), removed
-        if not m.group("attrs").rstrip().endswith("/") and _tag_hides(m.group(0)):
-            end = _find_close(text, m.group("tag"), m.end())
-            if end is not None:
-                out.append(text[pos : m.start()])
-                pos = end
-                removed += 1
+    for m in _TAG_TOKEN.finditer(text):
+        end_tag = m.group("end_tag")
+        if hidden_tag is None:
+            if end_tag is not None:
                 continue
-        out.append(text[pos : m.end()])
-        pos = m.end()
+            tag = m.group("start_tag").lower()
+            attrs = m.group("attrs")
+            if tag in VOID_ELEMENTS or attrs.rstrip().endswith("/"):
+                continue
+            attrs_lower = attrs.lower()
+            if ("style" in attrs_lower or "hidden" in attrs_lower) and _tag_hides(m.group(0)):
+                out.append(text[pos : m.start()])
+                hidden_tag = tag
+                depth = 1
+                removed += 1
+        elif end_tag is not None:
+            if end_tag.lower() == hidden_tag:
+                depth -= 1
+                if depth == 0:
+                    hidden_tag = None
+                    pos = m.end()
+        else:
+            if m.group("start_tag").lower() == hidden_tag and not m.group(
+                "attrs"
+            ).rstrip().endswith("/"):
+                depth += 1
+    if hidden_tag is None:
+        out.append(text[pos:])
+    return "".join(out), removed
 
 
 def _regex_remover(pattern: str) -> Callable[[str], tuple[str, int]]:
