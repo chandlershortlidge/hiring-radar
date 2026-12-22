@@ -1,0 +1,46 @@
+{
+  "base_commit": "f09c952700e57a42c228332955c8a5583663b1c9",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 44,
+  "duration_s": 675,
+  "effort": null,
+  "ended_at": "2026-12-22T13:16:04Z",
+  "files": [
+    "app/mcp_server.py",
+    "app/queries.py",
+    "tests/test_api.py"
+  ],
+  "findings": [],
+  "id": "pr1035-r1-reviewer-pass-131604",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "PR #1035 metadata, diff, comments, and CI check-runs",
+    "Linear HIR-1239",
+    "app/queries.py",
+    "app/api.py",
+    "app/mcp_server.py",
+    "tests/test_api.py",
+    "scripts/guardrail_lint.py",
+    "ruff check",
+    "pytest tests/test_api.py tests/test_queries.py tests/test_mcp_server.py",
+    "scripts/paperwork_check.py"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "f09c952700e5",
+  "pr": 1035,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T13:04:49Z",
+  "tokens": null,
+  "verdict": "pass"
+}
