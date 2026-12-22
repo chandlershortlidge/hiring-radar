@@ -462,3 +462,60 @@ def test_a_yearly_salary_stored_as_monthly_is_emptied(path):
     _, after = snapshot(path)
     assert all(after[5001][k] is None for k in SALARY)
     assert after[5002] == before[5002]
+
+
+# HIR-1176 (810-2, 810-3, 855-4): stored single-figure rows with over-short quotes from floor
+# postings, common minimum wordings, and trailing "+" after currency are emptied; a plain
+# single salary with a short quote (9106) and a full min/max range (9107) are kept.
+def test_hir_1176_over_short_quotes_and_floors_are_emptied(path):
+    c = db.connect(path)
+    posts = {
+        9101: ("Salary: from €60,000 a year.", "€60,000", 60000, 60000, "EUR"),
+        9102: ("Minimum Pay Range\n€60,000", "€60,000", 60000, 60000, "EUR"),
+        9103: ("Salary: €60,000 or more", "€60,000", 60000, 60000, "EUR"),
+        9104: (
+            "Minimum salary of €60,000 per year.",
+            "Minimum salary of €60,000 per year.",
+            60000,
+            60000,
+            "EUR",
+        ),
+        9105: ("Salary: 90.000€+ Bonus", "90.000€+ Bonus", 90000, 90000, "EUR"),
+        9106: ("Salary: €60,000 a year.", "€60,000", 60000, 60000, "EUR"),
+        9107: (
+            "Minimum Pay Range\n€60,000\nMaximum Pay Range\n€80,000",
+            "€60,000",
+            60000,
+            80000,
+            "EUR",
+        ),
+    }
+    for job_id, (text, quote, lo, hi, cur) in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Acme',"
+            " 'AI Engineer', 'x', 'Berlin', 'Berlin', ?, 'ai-engineer',"
+            " '2026-12-22T00:00:00Z', '2026-12-22T00:00:00Z')",
+            (job_id, text),
+        )
+        facts = job_facts.Facts(
+            summary="Builds AI.",
+            salary_min=lo,
+            salary_max=hi,
+            salary_currency=cur,
+            salary_period="year",
+            salary_signal=quote,
+        )
+        job_facts.store(c, job_id, facts, "f1", "model")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    assert listed(run(path)) == EMPTIED | {9101, 9102, 9103, 9104, 9105}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    for job_id in (9101, 9102, 9103, 9104, 9105):
+        assert all(after[job_id][k] is None for k in SALARY)
+        assert after[job_id]["summary"] == before[job_id]["summary"]
+    assert after[9106] == before[9106]
+    assert after[9107] == before[9107]
+    assert listed(run(path)) == set()

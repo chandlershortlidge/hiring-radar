@@ -262,6 +262,8 @@ def parse_facts(data: dict, text: str, places=None) -> Facts:
     smin, smax = _int(data.get("salary_min")), _int(data.get("salary_max"))
     cur, period = data.get("salary_currency"), data.get("salary_period")
     ssig = _quote(data.get("salary_signal"), text)
+    cleaned = clean_posting_text(text)
+    floor_text = cleaned if ssig and ssig in cleaned else text
     if smin is not None and smax is None:
         smax = smin
     if (
@@ -273,15 +275,16 @@ def parse_facts(data: dict, text: str, places=None) -> Facts:
         or (smin is not None and not 0 < smin <= smax)
         # a total with commission, not base pay: "£80,000 - 125,000 OTE" (HIR-722)
         or states_total_pay(text, ssig)
-        # a floor with no top, not a fixed salary: "$110,000 + depending on ..." (HIR-689)
-        or (smin == smax and states_floor(ssig, smax))
+        # a floor with no top, not a fixed salary: "$110,000 + depending on ..." (HIR-689);
+        # check the surrounding posting text when the model's quote is too short (HIR-1176)
+        or (smin == smax and states_floor(ssig, smax, floor_text))
         # a figure too small to be a year's pay: "USD 121, per year" (HIR-822)
         or too_small_for_a_year(smin, smax, period)
         # a year's salary said to be per month or per hour: "€70,000 a month" (HIR-922)
         or too_big_for_period(smin, smax, period)
     ):
         smin = smax = cur = period = ssig = None
-    if smax is None and (pay := read_pay(clean_posting_text(text), places)) is not None:
+    if smax is None and (pay := read_pay(cleaned, places)) is not None:
         # The model left pay empty, or gave one this check dropped (a period it did not
         # name, HIR-689): the rule-based reader fills it when the posting's money says one
         # thing, quoted from the posting like every other fact.
@@ -527,7 +530,7 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
         # A quote taken from the markup itself is not in the shown text: judge it where it is.
         text = shown if quote and quote in shown else raw
         stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
-        floor = stored[0] == stored[1] and states_floor(r["salary_signal"], stored[1])
+        floor = stored[0] == stored[1] and states_floor(r["salary_signal"], stored[1], text)
         small = too_small_for_a_year(stored[0], stored[1], stored[3]) or too_big_for_period(
             stored[0], stored[1], stored[3]
         )

@@ -598,3 +598,47 @@ def test_a_year_sized_salary_given_per_month_is_read_as_yearly():
         salary_signal="€70,000 – €90,000, plus a monthly team event",
     )
     assert _salary(answer, text) == (70000, 90000, "EUR", "year")
+
+
+# HIR-1176 (810-2, 810-3, 855-4): an over-short quote from a floor posting ("€60,000" from
+# "from €60,000 a year", "Minimum Pay Range\n€60,000", "Salary: €60,000 or more"), common
+# minimum wordings, and trailing "+" after currency ("90.000€+ Bonus") are all dropped.
+@pytest.mark.parametrize(
+    "text, quote, value, cur",
+    [
+        ("Salary: from €60,000 a year.", "€60,000", 60000, "EUR"),
+        ("Minimum Pay Range\n€60,000", "€60,000", 60000, "EUR"),
+        ("Salary: €60,000 or more", "€60,000", 60000, "EUR"),
+        ("Minimum salary of €60,000 per year", "Minimum salary of €60,000 per year", 60000, "EUR"),
+        (
+            "The minimum salary for this role is €60,000",
+            "The minimum salary for this role is €60,000",
+            60000,
+            "EUR",
+        ),
+        ("Das Mindestgehalt beträgt 60.000 €", "Das Mindestgehalt beträgt 60.000 €", 60000, "EUR"),
+        ("Salary: 90.000€+ Bonus", "90.000€+ Bonus", 90000, "EUR"),
+        ("Salary: 150,000 USD+", "150,000 USD+", 150000, "USD"),
+    ],
+)
+def test_over_short_quote_and_hir_1176_floors_are_dropped(text, quote, value, cur):
+    answer = dict(
+        salary_min=value,
+        salary_max=value,
+        salary_currency=cur,
+        salary_period="year",
+        salary_signal=quote,
+    )
+    assert _salary(answer, text) == (None, None, None, None)
+
+
+def test_over_short_quote_from_fixed_salary_is_kept():
+    text = "Salary: €60,000 a year."
+    answer = dict(
+        salary_min=60000,
+        salary_max=60000,
+        salary_currency="EUR",
+        salary_period="year",
+        salary_signal="€60,000",
+    )
+    assert _salary(answer, text) == (60000, 60000, "EUR", "year")
