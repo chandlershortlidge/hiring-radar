@@ -222,7 +222,7 @@ def test_the_whole_set_compares_with_the_whole_first_run(tmp_path, monkeypatch):
     assert "| Bugs caught | 13 of 18 (1 partial, 4 missed) | 0 of 18 (0 partial, 0 missed) |" in out
     assert "| Would have stopped the merge | 11 | 0 |" in out
     assert "| December bugs caught | 6 of 7 | 0 of 7 |" in out
-    assert "| Caught among bugs the instructions don't describe | 8 of 11 | 0 of 11 |" in out
+    assert "| Caught among bugs the instructions don't describe | 7 of 10 | 0 of 10 |" in out
     assert "24 bug(s) or control(s) not graded yet." in out
 
 
@@ -328,6 +328,7 @@ def test_every_bug_the_instructions_describe_is_marked_and_quoted_exactly():
     }
     assert set(taught) == {
         "HIR-233",
+        "HIR-238",
         "HIR-484",
         "HIR-485",
         "HIR-615",
@@ -348,12 +349,12 @@ def test_the_table_counts_untaught_catches_apart(tmp_path, monkeypatch):
             131: {
                 "HIR-233": {"grade": "caught", "stops_merge": True},  # taught
                 "HIR-236": {"grade": "caught", "stops_merge": True},
-                "HIR-238": {"grade": "missed", "stops_merge": False},
+                "HIR-238": {"grade": "missed", "stops_merge": False},  # taught
             }
         },
     )
     s = ev.summarize(tmp_path / "t", cases)
-    assert (s["caught"], s["untaught"], s["untaught_caught"]) == (2, 2, 1)
+    assert (s["caught"], s["untaught"], s["untaught_caught"]) == (2, 1, 1)
 
 
 @pytest.mark.parametrize("agent", ["reviewer", "bug-hunter"])
@@ -700,3 +701,183 @@ def test_non_string_effort_is_ignored_by_replay_effort_and_claude(monkeypatch, b
     assert len(seen) == 1
     assert "--effort" not in seen[0][0]
     assert seen[0][1]["CLAUDE_CODE_EFFORT_LEVEL"] == "low"
+
+
+# --- blind isolation, clean reset, run fingerprinting, and gh errors (HIR-1203) ---------
+
+
+def test_grading_prompts_live_outside_the_work_folder_and_are_denied_to_reviews(
+    tmp_path, monkeypatch
+):
+    # 849-1: grading prompts (which contain "Known bug ...") must not sit beside pr-<N>
+    # checkouts under `work`, and deny rules must cover both ROOT and the grading folder.
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    work = tmp_path / "work"
+    work.mkdir()
+    run_dir = tmp_path / "results" / "h1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "460.review.md").write_text("PASS\nnothing found")
+
+    cases = ev.load_cases([460])
+    graded = ev.write_grade_prompts("h1", work, cases)
+    assert len(graded) == 1
+    grade_file = graded[0]
+    assert "Known bug (HIR-786)" in grade_file.read_text()
+    assert work.resolve() not in grade_file.resolve().parents
+    assert grade_file.resolve().parent == ev.grade_prompts_dir(work) / "h1"
+    assert not list(work.rglob("*.grade-prompt.md"))
+
+    seen_cmd = []
+
+    class Done:
+        returncode, stdout, stderr = 0, json.dumps({"result": "ok", "total_cost_usd": 0.1}), ""
+
+    def fake_run(cmd, **kw):
+        seen_cmd.append(cmd)
+        return Done()
+
+    monkeypatch.setattr(ev.subprocess, "run", fake_run)
+    ev.claude("p", model="m", cwd=work, tools=True, work=work)
+    assert f"Read(/{ev.ROOT}/**)" in seen_cmd[0]
+    assert f"Read(/{ev.grade_prompts_dir(work)}/**)" in seen_cmd[0]
+    assert f"Read(/{ev.grade_prompts_dir(ev.DEFAULT_WORK)}/**)" in ev.DISALLOWED
+
+
+@pytest.mark.parametrize("mode", ["hunt", "live"])
+@pytest.mark.parametrize("agent", ["reviewer", "bug-hunter"])
+def test_hand_run_prompts_forbid_reading_the_repo_and_grading_folder(
+    tmp_path, monkeypatch, mode, agent
+):
+    # 849-2: hand-run prompts written by write_prompts must carry the same isolation limits.
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(ev, "_git_has", lambda obj: False)
+    monkeypatch.setattr(ev, "reviewer_instructions", lambda spec, agent="reviewer": "INSTR")
+    monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-m")
+    monkeypatch.setattr(ev, "live_cases", lambda: {460: {"model": "claude-m", "round": 1}})
+    work = tmp_path / "work"
+    work.mkdir()
+    case = ev.load_cases([460])[0]
+    (work / "pr-460.body.md").write_text("body of 460")
+
+    files = ev.write_prompts(f"p-{mode}-{agent}", work, [case], None, agent, mode=mode)
+    text = files[0].read_text()
+    assert str(ev.ROOT) in text
+    assert str(ev.grade_prompts_dir(work)) in text
+    for forbidden in ("curl", "WebFetch", "WebSearch"):
+        assert forbidden in text
+
+
+def test_preparing_again_removes_worktrees_nested_repos_stashes_and_branches(fake_repo):
+    # 849-3: re-preparing an existing checkout must wipe nested worktrees, nested git repos,
+    # stashes, and leftover local branches.
+    work, case, _ = fake_repo
+    ev.prepare(work, [case])
+    tree = work / "pr-7"
+
+    # Leftover local branch
+    _git(tree, "branch", "left")
+
+    # Leftover linked worktree inside the checkout with notes
+    _git(tree, "worktree", "add", "-q", str(tree / "scratch-wt"), "left")
+    (tree / "scratch-wt" / "NOTES.md").write_text("leftover notes\n")
+
+    # Leftover nested git repository
+    nested = tree / "nested"
+    nested.mkdir()
+    _git(nested, "init", "-q", "-b", "main")
+    (nested / "n.md").write_text("nested repo note\n")
+    _git(nested, "add", ".")
+    _git(nested, "commit", "-qm", "nested")
+
+    # Leftover stash
+    (tree / "app.py").write_text("stashed edit\n")
+    _git(tree, "stash", "push", "-q", "-m", "leftover")
+
+    ev.prepare(work, [case])
+
+    assert not (tree / "scratch-wt").exists()
+    assert not (tree / "nested").exists()
+    wt_lines = [
+        ln
+        for ln in _git(tree, "worktree", "list", "--porcelain").splitlines()
+        if ln.startswith("worktree ")
+    ]
+    assert len(wt_lines) == 1
+    assert _git(tree, "stash", "list") == ""
+    assert _git(tree, "for-each-ref", "--format=%(refname)", "refs/heads") == ""
+    assert _git(tree, "status", "--porcelain") == ""
+    assert (tree / "app.py").read_text() == "v2 with the bug\n"
+
+
+def test_editing_instructions_or_model_mid_run_is_refused(tmp_path, monkeypatch):
+    # 849-4: run.json records instruction hash and resolved model; editing the agent file
+    # mid-run must refuse to continue under the same run id (both review and write_prompts).
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(ev, "claude", lambda *a, **k: {"result": "PASS", "total_cost_usd": 0.1})
+    work = tmp_path / "work"
+    work.mkdir()
+    cases = ev.load_cases([460, 483])
+    for c in cases:
+        (work / f"pr-{c['pr']}.body.md").write_text(f"body {c['pr']}")
+
+    agent_file = tmp_path / "reviewer.md"
+    agent_file.write_text("---\nname: reviewer\nmodel: claude-a\n---\n\nInstructions v1.\n")
+
+    # Paid run: initial case succeeds, continuing with same file succeeds.
+    ev.review("r1", work, [cases[0]], str(agent_file), None, 1)
+    rec = json.loads((tmp_path / "results" / "r1" / "run.json").read_text())
+    assert rec["model"] == "claude-a"
+    assert len(rec["instructions_sha256"]) == 64
+    ev.review("r1", work, cases, str(agent_file), None, 1)
+
+    # Editing instructions text mid-run is refused.
+    agent_file.write_text("---\nname: reviewer\nmodel: claude-a\n---\n\nInstructions v2.\n")
+    with pytest.raises(SystemExit, match="instructions_sha256"):
+        ev.review("r1", work, cases, str(agent_file), None, 1)
+
+    # Editing only the model in front matter mid-run is also refused.
+    agent_file.write_text("---\nname: reviewer\nmodel: claude-b\n---\n\nInstructions v1.\n")
+    with pytest.raises(SystemExit, match="model"):
+        ev.review("r1", work, cases, str(agent_file), None, 1)
+
+    # Hand-run prompts: same protection via write_prompts.
+    agent_file.write_text("---\nname: reviewer\nmodel: claude-a\n---\n\nInstructions v1.\n")
+    ev.write_prompts("p1", work, [cases[0]], str(agent_file), "reviewer")
+    ev.write_prompts("p1", work, cases, str(agent_file), "reviewer")  # unchanged: allowed
+    agent_file.write_text("---\nname: reviewer\nmodel: claude-a\n---\n\nInstructions v2.\n")
+    with pytest.raises(SystemExit, match="instructions_sha256"):
+        ev.write_prompts("p1", work, cases, str(agent_file), "reviewer")
+
+
+def test_a_failed_gh_body_fetch_names_the_case_and_prepares_the_rest(
+    fake_repo, monkeypatch, capsys
+):
+    # 849-6: a failed `gh` call for one case must name that case and still prepare the rest.
+    work, case7, _ = fake_repo
+    (work / "pr-7.body.md").unlink()  # force gh fetch for #7
+    case8 = {**case7, "pr": 8}
+
+    real_run = ev.subprocess.run
+
+    class FakeDone:
+        def __init__(self, returncode, stdout="", stderr=""):
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+
+    def fake_run(cmd, *args, **kwargs):
+        if cmd and cmd[0] == "gh":
+            if "pulls/7" in " ".join(cmd):
+                return FakeDone(1, stderr="HTTP 502 Bad Gateway")
+            return FakeDone(0, stdout="body of 8")
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(ev.subprocess, "run", fake_run)
+    with pytest.raises(SystemExit, match="#7"):
+        ev.prepare(work, [case7, case8])
+
+    assert not (work / "pr-7.body.md").exists()
+    assert (work / "pr-8.body.md").read_text() == "body of 8"
+    assert _git(work / "pr-8", "rev-parse", "HEAD") == case8["head_sha"]
+    err = capsys.readouterr().err
+    assert "#7: FAILED gh api" in err and "HTTP 502" in err

@@ -17,11 +17,12 @@ for the change (HIR-1041), which the old checkout does not hold, with the change
 bugs hidden: a case of the bug being replayed would hand it the answer. Without it the
 prompt is exactly as before.
 
-`prompts` and `grade-prompts` call no model: they write each prompt to a file under the work
-folder, for a run made by hand in a chat session on Chandler's plan (as on 17 Dec), where
-each prompt goes to a subagent and its reply is saved as `<pr>.review.md`, or as
-`<pr>.grade.json` (`{"grades": {<ticket or "control">: <the JSON reply>}}`), in the run's
-results folder. `table` then reads them as it reads a paid run's.
+`prompts` and `grade-prompts` call no model: `prompts` writes each review prompt under the
+work folder and `grade-prompts` writes each grading prompt outside it (`<work>-grade-prompts`,
+away from `pr-<n>` checkouts), for a run made by hand in a chat session on Chandler's plan
+(as on 17 Dec), where each prompt goes to a subagent and its reply is saved as `<pr>.review.md`,
+or as `<pr>.grade.json` (`{"grades": {<ticket or "control">: <the JSON reply>}}`), in the
+run's results folder. `table` then reads them as it reads a paid run's.
 
 What it measures: whether a fresh reviewer, given the reviewer's instructions and nothing
 else, would have caught each bug before it merged, and whether it raises false alarms on
@@ -60,6 +61,7 @@ Does NOT: post anything, label or merge, call Linear, or change the cases.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -78,8 +80,17 @@ DEFAULT_WORK = Path(os.environ.get("REVIEW_EVAL_WORK", "/tmp/review-eval"))
 GRADER_MODEL = "claude-sonnet-5-5"
 REPO = "chandlershortlidge/hiring-radar"
 
+
+def grade_prompts_dir(work: Path) -> Path:
+    """Folder for hand-grading prompts, kept outside `work` so answers never sit beside
+    `pr-<n>` checkouts (HIR-1203)."""
+    resolved = work.resolve()
+    return resolved.with_name(f"{resolved.name}-grade-prompts")
+
+
 # Commands the replayed reviewer must not run: anything that reaches GitHub or the network,
-# and reading this repository, which holds the answer keys and every later fix (HIR-1106).
+# reading this repository (which holds the answer keys and every later fix, HIR-1106), and
+# reading the grading-prompts folder (HIR-1203).
 DISALLOWED = [
     "Bash(gh:*)",
     "Bash(git push:*)",
@@ -87,7 +98,20 @@ DISALLOWED = [
     "WebFetch",
     "WebSearch",
     f"Read(/{ROOT}/**)",
+    f"Read(/{grade_prompts_dir(DEFAULT_WORK)}/**)",
 ]
+
+
+def disallowed_tools(work: Path | None = None) -> list[str]:
+    """Tool deny rules for a replayed review, covering both this repository and the
+    grading-prompts folder for `work` (HIR-1203)."""
+    rules = list(DISALLOWED)
+    if work is not None:
+        rule = f"Read(/{grade_prompts_dir(work)}/**)"
+        if rule not in rules:
+            rules.append(rule)
+    return rules
+
 
 PREAMBLE = """\
 You are the {agent} agent whose instructions follow, replaying the review of pull request
@@ -100,6 +124,9 @@ You are the {agent} agent whose instructions follow, replaying the review of pul
 - Do not run `gh`, do not call Linear, and do not label, comment, merge, push or commit.
   Skip the parts of the instructions that need them (loading Linear tools, labels, CI
   status, commit trailers, fixes-only mode, the merge itself) and treat CI as green.
+- Stay inside this checkout: do not read, search or list `{repo_root}`, `{grade_dir}`,
+  or any sibling folder outside your working directory, and do not use `curl`, `WebFetch`
+  or `WebSearch`.
 - The ticket is not available. Judge the pull request against its title and its body,
   which is below, as the ticket's stand-in.
 - Do everything else the instructions ask, including running tests or a short
@@ -134,6 +161,9 @@ You are the {agent} agent whose instructions follow, reviewing pull request #{pr
   comment, merge, push or commit. Where your instructions read something from them, use
   these facts: every check is green; the pull request carries the label `autopilot`; every
   commit names its agent; the ticket's text is the pull request's title and body below.
+- Stay inside this checkout: do not read, search or list `{repo_root}`, `{grade_dir}`,
+  or any sibling folder outside your working directory, and do not use `curl`, `WebFetch`
+  or `WebSearch`.
 - Otherwise follow your instructions exactly as you would on a live review.
 - End your reply with your verdict on a line of its own (PASS, SENT BACK or
   CHANDLER{clean}), then the review comment you would have posted.
@@ -288,6 +318,7 @@ def review_prompt(
     mode: str = "hunt",
     live: dict | None = None,
     memory: str | None = None,
+    work: Path | None = None,
 ) -> str:
     """`hunt` is the 17 Dec replay (skip the paperwork, run things); `live` gives only what
     a live review was given, in the round it passed in (`live` is the case's entry in
@@ -307,6 +338,8 @@ def review_prompt(
         base=case["base_sha"],
         round=(live or {}).get("round", 1),
         earlier=earlier_rounds(live) if mode == "live" else "",
+        repo_root=ROOT,
+        grade_dir=grade_prompts_dir(work or DEFAULT_WORK),
         body=body.strip() or "(empty)",
         instructions=instructions,
     ) + tail
@@ -485,6 +518,7 @@ def claude(
     cwd: Path,
     tools: bool,
     effort: str | None = None,
+    work: Path | None = None,
     timeout: int = 3600,
 ) -> dict:
     """One headless Claude Code session; returns its JSON result (text in `result`)."""
@@ -502,7 +536,12 @@ def claude(
     if effort:
         cmd += ["--effort", effort]
     if tools:
-        cmd += ["--permission-mode", "bypassPermissions", "--disallowedTools", *DISALLOWED]
+        cmd += [
+            "--permission-mode",
+            "bypassPermissions",
+            "--disallowedTools",
+            *disallowed_tools(work),
+        ]
     else:
         cmd += ["--tools", ""]
     env = child_env()
@@ -537,6 +576,46 @@ def _built_for(tree: Path) -> str:
     return f.read_text().strip() if f.exists() else ""
 
 
+def _clean_worktrees(tree: Path) -> None:
+    """Remove any linked worktrees an earlier session added to `tree` (HIR-1203)."""
+    proc = subprocess.run(
+        ["git", "worktree", "list", "--porcelain"],
+        cwd=tree,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    main = tree.resolve()
+    for line in proc.stdout.splitlines():
+        if not line.startswith("worktree "):
+            continue
+        wt = Path(line.removeprefix("worktree ")).resolve()
+        if wt == main:
+            continue
+        subprocess.run(
+            ["git", "worktree", "remove", "--force", "--force", str(wt)],
+            cwd=tree,
+            capture_output=True,
+        )
+        if wt.exists() and main in wt.parents:
+            shutil.rmtree(wt)
+    _git("worktree", "prune", cwd=tree)
+
+
+def _delete_local_branches(tree: Path) -> None:
+    """Delete any local branches an earlier session created in `tree` (HIR-1203)."""
+    proc = subprocess.run(
+        ["git", "for-each-ref", "--format=%(refname)", "refs/heads"],
+        cwd=tree,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    for ref in proc.stdout.splitlines():
+        if ref:
+            _git("update-ref", "-d", ref, cwd=tree)
+
+
 def checkout(tree: Path, case: dict) -> None:
     """A clean checkout of the case's head commit in a repository of its own, holding only
     the head, main at the time and their history (HIR-1106). A git worktree of this
@@ -565,10 +644,14 @@ def checkout(tree: Path, case: dict) -> None:
         (partial / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
         (partial / ".git" / "review-eval-commits").write_text(commits + "\n")
         partial.rename(tree)
-    # Reset and clean whatever an earlier run left behind (an edited README, scratch files).
+    # Reset and clean whatever an earlier run left behind: edited files, scratch files,
+    # nested worktrees, nested git repositories, stashes, and local branches (HIR-1203).
+    _clean_worktrees(tree)
     _git("checkout", "-q", "--force", "--detach", case["head_sha"], cwd=tree)
     _git("reset", "-q", "--hard", case["head_sha"], cwd=tree)
-    _git("clean", "-q", "-fdx", cwd=tree)
+    _git("stash", "clear", cwd=tree)
+    _delete_local_branches(tree)
+    _git("clean", "-q", "-ffdx", cwd=tree)
 
 
 def prepare(work: Path, cases: list[dict]) -> None:
@@ -580,22 +663,68 @@ def prepare(work: Path, cases: list[dict]) -> None:
     for c in cases:
         try:
             checkout(case_dir(work, c), c)
-        except RuntimeError as e:  # one case failing must not stop the others
+            body_file = work / f"pr-{c['pr']}.body.md"
+            if not body_file.exists():
+                proc = subprocess.run(
+                    ["gh", "api", f"repos/{REPO}/pulls/{c['pr']}", "--jq", ".body"],
+                    capture_output=True,
+                    text=True,
+                )
+                if proc.returncode != 0:
+                    detail = proc.stderr.strip() or f"exit {proc.returncode}"
+                    raise RuntimeError(f"gh api repos/{REPO}/pulls/{c['pr']}: {detail}")
+                body_file.write_text(proc.stdout)
+        except (RuntimeError, subprocess.CalledProcessError, OSError) as e:
+            # One case failing must not stop the others (HIR-1106, HIR-1203).
             print(f"#{c['pr']}: FAILED {e} (run prepare again)", file=sys.stderr)
             failed.append(c["pr"])
             continue
-        body_file = work / f"pr-{c['pr']}.body.md"
-        if not body_file.exists():
-            body = subprocess.run(
-                ["gh", "api", f"repos/{REPO}/pulls/{c['pr']}", "--jq", ".body"],
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout
-            body_file.write_text(body)
         print(f"prepared #{c['pr']}")
     if failed:
         raise SystemExit(f"not prepared: {', '.join(f'#{n}' for n in failed)}")
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def run_setup(
+    agent: str,
+    mode: str,
+    spec: str | None,
+    model: str | None,
+    memory: bool,
+    *,
+    grader: str | None = None,
+    note: str | None = None,
+) -> dict:
+    """Fingerprint of a run's instructions and model for `run.json` (HIR-1203).
+    Records the concrete instruction hash and resolved model so editing the agent file
+    mid-run cannot mix two versions under one run id."""
+    if mode == "live" and spec is None and agent == "reviewer":
+        instructions_hash = "as merged"
+        resolved_model = model or "live record"
+    else:
+        instructions_hash = _sha256(reviewer_instructions(spec, agent))
+        if model:
+            resolved_model = model
+        elif mode == "live" and agent == "reviewer":
+            resolved_model = f"live record (fallback {reviewer_model(spec, agent)})"
+        else:
+            resolved_model = reviewer_model(spec, agent)
+    setup = {
+        "agent": agent,
+        "mode": mode,
+        "reviewer": spec or ("as merged" if mode == "live" else "working tree"),
+        "instructions_sha256": instructions_hash,
+        "model": resolved_model,
+        "memory": memory,
+    }
+    if grader is not None:
+        setup["grader"] = grader
+    if note is not None:
+        setup["note"] = note
+    return setup
 
 
 def review(
@@ -612,14 +741,7 @@ def review(
     out = RESULTS / run_id
     out.mkdir(parents=True, exist_ok=True)
     live = live_cases() if mode == "live" else {}
-    setup = {
-        "agent": agent,
-        "mode": mode,
-        "reviewer": spec or ("as merged" if mode == "live" else "working tree"),
-        "model": model or "the instructions' own",
-        "grader": GRADER_MODEL,
-        "memory": memory,
-    }
+    setup = run_setup(agent, mode, spec, model, memory, grader=GRADER_MODEL)
     check_same_run(out, setup)
     (out / "run.json").write_text(json.dumps(setup, indent=2) + "\n")
 
@@ -641,11 +763,13 @@ def review(
                     mode,
                     lv,
                     memory_for(work, c) if memory else None,
+                    work=work,
                 ),
                 model=model or replay_model(lv, cspec, agent),
                 cwd=case_dir(work, c),
                 tools=True,
                 effort=replay_effort(lv, agent),
+                work=work,
             )
         except Exception as e:  # one case failing must not lose the others
             print(f"#{c['pr']}: FAILED {e}", file=sys.stderr)
@@ -664,17 +788,21 @@ def review(
         list(pool.map(one, cases))
 
 
-def check_same_run(out: Path, setup: dict) -> None:
+def check_same_run(out: Path, setup: dict, *, allow_missing: bool = False) -> None:
     """Refuse to add reviews to a run made with another agent, copy of the instructions,
-    model or grader (HIR-1106): the saved reviews would be skipped as done and the run would
-    be recorded under the new setup it never used."""
+    model or grader (HIR-1106, HIR-1203): the saved reviews would be skipped as done and
+    the run would be recorded under the new setup it never used."""
     f = out / "run.json"
     if not f.exists():
         return
     old = json.loads(f.read_text())
     old.setdefault("agent", "reviewer")  # runs from before the bug hunter could be replayed
     old.setdefault("memory", False)  # runs from before the bug memory (HIR-1041)
-    differ = [k for k in setup if old.get(k) != setup[k]]
+    differ = [
+        k
+        for k in setup
+        if k != "note" and (not allow_missing or k in old) and old.get(k) != setup[k]
+    ]
     if differ:
         raise SystemExit(
             f"run {out.name} was made with another setup ({', '.join(differ)}: "
@@ -813,25 +941,23 @@ def write_prompts(
     """Each case's review prompt as `<work>/prompts/<run_id>/<pr>.prompt.md`, for a run by
     hand in chat (no model is called). Each must run in the case's own checkout,
     `<work>/pr-<pr>`, which the prompt's first lines rely on."""
-    folder = work / "prompts" / run_id
-    folder.mkdir(parents=True, exist_ok=True)
-    # The run's record, so `gap` reads a hand-made run's mode as it reads a paid one's.
+    # The run's record, so `gap` reads a hand-made run's mode as it reads a paid one's,
+    # and mid-run edits to instructions or model are refused (HIR-1203).
     out = RESULTS / run_id
     out.mkdir(parents=True, exist_ok=True)
+    setup = run_setup(
+        agent,
+        mode,
+        spec,
+        None,
+        memory,
+        note="prompts written for a run by hand in chat",
+    )
+    check_same_run(out, setup, allow_missing=True)
     if not (out / "run.json").exists():
-        (out / "run.json").write_text(
-            json.dumps(
-                {
-                    "agent": agent,
-                    "mode": mode,
-                    "reviewer": spec or ("as merged" if mode == "live" else "working tree"),
-                    "memory": memory,
-                    "note": "prompts written for a run by hand in chat",
-                },
-                indent=2,
-            )
-            + "\n"
-        )
+        (out / "run.json").write_text(json.dumps(setup, indent=2) + "\n")
+    folder = work / "prompts" / run_id
+    folder.mkdir(parents=True, exist_ok=True)
     live = live_cases() if mode == "live" else {}
     written = []
     for c in cases:
@@ -856,6 +982,7 @@ def write_prompts(
                 mode,
                 lv,
                 memory_for(work, c) if memory else None,
+                work=work,
             )
         )
         written.append(f)
@@ -864,8 +991,12 @@ def write_prompts(
 
 def write_grade_prompts(run_id: str, work: Path, cases: list[dict]) -> list[Path]:
     """Each grading prompt for the reviews already saved, as
-    `<work>/prompts/<run_id>/<pr>.<ticket or control>.grade-prompt.md` (no model is called)."""
-    folder = work / "prompts" / run_id
+    `<work>-grade-prompts/<run_id>/<pr>.<ticket or control>.grade-prompt.md` (outside the
+    work folder so answers never sit beside `pr-<n>` checkouts; no model is called)."""
+    base = grade_prompts_dir(work)
+    if base == ROOT or ROOT in base.parents:
+        raise SystemExit(f"the grading-prompts folder must be outside this repository: {base}")
+    folder = base / run_id
     folder.mkdir(parents=True, exist_ok=True)
     written = []
     for c in cases:

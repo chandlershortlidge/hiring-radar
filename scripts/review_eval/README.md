@@ -47,18 +47,20 @@ that two careful readers later found clean. Each names the pull request's head c
 two or three sentences. The seven December bugs, in six pull requests, are marked: they
 merged under nearly today's reviewer, so they are the target.
 
-Seven bugs carry `taught_by`: the bug hunter's instructions were written after them and
+Eight bugs carry `taught_by`: the bug hunter's instructions were written after them and
 describe their cause in the words quoted (a package only in the dev group, Mac versus
-Linux paths, a second query needing the same setup, inherited text colour, an unread job
-looking like one that asks for nothing, two answers that must agree, work added to every
-request). A catch of those shows the instructions remember them, not that they find new
-bugs, so the table has a line for the other eleven on their own. A test fails if a
-quoted phrase leaves the instructions, so the mark cannot go stale silently.
+Linux paths, environment switches, a second query needing the same setup, inherited text
+colour, an unread job looking like one that asks for nothing, two answers that must agree,
+work added to every request). A catch of those shows the instructions remember them, not
+that they find new bugs, so the table has a line for the other ten on their own. A test
+fails if a quoted phrase leaves the instructions, so the mark cannot go stale silently.
 
 A review runs in a fresh headless Claude Code session in a checkout of the head commit
 that is a repository of its own: it holds the head, main at the time and their history,
 nothing later, so neither the fix nor this folder's answer keys are in it. The session
-may not read this repository's folder either. It runs on the reviewer's own model, with the reviewer's instructions and a preamble that makes
+may not read this repository's folder or the grading-prompts folder (kept outside the
+work folder, at `<work>-grade-prompts`), and hand-run prompts written by `prompts` carry
+the same limits. It runs on the reviewer's own model, with the reviewer's instructions and a preamble that makes
 it a dry run (no GitHub, no Linear, no labels, no merge). It is not told a bug exists.
 A second session, with no tools, grades the review against the answer key: caught,
 partial or missed, and whether the verdict would have stopped the merge. On a control it
@@ -163,9 +165,9 @@ uv run python scripts/review_eval/run.py spot-check 'live-2026-12-18-r*' --n 8
 - The 17 Dec runs were graded before the case files existed, on the answer key alone; the
   gap report reads their grades as they are.
 - The instructions learned from some of these bugs (`taught_by`, above). Only the other
-  eleven measure finding a bug nobody wrote down; on 17 Dec the new step caught 2 of them
-  and the instructions before it 4.
+  ten measure finding a bug nobody wrote down; on 17 Dec the new step caught 1 of them
+  and the instructions before it 3.
 - Blind to the repository, not sealed off: the session's Read tool is denied the
-  repository's folder, but its search tools (Grep, Glob) are not known to honour that
-  rule, and a shell command naming the repository's path by hand still could read it.
-  No review on record did.
+  repository's folder and the grading-prompts folder, but its search tools (Grep, Glob)
+  are not known to honour that rule, and a shell command naming those paths by hand still
+  could read them. No review on record did.
