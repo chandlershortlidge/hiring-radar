@@ -1,0 +1,54 @@
+{
+  "base_commit": "1894db89a8b5ad69693d50c07b3d80050ae747cd",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 495,
+  "duration_s": 1422,
+  "effort": null,
+  "ended_at": "2026-12-22T21:01:15Z",
+  "files": [
+    "app/backfill_places.py",
+    "app/geo.py",
+    "app/repair.py",
+    "app/sources/jsearch.py",
+    "scripts/fold_summary_copies_hir832.py",
+    "scripts/merge_pairs_hir1132.py",
+    "scripts/merge_pairs_hir1215.py",
+    "tests/test_backfill_places.py",
+    "tests/test_places_hir1180.py",
+    "tests/test_sources.py"
+  ],
+  "findings": [],
+  "id": "pr1039-r3-reviewer-pass-210115",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "Linear HIR-1180",
+    "PR #1039 metadata, comments, and diff (origin/main...2d575c2d6e8355edddafc1513447d68409d3407d)",
+    "GitHub Actions check-runs on 2d575c2d6e8355edddafc1513447d68409d3407d",
+    "local guardrail_lint, ruff check, pytest (fold/merge scripts), and paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "e004db326729",
+  "pr": 1039,
+  "previous_findings": [
+    {
+      "claim": "Python tests CI check failed (7 failures in fold/merge scripts because moved job_source ids were snapshotted before merge_jobs)",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-22T20:37:33Z",
+  "tokens": null,
+  "verdict": "pass"
+}
