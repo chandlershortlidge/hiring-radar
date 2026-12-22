@@ -437,6 +437,17 @@ def replay_model(live: dict, spec: str | None, agent: str) -> str:
     return (agent == "reviewer" and live.get("model")) or reviewer_model(spec, agent)
 
 
+def replay_effort(live: dict, agent: str) -> str | None:
+    """The effort setting a live-mode replay runs at: the live review's own, recorded in
+    live.json, when the reviewer is replayed; None otherwise (HIR-1222)."""
+    if agent != "reviewer":
+        return None
+    effort = live.get("effort")
+    if isinstance(effort, str):
+        effort = effort.strip()
+    return effort or None
+
+
 def parse_json_reply(text: str) -> dict:
     """The last JSON object in a model reply, read with a JSON decoder so braces inside a
     string (a "why" quoting `.a{color:#fff}`) do not break it (HIR-1106)."""
@@ -467,7 +478,15 @@ def child_env() -> dict:
 MAX_USD_PER_SESSION = 10  # a runaway review stops here rather than running up the bill
 
 
-def claude(prompt: str, *, model: str, cwd: Path, tools: bool, timeout: int = 3600) -> dict:
+def claude(
+    prompt: str,
+    *,
+    model: str,
+    cwd: Path,
+    tools: bool,
+    effort: str | None = None,
+    timeout: int = 3600,
+) -> dict:
     """One headless Claude Code session; returns its JSON result (text in `result`)."""
     cmd = [
         "claude",
@@ -479,12 +498,20 @@ def claude(prompt: str, *, model: str, cwd: Path, tools: bool, timeout: int = 36
         "--max-budget-usd",
         str(MAX_USD_PER_SESSION),
     ]
+    effort = effort.strip() if isinstance(effort, str) else effort
+    if effort:
+        cmd += ["--effort", effort]
     if tools:
         cmd += ["--permission-mode", "bypassPermissions", "--disallowedTools", *DISALLOWED]
     else:
         cmd += ["--tools", ""]
+    env = child_env()
+    if effort:
+        # CLAUDE_CODE_EFFORT_LEVEL overrides --effort in Claude Code; strip it so the
+        # recorded effort wins over the caller's shell environment (HIR-1222).
+        env.pop("CLAUDE_CODE_EFFORT_LEVEL", None)
     proc = subprocess.run(
-        cmd, input=prompt, cwd=cwd, env=child_env(), capture_output=True, text=True, timeout=timeout
+        cmd, input=prompt, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout
     )
     if proc.returncode != 0:
         raise RuntimeError(f"claude exited {proc.returncode}: {proc.stderr[-500:]}")
@@ -618,6 +645,7 @@ def review(
                 model=model or replay_model(lv, cspec, agent),
                 cwd=case_dir(work, c),
                 tools=True,
+                effort=replay_effort(lv, agent),
             )
         except Exception as e:  # one case failing must not lose the others
             print(f"#{c['pr']}: FAILED {e}", file=sys.stderr)
@@ -810,10 +838,16 @@ def write_prompts(
         body = (work / f"pr-{c['pr']}.body.md").read_text()
         cspec = instructions_spec(c, spec, mode, agent)
         lv = live.get(c["pr"], {})
+        effort = replay_effort(lv, agent)
         f = folder / f"{c['pr']}.prompt.md"
-        f.write_text(
+        header = (
             f"Working directory: {case_dir(work, c)}\n"
-            f"Model: {replay_model(lv, cspec, agent)}\n\n"
+            f"Model: {replay_model(lv, cspec, agent)}\n"
+            + (f"Effort: {effort}\n" if effort else "")
+            + "\n"
+        )
+        f.write_text(
+            header
             + review_prompt(
                 c,
                 body,
