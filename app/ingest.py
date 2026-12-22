@@ -566,6 +566,13 @@ _FDE_ROLE = re.compile(
 #    chip and board design, support, networking, cyber security, and AI-trainer gigs.
 #    Unless the title also names an AI/ML role outright ("Machine Learning Scientist / Data
 #    Engineer" stays ML).
+# HIR-961: an AI word directly before "test (automation) engineer", joined by a space,
+# hyphen or slash, marks a role that builds AI testing/test-generation rather than ordinary
+# QA or manual test automation ("AI-Test Automation Engineer", "GenAI Test Automation
+# Engineer", "AI/ML Test Automation Engineer", "LLM Test Automation Engineer", "Agentic AI
+# Test Automation Engineer", and the same spellings for "Test Engineer").
+_AI_TEST_PREFIX = r"\b(?:ai|genai|ai\s*/\s*ml|ml\s*/\s*ai|llm)[\s/-]+"
+
 _NOT_AI_ROLE = re.compile(
     r"\bdevops\b|\bsre\b|\bsite\s+reliability\b"
     r"|\bandroid\b|\bios\b|\bmobile\s+(?:developer|engineer|app)"
@@ -605,7 +612,7 @@ _NOT_AI_ROLE = re.compile(
     # system-on-chip design ("SoC" in that spelling only, so a security "SOC" never counts);
     # quality-management systems; identity security.
     r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*operations\s+engineer"
-    r"|(?<!\bai\s)\btest\s+engineer|\bqa\b"
+    rf"|^(?!.*{_AI_TEST_PREFIX}test\s+engineer).*\btest\s+engineer|\bqa\b"
     r"|\bazure\s+(?:devops|plat?tform\s+engineer)"
     r"|\bchromium\b|\bweb\s+rendering\b|\bbrowser\s+engineer"
     r"|\bdev\s+ops\b"
@@ -654,7 +661,7 @@ _NOT_AI_ROLE = re.compile(
     # HIR-938: "Test Automation Engineer AI" automates manual test cases, and "Linux Compute
     # Engineer" runs IT's compute servers. "AI Test Automation Engineer" builds AI agents
     # that write and run tests and stays, like "AI Test Engineer" (HIR-688).
-    r"|(?<!\bai\s)\btest\s+automation\s+engineer"
+    rf"|^(?!.*{_AI_TEST_PREFIX}test\s+automation\s+engineer).*\btest\s+automation\s+engineer"
     r"|\blinux\s+compute\s+engineer"
     # HIR-999 (audit of 2026-12-17): "AI Value Engineer" writes business cases for AI
     # spending (other "Value Engineer" titles are not touched); a title that opens with
