@@ -371,6 +371,10 @@ class _HiddenElementScanner(HTMLParser):
         line, col = self.getpos()
         return self._line_starts[line - 1] + col
 
+    def set_cdata_mode(self, *args: Any, **kwargs: Any) -> None:
+        # Keep scanning tags inside <textarea>, <plaintext>, <xmp>, etc.
+        pass
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self._hidden_tag is None:
             if tag in _ELEMENTS_SET and tag not in VOID_ELEMENTS and attrs_hide(attrs):
@@ -380,6 +384,17 @@ class _HiddenElementScanner(HTMLParser):
         elif tag == self._hidden_tag:
             self._depth += 1
 
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if (
+            self._hidden_tag is None
+            and tag in _ELEMENTS_SET
+            and tag not in VOID_ELEMENTS
+            and attrs_hide(attrs)
+        ):
+            raw = self.get_starttag_text() or ""
+            start = self._offset()
+            self.spans.append((start, start + len(raw)))
+
     def handle_endtag(self, tag: str) -> None:
         if self._hidden_tag is not None and tag == self._hidden_tag:
             self._depth -= 1
@@ -388,6 +403,14 @@ class _HiddenElementScanner(HTMLParser):
                 end = gt + 1 if gt != -1 else len(self._text)
                 self.spans.append((self._hidden_start, end))
                 self._hidden_tag = None
+
+    def parse_endtag(self, i: int) -> int:
+        before = len(self.spans)
+        j = super().parse_endtag(i)
+        if len(self.spans) > before and j > i:
+            start, _ = self.spans[-1]
+            self.spans[-1] = (start, self._offset() + (j - i))
+        return j
 
     def close(self) -> None:
         super().close()
