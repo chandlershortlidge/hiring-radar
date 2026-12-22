@@ -1,0 +1,37 @@
+{
+  "base_commit": "1f41ee5ff4c78b45fcd300ff9296581cbe9f9376",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 263,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T20:39:10Z",
+  "files": [
+    "web/src/Account.page.test.jsx",
+    "web/src/App.jsx",
+    "web/src/account.js",
+    "web/src/account.test.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [],
+  "id": "pr1042-r1-reviewer-pass-203910",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1042,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
