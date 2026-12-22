@@ -304,6 +304,21 @@ TOTAL_COMP = re.compile(
     r"\btotal\s+(?:target\s+)?(?:cash\s+)?compensation\b(?!\s+packages?\b)",
     re.I,
 )
+# A band or figure stated to cover base and equity together (HIR-1061, job 428:
+# "$180,000 – $400,000 USD annually (reflecting a wide band across base and equity
+# depending on experience)"), or explicitly "including/inclusive of equity". Checked on the
+# quote/pay sentence itself, and on the next sentence only when it points back to the
+# figures (_POINTS_BACK), so "+ equity" / "plus equity" on top of base and general package
+# descriptions in a following sentence ("total compensation, which also includes ... equity")
+# stay base pay.
+_EQUITY_KIND = r"(?:equity|stock(?:\s+options)?|rsus?|shares)"
+_EQUITY_TOTAL = re.compile(
+    r"\bbase(?:\s+(?:salary|pay))?(?:\s*,\s*(?:annual\s+)?bonus(?:es)?)?,?\s+(?:and|&)\s+"
+    r"(?:(?:early[- ]stage|meaningful|generous|competitive)\s+)?" + _EQUITY_KIND + r"\b"
+    r"|(?<!also\s)\binclu(?:ding|sive\s+of)\b[^.]{0,60}?\b" + _EQUITY_KIND + r"\b"
+    r"|\b(?:range|band|figure|amount|salary|pay)\s+includes?\b[^.]{0,60}?\b" + _EQUITY_KIND + r"\b",
+    re.I,
+)
 # "TC" (total compensation) right after a figure: "£750k+ TC" (HIR-940, job 2979).
 _TC_AFTER = re.compile(r"[ \t]*TC\b")
 _POINTS_BACK = re.compile(
@@ -1336,16 +1351,17 @@ def _called_tc(text, quote: str) -> bool:
 
 def states_total_pay(text: str, quote: str | None) -> bool:
     """True when the pay `quote` (from the posting `text`) says it is a total, not base
-    pay: OTE, on-target earnings, or "including … commission" (HIR-722), or a figure
-    labelled "total (cash) compensation" (HIR-771), in the quote itself, the sentence that
-    holds it, or the sentence right after. The "total compensation" wording does not count
-    when the pay sentence calls its figure base salary or base pay: that is a separate base
+    pay: OTE, on-target earnings, or "including … commission" (HIR-722), a band covering
+    "base and equity" or "including equity" (HIR-1061, job 428), or a figure labelled
+    "total (cash) compensation" (HIR-771), in the quote itself, the sentence that holds
+    it, or the sentence right after. The "total compensation" wording does not count when
+    the pay sentence calls its figure base salary or base pay: that is a separate base
     figure, and the total is what it is part of. A figure the posting calls "TC" anywhere
     is a total too (_called_tc, HIR-940). A quote not found in the text as written is judged
     on its own words."""
     if not isinstance(quote, str) or not quote:
         return False
-    if TOTAL_PAY.search(quote) or _called_tc(text, quote):
+    if TOTAL_PAY.search(quote) or _EQUITY_TOTAL.search(quote) or _called_tc(text, quote):
         return True
     if not isinstance(text, str) or (at := text.find(quote)) < 0:
         return bool(TOTAL_COMP.search(quote)) and not BASE_NAMED.search(quote)
@@ -1357,6 +1373,10 @@ def states_total_pay(text: str, quote: str | None) -> bool:
         base = BASE_NAMED.search(own) or BASE_NAMED.search(quote)
         after = text[slice(*spans[i + 1])] if i + 1 < len(spans) else ""
         if TOTAL_PAY.search(own + " " + after):
+            return True
+        if _EQUITY_TOTAL.search(own) or (
+            _EQUITY_TOTAL.search(after) and _POINTS_BACK.search(after)
+        ):
             return True
         if base:
             continue

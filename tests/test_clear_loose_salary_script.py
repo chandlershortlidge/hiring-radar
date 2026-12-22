@@ -519,3 +519,47 @@ def test_hir_1176_over_short_quotes_and_floors_are_emptied(path):
     assert after[9106] == before[9106]
     assert after[9107] == before[9107]
     assert listed(run(path)) == set()
+
+
+# HIR-1061 (job 428): a model-read salary whose posting sentence says the band covers
+# "base and equity" is emptied; a base salary with "+ equity" on top is kept.
+def test_hir_1061_base_and_equity_band_is_emptied_428(path):
+    from tests.test_pay_text import CLERA_428, CLERA_428_QUOTE
+
+    c = db.connect(path)
+    posts = {
+        428: (CLERA_428, CLERA_428_QUOTE, 180000, 400000),
+        429: (
+            "Base salary: $180,000 - $220,000 + equity.",
+            "$180,000 - $220,000",
+            180000,
+            220000,
+        ),
+    }
+    for job_id, (text, quote, lo, hi) in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Clera',"
+            " 'AI Engineer (Mid-Level)', 'x', 'San Francisco', 'San Francisco', ?,"
+            " 'ai-engineer', '2026-12-22T00:00:00Z', '2026-12-22T00:00:00Z')",
+            (job_id, text),
+        )
+        facts = job_facts.Facts(
+            summary="Builds AI.",
+            salary_min=lo,
+            salary_max=hi,
+            salary_currency="USD",
+            salary_period="year",
+            salary_signal=quote,
+        )
+        job_facts.store(c, job_id, facts, "f1", "model")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    assert listed(run(path)) == EMPTIED | {428}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    assert all(after[428][k] is None for k in SALARY)
+    assert after[428]["summary"] == before[428]["summary"]
+    assert after[429] == before[429]
+    assert listed(run(path)) == set()

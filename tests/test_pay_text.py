@@ -1993,3 +1993,92 @@ def test_hir_1176_floors_working_students_and_second_pay_stay_empty(text, place)
 )
 def test_states_floor_matches_hir_1176(quote, value, text, floor):
     assert states_floor(quote, value, text) is floor
+
+
+# --- HIR-1061: job 428 ("base and equity" band) and job 597 (multi-level bands) ---------------
+CLERA_428 = (
+    "COMPENSATION & BENEFITS\n\n"
+    "- Salary: $180,000 – $400,000 USD annually (reflecting a wide band across base and equity "
+    "depending on experience).\n\n"
+    "- Early-stage equity in a venture-backed startup.\n"
+)
+CLERA_428_QUOTE = "$180,000 – $400,000 USD annually"
+
+DOORDASH_597 = (
+    "The national base pay ranges for this position within the United States, "
+    "including Illinois and Colorado.\n\n"
+    "I4\n\n$124,100—$182,500 USD\n\n"
+    "I5\n\n$152,000—$223,500 USD\n\n"
+    "I6\n\n$184,300—$271,000 USD\n"
+)
+
+
+def test_job_428_band_across_base_and_equity_is_total_pay():
+    assert states_total_pay(CLERA_428, CLERA_428_QUOTE)
+    assert read_pay(CLERA_428, ["San Francisco"]) is None
+
+
+@pytest.mark.parametrize(
+    "text, quote",
+    [
+        ("Pay: $180k–$400k base and equity.", "$180k–$400k base and equity"),
+        ("Salary: $180,000 - $400,000 (base salary and equity).", "$180,000 - $400,000"),
+        ("Salary: $180,000 - $400,000 (base, bonus, and equity).", "$180,000 - $400,000"),
+        ("Salary: $180,000 - $400,000 (base and shares).", "$180,000 - $400,000"),
+        ("Salary: $180,000 - $400,000 (base and RSUs).", "$180,000 - $400,000"),
+        ("Salary: $180,000 - $400,000 including equity.", "$180,000 - $400,000"),
+        ("Salary: $180,000 - $400,000 (inclusive of stock options).", "$180,000 - $400,000"),
+        (
+            "Salary: $180,000 - $400,000 per year.\nThis range covers base and equity.",
+            "Salary: $180,000 - $400,000 per year.",
+        ),
+        (
+            "Salary: $180,000 - $400,000 per year.\nThis range includes equity.",
+            "Salary: $180,000 - $400,000 per year.",
+        ),
+    ],
+)
+def test_base_and_equity_band_is_total_pay_hir_1061(text, quote):
+    assert states_total_pay(text, quote)
+    assert read_pay(text, ["San Francisco"]) is None
+
+
+@pytest.mark.parametrize(
+    "text, quote",
+    [
+        (
+            "Base salary: $180,000 - $220,000 + equity.",
+            "Base salary: $180,000 - $220,000 + equity.",
+        ),
+        (
+            "Base salary: $180,000 - $220,000 plus equity.",
+            "Base salary: $180,000 - $220,000 plus equity.",
+        ),
+        (
+            "Base salary: $180,000 - $220,000, with equity and benefits.",
+            "Base salary: $180,000 - $220,000, with equity and benefits.",
+        ),
+        (
+            "Base salary: $180,000 - $220,000 per year.\n"
+            "In addition to base salary, the compensation for this role includes "
+            "opportunities for equity grants.",
+            "Base salary: $180,000 - $220,000 per year.",
+        ),
+        (
+            "Base salary: $180,000 - $220,000 per year.\n"
+            "Our compensation package includes base salary and equity.",
+            "Base salary: $180,000 - $220,000 per year.",
+        ),
+    ],
+)
+def test_equity_on_top_of_base_is_kept_hir_1061(text, quote):
+    assert not states_total_pay(text, quote)
+    pay = read_pay(text, ["San Francisco"])
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == (180000, 220000, "USD", "year")
+
+
+def test_job_597_multi_level_bands_stay_empty_by_rule():
+    # Per HIR-689, a posting with separate bands per level (I4/I5/I6) intentionally leaves
+    # salary empty rather than guessing a level or combining bands.
+    assert read_pay(DOORDASH_597, ["San Francisco"]) is None

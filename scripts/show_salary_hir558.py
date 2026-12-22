@@ -37,15 +37,56 @@ MONEY = re.compile(
     r"[$€£]\s?\d|\d\s?(?:[$€£]|USD|EUR|GBP)|\b(?:USD|EUR|GBP)\s?\d|\b\d{2,3}(?:[.,]\d)?\s?[kK]\b"
 )
 LINE_MAX = 400
+LABEL_MAX = 40
+
+
+def _clip(line: str, matches: list[re.Match]) -> str:
+    """Keep at most LINE_MAX characters of `line`, always including the matched figure(s)."""
+    if len(line) <= LINE_MAX:
+        return line
+    first_start = matches[0].start()
+    last_end = matches[-1].end()
+    span_end = last_end if last_end - first_start <= LINE_MAX - 2 else matches[0].end()
+    if span_end <= LINE_MAX - 1:
+        return line[: LINE_MAX - 1] + "…"
+    budget = LINE_MAX - 2
+    start = max(0, min(first_start - (budget - (span_end - first_start)) // 2, len(line) - budget))
+    end = min(len(line), start + budget)
+    if end < span_end:
+        start = max(0, span_end - budget)
+        end = span_end
+    prefix = "…" if start > 0 else ""
+    suffix = "…" if end < len(line) else ""
+    return prefix + line[start:end] + suffix
+
+
+def _is_label(line: str) -> bool:
+    """True when `line` is a short standalone heading/level label (e.g. 'I4', 'Annual Salary:')."""
+    return (
+        bool(line)
+        and len(line) <= LABEL_MAX
+        and not MONEY.search(line)
+        and not line.endswith((".", "!", "?"))
+    )
 
 
 def pay_lines(text: str) -> list[str]:
-    """The posting's lines that hold a money figure, each cut to LINE_MAX characters."""
+    """The posting's lines that hold a money figure, each cut to LINE_MAX characters around
+    the matched figure(s), prefixed with any short standalone label on the line above."""
+    raw_lines = [" ".join(line.split()) for line in clean_posting_text(text or "").splitlines()]
+    non_empty = [line for line in raw_lines if line]
     out = []
-    for line in clean_posting_text(text or "").splitlines():
-        line = " ".join(line.split())
-        if line and MONEY.search(line):
-            out.append(line if len(line) <= LINE_MAX else line[: LINE_MAX - 1] + "…")
+    for i, line in enumerate(non_empty):
+        matches = list(MONEY.finditer(line))
+        if not matches:
+            continue
+        clipped = _clip(line, matches)
+        if i > 0 and _is_label(non_empty[i - 1]):
+            label = non_empty[i - 1]
+            sep = " " if label.endswith(":") else ": "
+            joined = f"{label}{sep}{clipped}"
+            clipped = joined if len(joined) <= LINE_MAX else clipped
+        out.append(clipped)
     return out
 
 
