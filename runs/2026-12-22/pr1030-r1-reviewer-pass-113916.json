@@ -1,0 +1,40 @@
+{
+  "base_commit": "a062c834519ead3a32574a8580c9c9218b10f64b",
+  "bug_memory": null,
+  "diff_loc": 262,
+  "duration_s": 821,
+  "effort": null,
+  "ended_at": "2026-12-22T11:39:16Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_pay_text.py"
+  ],
+  "findings": [],
+  "id": "pr1030-r1-reviewer-pass-113916",
+  "inputs_seen": [
+    "Linear HIR-1175",
+    "PR #1030 description, diff, commits, and comments",
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "app/pay_text.py",
+    "tests/test_pay_text.py",
+    "scripts/clear_salary_hir940.py",
+    "scripts/clear_loose_salary.py",
+    "CI check-runs on 31d58a54b295631183ec3248af500c89d353cc1a",
+    "local guardrail_lint, ruff, pytest (572 passed), paperwork_check, and clear_loose_salaries check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "72cd5885721f",
+  "pr": 1030,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T11:25:35Z",
+  "tokens": null,
+  "verdict": "pass"
+}
