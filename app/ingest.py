@@ -75,10 +75,11 @@ from app.sources import Posting, registry
 # retail ones, and plain "Software Engineer" is not what this project measures. Still broad
 # within that rule; the taxonomy decides what the skills are later. German domain words
 # (KI, Künstliche Intelligenz) are in because the Arbeitsagentur feed carries German titles;
-# "Artificial Intelligence" because titles spell AI out too.
+# "Artificial Intelligence" because titles spell AI out too; "robot learning" (the exact
+# phrase, not "robot" or "learning" alone) because robot learning is ML for robots (HIR-1125).
 DOMAIN_PATTERN = re.compile(
     r"\b(ai|ki|künstliche intelligenz|artificial intelligence|ml|mlops|llmops|llm|genai|generative ai|nlp|deep learning|"
-    r"agentic|agent|prompt|machine learning|data scien\w*|applied scientist|research engineer)\b",
+    r"agentic|agent|prompt|machine learning|robot learning|data scien\w*|applied scientist|research engineer)\b",
     re.I,
 )
 
