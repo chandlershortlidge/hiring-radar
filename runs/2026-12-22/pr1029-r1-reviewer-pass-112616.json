@@ -1,0 +1,39 @@
+{
+  "base_commit": "a062c834519ead3a32574a8580c9c9218b10f64b",
+  "bug_memory": null,
+  "diff_loc": 528,
+  "duration_s": 690,
+  "effort": null,
+  "ended_at": "2026-12-22T11:26:16Z",
+  "files": [
+    ".github/actions/robot-visitor/action.yml",
+    ".github/workflows/site-watch.yml",
+    "tests/test_account_watch_safety.py",
+    "web/e2e/account-watch.spec.js",
+    "web/e2e/robot-sign-in.js",
+    "web/src/accountWatch.test.js"
+  ],
+  "findings": [],
+  "id": "pr1029-r1-reviewer-pass-112616",
+  "inputs_seen": [
+    "Linear issue HIR-1187 (direct via MCP)",
+    "PR #1029 metadata, diff, and comments via gh api",
+    "All 6 changed files in /home/antigravity/hiring-radar-hir-1187",
+    "CI check-runs on b091205b35656ee807d08036804199a0ca7f96c1 (all 8 green)",
+    "Local guardrail_lint.py, ruff check/format, 62 Python tests, 13 web tests"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "72cd5885721f",
+  "pr": 1029,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T11:14:46Z",
+  "tokens": null,
+  "verdict": "pass"
+}
