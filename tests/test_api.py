@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db
+from app import db, mcp_server, queries as q
 from app.api import DRAWER_SKILLS, EVERY_CITY_SKILLS, create_app
 from app.taxonomy import Taxonomy
 from tests.test_queries import NOW, RELATED_JOBS, add, ts
@@ -225,6 +225,31 @@ def test_jobs_text_search(api):
     # Sent together they narrow together: no job is Gamma's and mentions Acme.
     assert client.get("/api/jobs", params={"q": "gamma", "text": "acme"}).json()["total"] == 0
     assert client.get("/api/jobs", params={"q": "acme", "text": "acme"}).json()["total"] == 1
+
+
+def test_jobs_text_search_refuses_text_over_max_length(api):
+    """HIR-1239: the website's job search enforces the same MAX_TEXT limit and wording as the
+    AI assistant (HIR-1009), across /api/jobs and every other route sharing the text filter."""
+    assert q.MAX_TEXT == mcp_server.MAX_TEXT == 1000
+    at_limit = ("rag " * (q.MAX_TEXT // 4))[: q.MAX_TEXT]
+    assert len(at_limit) == q.MAX_TEXT
+    assert api.get("/api/jobs", params={"text": at_limit}).status_code == 200
+    assert api.get("/api/jobs/counts", params={"text": at_limit}).status_code == 200
+
+    over_limit = "a" * (q.MAX_TEXT + 1)
+    expected = (
+        f"text must be at most {q.MAX_TEXT} characters "
+        f"(it has {len(over_limit)}): search for a few words"
+    )
+    for method, path, body in [
+        ("GET", "/api/jobs", None),
+        ("GET", "/api/jobs/counts", None),
+        ("GET", "/api/jobs/places", None),
+        ("POST", "/api/jobs/matching", {"job_ids": [1]}),
+    ]:
+        r = api.request(method, path, params={"text": over_limit}, json=body)
+        assert r.status_code == 422, (method, path, r.status_code, r.text)
+        assert r.json()["detail"] == expected
 
 
 def test_taxonomy_revalidation_tracks_the_complete_response(api, tmp_path):
