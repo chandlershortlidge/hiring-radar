@@ -302,6 +302,87 @@ def test_a_hidden_character_cannot_shield_a_pattern_from_removal(text, gone):
     assert wrapped.count(END) == 1 and wrapped.endswith(END)
 
 
+@pytest.mark.parametrize(
+    "style",
+    [
+        "backface-visibility: hidden",
+        "-webkit-backface-visibility: hidden",
+        "--tw-bg-opacity: 0",
+        "opacity: 0; transition: opacity .3s",
+        "opacity: 0; animation-name: fadeIn",
+        "opacity:0; transform: translateY(30px)",
+        "opacity: 0; will-change: opacity",
+    ],
+)
+def test_animation_and_fade_in_styles_are_kept(style):
+    """HIR-1234: backface-visibility:hidden and fade-in sections are visible to readers, so
+    the output check must keep their text just as app/html_text.py does."""
+    cleaned, removed = clean(f'<div style="{style}">Open roles</div>')
+    assert cleaned == "Open roles"
+    assert "hidden HTML elements" not in removed
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        '<span style="opacity: 0%">secret</span>',
+        '<span style="opacity: .0">secret</span>',
+        '<span style="opacity: 0.00 ! important">secret</span>',
+        "<span style=opacity:0%>secret</span>",
+        '<span style="font-size: .0px">secret</span>',
+        '<span style="font-size: 0%">secret</span>',
+        '<span style="/* x */display:none">secret</span>',
+        '<span style="opacity:0; /* transform:none */">secret</span>',
+    ],
+)
+def test_zero_percent_and_leading_dot_hidden_styles_are_dropped(tag):
+    """HIR-1234: opacity:0%, opacity:.0, unquoted styles, and CSS comments count as hidden."""
+    cleaned, removed = clean(f"Before {tag} After")
+    assert cleaned == "Before  After"
+    assert removed["hidden HTML elements"] == 1
+
+
+def test_hidden_element_check_handles_attributes_and_nesting():
+    """HIR-1234: non-style attributes do not hide an element, a visible wrapper does not
+    shield a nested hidden element, and nested same-name tags inside a hidden element are
+    dropped together."""
+    cleaned, removed = clean(
+        '<div title="display:none" data-hidden="1" class="hidden">Visible</div>'
+        '<div class="outer"><div style="display:none"><div>a</div>secret</div>kept</div>'
+    )
+    assert cleaned == "Visiblekept"
+    assert removed["hidden HTML elements"] == 1
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        "display:none",
+        "visibility: hidden",
+        "backface-visibility: hidden",
+        "opacity: 0",
+        "opacity: 0%",
+        "opacity: .0",
+        "opacity: 0; transition: opacity .3s",
+        "opacity: 0; animation: fadeIn 1s",
+        "opacity: 0; /* animation: fadeIn 1s */",
+        "font-size: 0%",
+        "font-size: .0px",
+        "font-size: 0.5em",
+        "--tw-bg-opacity: 0",
+    ],
+)
+def test_output_check_and_posting_cleaner_agree_on_hidden_styles(style):
+    """HIR-1234: mcp_output and html_text share one rule and agree on every style."""
+    from app import html_text
+
+    assert not hasattr(mcp_output, "_HIDDEN_STYLE")
+    markup = f'<p>Before</p><div style="{style}">Payload</div><p>After</p>'
+    cleaned, _ = clean(markup)
+    plain, _ = html_text.html_to_text_counted(markup)
+    assert ("Payload" not in cleaned) == ("Payload" not in plain) == html_text.style_hides(style)
+
+
 # --- the usage log ------------------------------------------------------------------------
 
 

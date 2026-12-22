@@ -29,11 +29,14 @@ import json
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+
+from app.html_text import attrs_hide
 
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "mcp_output.json"
 
@@ -226,10 +229,6 @@ def tool_note(tool: str) -> str:
 # --- cleaning -------------------------------------------------------------------------------
 
 _FLAGS = re.IGNORECASE | re.DOTALL
-_HIDDEN_STYLE = (
-    r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:\.0*)?(?![\d.])"
-    r"|opacity\s*:\s*0(?:\.0*)?(?![\d.])|\shidden(?=[\s=/>]|$)"
-)
 _ELEMENTS = "|".join(
     sorted(
         [
@@ -348,21 +347,87 @@ _ELEMENTS = "|".join(
         reverse=True,
     )
 )
-# (what the log calls it, pattern), applied in this order.
-_REMOVALS = (
-    ("script or style blocks", re.compile(r"<(script|style)\b[^>]*>.*?(?:</\1\s*>|$)", _FLAGS)),
-    ("HTML comments", re.compile(r"<!--.*?(?:-->|$)", _FLAGS)),
-    (
-        "hidden HTML elements",
-        re.compile(
-            rf"<(?P<tag>[a-z][\w-]*)(?=\s)[^>]*?(?:{_HIDDEN_STYLE})[^>]*>.*?</(?P=tag)\s*>", _FLAGS
-        ),
-    ),
+_OPEN_TAG = re.compile(
+    r"<(?P<tag>[a-z][\w-]*)(?=\s)(?P<attrs>(?:\"[^\"]*\"|'[^']*'|[^<>\"'])*)>",
+    _FLAGS,
+)
+
+
+class _TagAttrs(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.attrs: list[tuple[str, str | None]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.attrs = attrs
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.attrs = attrs
+
+
+def _tag_hides(opening_tag: str) -> bool:
+    """True when an opening HTML tag's attributes hide it, using the shared rule in
+    `app/html_text.py` (HIR-1234)."""
+    parser = _TagAttrs()
+    parser.feed(opening_tag)
+    parser.close()
+    return attrs_hide(parser.attrs)
+
+
+def _find_close(text: str, tag: str, start: int) -> int | None:
+    """End offset of the closing tag matching an opening `<tag>` at `start`, or None."""
+    token = re.compile(
+        rf"</{re.escape(tag)}\s*>|<{re.escape(tag)}(?=[\s/>])(?:\"[^\"]*\"|'[^']*'|[^<>\"'])*>",
+        _FLAGS,
+    )
+    depth = 1
+    for m in token.finditer(text, start):
+        s = m.group(0)
+        if s.startswith("</"):
+            depth -= 1
+            if depth == 0:
+                return m.end()
+        elif not s[:-1].rstrip().endswith("/"):
+            depth += 1
+    return None
+
+
+def _strip_hidden_elements(text: str) -> tuple[str, int]:
+    """Remove HTML elements whose opening tag hides them according to `app/html_text.attrs_hide`."""
+    out: list[str] = []
+    pos = 0
+    removed = 0
+    while True:
+        m = _OPEN_TAG.search(text, pos)
+        if m is None:
+            out.append(text[pos:])
+            return "".join(out), removed
+        if not m.group("attrs").rstrip().endswith("/") and _tag_hides(m.group(0)):
+            end = _find_close(text, m.group("tag"), m.end())
+            if end is not None:
+                out.append(text[pos : m.start()])
+                pos = end
+                removed += 1
+                continue
+        out.append(text[pos : m.end()])
+        pos = m.end()
+
+
+def _regex_remover(pattern: str) -> Callable[[str], tuple[str, int]]:
+    compiled = re.compile(pattern, _FLAGS)
+    return lambda text: compiled.subn("", text)
+
+
+# (what the log calls it, remover), applied in this order.
+_REMOVALS: tuple[tuple[str, Callable[[str], tuple[str, int]]], ...] = (
+    ("script or style blocks", _regex_remover(r"<(script|style)\b[^>]*>.*?(?:</\1\s*>|$)")),
+    ("HTML comments", _regex_remover(r"<!--.*?(?:-->|$)")),
+    ("hidden HTML elements", _strip_hidden_elements),
     # Real HTML elements only: plain postings hold `List<String>` and "<your name>".
-    ("HTML tags", re.compile(rf"<(?:/?(?:{_ELEMENTS})(?=[\s/>])|!|\?)[^<>]*>", _FLAGS)),
+    ("HTML tags", _regex_remover(rf"<(?:/?(?:{_ELEMENTS})(?=[\s/>])|!|\?)[^<>]*>")),
     (
         "marker look-alikes",
-        re.compile(r"\[\s*EMPLOYER\s+(?:POSTING|TEXT)\s+(?:START|END)\b[^\]]*\]?", _FLAGS),
+        _regex_remover(r"\[\s*EMPLOYER\s+(?:POSTING|TEXT)\s+(?:START|END)\b[^\]]*\]?"),
     ),
 )
 HIDDEN_CHARS = "hidden characters"
@@ -396,8 +461,8 @@ def clean(text: str) -> tuple[str, Counter]:
     text = kept
     while True:
         before = text
-        for name, pattern in _REMOVALS:
-            text, n = pattern.subn("", text)
+        for name, remove in _REMOVALS:
+            text, n = remove(text)
             if n:
                 removed[name] += n
         if text == before:

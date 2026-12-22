@@ -48,8 +48,8 @@ _BLOCK = {
     "pre",
 }
 _SKIP = {"script", "style", "noscript", "svg", "head"}
-# A style that hides an element from a reader (HIR-553). The same list the assistant output
-# check uses on text that still holds tags (app/mcp_output.py), here as a style value.
+# A style that hides an element from a reader (HIR-553). Shared via `style_hides` /
+# `attrs_hide` with the assistant output check (`app/mcp_output.py`, HIR-1234).
 # HIR-1181: a property counts only where a declaration starts, so `backface-visibility:hidden`
 # and `--tw-bg-opacity:0` hide nothing; a zero is any zero (`0`, `.0`, `0.00`, `0%`).
 _DECL = r"(?:^|[;{\s])"
@@ -186,17 +186,25 @@ _FORMATTING = {
 }
 
 
-def _hides(attrs) -> bool:
+def style_hides(value: str) -> bool:
+    """True when an inline CSS style hides an element from a reader (HIR-553, HIR-1181,
+    HIR-1234). Shared by the posting cleaner and the assistant output check."""
+    if not value:
+        return False
+    # CSS ignores comments, so `/* x */display:none` still hides (HIR-1181 review).
+    value = _CSS_COMMENT.sub(" ", value)
+    if _HIDDEN_STYLE.search(value):
+        return True
+    return bool(_ZERO_OPACITY.search(value) and not _ANIMATED.search(value))
+
+
+def attrs_hide(attrs) -> bool:
+    """True when an HTML element's attributes hide it from a reader."""
     for name, value in attrs:
         if name == "hidden":
             return True
-        if name == "style" and value:
-            # CSS ignores comments, so `/* x */display:none` still hides (HIR-1181 review).
-            value = _CSS_COMMENT.sub(" ", value)
-            if _HIDDEN_STYLE.search(value):
-                return True
-            if _ZERO_OPACITY.search(value) and not _ANIMATED.search(value):
-                return True
+        if name == "style" and value and style_hides(value):
+            return True
     return False
 
 
@@ -267,7 +275,7 @@ class _Extractor(HTMLParser):
     def handle_starttag(self, tag, attrs):
         self._end_implied(tag)  # `<hr>` ends a `<p>` too, though it holds nothing itself
         if tag not in _VOID:
-            hidden = self._drop_hidden and _hides(attrs)
+            hidden = self._drop_hidden and attrs_hide(attrs)
             self._open.append((tag, hidden))
             if hidden:
                 self._hidden_count += 1
