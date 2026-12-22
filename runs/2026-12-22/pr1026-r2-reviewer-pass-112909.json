@@ -1,0 +1,31 @@
+{
+  "base_commit": "55c5482b5ca7659b9e39ea023b1304e2e9a99f8d",
+  "bug_memory": null,
+  "diff_loc": 462,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T11:29:09Z",
+  "files": [
+    "scripts/review_scoreboard.py",
+    "tests/test_review_scoreboard.py"
+  ],
+  "findings": [],
+  "id": "pr1026-r2-reviewer-pass-112909",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1026,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
