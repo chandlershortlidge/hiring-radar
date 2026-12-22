@@ -34,6 +34,8 @@ What it counts, from records only (no model is called, nothing is changed):
   HIR-1158). While no finding has either, the comment says so instead of a number.
 - The live gap: live catch rate against each replay of the same bugs (HIR-1040), from
   `scripts/review_eval/live.json` and its results folders.
+- Live steps owed: open Linear tickets carrying the `live-step-owed` label, and how many
+  have carried it for more than three days, with their IDs (HIR-1093, HIR-1238).
 
 Does NOT: alert, or change any rule because of a number.
 """
@@ -58,8 +60,9 @@ TITLE = "Review scoreboard"
 DESCRIPTION = (
     "One comment a week, written by GitHub every Monday (HIR-1042): how many bugs get past "
     "review per 100 merged changes and per 1,000 changed lines, how many of the reviewer's "
-    "findings were accepted, and live review against the replay. Numbers only: nothing here "
-    "alerts or changes a rule. Made by `scripts/review_scoreboard.py`."
+    "findings were accepted, live review against the replay, and how many open tickets carry "
+    "`live-step-owed` (HIR-1238). Numbers only: nothing here alerts or changes a rule. Made by "
+    "`scripts/review_scoreboard.py`."
 )
 REVIEWER_PATHS = (".claude/agents/reviewer.md", ".claude/agents/bug-hunter.md")
 MEMORY_PATH = "bug-memory"
@@ -73,6 +76,9 @@ KNOWN_SHARE = 0.8  # kinds are shown once this share of the changes' tickets was
 ACCEPTED = ("accepted", "fixed")
 MERGE_BRANCH = re.compile(r"^Merge pull request #\d+ from (\S+)")
 KINDS = (("Bug", "bug fix"), ("Feature", "feature"), ("Improvement", "improvement"))
+LIVE_STEP_LABEL = "live-step-owed"
+LIVE_STEP_OLD_DAYS = 3
+CLOSED_STATES = ("completed", "canceled")
 
 
 # --- reading the records ------------------------------------------------------------------
@@ -178,6 +184,145 @@ def kind_of(ticket, linear):
         return "not known"
     labels = set(info.get("labels") or [])
     return next((word for label, word in KINDS if label in labels), "other")
+
+
+def _parse_datetime(ts):
+    """Parse an ISO-8601 date or timestamp into a UTC datetime, or None."""
+    if not ts:
+        return None
+    s = str(ts).strip()
+    if not s:
+        return None
+    if len(s) == 10 and s[4] == "-" and s[7] == "-":
+        return datetime.fromisoformat(s).replace(tzinfo=timezone.utc)
+    dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _label_names(raw):
+    """Lowercased label names from a list or Linear connection dict."""
+    items = raw.get("nodes") if isinstance(raw, dict) else raw
+    if not items:
+        return set()
+    out = set()
+    for lbl in items:
+        name = lbl.get("name") if isinstance(lbl, dict) else lbl
+        if name:
+            cleaned = str(name).strip().lower()
+            if cleaned:
+                out.add(cleaned)
+    return out
+
+
+def _is_closed_state(info):
+    """True when the issue's state marks it completed or canceled."""
+    state = info.get("state")
+    state_type = info.get("state_type") or info.get("stateType")
+    if isinstance(state, dict):
+        state_type = state_type or state.get("type")
+        state_name = state.get("name")
+    else:
+        state_name = state
+    if state_type and str(state_type).strip().lower() in (*CLOSED_STATES, "cancelled"):
+        return True
+    if state_name and str(state_name).strip().lower() in (
+        *CLOSED_STATES,
+        "cancelled",
+        "done",
+        "duplicate",
+    ):
+        return True
+    return False
+
+
+def _label_added_at(history, label=LIVE_STEP_LABEL):
+    """Newest ISO timestamp in Linear history where `label` was added, or None."""
+    nodes = history.get("nodes") if isinstance(history, dict) else history
+    if not nodes:
+        return None
+    target = label.lower()
+    found = []
+    for entry in nodes:
+        if not isinstance(entry, dict):
+            continue
+        added = entry.get("addedLabels") or entry.get("added_labels") or []
+        if target in _label_names(added):
+            ts = entry.get("createdAt") or entry.get("created")
+            if ts and _parse_datetime(ts) is not None:
+                found.append(str(ts))
+    return max(found, key=_parse_datetime) if found else None
+
+
+def _owed_since(ticket, info, merged_by_ticket):
+    """When `live-step-owed` started being owed for `ticket`: explicit timestamp, newest
+    history entry adding the label, merge time, updatedAt, or createdAt."""
+    return (
+        info.get("owed_since")
+        or info.get("owedSince")
+        or _label_added_at(info.get("history"))
+        or merged_by_ticket.get(ticket)
+        or info.get("updatedAt")
+        or info.get("updated")
+        or info.get("createdAt")
+        or info.get("created")
+    )
+
+
+def _ticket_sort_key(ticket):
+    m = re.search(r"\d+", str(ticket))
+    return (int(m.group(0)) if m else -1, str(ticket))
+
+
+def live_steps_owed(issues, today, changes=None):
+    """Return `(all_open, older_than_3_days)` sorted numerically for open tickets carrying
+    `live-step-owed` (HIR-1238)."""
+    merged_by_ticket = {}
+    for c in changes or []:
+        if not isinstance(c, dict) or not c.get("ticket") or not c.get("merged"):
+            continue
+        tid = c["ticket"]
+        prev = merged_by_ticket.get(tid)
+        if prev is None or _parse_datetime(c["merged"]) > _parse_datetime(prev):
+            merged_by_ticket[tid] = c["merged"]
+
+    if isinstance(issues, dict):
+        items = issues.items()
+    else:
+        items = (
+            (node.get("identifier") or node.get("id"), node)
+            for node in (issues or [])
+            if isinstance(node, dict) and (node.get("identifier") or node.get("id"))
+        )
+
+    owed, old = [], []
+    seen = set()
+    for tid, info in items:
+        if not tid or tid in seen or not isinstance(info, dict):
+            continue
+        seen.add(tid)
+        if _is_closed_state(info):
+            continue
+        if LIVE_STEP_LABEL not in _label_names(info.get("labels")):
+            continue
+        owed.append(tid)
+        since_dt = _parse_datetime(_owed_since(tid, info, merged_by_ticket))
+        if since_dt is not None and (today - since_dt.date()).days > LIVE_STEP_OLD_DAYS:
+            old.append(tid)
+
+    return sorted(owed, key=_ticket_sort_key), sorted(old, key=_ticket_sort_key)
+
+
+def live_steps_line(issues, today, changes=None):
+    """One line: how many open tickets carry `live-step-owed`, and how many are >3 days old,
+    with their IDs (HIR-1238)."""
+    if issues is None:
+        return "cannot be computed on this run (it needs the Linear key)."
+    owed, old = live_steps_owed(issues, today, changes)
+    noun = "1 open ticket carries" if len(owed) == 1 else f"{len(owed)} open tickets carry"
+    line = f"{noun} `{LIVE_STEP_LABEL}`, {len(old)} older than {LIVE_STEP_OLD_DAYS} days"
+    if old:
+        line += f": {', '.join(old)}"
+    return line + "."
 
 
 def version_at(index, timeline, none="none yet"):
@@ -409,10 +554,22 @@ def gap_section(cases, live, runs):
     )
 
 
-def render(repo, ref_sha, today, changes, bugs, linear, records, gap_text, version_of):
+def render(
+    repo,
+    ref_sha,
+    today,
+    changes,
+    bugs,
+    linear,
+    records,
+    gap_text,
+    version_of,
+    live_owed=None,
+):
     base = f"https://github.com/{repo}"
-    with_ticket = [c for c in changes if c["ticket"]]
+    with_ticket = [c for c in changes if c.get("ticket")]
     known = sum(1 for c in with_ticket if c["ticket"] in linear)
+    linear_known = with_ticket and known >= KNOWN_SHARE * len(with_ticket)
     kind_text = (
         split_table(
             changes,
@@ -422,10 +579,11 @@ def render(repo, ref_sha, today, changes, bugs, linear, records, gap_text, versi
             today,
             version_of,
         )
-        if with_ticket and known >= KNOWN_SHARE * len(with_ticket)
+        if linear_known
         else f"Cannot be computed on this run: the labels of only {known} of the "
         f"{len(with_ticket)} changes' tickets could be read (it needs the Linear key)."
     )
+    owed_source = live_owed if live_owed is not None else (linear if linear else None)
     waiting = []
     if not bugs:
         waiting.append("bugs linked to the change that introduced them")
@@ -472,6 +630,8 @@ def render(repo, ref_sha, today, changes, bugs, linear, records, gap_text, versi
         "**The live gap**: live review against the replay, on the same known bugs.",
         "",
         gap_text,
+        "",
+        f"**Live steps owed**: {live_steps_line(owed_source, today, changes)}",
         "",
         "**Waiting on**: " + ("; ".join(waiting) + "." if waiting else "nothing."),
         "",
@@ -576,6 +736,53 @@ def linear_info(key, tickets, post=None):
     return out
 
 
+def live_step_issues(key, post=None):
+    """Open team issues carrying `live-step-owed`, with when the label was added (HIR-1238)."""
+    from merge_log import TEAM_ID, Linear
+
+    lin = Linear(key, post=post)
+    out = {}
+    after = None
+    while True:
+        d = lin.q(
+            """query($team: ID!, $label: String!, $after: String) {
+            issues(first: 20, after: $after, filter: {
+                team: {id: {eq: $team}},
+                labels: {some: {name: {eq: $label}}},
+                state: {type: {nin: ["completed", "canceled"]}}
+            }) {
+                pageInfo { hasNextPage endCursor }
+                nodes {
+                    identifier
+                    createdAt
+                    updatedAt
+                    state { name type }
+                    labels(first: 20) { nodes { name } }
+                    history(first: 50) {
+                        nodes { createdAt addedLabels { name } }
+                    }
+                }
+            } }""",
+            team=TEAM_ID,
+            label=LIVE_STEP_LABEL,
+            after=after,
+        )
+        conn = d["issues"]
+        for node in conn["nodes"]:
+            out[node["identifier"]] = {
+                "created": node.get("createdAt"),
+                "updated": node.get("updatedAt"),
+                "state": node.get("state"),
+                "labels": [x["name"] for x in (node.get("labels") or {}).get("nodes") or []],
+                "owed_since": _label_added_at(node.get("history")),
+            }
+        page = conn.get("pageInfo") or {}
+        if not page.get("hasNextPage") or not page.get("endCursor"):
+            break
+        after = page["endCursor"]
+    return out
+
+
 def curator_digest(days=7):
     """The bug-memory curator's digest (HIR-1216): the rules merged in the last week, their
     counters and the command that undoes each; says so when none merged."""
@@ -614,11 +821,14 @@ def main(argv=None):
     key = os.environ.get("LINEAR_API_KEY")
     if a.linear_json:
         linear = json.loads(Path(a.linear_json).read_text())
+        live_owed = linear
     elif key:
         tickets = {c["ticket"] for c in changes if c["ticket"]} | {b["id"] for b in bugs}
         linear = linear_info(key, tickets)
+        live_owed = live_step_issues(key)
     else:
         linear = {}
+        live_owed = None
     cases, live, runs = replay_runs()
     body = render(
         a.repo,
@@ -630,6 +840,7 @@ def main(argv=None):
         read_records(),
         gap_section(cases, live, runs),
         versions(a.ref),
+        live_owed=live_owed,
     )
     body += "\n" + curator_digest()
     if a.print:
