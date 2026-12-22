@@ -1104,6 +1104,8 @@ def cmd_serve(args):
     import secrets
     import uvicorn
 
+    from app import access_log
+
     open_db().close()  # apply migrations before the first request
     # Share one ephemeral keyed-hash secret across uvicorn workers when none is configured
     # in /etc/hiring-radar.env (HIR-1169).
@@ -1120,6 +1122,7 @@ def cmd_serve(args):
         port=args.port,
         reload=args.reload,
         workers=workers,
+        log_config=access_log.log_config(uvicorn.config.LOGGING_CONFIG),
     )
 
 
