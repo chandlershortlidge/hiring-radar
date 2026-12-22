@@ -2205,3 +2205,288 @@ def test_hir962_missing_space_after_dash_still_fixed(raw, want):
     assert clean_title(raw) == want
     assert clean_title(raw, keep_places=True) == want
     assert clean_title(want) == want
+
+
+# HIR-648: remaining stored-title junk from the 2026-12-05 and 2026-12-18 audits ------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "company", "want", "want_keep_places"),
+    [
+        pytest.param(
+            "Need AI-DLC Developer-NO C2C",
+            "NorthITE",
+            "AI-DLC Developer",
+            "AI-DLC Developer",
+            id="job_2111",
+        ),
+        pytest.param(
+            "Marketing AI Marketing Engineer Remote (EU) or Hamburg office",
+            "Nightlet",
+            "Marketing AI Marketing Engineer",
+            "Marketing AI Marketing Engineer Remote (EU) or Hamburg office",
+            id="job_1598",
+        ),
+        pytest.param(
+            "Remote A/AI ML Engineer - Staff, GenAI & Autonomy",
+            None,
+            "A/AI ML Engineer - Staff, GenAI & Autonomy",
+            "Remote A/AI ML Engineer - Staff, GenAI & Autonomy",
+            id="job_3120",
+        ),
+        pytest.param(
+            "Remote-Friendly Staff Software Engineer – Internal AI Tools",
+            "Royper Royco LLC",
+            "Staff Software Engineer – Internal AI Tools",
+            "Remote-Friendly Staff Software Engineer – Internal AI Tools",
+            id="job_1787",
+        ),
+        pytest.param(
+            "Sr. Director, AI Engineer (Remote Eligible)",
+            "Capital One",
+            "Sr. Director, AI Engineer",
+            "Sr. Director, AI Engineer (Remote Eligible)",
+            id="job_1668",
+        ),
+        pytest.param(
+            "Staff AI Engineer (Remote Eligible)",
+            "Capital One",
+            "Staff AI Engineer",
+            "Staff AI Engineer (Remote Eligible)",
+            id="job_1845",
+        ),
+        pytest.param(
+            "Senior Full-Stack AI Engineer — Shoreditch",
+            "Owen Thomas | B Corp™",
+            "Senior Full-Stack AI Engineer",
+            "Senior Full-Stack AI Engineer — Shoreditch",
+            id="job_1912",
+        ),
+        pytest.param(
+            "Staff Machine Learning Engineer — Risk & AI OKX Est.",
+            "via SportsTechJobs",
+            "Staff Machine Learning Engineer — Risk & AI",
+            "Staff Machine Learning Engineer — Risk & AI",
+            id="job_3304",
+        ),
+        pytest.param(
+            "Vision-Based AI Engineer (Remote/Hybrid) with Stock Options",
+            "LaunchAI.work",
+            "Vision-Based AI Engineer",
+            "Vision-Based AI Engineer (Remote/Hybrid)",
+            id="job_3138",
+        ),
+    ],
+)
+def test_hir648_remaining_dirty_titles_are_cleaned(raw, company, want, want_keep_places):
+    assert clean_title(raw, company=company) == want
+    assert clean_title(raw, keep_places=True, company=company) == want_keep_places
+    assert clean_title(want, company=company) == want
+    assert family_of(want, company) == family_of(raw, company)
+
+
+@pytest.mark.parametrize(
+    ("raw", "company", "want"),
+    [
+        pytest.param("AI Engineer · View role", "Point11", "AI Engineer", id="job_2138"),
+        pytest.param(
+            "Senior Backend Engineer (AI / LLM) · TypeScript / Node.js · Berlin / Remote"
+            " · Baugewerbe / Construction",
+            "Trust In SODA",
+            "Senior Backend Engineer (AI / LLM)",
+            id="job_2241",
+        ),
+        pytest.param(
+            "Senior) AI Engineer; m/f/d Remote",
+            "MAIA",
+            "(Senior) AI Engineer (m/f/d)",
+            id="job_713",
+        ),
+        pytest.param(
+            "Applied AI Engineer | up to €180k", None, "Applied AI Engineer", id="job_2245"
+        ),
+        pytest.param(
+            "CO Coinflow Financial Services 4 months ago Machine Learning Engineer",
+            "Coinflow",
+            "Machine Learning Engineer",
+            id="job_1742",
+        ),
+        pytest.param(
+            "Senior/Lead Machine Learning Engineer Flohealth Est. £125,000",
+            "Flo Health",
+            "Senior/Lead Machine Learning Engineer",
+            id="job_2737",
+        ),
+        pytest.param(
+            "NTT DATA Deutschland SE: Forward Deployed Engineer (w/m/x) - AI & Enterprise Solutions",
+            "NTT DATA Deutschland SE",
+            "Forward Deployed Engineer (w/m/x) - AI & Enterprise Solutions",
+            id="job_359",
+        ),
+        pytest.param(
+            "Junior) Machine Learning Engineer; m/w/d",
+            "statworx",
+            "(Junior) Machine Learning Engineer (m/w/d)",
+            id="job_2821",
+        ),
+        pytest.param(
+            "Senior ML Engineer — LLMs; x/f/m) Neu",
+            "Doctolib",
+            "Senior ML Engineer — LLMs (x/f/m)",
+            id="job_873",
+        ),
+        pytest.param(
+            "P Open role · via a16z Speedrun 3d ago Staff ML Engineer",
+            "JoinStartup",
+            "Staff ML Engineer",
+            id="job_3263",
+        ),
+        pytest.param(
+            "R-10068105 Senior Field Application Engineer - MPU & Embedded AI, Datacenter",
+            "NXP Semiconductors",
+            "Senior Field Application Engineer - MPU & Embedded AI, Datacenter",
+            id="job_3300",
+        ),
+        pytest.param(
+            "Gen AI Engineer - Austin, TX, Houston, TX, San Antonio",
+            "TechniPros, LLC",
+            "Gen AI Engineer",
+            id="job_3269",
+        ),
+        pytest.param(
+            '"Machine Learning Engineer (m/w/d)"',
+            "Capital One",
+            "Machine Learning Engineer (m/w/d)",
+            id="job_3179",
+        ),
+        pytest.param(
+            "AI/ML Engineer arbeitnow Melotech",
+            None,
+            "AI/ML Engineer",
+            id="arbeitnow_tail",
+        ),
+    ],
+)
+def test_hir648_original_ticket_cases_stay_clean(raw, company, want):
+    assert clean_title(raw, company=company) == want
+    assert clean_title(want, company=company) == want
+    assert family_of(want, company) == family_of(raw, company)
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("Engineer, Berlin (m/w/d)", "Engineer (m/w/d)"),
+        ("AI Engineer, Berlin (m/w/d)", "AI Engineer (m/w/d)"),
+        ("Senior AI Engineer, Frankfurt am Main (m/w/d)", "Senior AI Engineer (m/w/d)"),
+        ("AI Engineer - Berlin (m/w/d)", "AI Engineer (m/w/d)"),
+    ],
+)
+def test_hir648_place_before_gender_leaves_no_stray_comma(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == raw
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Remote Sensing ML Engineer",
+        "Hybrid Cloud ML Engineer",
+        "AI Engineer (Visa Eligible)",
+        "AI Engineer Remote Infra",
+        "AI Engineer Hybrid Cloud",
+        "AI Engineer - Est. 2020",
+        "AI Engineer (Est. 2020)",
+        "AI Engineer with Equity Research",
+        "AI Engineer with Options Pricing",
+        "Software Engineer, Machine Learning (m/w/d)",
+        "Needles AI Engineer",
+    ],
+)
+def test_hir648_real_titles_are_left_alone(title):
+    assert clean_title(title) == title
+    assert clean_title(title, keep_places=True) == title
+
+
+def test_hir648_repair_titles_tidies_stored_remaining_cases(conn):
+    rows = [
+        (2111, "NorthITE", "Need AI-DLC Developer-NO C2C", "Chicago", "Chicago", "ai-engineer"),
+        (
+            1598,
+            "Nightlet",
+            "Marketing AI Marketing Engineer Remote (EU) or Hamburg office",
+            "Hamburg",
+            "Hamburg • über JobLeads",
+            "ai-engineer",
+        ),
+        (
+            1787,
+            "Royper Royco LLC",
+            "Remote-Friendly Staff Software Engineer – Internal AI Tools",
+            "Seattle",
+            "Seattle",
+            "ai-engineer",
+        ),
+        (
+            1668,
+            "Capital One",
+            "Sr. Director, AI Engineer (Remote Eligible)",
+            "San Jose",
+            "San Jose",
+            "ai-engineer",
+        ),
+        (
+            1845,
+            "Capital One",
+            "Staff AI Engineer (Remote Eligible)",
+            "New York",
+            "New York",
+            "ai-engineer",
+        ),
+        (
+            1912,
+            "Owen Thomas | B Corp™",
+            "Senior Full-Stack AI Engineer — Shoreditch",
+            "London",
+            "London",
+            "ai-engineer",
+        ),
+        (
+            3304,
+            "via SportsTechJobs",
+            "Staff Machine Learning Engineer — Risk & AI OKX Est.",
+            "San Jose",
+            "San Jose",
+            "ml-engineer",
+        ),
+        (
+            3138,
+            "LaunchAI.work",
+            "Vision-Based AI Engineer (Remote/Hybrid) with Stock Options",
+            "San Francisco",
+            "San Francisco, CA",
+            "ai-engineer",
+        ),
+    ]
+    for jid, company, title, city, loc, fam in rows:
+        conn.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, ?, ?, 'x', ?, ?, ?,"
+            " ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (jid, company, title, city, loc, JD, fam),
+        )
+    lines = repair_titles(conn)
+    got = {line.job_id: line.new for line in lines}
+    assert got == {
+        2111: "AI-DLC Developer",
+        1598: "Marketing AI Marketing Engineer",
+        1787: "Staff Software Engineer – Internal AI Tools",
+        1668: "Sr. Director, AI Engineer",
+        1845: "Staff AI Engineer",
+        1912: "Senior Full-Stack AI Engineer",
+        3304: "Staff Machine Learning Engineer — Risk & AI",
+        3138: "Vision-Based AI Engineer (Remote/Hybrid)",
+    }
+    assert repair_titles(conn) == []

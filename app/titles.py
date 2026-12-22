@@ -83,6 +83,11 @@ HIR-894: `_strip_tail` refuses any cut that changes the job's career track (`fam
 except `_BACKED` from HIR-998); ":" and "Job in <place>" cuts stop at the next separator so
 a trailing specialism ("- Computer Vision", "| Computer Vision") stays; and "Deploy Team"
 (and similar team/org/tooling names) is not treated as a sales line.
+HIR-648 adds: a leading "Need " and a glued "-NO C2C"; a leading "Remote-Friendly" and "Remote"
+before "A/AI"; "(Remote Eligible)"; a work-mode and place tail with no separator after a job noun
+("Remote (EU) or Hamburg office"); "Shoreditch" as a London place; "with Stock Options"; a
+trailing "Est." / "OKX Est."; and strips a stray comma or dash left before a closing gender marker
+when a place before it goes ("Senior AI Engineer, Berlin (m/w/d)").
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -185,6 +190,8 @@ _SEPARATOR = re.compile(
     r"|(?<=\w)--(?=(?i:remote)\b)"
     # HIR-1129: "Engineer/SRE-100% Remote" (job 1565)
     r"|(?<=[\w)])-(?=(?i:100%\s+remote)\b)"
+    # HIR-648: "Need AI-DLC Developer-NO C2C" (job 2111)
+    r"|(?<=[\w)])-(?=(?i:no\s+(?:cpt|opts?|c2c|h-?1b|w-?2))\b)"
 )
 
 _BOARD = re.compile(
@@ -241,6 +248,8 @@ _RECRUITER = re.compile(
 _WEB_ADDRESS = re.compile(r"^[\w-]+\.(?:com|de|nl|co\.uk|uk|io|net|org|eu)$", re.I)
 # The Dutch "Word …" ("Become …") in front of the title (job 3706, a Dutch agency).
 _WORD = re.compile(r"^Word\s+(?!(?:processing|embeddings?|press)\b)(?=\S+\s+\S)", re.I)
+# HIR-648: recruiter "Need …" in front of the title ("Need AI-DLC Developer-NO C2C", job 2111).
+_NEED = re.compile(r"^Need\s+(?=\S+\s+\S)", re.I)
 # "-Only consultants local to Austin TX", "- Need only local to Austin TX": who may apply, not
 # the job.
 _LOCAL_ONLY = re.compile(r"(?:\s+-\s+|-)(?:need\s+)?only\s+(?:[\w-]+\s+){0,2}local\s+to\b.*$", re.I)
@@ -263,7 +272,9 @@ _MODE_WORDS = re.compile(
     # HIR-770: "– Hybrid Role", "– Flexible Work", "- 12+ Monate"
     r"role|work|monate|monaten|"
     # HIR-937: "(Remote / Mobil möglich)" (job 4341); "mobil" alone may be what the job builds
-    r"(?:mobil\s+)?möglich)\b",
+    r"(?:mobil\s+)?möglich|"
+    # HIR-648: "(Remote Eligible)" (jobs 1668, 1845)
+    r"eligible)\b",
     re.I,
 )
 # A word that says how the job is worked, not where (HIR-770): a piece needs one of these to be
@@ -421,6 +432,8 @@ _EU_PLACES = (
     "The Netherlands",
     # HIR-1225: "Location : Boston MA or Charlotte" (job 4579)
     "Charlotte",
+    # HIR-648: "Senior Full-Stack AI Engineer — Shoreditch" (job 1912)
+    "Shoreditch",
 )
 _PLACE_NAMES = re.compile(
     r"(?<![\w.])(?:"
@@ -555,9 +568,11 @@ _IS_HIRING = re.compile(r"^[^:]{2,60}?\s+is\s+(?:now\s+)?hiring\s*:\s+(?=\S)", r
 # A requisition number in front: "R-10068105 " (job 3300), "741/B - " (jobs 960, 942).
 _LEADING_REQ = re.compile(r"^(?:[A-Z]{1,3}-\d{5,}|\d{6,}|\d{2,5}/[A-Z]\s*[-–])\s+")
 # A work mode in front of a level or a role word: "Remote Backend Engineer" (job 3806),
-# "On-Site AI Software Engineer" (job 3769). "Hybrid Cloud", "Remote Sensing" stay.
+# "On-Site AI Software Engineer" (job 3769), "Remote-Friendly Staff Software Engineer" (job 1787),
+# "Remote A/AI ML Engineer" (job 3120). "Hybrid Cloud", "Remote Sensing" stay.
 _LEAD_MODE = re.compile(
-    r"^(?:remote|on-?site|hybrid)\s+(?=(?:senior|sr\.?|staff|principal|lead|junior|ai|ml|nlp|"
+    r"^(?:remote(?:[\s-](?:friendly|first|only|eligible))?|on-?site|hybrid)\s+"
+    r"(?=(?:senior|sr\.?|staff|principal|lead|junior|a/ai|ai|ml|nlp|"
     r"llm|backend|back-end|frontend|full[\s-]?stack|software|machine|python|genai|applied|"
     # HIR-998: "Remote Healthcare AI/ML Engineer" (job 4391)
     r"enterprise\s+ai|healthcare\s+ai)\b)",
@@ -648,6 +663,19 @@ _JOB_IN = re.compile(r"\s*[.|·–—-]\s*jobs?\s+in\s+", re.I)
 # "Research Engineer Remote" (job 4205), "Engineer (fmd) Remote" (1064): no separator. Only
 # right after a job noun or a bracket, so "Cloud & Remote" stays.
 _REMOTE_TAIL = re.compile(r"(?:\b" + _JOB_NOUN + r"|\))(\s+remote)$", re.I)
+# HIR-648: "Marketing AI Marketing Engineer Remote (EU) or Hamburg office" (job 1598): a work
+# mode and place tail with no separator right after a job noun or closing bracket.
+_MODE_PLACE_TAIL = re.compile(
+    r"(?:\b" + _JOB_NOUN + r"|\))(\s+(?:remote|hybrid|on-?site)\b.+)$", re.I
+)
+# HIR-648: "Vision-Based AI Engineer (Remote/Hybrid) with Stock Options" (job 3138).
+_PERK_TAIL = re.compile(
+    r"\s+with\s+(?:stock\s+options|equity)(?:\s+(?:and|&)\s+(?:stock\s+options|equity))?$",
+    re.I,
+)
+# HIR-648: "Staff Machine Learning Engineer — Risk & AI OKX Est." (job 3304): a truncated salary
+# estimate ("Est. $...") left behind after the figure was cut off.
+_EST_TAIL = re.compile(r"\s+(?:OKX\s+)?Est\.$")
 # LinkedIn's "· TypeScript / Node.js" and "· Baugewerbe / Construction" (job 2241): only
 # after "·", and the trade only in German ("Construction" alone may be the role's own field).
 _CODE = r"(?:typescript|javascript|node\.?js|react|next\.?js|python|java|kotlin|go|c\+\+|c#)"
@@ -805,12 +833,17 @@ def _title_from_text(title: str, text: str | None) -> str:
 
 def _drop_place_before_gender(title: str) -> str:
     """ "Machine Learning Engineer Frankfurt am Main (m/w/d)" → "Machine Learning Engineer
-    (m/w/d)": a named place right before the closing marker, two words of title kept."""
+    (m/w/d)": a named place right before the closing marker, two words of title kept.
+    HIR-648: also strips a stray comma or dash left behind ("Senior AI Engineer, Berlin (m/w/d)")."""
     m = _GENDER_END.search(title)
     if not m:
         return title
-    head = _drop_glued_place(title[: m.start()].rstrip())
-    return f"{head} {m[1]}" if head != title[: m.start()].rstrip() else title
+    before = title[: m.start()].rstrip()
+    head = _drop_glued_place(before)
+    if head == before:
+        return title
+    head = head.rstrip(" ,-–—|·")
+    return f"{head} {m[1]}" if head else title
 
 
 def _strip_gender_tails(title: str) -> str:
@@ -1099,6 +1132,24 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             if _same_track(title, candidate):
                 title = candidate
                 continue
+        mode_tail = _MODE_PLACE_TAIL.search(title)
+        if mode_tail and not keep_places and _is_place_or_mode(mode_tail[1]):
+            candidate = title[: mode_tail.start(1)]
+            if _same_track(title, candidate):
+                title = candidate
+                continue
+        perk = _PERK_TAIL.search(title)
+        if perk and _HAS_JOB_NOUN.search(title[: perk.start()]):
+            candidate = title[: perk.start()].rstrip(_EDGE)
+            if _same_track(title, candidate):
+                title = candidate
+                continue
+        est = _EST_TAIL.search(title)
+        if est and _HAS_JOB_NOUN.search(title[: est.start()]):
+            candidate = _drop_glued_company(title[: est.start()].rstrip(_EDGE), company)
+            if _same_track(title, candidate):
+                title = candidate
+                continue
         at = _AT_PLACE.search(title)
         # The word before the comma is the city, the piece after it a state or country:
         # "at Services LLC Seattle, WA".
@@ -1230,6 +1281,7 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     elif _AGO_TAIL.search(t):
         t = _cut_at_employer(t, company)
     t = _WORD.sub("", t)
+    t = _NEED.sub("", t)
     quoted = _QUOTED.match(t)
     if quoted:
         t = quoted[1].strip()
