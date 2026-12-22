@@ -59,7 +59,7 @@ import urllib.parse
 from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 
-from app import dedup, ingest, scope
+from app import dedup, employer, ingest, scope
 from app.geo import ACTIVE_CITIES, city_of, place_of
 from app.html_text import html_to_text, looks_like_markup
 from app.sources import Posting, fetch_text, registry
@@ -937,9 +937,15 @@ def best_text_match(
     company: str | None,
     page_text: str,
     threshold: float = CONTAINMENT_THRESHOLD,
+    url: str | None = None,
 ) -> TextMatch | None:
-    ck = dedup.company_key(company)
-    if not ck:
+    # Stored jobs carry the employer name `ingest_one` resolved through `employer.employer_of`
+    # ("via Jobot" for an unnamed-client recruiter, "KPMG" for a recruiter whose posting names
+    # its client, HIR-602). Match against the resolved name, and also keep the raw key so a
+    # stored job not yet renamed still matches.
+    resolved = employer.employer_of(company, page_text, url)
+    keys = {k for name in (resolved, company) if (k := dedup.company_key(name))}
+    if not keys:
         return None
     best = None
     # A copy retired into another job (HIR-591) has no page any more; never answer with it.
@@ -947,7 +953,7 @@ def best_text_match(
         "SELECT id, company, title, description_text FROM job"
         " WHERE company IS NOT NULL AND duplicate_of IS NULL"
     ):
-        if dedup.company_key(r["company"]) != ck:
+        if dedup.company_key(r["company"]) not in keys:
             continue
         s = containment(r["description_text"], page_text)
         if s >= threshold and (best is None or s > best.score):
@@ -1306,12 +1312,12 @@ def check_url(
     result.posting = posting
 
     # 3. Same company, stored under another source?
-    m = best_text_match(conn, posting.company, posting.description_text)
+    m = best_text_match(conn, posting.company, posting.description_text, url=posting.url or url)
     if not m and not company and posting.company and (tenant := _personio_tenant(url)):
         # A Personio page whose company/headline is an arbitrary slogan may still match a
         # stored job via its tenant subdomain ("init-ag" <-> "]init[ AG") when the stored
         # posting text appears on the page (HIR-725).
-        m = best_text_match(conn, tenant, posting.description_text)
+        m = best_text_match(conn, tenant, posting.description_text, url=posting.url or url)
     if m:
         return _found(conn, result, m.job_id, f"text {m.score:.2f}")
     if not dedup.company_key(posting.company):
@@ -1339,7 +1345,7 @@ def check_posting(
         ).fetchone()
         if row:
             return _found(conn, result, row["job_id"], "ats id")
-    m = best_text_match(conn, posting.company, posting.description_text)
+    m = best_text_match(conn, posting.company, posting.description_text, url=posting.url or url)
     if m:
         return _found(conn, result, m.job_id, f"text {m.score:.2f}")
     result.miss = diagnose_miss(posting, ref, feeds, None, _dropped(conn, ref))

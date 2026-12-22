@@ -2127,3 +2127,192 @@ def test_a_page_with_only_hidden_text_and_nothing_else_still_keeps_its_text():
     )
     assert how == "page-text"
     assert JD in p.description_text
+
+
+# --- matching stored jobs renamed from a recruiter's name (HIR-602) ---------------------
+
+
+def test_an_alert_for_jobot_finds_a_stored_via_jobot_job(conn):
+    """Ingest stores an unnamed-client Jobot posting as 'via Jobot'; checking an alert that
+    still names 'Jobot' passes it through the same employer rules and finds it."""
+    text = (
+        "Jobot is hiring an AI Engineer in Berlin for a fast-growing client. "
+        "You will build Python and PyTorch retrieval services, ship LLM agents to "
+        "production, and collaborate closely with product engineers."
+    )
+    stored = ingest_one(conn, posting(source="jsearch", sid="j1", company="Jobot", text=text))
+    assert (
+        conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()["company"]
+        == "via Jobot"
+    )
+    alert = posting(
+        source="url",
+        sid="",
+        url="https://www.linkedin.com/jobs/view/4495066959/",
+        company="Jobot",
+        text=text,
+    )
+    r = check.check_posting(conn, alert.url, alert, FEEDS)
+    assert r.verdict == "found" and r.job_id == stored.job_id
+    assert check.best_text_match(conn, "Jobot", text, url=alert.url).job_id == stored.job_id
+
+
+def test_an_alert_for_a_recruiter_finds_a_stored_job_renamed_to_its_client(conn):
+    """Ingest renames 'Loomans & Matz AG' to 'KPMG' from the posting text; checking an alert
+    that gives the recruiter's name still finds the stored KPMG job."""
+    text = (
+        "On behalf of KPMG we are looking for an AI Engineer in Berlin. "
+        "You will design and deploy production LLM pipelines in Python and PyTorch, "
+        "evaluate retrieval quality, and partner with enterprise teams."
+    )
+    stored = ingest_one(
+        conn, posting(source="jsearch", sid="lm1", company="Loomans & Matz AG", text=text)
+    )
+    assert (
+        conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()["company"]
+        == "KPMG"
+    )
+    alert = posting(
+        source="url",
+        sid="",
+        url="https://de.indeed.com/viewjob?jk=3c074024e903efb9",
+        company="Loomans & Matz AG",
+        text=text,
+    )
+    r = check.check_posting(conn, alert.url, alert, FEEDS)
+    assert r.verdict == "found" and r.job_id == stored.job_id
+
+
+def test_an_alert_uses_its_link_when_resolving_the_employer(conn):
+    """Employer rules that read the link's site name (wehrtyou on hudsonrivertrading.com)
+    apply during lookup too."""
+    url = "https://www.hudsonrivertrading.com/careers/job/123"
+    text = (
+        "Hudson River Trading is hiring an AI Engineer in New York. "
+        "You will build low-latency ML infrastructure in Python and C++ and evaluate "
+        "large-scale research models in production."
+    )
+    stored = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="hrt1",
+            url=url,
+            company="wehrtyou",
+            location="New York",
+            text=text,
+        ),
+    )
+    assert (
+        conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()["company"]
+        == "Hudson River Trading"
+    )
+    alert = posting(
+        source="url", sid="", url=url, company="wehrtyou", location="New York", text=text
+    )
+    r = check.check_posting(conn, url, alert, FEEDS)
+    assert r.verdict == "found" and r.job_id == stored.job_id
+
+
+def test_an_alert_for_a_recruiter_still_matches_an_unmigrated_raw_company_row(conn):
+    """Fallback to the raw company key keeps matching if an older stored row was not yet
+    renamed to 'via Jobot'."""
+    text = (
+        "Jobot is hiring an AI Engineer in Berlin for a fast-growing client. "
+        "You will build Python and PyTorch retrieval services and ship LLM agents."
+    )
+    cur = conn.execute(
+        "INSERT INTO job (company, title, description_text, first_seen, last_seen)"
+        " VALUES ('Jobot', 'AI Engineer', ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+        (text,),
+    )
+    conn.commit()
+    alert = posting(
+        source="url",
+        sid="",
+        url="https://www.linkedin.com/jobs/view/4495066960/",
+        company="Jobot",
+        text=text,
+    )
+    r = check.check_posting(conn, alert.url, alert, FEEDS)
+    assert r.verdict == "found" and r.job_id == cur.lastrowid
+
+
+def test_recruiter_normalization_does_not_match_genuinely_missing_or_different_jobs(conn):
+    """A different role from the same recruiter or client is still reported not_found, and
+    non-recruiter alerts keep matching normally."""
+    jobot_text = (
+        "Jobot is hiring an AI Engineer in Berlin for a fast-growing client. "
+        "You will build Python and PyTorch retrieval services and ship LLM agents."
+    )
+    kpmg_text = (
+        "On behalf of KPMG we are looking for an AI Engineer in Berlin. "
+        "You will design and deploy production LLM pipelines in Python and PyTorch."
+    )
+    ingest_one(conn, posting(source="jsearch", sid="j1", company="Jobot", text=jobot_text))
+    ingest_one(
+        conn, posting(source="jsearch", sid="lm1", company="Loomans & Matz AG", text=kpmg_text)
+    )
+    acme = ingest_one(conn, posting(source="jsearch", sid="a1", company="Acme GmbH", text=JD))
+
+    # Genuinely different role from Jobot -> not found.
+    missing_jobot = posting(
+        source="url",
+        sid="",
+        url="https://www.linkedin.com/jobs/view/4495066961/",
+        company="Jobot",
+        title="Data Platform Engineer",
+        text=OTHER_JD,
+    )
+    assert check.check_posting(conn, missing_jobot.url, missing_jobot, FEEDS).verdict == "not_found"
+
+    # Genuinely different role from Loomans & Matz AG for KPMG -> not found.
+    missing_kpmg = posting(
+        source="url",
+        sid="",
+        url="https://de.indeed.com/viewjob?jk=3c074024e903efba",
+        company="Loomans & Matz AG",
+        title="Data Platform Engineer",
+        text="On behalf of KPMG we are hiring. " + OTHER_JD,
+    )
+    assert check.check_posting(conn, missing_kpmg.url, missing_kpmg, FEEDS).verdict == "not_found"
+
+    # Non-recruiter alert still matches and misses identically.
+    acme_alert = posting(
+        source="url", sid="", url="https://acme.com/jobs/1", company="Acme", text=JD
+    )
+    r_acme = check.check_posting(conn, acme_alert.url, acme_alert, FEEDS)
+    assert r_acme.verdict == "found" and r_acme.job_id == acme.job_id
+    acme_other = posting(
+        source="url", sid="", url="https://acme.com/jobs/2", company="Acme", text=OTHER_JD
+    )
+    assert check.check_posting(conn, acme_other.url, acme_other, FEEDS).verdict == "not_found"
+
+
+def test_check_url_finds_a_stored_job_renamed_from_a_recruiter(conn):
+    """check_url passes the resolved posting's company, text and link through employer_of
+    before comparing against stored jobs."""
+    text = (
+        "On behalf of KPMG we are looking for an AI Engineer in Berlin. "
+        "You will design and deploy production LLM pipelines in Python and PyTorch, "
+        "evaluate retrieval quality, and partner with enterprise teams."
+    )
+    stored = ingest_one(
+        conn, posting(source="jsearch", sid="lm2", company="Loomans & Matz AG", text=text)
+    )
+    page = _ld_page(
+        {
+            "@type": "JobPosting",
+            "title": "AI Engineer",
+            "description": f"<p>{text}</p>",
+            "hiringOrganization": {"name": "Loomans & Matz AG"},
+        }
+    )
+    r = check_url(
+        conn,
+        "https://loomans-matz.example/jobs/42",
+        FEEDS,
+        fetch_page=lambda u: page,
+        fetch_board=no_fetch,
+    )
+    assert r.verdict == "found" and r.job_id == stored.job_id
