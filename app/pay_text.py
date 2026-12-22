@@ -129,22 +129,21 @@ _FLOOR = re.compile(
 )
 # The same said after the figure: "€60,000 or more", "$90K or higher", "£60,000 upwards",
 # "€60,000 minimum", "60.000 € oder mehr" (HIR-923). A period may stand between ("€60,000 a
-# year or more"). Must end the phrase or be followed by a period/pay qualifier, not a
-# following perk or count ("€60,000 per year, minimum 30 days holiday", "and up to 30 days
-# holiday", "and over 20 days holiday", "und mehr Urlaub", HIR-1175).
-_FLOOR_AFTER_END = (
-    r"(?=\s*(?:$|[,.;:!?)\]\(\[+\-–—/])"
-    r"|\s+(?:(?:per|a|an|pro|im)\s+(?:year|yr|annum|jahr|month|monat|hour|stunde|jaar|maand|uur)\b"
-    r"|annual(?:ly)?|yearly|monthly|hourly|jährlich|monatlich|stündlich|p\.?\s?[am]\.?"
-    r"|gross|brutto|net|netto|base|salary|pay|compensation|gehalt|lohn"
-    r"|depending|based|doe|plus|negotiable|je\s+nach|abhängig|abhaengig"
-    r"|for|in|at|with|and|und|für|fuer|bei|mit|nach|zzgl|excl|exkl|incl|inkl)\b)"
-)
+# year or more"). Ambiguous branches ("and up", "and over/above", "minimum", "und mehr") are
+# guarded so a following perk or count ("minimum 30 days holiday", "and up to 30 days
+# holiday", "and over 20 days holiday", "und mehr Urlaub") is not misread as a salary floor,
+# while real floors ("$120,000 or more commensurate with experience") stay floors (HIR-1175).
 _FLOOR_AFTER = re.compile(
     r"(?:\s*(?:/|per|a|an|pro|im)\s*(?:year|yr|annum|jahr|month|monat|hour|stunde)\b\.?)?"
-    r"\s*,?\s*(?:or\s+(?:more|higher|above|over|greater)|and\s+(?:up|upwards|above|over|higher)"
-    r"|upwards|minimum\b|min\.?(?![a-z])|oder\s+mehr|und\s+mehr|of\s+meer|of\s+hoger"
-    r"|en\s+hoger)" + _FLOOR_AFTER_END,
+    r"\s*,?\s*(?:or\s+(?:more|higher|above|over|greater)\b"
+    r"|and\s+(?:upwards|higher)\b"
+    r"|and\s+up\b(?!\s+to\b)"
+    r"|and\s+(?:above|over)\b(?!\s+\d)"
+    r"|upwards\b"
+    r"|(?:minimum\b|min\.?(?![a-z]))(?!\s+(?:of\s+)?\d)"
+    r"|oder\s+mehr\b"
+    r"|und\s+mehr\b(?!\s+(?:(?-i:[A-ZÄÖÜ])|urlaub\w*|ferien|freizeit|tage\w*|benefits?|flexibilit\w*|\d))"
+    r"|of\s+meer\b|of\s+hoger\b|en\s+hoger\b)",
     re.I,
 )
 

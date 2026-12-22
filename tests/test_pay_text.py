@@ -1734,6 +1734,15 @@ def test_salary_beside_bonus_holiday_arrows_or_intern_perks_hir_1175(text, place
         ("Salary: €60,000 and up", "Berlin"),
         ("Salary: €60,000 per year and up.", "Berlin"),
         ("Gehalt: ab €60,000 pro Jahr", "Berlin"),
+        # real floors followed by trailing prose must stay empty (HIR-1175 review)
+        ("Base salary of $120,000 or more commensurate with experience.", "New York"),
+        ("Salary: $120,000 or more to start.", "New York"),
+        ("A salary of €60,000 or more is offered.", "Berlin"),
+        ("Salary: €60,000 or higher before tax.", "Berlin"),
+        ("Salary: $120,000 or higher subject to experience.", "New York"),
+        ("Salary: €60,000 upwards commensurate with experience.", "Berlin"),
+        ("Gehalt: 60.000 € oder mehr möglich.", "Berlin"),
+        ("Salary: €60,000 a year and up commensurate with experience.", "Berlin"),
         # real > / >= floors stay empty
         ("Salary: > $120,000 per year", "New York"),
         ("Salary: >= $120,000 per year", "New York"),
@@ -1779,6 +1788,14 @@ def test_real_floors_and_trainee_pay_stay_empty_hir_1175(text, place):
         ("ab €60,000", 60000, True),
         ("> $120,000", 120000, True),
         (">= $120,000", 120000, True),
+        ("Base salary of $120,000 or more commensurate with experience.", 120000, True),
+        ("Salary: $120,000 or more to start.", 120000, True),
+        ("A salary of €60,000 or more is offered.", 60000, True),
+        ("Salary: €60,000 or higher before tax.", 60000, True),
+        ("Salary: $120,000 or higher subject to experience.", 120000, True),
+        ("Salary: €60,000 upwards commensurate with experience.", 60000, True),
+        ("Gehalt: 60.000 € oder mehr möglich.", 60000, True),
+        ("Salary: €60,000 a year and up commensurate with experience.", 60000, True),
     ],
 )
 def test_states_floor_matches_hir_1175(quote, value, floor):
