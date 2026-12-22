@@ -1,60 +1,110 @@
-"""Refuse an oversized archived-jobs check before reading it (HIR-972).
+"""Refuse oversized requests to open endpoints before reading them (HIR-972, HIR-1030).
 
 The job list's "which of my archived jobs are in this list" check (POST
-/api/jobs/matching) is open to anyone. Its largest real request, 5,000 job ids, is about
-45 KB. Without a cap, a 20 MB request was read whole and echoed back in the error,
-holding one of the two server processes for seconds.
+/api/jobs/matching), the Saved and Archived views' one-request load (POST
+/api/jobs/by-ids, HIR-869), and the sign-in and account addresses (/api/auth/*,
+/api/me, /api/me/*, HIR-1030) are open to anyone without the site password.
 
-Does: answer 413 at once, without reading the body, when the request says it is over
-MAX_BYTES (its Content-Length). The web server (deploy/Caddyfile) caps the same path at
-the same size, which also covers a request that does not say its length.
+Their largest real request is the first sign-in's copy of the browser's data
+(POST /api/me/import: 2,000 saved + 5,000 archived job ids + a full profile),
+which is about 90 KB (~100 KB worst case). Without a cap, a multi-megabyte request
+could be read whole and tie up one of the two server processes.
 
-The Saved and Archived views' one-request load (POST /api/jobs/by-ids, HIR-869) takes
-the same list of ids, so it has the same cap.
+Does: answer 413 at once, without reading the body, when a request to a capped
+path declares a Content-Length over MAX_BYTES (or an invalid Content-Length);
+and for chunked/streaming requests without Content-Length (or with Transfer-Encoding),
+stop reading and answer 413 as soon as received bytes exceed MAX_BYTES, before
+reaching the app. The web server (deploy/Caddyfile) enforces the same 256 KB cap.
 
-Does NOT: cap any other path, or the number of ids (the route itself allows at most
-account_data.ARCHIVED_MAX).
+Does NOT: cap any other path, or the number of ids (the routes themselves allow at
+most account_data.SAVED_MAX and account_data.ARCHIVED_MAX).
 """
 
 import json
 
 MAX_BYTES = 256 * 1024
-PATHS = ("/api/jobs/matching", "/api/jobs/by-ids")
+PATHS = ("/api/jobs/matching", "/api/jobs/by-ids", "/api/me")
+PREFIXES = ("/api/auth/", "/api/me/")
 TOO_LARGE = "The request is too large."
+_BODYLESS_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def is_capped(path: str) -> bool:
+    """Pure: whether requests to this path are subject to MAX_BYTES."""
+    return path in PATHS or path.startswith(PREFIXES)
 
 
 def too_large(scope) -> bool:
     """Pure: whether this request declares a body over the cap on a capped path."""
-    if scope.get("path") not in PATHS:
+    if not is_capped(scope.get("path", "")):
         return False
     for name, value in scope.get("headers", []):
-        if name == b"content-length":
+        if name.lower() == b"content-length":
             try:
-                return int(value) > MAX_BYTES
+                length = int(value)
             except ValueError:
+                return True
+            if length < 0 or length > MAX_BYTES:
                 return True
     return False
 
 
+async def _send_413(send) -> None:
+    body = json.dumps({"detail": TOO_LARGE}).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 413,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+                (b"connection", b"close"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
 class BodyLimit:
-    """ASGI middleware: 413 before the body is read."""
+    """ASGI middleware: 413 before an oversized body is read or passed to the app."""
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not too_large(scope):
+        if scope["type"] != "http" or not is_capped(scope.get("path", "")):
             return await self.app(scope, receive, send)
-        body = json.dumps({"detail": TOO_LARGE}).encode()
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 413,
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"content-length", str(len(body)).encode()),
-                    (b"connection", b"close"),
-                ],
-            }
-        )
-        await send({"type": "http.response.body", "body": body})
+        if too_large(scope):
+            return await _send_413(send)
+        headers = scope.get("headers", [])
+        has_content_length = any(name.lower() == b"content-length" for name, _ in headers)
+        has_transfer_encoding = any(name.lower() == b"transfer-encoding" for name, _ in headers)
+        method = scope.get("method", "GET").upper()
+        if not has_transfer_encoding and (has_content_length or method in _BODYLESS_METHODS):
+            return await self.app(scope, receive, send)
+        chunks: list[bytes] = []
+        seen = 0
+        while True:
+            msg = await receive()
+            if msg.get("type") == "http.disconnect":
+                return
+            if msg.get("type") != "http.request":
+                continue
+            chunk = msg.get("body", b"")
+            seen += len(chunk)
+            if seen > MAX_BYTES:
+                return await _send_413(send)
+            chunks.append(chunk)
+            if not msg.get("more_body", False):
+                break
+        buffered = b"".join(chunks)
+        sent_body = False
+
+        async def replay_receive():
+            nonlocal sent_body
+            if not sent_body:
+                sent_body = True
+                return {"type": "http.request", "body": buffered, "more_body": False}
+            return await receive()
+
+        return await self.app(scope, replay_receive, send)
