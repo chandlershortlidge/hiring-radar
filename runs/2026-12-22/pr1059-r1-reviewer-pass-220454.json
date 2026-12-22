@@ -1,0 +1,46 @@
+{
+  "base_commit": "aecf4c7787e16e86ed76a92bc1d1d541d9eaa09b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 203,
+  "duration_s": 370,
+  "effort": null,
+  "ended_at": "2026-12-22T22:04:54Z",
+  "files": [
+    "app/add.py",
+    "app/api.py",
+    "app/invariants.py",
+    "app/queries.py",
+    "docs/invariants.md",
+    "tests/test_add.py",
+    "tests/test_api.py",
+    "tests/test_incubating.py",
+    "tests/test_queries.py",
+    "tests/test_state_machines.py"
+  ],
+  "findings": [],
+  "id": "pr1059-r1-reviewer-pass-220454",
+  "inputs_seen": [
+    "Linear HIR-418 description and comments",
+    "PR #1059 metadata, body, comments, and full git diff origin/main...HEAD",
+    "GitHub Actions check-runs on a0ccd72df8163e37f24df1940c4ba9a4b89a5b65",
+    "process/roles/reviewer.md, AGENTS.md, scripts/rules_gate.py",
+    "Local runs of guardrail_lint.py, ruff check, 295 targeted pytest tests, and paperwork_check.py"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "83d7fa445e1b",
+  "pr": 1059,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T21:58:44Z",
+  "tokens": null,
+  "verdict": "pass"
+}
