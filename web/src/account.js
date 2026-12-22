@@ -33,7 +33,7 @@
 // browser's copy as it was and sends nothing on.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { withRetry } from "./api.js";
-import { MARK, OWNER, PROFILE_REFUSED, PROFILE_TAKEN, SESSION_ENDED, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
+import { MARK, OWNER, PROFILE_REFUSED, PROFILE_TAKEN, SESSION_ENDED, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, profileGen, profileMovedPast, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
 import { LAST_SEARCH, SEARCH_CLEARED, readSearch, writeSearch } from "./lastSearch.js";
@@ -61,6 +61,8 @@ const browser = {
   dropPendingProfile,
   settleProfile: settlePendingProfile,
   rebaseProfile: rebasePendingProfile,
+  profileGen,
+  profileMovedPast,
   write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
   search: readSearch,
   writeSearch: (search) => { writeSearch(search); window.dispatchEvent(new Event(search ? LAST_SEARCH : SEARCH_CLEARED)); },
@@ -99,14 +101,19 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     local.writeSearch(null);
   }
   if (local.mark() === user.email) {
+    const gen = local.profileGen ? local.profileGen() : null;
     const [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
+    // If another tab in this browser already saved (or loaded) past `p.updated_at` while this
+    // load was in flight, `p` is stale: keep this browser's newer profile and any waiting edit
+    // instead of dropping it or blaming another device (HIR-1167).
+    const stale = gen !== null && Boolean(local.profileMovedPast?.(gen, p.updated_at ?? null));
     // A kept profile made on an older account profile than this one (changed on another
     // device since, or this browser's own save that landed) is dropped, not sent over it (HIR-957).
     // A profile edit made while this loaded, never sent, and dropped so: say so (HIR-1057).
-    const lost = local.settleProfile(p.updated_at ?? null, p.profile ?? null);
+    const lost = stale ? false : local.settleProfile(p.updated_at ?? null, p.profile ?? null);
     // Changes not yet in the account (made while this loaded, or whose send failed) are laid
     // over its copy rather than lost; account.js's caller sends them once this is done.
-    const mine = applyPending({ profile: p.profile, saved: s.job_ids, archived: a.job_ids }, local.pending());
+    const mine = applyPending({ profile: stale ? local.profile() : p.profile, saved: s.job_ids, archived: a.job_ids }, local.pending());
     local.write(mine.profile, mine.saved, mine.archived);
     return lost ? EDIT_DROPPED : null;
   }

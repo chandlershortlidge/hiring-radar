@@ -149,7 +149,11 @@ function writePending(p) {
     unstored = null;
   } catch { unstored = next; }
 }
-export const clearPending = () => { writePending(NONE); setProfileAt(null); };
+export const clearPending = () => {
+  writePending(NONE);
+  setProfileAt(null);
+  try { localStorage.removeItem(PROFILE_WRITES); } catch {}
+};
 
 // Only the kept list changes stay: the kept profile is dropped. account.js calls it before a
 // sign-in that sends the browser's whole copy of this same account (one that refused the
@@ -165,6 +169,44 @@ export function dropPendingProfile() {
 const PROFILE_AT = "hiring-radar.account-profile-at.v1";
 export function profileAt() { try { return localStorage.getItem(PROFILE_AT); } catch { return null; } }
 function setProfileAt(at) { try { if (at) localStorage.setItem(PROFILE_AT, at); else localStorage.removeItem(PROFILE_AT); } catch {} }
+
+// Generations of account-profile updates this browser has already seen or sent (HIR-1167):
+// { gen, moved: [{ gen, from }] }. A second tab whose profile read finished before another
+// tab's save landed can tell that `p.updated_at` was already superseded since its load began,
+// so it neither drops a newer waiting edit nor rewinds the browser's profile or blames
+// "another device".
+const PROFILE_WRITES = "hiring-radar.account-profile-writes.v1";
+const PROFILE_WRITES_MAX = 50;
+function readProfileWrites() {
+  try {
+    const v = JSON.parse(localStorage.getItem(PROFILE_WRITES) || "null");
+    if (!v || typeof v !== "object" || typeof v.gen !== "number") return { gen: 0, moved: [] };
+    const moved = Array.isArray(v.moved) ? v.moved.filter((m) => m && typeof m.gen === "number" && "from" in m) : [];
+    return { gen: v.gen, moved };
+  } catch { return { gen: 0, moved: [] }; }
+}
+function recordProfileWrite(prevAt, baseAt, nextAt) {
+  const prev = prevAt ?? null;
+  const base = baseAt ?? null;
+  const next = nextAt ?? null;
+  const froms = [];
+  if (prev !== next) froms.push(prev);
+  if (base !== next && base !== prev) froms.push(base);
+  if (!froms.length) return;
+  try {
+    const cur = readProfileWrites();
+    const gen = cur.gen + 1;
+    const moved = [...cur.moved, ...froms.map((from) => ({ gen, from }))].slice(-PROFILE_WRITES_MAX);
+    localStorage.setItem(PROFILE_WRITES, JSON.stringify({ gen, moved }));
+  } catch {}
+}
+export function profileGen() { return readProfileWrites().gen; }
+export function profileMovedPast(mark, at) {
+  if (typeof mark !== "number") return false;
+  const target = at ?? null;
+  if ((profileAt() ?? null) === target) return false;
+  return readProfileWrites().moved.some((m) => m.gen > mark && (m.from ?? null) === target);
+}
 
 const sameProfile = (a, b) => JSON.stringify(toServerProfile(a)) === JSON.stringify(toServerProfile(b));
 
@@ -188,9 +230,11 @@ export function withoutStaleProfile(pending, at, profile) {
 // kept changes over the account's copy. Returns true when the one dropped was made before the
 // account's copy arrived and never sent (HIR-1057): the visitor's edit was not saved anywhere.
 export function settlePendingProfile(at, profile) {
+  const prevAt = profileAt();
   const now = readPending();
   const kept = withoutStaleProfile(now, at, profile);
   if (kept !== now) writePending(kept);
+  recordProfileWrite(prevAt, prevAt, at ?? null);
   setProfileAt(at ?? null);
   return Boolean(now.profile?.early && !kept.profile);
 }
@@ -244,9 +288,11 @@ function sendProfile(entry, api) {
   const done = () => { const now = readPending(); if (now.profile?.n === entry.n) writePending({ ...now, profile: null }); };
   const taken = (answer) => {
     const at = answer?.updated_at ?? null;
+    const prevAt = profileAt();
     done();
     const now = readPending();
     if (now.profile && (now.profile.base ?? null) === (entry.base ?? null)) writePending({ ...now, profile: { ...now.profile, base: at, over: [] } });
+    recordProfileWrite(prevAt, entry.base ?? null, at);
     setProfileAt(at);
     // The account holds this browser's profile now, so one it refused at sign-in is in it: the
     // browser is marked as this account's, as an accepted sign-in would have marked it, so the
