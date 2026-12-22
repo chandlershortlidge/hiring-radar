@@ -1,0 +1,59 @@
+{
+  "base_commit": "f09c952700e57a42c228332955c8a5583663b1c9",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 1977,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T13:19:03Z",
+  "files": [
+    ".env.example",
+    "app/__main__.py",
+    "app/admin.py",
+    "app/api.py",
+    "app/migrations/058_site_speed.sql",
+    "app/site_speed.py",
+    "deploy/hiring-radar-site-speed.service",
+    "deploy/hiring-radar-site-speed.timer",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_site_speed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**CI failure in `Python tests`** (`tests/test_mcp_telemetry.py::test_the_section_has_its_own_admin_page`, line 833): `app/admin.py:1570` renders `_uptime_card(\"Last 30 days\", s.uptime_30d)` on `/admin`, which trips the existing HIR-762 regression check `assert \"Last 30 days\" not in main and \"Robot benchmark\" not in main` (checking that `/admin/mcp` content is not rendered inline on `/admin`).",
+      "file": "tests/test_mcp_telemetry.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** Rename the uptime card labels in `app/admin.py:1569-1570` inside the `Uptime (hiringradar.app)` panel (for example, `\"7-day uptime\"` and `\"30-day uptime\"`, or `\"7 days\"` and `\"30 days\"`), and run `LC_ALL=C uv run pytest -q tests/test_mcp_telemetry.py tests/test_site_speed.py tests/test_admin.py` to confirm green without altering the existing `HIR-762` test.",
+      "file": "app/admin.py",
+      "line": 1569,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1034-r2-reviewer-sent_back-131903",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1034,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
