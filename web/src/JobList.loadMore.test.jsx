@@ -188,7 +188,7 @@ describe("a job that arrives above the loaded rows before Load more (HIR-1162)",
     expect(loadButton()).toBeUndefined();
   });
 
-  it("asks for the next page after the last job it read, not one place early", async () => {
+  it("covers a still-present repeat in one request without double-counting it (HIR-1162, HIR-1247)", async () => {
     held = [make(500), ...held];
     await act(async () => loadButton().click());
     await answerEvery();
@@ -198,9 +198,73 @@ describe("a job that arrives above the loaded rows before Load more (HIR-1162)",
     const ids = rowIds();
     expect(ids).toHaveLength(60);
     expect(new Set(ids).size).toBe(60);
-    expect(calls.slice(0, 3)).toEqual([0, 20, 40]);
-    expect(calls[calls.length - 1]).toBe(41);
+    // Page 3 overlaps by the 1 prior repeat (offset 40, limit 21) so a closed earlier job
+    // cannot skip a row, while still loading all 20 new jobs in a single request.
+    expect(calls).toEqual([0, 20, 40, 40]);
     expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 60 of 100");
+  });
+
+  // HIR-1247: after a repeat is skipped, if the job that arrived above closes before the
+  // next Load more, the server list shifts back up by one; asking from nextOffset skips a job.
+  it("shows every remaining job once when the job that caused a repeat later closes (HIR-1247)", async () => {
+    held = held.slice(0, 60);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" />));
+    await flush();
+    expect(rowIds()).toHaveLength(20);
+    held = [make(500), ...held];   // new job arrives above: page 2 hits repeat 20
+    await act(async () => loadButton().click());
+    await answerEvery();
+    expect(rowIds()).toHaveLength(40);
+    held = held.slice(1);          // job 500 closes: server list shifts back up by 1
+    await act(async () => loadButton().click());
+    await answerEvery();
+    const ids = rowIds();
+    expect(ids).toContain("41");
+    expect(ids).toHaveLength(60);
+    expect(new Set(ids).size).toBe(60);
+    expect(loadButton()).toBeUndefined();
+    expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 60 of 60");
+  });
+
+  it("shows every remaining job once when multiple jobs arrive above and then close (HIR-1247)", async () => {
+    held = held.slice(0, 60);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" />));
+    await flush();
+    held = [make(501), make(502), make(503), ...held];
+    await act(async () => loadButton().click());
+    await answerEvery();
+    expect(rowIds()).toHaveLength(40);
+    held = held.slice(2);          // two of the three new jobs close
+    await act(async () => loadButton().click());
+    await answerEvery();
+    const ids = rowIds();
+    expect(ids).toContain("41");
+    expect(ids).toContain("42");
+    expect(ids).toHaveLength(60);
+    expect(new Set(ids).size).toBe(60);
+    expect(loadButton()).toBeUndefined();
+    expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 60 of 60");
+  });
+
+  it("terminates cleanly when every item on the next page is a repeat at end of list (HIR-1247)", async () => {
+    held = held.slice(0, 25);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" />));
+    await flush();
+    expect(rowIds()).toHaveLength(20);
+    // Five new jobs arrive above while the five unloaded jobs at the bottom close:
+    // offset 20 now returns only repeats [16..20] and reaches total.
+    held = [make(501), make(502), make(503), make(504), make(505), ...held.slice(0, 20)];
+    await act(async () => loadButton().click());
+    await answerEvery();
+    expect(rowIds()).toHaveLength(20);
+    expect(loadButton()).toBeUndefined();
+    expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 20 of 20");
   });
 });
 

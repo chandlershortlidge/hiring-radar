@@ -26,6 +26,7 @@ import {
 } from "./visitFilters.js";
 import { clearChips, filterChips, textChip } from "./filterChips.js";
 import { ageSection, completeSections, SECTIONS, splitByAge } from "./ageSections.js";
+import { consumePageSlice, pageLeft, pageReach, requestLimit, startLoadMore } from "./jobListPaging.js";
 
 const NIGHTLY = process.env.HR_FUZZ_PROFILE === "nightly";
 const RUNS = NIGHTLY ? { numRuns: 500 } : { numRuns: 50, seed: 42 };
@@ -245,5 +246,201 @@ describe("ageSections.js pure partitioning invariants", () => {
       // When allLoaded is true, every section key is complete.
       expect(completeSections(jobs, true, NOW)).toEqual(new Set(order));
     }));
+  });
+});
+
+describe("jobListPaging.js pure pagination invariants (HIR-1247)", () => {
+  const MAX_LIMIT = 200;
+
+  it("shows every original job once when jobs arrive above and later close between pages", () => {
+    const stepArb = fc.record({
+      insert: fc.integer({ min: 0, max: 6 }),
+      closeInserted: fc.integer({ min: 0, max: 6 }),
+    });
+
+    check(
+      fc.property(
+        fc.integer({ min: 2, max: 20 }),
+        fc.integer({ min: 3, max: 70 }),
+        fc.array(stepArb, { minLength: 1, maxLength: 12 }),
+        (pageSize, initialCount, steps) => {
+          const originalIds = Array.from({ length: initialCount }, (_, i) => i + 1);
+          let inserted = [];
+          let nextNewId = 10000;
+          const serverList = () => [...inserted, ...originalIds].map((id) => ({ id }));
+
+          // Page 1
+          const first = serverList();
+          let page = {
+            jobs: first.slice(0, pageSize),
+            total: first.length,
+            nextOffset: undefined,
+            repeats: 0,
+          };
+
+          const hidden = new Set();
+          let stepIdx = 0;
+          let clicks = 0;
+          while (pageLeft(page.total, page.jobs.length, 0, page.repeats) > 0 && clicks < 100) {
+            clicks += 1;
+            if (stepIdx < steps.length) {
+              const action = steps[stepIdx];
+              stepIdx += 1;
+              for (let i = 0; i < action.insert; i += 1) {
+                inserted = [nextNewId++, ...inserted];
+              }
+              if (action.closeInserted > 0 && inserted.length > 0) {
+                const loadedIds = new Set(page.jobs.map((j) => j.id));
+                let toClose = action.closeInserted;
+                inserted = inserted.filter((id) => {
+                  if (toClose > 0 && !loadedIds.has(id)) {
+                    toClose -= 1;
+                    return false;
+                  }
+                  return true;
+                });
+              }
+            }
+
+            const left = pageLeft(page.total, page.jobs.length, 0, page.repeats);
+            let cursor = startLoadMore({
+              nextOffset: page.nextOffset,
+              loadedCount: page.jobs.length,
+              repeats: page.repeats,
+              need: Math.min(pageSize, left),
+            });
+            const have = new Set(page.jobs.map((j) => j.id));
+            const ahead = new Set();
+            const got = [];
+            const current = serverList();
+
+            let iters = 0;
+            do {
+              iters += 1;
+              expect(iters).toBeLessThanOrEqual(50);
+              const limit = requestLimit({
+                need: cursor.need,
+                aheadCount: ahead.size,
+                skipLeft: cursor.skipLeft,
+                pageSize,
+                maxLimit: MAX_LIMIT,
+              });
+              expect(limit).toBeGreaterThanOrEqual(1);
+              expect(limit).toBeLessThanOrEqual(MAX_LIMIT);
+              expect(cursor.offset).toBeGreaterThanOrEqual(0);
+
+              const slice = current.slice(cursor.offset, cursor.offset + limit);
+              cursor = consumePageSlice({
+                jobs: slice,
+                total: current.length,
+                need: cursor.need,
+                offset: cursor.offset,
+                skipLeft: cursor.skipLeft,
+                have,
+                hidden,
+                ahead,
+                got,
+              });
+            } while (!cursor.done);
+
+            page = {
+              jobs: [...page.jobs, ...got],
+              total: current.length,
+              nextOffset: cursor.offset,
+              repeats: cursor.repeats,
+            };
+
+            const loadedIds = page.jobs.map((j) => j.id);
+            expect(new Set(loadedIds).size).toBe(loadedIds.length);
+            expect(page.repeats).toBeGreaterThanOrEqual(0);
+            expect(pageReach(page.total, page.repeats)).toBeGreaterThanOrEqual(0);
+          }
+
+          expect(pageLeft(page.total, page.jobs.length, 0, page.repeats)).toBe(0);
+          const finalIds = new Set(page.jobs.map((j) => j.id));
+          for (const id of originalIds) {
+            expect(finalIds.has(id)).toBe(true);
+          }
+        },
+      ),
+    );
+  });
+
+  it("pages a stable list with archived jobs in contiguous non-overlapping offsets", () => {
+    check(
+      fc.property(
+        fc.integer({ min: 5, max: 20 }),
+        fc.integer({ min: 1, max: 75 }),
+        fc.array(fc.integer({ min: 1, max: 75 }), { maxLength: 30 }),
+        (pageSize, total, rawArchived) => {
+          const server = Array.from({ length: total }, (_, i) => ({ id: i + 1 }));
+          const hidden = new Set(rawArchived.filter((id) => id <= total));
+
+          let page = {
+            jobs: server.slice(0, pageSize),
+            total,
+            nextOffset: undefined,
+            repeats: 0,
+          };
+
+          let expectedOffset = page.jobs.length;
+          let clicks = 0;
+          while (clicks < 50) {
+            const loaded = new Set(page.jobs.map((j) => j.id));
+            const aheadIds = [...hidden].filter((id) => !loaded.has(id));
+            const left = pageLeft(page.total, page.jobs.length, aheadIds.length, page.repeats);
+            if (left === 0) break;
+            clicks += 1;
+
+            let cursor = startLoadMore({
+              nextOffset: page.nextOffset,
+              loadedCount: page.jobs.length,
+              repeats: page.repeats,
+              need: Math.min(pageSize, left),
+            });
+            expect(cursor.offset).toBe(expectedOffset);
+            expect(cursor.skipLeft).toBe(0);
+
+            const have = new Set(loaded);
+            const ahead = new Set(aheadIds);
+            const got = [];
+            do {
+              const limit = requestLimit({
+                need: cursor.need,
+                aheadCount: ahead.size,
+                skipLeft: cursor.skipLeft,
+                pageSize,
+                maxLimit: MAX_LIMIT,
+              });
+              const slice = server.slice(cursor.offset, cursor.offset + limit);
+              cursor = consumePageSlice({
+                jobs: slice,
+                total,
+                need: cursor.need,
+                offset: cursor.offset,
+                skipLeft: cursor.skipLeft,
+                have,
+                hidden,
+                ahead,
+                got,
+              });
+            } while (!cursor.done);
+
+            page = {
+              jobs: [...page.jobs, ...got],
+              total,
+              nextOffset: cursor.offset,
+              repeats: cursor.repeats,
+            };
+            expect(page.repeats).toBe(0);
+            expectedOffset = cursor.offset;
+          }
+
+          const visible = page.jobs.filter((j) => !hidden.has(j.id)).map((j) => j.id);
+          const expectedVisible = server.filter((j) => !hidden.has(j.id)).map((j) => j.id);
+          expect(visible).toEqual(expectedVisible);
+        },
+      ),
+    );
   });
 });
