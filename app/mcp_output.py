@@ -347,9 +347,10 @@ _ELEMENTS = "|".join(
         reverse=True,
     )
 )
+_ELEMENTS_SET = frozenset(_ELEMENTS.split("|"))
 _TAG_TOKEN = re.compile(
     r"</(?P<end_tag>[a-z][\w-]*)\s*>"
-    r"|<(?P<start_tag>[a-z][\w-]*)(?P<attrs>(?:\s(?:\"[^\"]*\"|'[^']*'|[^<>\"'])*|/)?)>",
+    r"|<(?P<start_tag>[a-z][\w-]*)(?P<attrs>(?:[\s/](?:\"[^\"]*\"|'[^']*'|[^<>\"'])*)?)>",
     _FLAGS,
 )
 
@@ -358,27 +359,31 @@ class _TagAttrs(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.attrs: list[tuple[str, str | None]] = []
+        self.self_closing = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.attrs = attrs
+        self.self_closing = False
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.attrs = attrs
+        self.self_closing = True
 
 
-def _tag_hides(opening_tag: str) -> bool:
-    """True when an opening HTML tag's attributes hide it, using the shared rule in
+def _parse_tag(opening_tag: str) -> tuple[bool, bool]:
+    """Return `(hides, self_closing)` for an opening HTML tag, using the shared rule in
     `app/html_text.py` (HIR-1234)."""
     parser = _TagAttrs()
     parser.feed(opening_tag)
     parser.close()
-    return attrs_hide(parser.attrs)
+    return attrs_hide(parser.attrs), parser.self_closing
 
 
 def _strip_hidden_elements(text: str) -> tuple[str, int]:
     """Remove HTML elements whose opening tag hides them according to `app/html_text.attrs_hide`
-    in a single linear pass: void and self-closing tags hold no body and are left for the tag
-    stripper; unclosed non-void hidden elements are dropped through EOF."""
+    in a single linear pass: only known HTML elements are inspected, void and self-closing tags
+    hold no body and are left for the tag stripper, and unclosed non-void hidden elements are
+    dropped through EOF."""
     out: list[str] = []
     pos = 0
     hidden_tag: str | None = None
@@ -390,15 +395,17 @@ def _strip_hidden_elements(text: str) -> tuple[str, int]:
             if end_tag is not None:
                 continue
             tag = m.group("start_tag").lower()
-            attrs = m.group("attrs")
-            if tag in VOID_ELEMENTS or attrs.rstrip().endswith("/"):
+            if tag not in _ELEMENTS_SET or tag in VOID_ELEMENTS:
                 continue
+            attrs = m.group("attrs")
             attrs_lower = attrs.lower()
-            if ("style" in attrs_lower or "hidden" in attrs_lower) and _tag_hides(m.group(0)):
-                out.append(text[pos : m.start()])
-                hidden_tag = tag
-                depth = 1
-                removed += 1
+            if "style" in attrs_lower or "hidden" in attrs_lower:
+                hides, self_closing = _parse_tag(m.group(0))
+                if hides and not self_closing:
+                    out.append(text[pos : m.start()])
+                    hidden_tag = tag
+                    depth = 1
+                    removed += 1
         elif end_tag is not None:
             if end_tag.lower() == hidden_tag:
                 depth -= 1
@@ -406,10 +413,14 @@ def _strip_hidden_elements(text: str) -> tuple[str, int]:
                     hidden_tag = None
                     pos = m.end()
         else:
-            if m.group("start_tag").lower() == hidden_tag and not m.group(
-                "attrs"
-            ).rstrip().endswith("/"):
-                depth += 1
+            if m.group("start_tag").lower() == hidden_tag:
+                attrs = m.group("attrs")
+                if not attrs.rstrip().endswith("/"):
+                    depth += 1
+                else:
+                    _, self_closing = _parse_tag(m.group(0))
+                    if not self_closing:
+                        depth += 1
     if hidden_tag is None:
         out.append(text[pos:])
     return "".join(out), removed
