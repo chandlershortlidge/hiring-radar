@@ -320,70 +320,235 @@ def test_a_mark_whose_finding_has_no_record_still_counts():
 # --- tickets still owing a live step after merge (HIR-1238) -------------------------------
 
 
-def test_live_steps_owed_finds_tickets_with_live_step_label():
-    changes = [
-        change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-10"),
-        change(2, "2026-12-14T10:00:00+00:00", ticket="HIR-2"),
-        change(3, "2026-12-13T10:00:00+00:00", ticket="HIR-3"),
-        change(4, "2026-12-12T10:00:00+00:00", ticket="HIR-2"),  # duplicate ticket
-        change(5, "2026-12-11T10:00:00+00:00", ticket=None),  # no ticket
-    ]
-    linear = {
-        "HIR-10": {"labels": ["Bug", "live-step-owed"]},
-        "HIR-2": {"labels": ["live-step-owed"]},
-        "HIR-3": {"labels": ["Feature"]},
+def test_live_steps_owed_covers_zero_recent_and_old_and_excludes_closed():
+    today = date(2026, 12, 21)
+
+    # Zero open tickets: completed and canceled tickets still carrying the label are excluded.
+    closed_only = {
+        "HIR-1": {
+            "labels": ["live-step-owed"],
+            "state": {"name": "Done", "type": "completed"},
+            "owed_since": "2026-12-01T10:00:00Z",
+        },
+        "HIR-2": {
+            "labels": ["live-step-owed"],
+            "state": {"name": "Canceled", "type": "canceled"},
+            "owed_since": "2026-12-01T10:00:00Z",
+        },
+        "HIR-3": {
+            "labels": ["Bug"],
+            "state": {"name": "In Progress", "type": "started"},
+            "owed_since": "2026-12-01T10:00:00Z",
+        },
     }
-    owed = sb.live_steps_owed(changes, linear)
-    # Sorted numerically: HIR-2 before HIR-10; duplicate merge counted once
-    assert owed == ["HIR-2", "HIR-10"]
-
-
-def test_live_steps_owed_returns_empty_when_no_tickets_owe_a_step():
-    changes = [change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-1")]
-    linear = {"HIR-1": {"labels": ["Bug", "autopilot"]}}
-    assert sb.live_steps_owed(changes, linear) == []
-    assert sb.live_steps_owed([], linear) == []
-
-
-def test_live_steps_section_reports_tickets_or_zero():
-    changes = [
-        change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-1"),
-        change(2, "2026-12-14T10:00:00+00:00", ticket="HIR-2"),
-    ]
-    linear_none = {"HIR-1": {"labels": ["Bug"]}, "HIR-2": {"labels": ["Feature"]}}
-    assert sb.live_steps_section(changes, linear_none) == (
-        "0 tickets still owe a live step after their merge."
+    assert sb.live_steps_owed(closed_only, today) == ([], [])
+    assert sb.live_steps_line(closed_only, today) == (
+        "0 open tickets carry `live-step-owed`, 0 older than 3 days."
     )
 
-    linear_one = {"HIR-1": {"labels": ["Bug", "live-step-owed"]}, "HIR-2": {"labels": ["Feature"]}}
-    assert sb.live_steps_section(changes, linear_one) == (
-        "1 ticket still owes a live step after its merge: HIR-1."
-    )
-
-    linear_two = {
-        "HIR-1": {"labels": ["live-step-owed"]},
-        "HIR-2": {"labels": ["live-step-owed"]},
+    # Some recent open tickets (<= 3 days, including exact 3-day boundary).
+    recent_only = {
+        "HIR-541": {
+            "labels": ["live-step-owed"],
+            "state": {"name": "In Progress", "type": "started"},
+            "createdAt": "2026-12-01T10:00:00Z",  # created 20 days ago, but label added 1 day ago
+            "history": {
+                "nodes": [
+                    {
+                        "createdAt": "2026-12-20T12:00:00Z",
+                        "addedLabels": [{"name": "live-step-owed"}],
+                    },
+                    {
+                        "createdAt": "2026-12-05T12:00:00Z",
+                        "addedLabels": [{"name": "Bug"}],
+                    },
+                ]
+            },
+        },
+        "HIR-600": {
+            "labels": ["live-step-owed"],
+            "state": {"name": "In Progress", "type": "started"},
+            "owed_since": "2026-12-18T00:00:00Z",  # exactly 3 days old -> not older than 3 days
+        },
     }
-    assert sb.live_steps_section(changes, linear_two) == (
-        "2 tickets still owe a live step after their merge: HIR-1, HIR-2."
+    assert sb.live_steps_owed(recent_only, today) == (["HIR-541", "HIR-600"], [])
+    assert sb.live_steps_line(recent_only, today) == (
+        "2 open tickets carry `live-step-owed`, 0 older than 3 days."
+    )
+
+    # Mix of recent, old (> 3 days, including one not in recent `changes`), and closed tickets.
+    mixed = {
+        "HIR-10": {
+            "labels": ["Bug", "live-step-owed"],
+            "state": {"name": "In Progress", "type": "started"},
+            "owed_since": "2026-12-17T23:59:59Z",  # 4 days old
+        },
+        "HIR-2": {
+            "labels": ["live-step-owed"],
+            "state": {"name": "Todo", "type": "unstarted"},
+            "history": [
+                {"createdAt": "2026-12-10T09:00:00Z", "addedLabels": [{"name": "live-step-owed"}]},
+                {"createdAt": "2026-12-15T09:00:00Z", "addedLabels": [{"name": "live-step-owed"}]},
+            ],  # re-added 6 days ago -> still > 3 days old
+        },
+        "HIR-99": {
+            "labels": ["live-step-owed"],
+            "state": {"name": "In Progress", "type": "started"},
+            "owed_since": "2026-12-20T08:00:00Z",  # 1 day old
+        },
+        "HIR-5": {
+            "labels": ["live-step-owed"],
+            "state": "completed",
+            "owed_since": "2026-12-01T00:00:00Z",
+        },
+    }
+    assert sb.live_steps_owed(mixed, today) == (["HIR-2", "HIR-10", "HIR-99"], ["HIR-2", "HIR-10"])
+    assert sb.live_steps_line(mixed, today) == (
+        "3 open tickets carry `live-step-owed`, 2 older than 3 days: HIR-2, HIR-10."
     )
 
 
-def test_live_steps_section_cannot_be_computed_when_linear_not_read():
-    changes = [change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-1")]
-    assert "Cannot be computed on this run" in sb.live_steps_section(changes, {})
+def test_live_steps_owed_falls_back_to_merge_updated_or_created_timestamps():
+    today = date(2026, 12, 21)
+    changes = [change(1, "2026-12-16T10:00:00+00:00", ticket="HIR-20")]
+    issues = {
+        "HIR-20": {
+            "labels": ["live-step-owed"],
+            "state": {"type": "started"},
+            "createdAt": "2026-12-20T00:00:00Z",  # merge timestamp (5 days ago) takes precedence
+        },
+        "HIR-21": {
+            "labels": ["live-step-owed"],
+            "state": {"type": "started"},
+            "updatedAt": "2026-12-15T00:00:00Z",  # 6 days old
+        },
+        "HIR-22": {
+            "labels": ["live-step-owed"],
+            "state": {"type": "started"},
+            "created": "2026-12-19T00:00:00Z",  # 2 days old
+        },
+    }
+    assert sb.live_steps_owed(issues, today, changes) == (
+        ["HIR-20", "HIR-21", "HIR-22"],
+        ["HIR-20", "HIR-21"],
+    )
 
 
-def test_render_shows_tickets_still_owing_a_live_step_in_summary_and_section():
+def test_live_steps_line_handles_singular_and_missing_linear():
+    today = date(2026, 12, 21)
+    assert sb.live_steps_line(None, today) == (
+        "cannot be computed on this run (it needs the Linear key)."
+    )
+    one_old = {
+        "HIR-7": {
+            "labels": ["live-step-owed"],
+            "state": {"type": "started"},
+            "owed_since": "2026-12-10T00:00:00Z",
+        }
+    }
+    assert sb.live_steps_line(one_old, today) == (
+        "1 open ticket carries `live-step-owed`, 1 older than 3 days: HIR-7."
+    )
+
+
+def test_live_step_issues_queries_open_issues_and_paginates():
+    calls = []
+
+    def post(payload):
+        calls.append(payload)
+        after = payload["variables"]["after"]
+        if after is None:
+            return {
+                "data": {
+                    "issues": {
+                        "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+                        "nodes": [
+                            {
+                                "identifier": "HIR-541",
+                                "createdAt": "2026-12-01T00:00:00Z",
+                                "updatedAt": "2026-12-20T00:00:00Z",
+                                "state": {"name": "In Progress", "type": "started"},
+                                "labels": {"nodes": [{"name": "live-step-owed"}]},
+                                "history": {
+                                    "nodes": [
+                                        {
+                                            "createdAt": "2026-12-20T12:00:00Z",
+                                            "addedLabels": [{"name": "live-step-owed"}],
+                                        }
+                                    ]
+                                },
+                            }
+                        ],
+                    }
+                }
+            }
+        return {
+            "data": {
+                "issues": {
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                    "nodes": [
+                        {
+                            "identifier": "HIR-12",
+                            "createdAt": "2026-12-10T00:00:00Z",
+                            "updatedAt": "2026-12-12T00:00:00Z",
+                            "state": {"name": "Todo", "type": "unstarted"},
+                            "labels": {"nodes": [{"name": "live-step-owed"}]},
+                            "history": {"nodes": []},
+                        }
+                    ],
+                }
+            }
+        }
+
+    out = sb.live_step_issues("key", post=post)
+    assert len(calls) == 2
+    assert 'nin: ["completed", "canceled"]' in calls[0]["query"]
+    assert calls[0]["variables"]["label"] == "live-step-owed"
+    assert out["HIR-541"]["owed_since"] == "2026-12-20T12:00:00Z"
+    assert out["HIR-12"]["owed_since"] is None
+    assert out["HIR-12"]["updated"] == "2026-12-12T00:00:00Z"
+
+
+def test_render_shows_one_live_steps_owed_line():
+    today = date(2026, 12, 21)
     changes = [
         change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-964"),
         change(2, "2026-12-14T10:00:00+00:00", ticket="HIR-800"),
     ]
     linear = {
-        "HIR-964": {"labels": ["Bug", "live-step-owed"]},
+        "HIR-964": {"labels": ["Bug"]},
         "HIR-800": {"labels": ["Feature"]},
     }
-    text = sb.render("o/r", "f" * 40, TODAY, changes, [], linear, [], "GAP", lambda c: "v1")
-    assert "1 ticket still owes a live step after its merge (HIR-964)" in text
-    assert "**How many tickets still owe a live step after their merge**." in text
-    assert "1 ticket still owes a live step after its merge: HIR-964." in text
+    live_owed = {
+        "HIR-964": {
+            "labels": ["Bug", "live-step-owed"],
+            "state": {"type": "started"},
+            "owed_since": "2026-12-15T10:00:00Z",  # 6 days old
+        },
+        "HIR-1010": {
+            "labels": ["live-step-owed"],
+            "state": {"type": "started"},
+            "owed_since": "2026-12-20T10:00:00Z",  # 1 day old
+        },
+        "HIR-500": {
+            "labels": ["live-step-owed"],
+            "state": {"type": "completed"},
+            "owed_since": "2026-12-01T10:00:00Z",  # closed -> excluded
+        },
+    }
+    text = sb.render(
+        "o/r",
+        "f" * 40,
+        today,
+        changes,
+        [],
+        linear,
+        [],
+        "GAP",
+        lambda c: "v1",
+        live_owed=live_owed,
+    )
+    owed_lines = [line for line in text.splitlines() if "live-step-owed" in line]
+    assert owed_lines == [
+        "**Live steps owed**: 2 open tickets carry `live-step-owed`, 1 older than 3 days: HIR-964."
+    ]
