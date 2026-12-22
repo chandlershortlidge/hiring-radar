@@ -1566,8 +1566,8 @@ Server sampling is 20%, so counts are sampled requests. Nothing about visitors i
 </div>
 <div class=uptime-panel>
 <h3>Uptime (hiringradar.app)</h3>
-{_uptime_card("Last 7 days", s.uptime_7d)}
-{_uptime_card("Last 30 days", s.uptime_30d)}
+{_uptime_card("7-day uptime", s.uptime_7d)}
+{_uptime_card("30-day uptime", s.uptime_30d)}
 </div>
 </div>
 <div class=speed-chart-wrap>
