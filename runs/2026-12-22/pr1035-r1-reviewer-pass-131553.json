@@ -1,0 +1,35 @@
+{
+  "base_commit": "f09c952700e57a42c228332955c8a5583663b1c9",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 44,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T13:15:53Z",
+  "files": [
+    "app/mcp_server.py",
+    "app/queries.py",
+    "tests/test_api.py"
+  ],
+  "findings": [],
+  "id": "pr1035-r1-reviewer-pass-131553",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1035,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
