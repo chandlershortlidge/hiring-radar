@@ -897,6 +897,162 @@ def test_a_payload_on_another_host_is_ignored():
     assert p.company == "Acme" and p.location_raw is None
 
 
+# --- Personio employer extraction vs page-title slogans (HIR-725) ---------------------------
+
+INIT_URL = "https://init-ag.jobs.personio.de/job/2674599"
+INIT_SLOGAN_TITLE = "Senior AI Engineer - GenAI/LLM (all genders) - Dein Einstieg bei der ]init[ AG"
+
+
+def _init_personio_page(company="", ld=None, title=INIT_SLOGAN_TITLE):
+    return personio_page(office="Berlin", company=company, ld=ld).replace(
+        "<title>AI Engineer - Acme</title>", f"<title>{title}</title>"
+    )
+
+
+def test_personio_json_ld_company_wins_over_slogan_title_and_matches_stored_job(conn):
+    """HIR-725: JSON-LD hiringOrganization beats a slogan <title> and matches on first check."""
+    ingest_one(
+        conn,
+        posting(
+            company="]init[ AG",
+            title="Senior AI Engineer - GenAI/LLM (all genders)",
+        ),
+    )
+    ld = {
+        "@type": "JobPosting",
+        "title": "Senior AI Engineer - GenAI/LLM (all genders)",
+        "description": JD,
+        "hiringOrganization": {"@type": "Organization", "name": "]init[ AG"},
+        "jobLocation": {
+            "@type": "Place",
+            "address": {"addressLocality": "Berlin", "addressCountry": "DE"},
+        },
+    }
+    r = check_url(
+        conn,
+        INIT_URL,
+        FEEDS,
+        fetch_page=lambda u: _init_personio_page(company="", ld=ld),
+        fetch_board=no_fetch,
+    )
+    assert r.posting is not None and r.posting.company == "]init[ AG"
+    assert r.verdict == "found" and r.how == "text 1.00"
+
+
+def test_personio_json_ld_blank_org_falls_back_to_payload_company_name(conn):
+    """HIR-725: when Personio JSON-LD omits hiringOrganization.name, payload company_name wins."""
+    ingest_one(
+        conn,
+        posting(
+            company="]init[ AG",
+            title="Senior AI Engineer - GenAI/LLM (all genders)",
+        ),
+    )
+    ld = {
+        "@type": "JobPosting",
+        "title": "Senior AI Engineer - GenAI/LLM (all genders)",
+        "description": JD,
+        "hiringOrganization": {"@type": "Organization", "name": ""},
+        "jobLocation": {
+            "@type": "Place",
+            "address": {"addressLocality": "Berlin", "addressCountry": "DE"},
+        },
+    }
+    r = check_url(
+        conn,
+        INIT_URL,
+        FEEDS,
+        fetch_page=lambda u: _init_personio_page(company="]init[ AG", ld=ld),
+        fetch_board=no_fetch,
+    )
+    assert r.posting is not None and r.posting.company == "]init[ AG"
+    assert r.verdict == "found" and r.how == "text 1.00"
+
+
+def test_personio_payload_company_name_wins_over_slogan_title_even_after_blank_entry(conn):
+    """HIR-725: non-blank payload company_name wins over slogan <title> and earlier blank key."""
+    ingest_one(
+        conn,
+        posting(
+            company="]init[ AG",
+            title="Senior AI Engineer - GenAI/LLM (all genders)",
+        ),
+    )
+    markup = _init_personio_page(company="]init[ AG").replace(
+        r"\"id\":2735717,",
+        r"\"id\":2735717,\"company_name\":\"\",",
+    )
+    r = check_url(
+        conn,
+        INIT_URL,
+        FEEDS,
+        fetch_page=lambda u: markup,
+        fetch_board=no_fetch,
+    )
+    assert r.posting is not None and r.posting.company == "]init[ AG"
+    assert r.verdict == "found" and r.how == "text 1.00"
+
+
+@pytest.mark.parametrize(
+    "where",
+    ["title_fallback", "payload_company", "json_ld_org"],
+)
+def test_personio_career_slogan_prefix_is_stripped_and_matches_stored_job(conn, where):
+    """HIR-725: 'Dein Einstieg bei der ]init[ AG' resolves to ']init[ AG' wherever Personio puts it."""
+    ingest_one(
+        conn,
+        posting(
+            company="]init[ AG",
+            title="Senior AI Engineer - GenAI/LLM (all genders)",
+        ),
+    )
+    slogan = "Dein Einstieg bei der ]init[ AG"
+    if where == "title_fallback":
+        markup = _init_personio_page(company="")
+    elif where == "payload_company":
+        markup = _init_personio_page(company=slogan)
+    else:
+        ld = {
+            "@type": "JobPosting",
+            "title": "Senior AI Engineer - GenAI/LLM (all genders)",
+            "description": JD,
+            "hiringOrganization": {"@type": "Organization", "name": slogan},
+        }
+        markup = _init_personio_page(company="", ld=ld)
+    r = check_url(
+        conn,
+        INIT_URL,
+        FEEDS,
+        fetch_page=lambda u: markup,
+        fetch_board=no_fetch,
+    )
+    assert r.posting is not None and r.posting.company == "]init[ AG"
+    assert r.verdict == "found" and r.how == "text 1.00"
+
+
+def test_personio_opaque_slogan_still_matches_stored_job_via_tenant_subdomain(conn):
+    """HIR-725: an arbitrary career-page slogan still matches via the Personio tenant subdomain."""
+    ingest_one(
+        conn,
+        posting(
+            company="]init[ AG",
+            title="Senior AI Engineer - GenAI/LLM (all genders)",
+        ),
+    )
+    markup = _init_personio_page(
+        company="",
+        title="Senior AI Engineer - GenAI/LLM (all genders) - Werde Teil unseres Teams",
+    )
+    r = check_url(
+        conn,
+        INIT_URL,
+        FEEDS,
+        fetch_page=lambda u: markup,
+        fetch_board=no_fetch,
+    )
+    assert r.verdict == "found" and r.how == "text 1.00"
+
+
 def test_containment_is_one_directional():
     noisy = page()
     assert containment(JD, noisy) == 1.0

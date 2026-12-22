@@ -107,6 +107,14 @@ _EMBED_TOKEN_RE = re.compile(
 # (`acto.jobs.personio.com`, `adsquare.jobs.personio.de`). Not an ATS pattern: a Personio
 # job URL is read as a page, not resolved to a board — see `_personio_fields`.
 _PERSONIO_HOST_RE = re.compile(r"(?:^|\.)jobs\.personio\.(?:com|de)$", re.I)
+_PERSONIO_TENANT_RE = re.compile(r"^(?P<tenant>[a-z0-9-]+)\.jobs\.personio\.(?:com|de)$", re.I)
+
+
+def _personio_tenant(url: str) -> str | None:
+    """The tenant subdomain of a Personio URL (`init-ag.jobs.personio.de` -> `'init-ag'`), or None."""
+    m = _PERSONIO_TENANT_RE.match((urllib.parse.urlsplit(url.strip()).hostname or "").lower())
+    return m["tenant"] if m else None
+
 
 # Bolt's careers pages (bolt.eu/<lang>/careers/positions/<id>/) are built by Next.js: the
 # job description is escaped HTML inside the page's embedded data, not in the visible text,
@@ -255,6 +263,30 @@ def _usable_company(name: str | None) -> bool:
         and low not in _GENERIC_SITE_NAMES
         and low not in _GENERIC_TITLE_TAILS
     )
+
+
+# Career-site headline prefixes that Personio tenants often put in their page title or
+# career-site settings instead of the bare company name (HIR-725: "Dein Einstieg bei der ]init[ AG").
+_CAREER_SLOGAN_RE = re.compile(
+    r"^(?:"
+    r"(?:(?:dein|ihr)\s+)?einstieg\s+bei(?:\s+(?:der|dem|den))?"
+    r"|(?:karriere|jobs?|arbeiten)\s+bei(?:\s+(?:der|dem|den))?"
+    r"|(?:careers?|jobs?|work(?:ing)?|join\s+us)\s+at(?:\s+the)?"
+    r")\s+",
+    re.I,
+)
+
+
+def _strip_career_slogan(name: str | None) -> str | None:
+    """Strip a career-page headline prefix ("Dein Einstieg bei der ]init[ AG" -> "]init[ AG")
+    when what remains is still a usable company name; otherwise return `name` stripped."""
+    if not name:
+        return None
+    s = name.strip()
+    if not s:
+        return None
+    cleaned = _CAREER_SLOGAN_RE.sub("", s).strip()
+    return cleaned if cleaned and _usable_company(cleaned) else s
 
 
 def company_from_page(url: str, parser: "_PageParser") -> tuple[str | None, str | None]:
@@ -500,15 +532,15 @@ def _location_of(jp: dict) -> str | None:
 
 
 def _personio_field(flat: str, pattern: str) -> str | None:
-    """One string value out of Personio's payload, JSON escapes decoded. None when absent or blank."""
-    m = re.search(pattern, flat)
-    if not m:
-        return None
-    try:
-        value = json.loads(f'"{m["v"]}"')
-    except ValueError:
-        value = m["v"]
-    return value.strip() or None
+    """First non-blank string value out of Personio's payload, JSON escapes decoded. None when absent or blank."""
+    for m in re.finditer(pattern, flat):
+        try:
+            value = json.loads(f'"{m["v"]}"')
+        except ValueError:
+            value = m["v"]
+        if value := value.strip():
+            return value
+    return None
 
 
 def _personio_fields(markup: str) -> tuple[str | None, str | None]:
@@ -531,7 +563,9 @@ def _personio_fields(markup: str) -> tuple[str | None, str | None]:
     tracked city (HIR-289: Cloover lists Wien first and Berlin second).
     """
     flat = markup.replace('\\"', '"')
-    company = _personio_field(flat, r'"company_name"\s*:\s*"(?P<v>[^"]*)"')
+    company = _strip_career_slogan(_personio_field(flat, r'"company_name"\s*:\s*"(?P<v>[^"]*)"'))
+    if not _usable_company(company):
+        company = None
     return company, "; ".join(_personio_offices(flat)) or None
 
 
@@ -690,11 +724,21 @@ def posting_from_html(
             ld_location = _location_of(jp)
             if personio and not location:
                 ld_location = _with_personio_offices(ld_location, markup)
+            ld_company = (org_name or "").strip() or None
+            if personio and not company:
+                ld_company = _strip_career_slogan(ld_company)
+                if not _usable_company(ld_company):
+                    ld_company, _ = _personio_fields(markup)
+                    if not ld_company:
+                        ld_company, rule = company_from_page(url, p)
+                        ld_company = _strip_career_slogan(ld_company)
+                        if ld_company and notes is not None:
+                            notes.append(f"company read from the page's {rule}: {ld_company!r}")
             return Posting(
                 source="url",
                 source_job_id="",
                 url=url,
-                company=company or (org_name or "").strip() or None,
+                company=company or ld_company,
                 title=title or (jp.get("title") or "").strip() or p.title.strip(),
                 location_raw=location or ld_location,
                 description_text=text
@@ -728,6 +772,8 @@ def posting_from_html(
         if page_company:
             if rule == "title tail":
                 page_title, _ = split_title_tail(page_title)
+            if personio:
+                page_company = _strip_career_slogan(page_company)
             if notes is not None:
                 notes.append(f"company read from the page's {rule}: {page_company!r}")
     return Posting(
@@ -1267,6 +1313,11 @@ def check_url(
 
     # 3. Same company, stored under another source?
     m = best_text_match(conn, posting.company, posting.description_text, url=posting.url or url)
+    if not m and not company and posting.company and (tenant := _personio_tenant(url)):
+        # A Personio page whose company/headline is an arbitrary slogan may still match a
+        # stored job via its tenant subdomain ("init-ag" <-> "]init[ AG") when the stored
+        # posting text appears on the page (HIR-725).
+        m = best_text_match(conn, tenant, posting.description_text, url=posting.url or url)
     if m:
         return _found(conn, result, m.job_id, f"text {m.score:.2f}")
     if not dedup.company_key(posting.company):

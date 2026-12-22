@@ -1071,6 +1071,36 @@ HIR_1174_CASES = [
 ]
 _HIR_1174_TITLES = {p.values[0] for p in HIR_1174_CASES}
 
+# HIR-961: AI-prefixed test-automation and test-engineer titles (AI, GenAI, AI/ML, ML/AI,
+# LLM, or Agentic AI joined by space, hyphen or slash) stay on ai-engineer, while plain or
+# AI-suffixed test roles stay off the AI tracks.
+HIR_961_CASES = [
+    pytest.param("AI-Test Automation Engineer", "ai-engineer", id="ai-hyphen-tae"),
+    pytest.param("AI/Test Automation Engineer", "ai-engineer", id="ai-slash-tae"),
+    pytest.param("GenAI Test Automation Engineer", "ai-engineer", id="genai-space-tae"),
+    pytest.param("GenAI-Test Automation Engineer", "ai-engineer", id="genai-hyphen-tae"),
+    pytest.param("AI/ML Test Automation Engineer", "ai-engineer", id="aiml-space-tae"),
+    pytest.param("AI/ML-Test Automation Engineer", "ai-engineer", id="aiml-hyphen-tae"),
+    pytest.param("ML/AI Test Automation Engineer", "ai-engineer", id="mlai-space-tae"),
+    pytest.param("LLM Test Automation Engineer", "ai-engineer", id="llm-space-tae"),
+    pytest.param("LLM/Test Automation Engineer", "ai-engineer", id="llm-slash-tae"),
+    pytest.param("Agentic AI Test Automation Engineer", "ai-engineer", id="agentic-ai-tae"),
+    pytest.param("AI-Test Engineer", "ai-engineer", id="ai-hyphen-te"),
+    pytest.param("AI/Test Engineer", "ai-engineer", id="ai-slash-te"),
+    pytest.param("GenAI Test Engineer", "ai-engineer", id="genai-space-te"),
+    pytest.param("AI/ML Test Engineer", "ai-engineer", id="aiml-space-te"),
+    pytest.param("LLM Test Engineer", "ai-engineer", id="llm-space-te"),
+    pytest.param("Agentic AI Test Engineer", "ai-engineer", id="agentic-ai-te"),
+    # plain and AI-suffixed test roles stay off the AI tracks
+    pytest.param("Test Automation Engineer", SWE, id="plain-tae"),
+    pytest.param("Test Automation Engineer AI", SWE, id="tae-ai-suffix"),
+    pytest.param("Senior Test Automation Engineer - GenAI", SWE, id="tae-genai-suffix"),
+    pytest.param("Test Engineer", SWE, id="plain-te"),
+    pytest.param("Software Test Engineer", SWE, id="software-te"),
+    pytest.param("Test Engineer (LLM)", SWE, id="te-llm-suffix"),
+]
+_HIR_961_TITLES = {p.values[0] for p in HIR_961_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -1083,6 +1113,7 @@ _HIR_536_MOVED = (
     | _HIR_744_TITLES
     | _HIR_823_TITLES
     | _HIR_938_TITLES
+    | _HIR_961_TITLES
     | _HIR_999_TITLES
     | _HIR_1130_TITLES
     | _HIR_1174_TITLES
@@ -1102,6 +1133,7 @@ _HIR_536_MOVED = (
     + HIR_744_CASES
     + HIR_823_CASES
     + HIR_938_CASES
+    + HIR_961_CASES
     + HIR_999_CASES
     + HIR_1130_CASES
     + HIR_1174_CASES
@@ -1122,6 +1154,7 @@ def test_family_of_only_returns_known_families():
         + HIR_744_CASES
         + HIR_823_CASES
         + HIR_938_CASES
+        + HIR_961_CASES
         + HIR_999_CASES
         + HIR_1130_CASES
         + HIR_1174_CASES
