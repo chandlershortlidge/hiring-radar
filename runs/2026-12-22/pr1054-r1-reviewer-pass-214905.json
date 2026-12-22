@@ -1,0 +1,42 @@
+{
+  "base_commit": "164df18fe74b149a0f6376ad13279c498ed2fc1b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 20,
+  "duration_s": 1050,
+  "effort": null,
+  "ended_at": "2026-12-22T21:49:05Z",
+  "files": [
+    "web/src/contrast.test.js",
+    "web/src/styles.css"
+  ],
+  "findings": [],
+  "id": "pr1054-r1-reviewer-pass-214905",
+  "inputs_seen": [
+    "Linear HIR-1113 (description + 2026-12-18 second-look comment)",
+    "PR #1054 metadata, diff, comments, and CI check-runs",
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "web/src/styles.css",
+    "web/src/contrast.test.js",
+    "web/src/cssLooks.testutil.js",
+    "guardrail_lint.py",
+    "paperwork_check.py"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "83d7fa445e1b",
+  "pr": 1054,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T21:31:35Z",
+  "tokens": null,
+  "verdict": "pass"
+}
