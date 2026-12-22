@@ -1,0 +1,60 @@
+{
+  "base_commit": "f09c952700e57a42c228332955c8a5583663b1c9",
+  "bug_memory": null,
+  "diff_loc": 469,
+  "duration_s": 796,
+  "effort": null,
+  "ended_at": "2026-12-22T13:23:45Z",
+  "files": [
+    "app/job_facts.py",
+    "app/pay_text.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_job_facts.py",
+    "tests/test_pay_text.py"
+  ],
+  "findings": [],
+  "id": "pr1033-r2-reviewer-pass-132345",
+  "inputs_seen": [
+    "linear:HIR-1176",
+    "pr:1033",
+    "diff:origin/main...469e7be6d6765fa8ffd8bd2a4b96f604ac4ffe92",
+    "comments:pr-1033",
+    "ci:469e7be6d6765fa8ffd8bd2a4b96f604ac4ffe92",
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "config/lead_agent.json"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "f09c952700e5",
+  "pr": 1033,
+  "previous_findings": [
+    {
+      "claim": "735-2 (\\bpaid\\b in _AFTER_CLAUSE_END) misreads \"paid annually\" / \"paid monthly\" when another period word appears later in the sentence",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "855-4 (post_plus reusing _PLUS) drops valid trailing-currency salaries with spaced + Urlaubsgeld / + holiday pay / + 30 days holiday",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "855-5 (_has_unsigned_pay) drops valid salaries in sentences with modified non-pay counts >= 20,000",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-22T13:10:29Z",
+  "tokens": null,
+  "verdict": "pass"
+}
