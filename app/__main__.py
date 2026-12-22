@@ -180,11 +180,13 @@ def read_facts(conn, job_ids=None, batch=False, limit=None):
     here never undoes or fails the skill reading before it."""
     from app import job_facts
 
+    started = now_iso()
     try:
         report = job_facts.read_pending(conn, job_ids=job_ids, batch=batch, limit=limit)
     except Exception as e:  # noqa: BLE001 — the skills are stored; the facts retry next run
         print(f"facts: not read this run ({e})")
         return None
+    run_cost.record(conn, run_cost.FACTS, report, started, batch)
     if report.attempted:
         print(report.line())
     return report
