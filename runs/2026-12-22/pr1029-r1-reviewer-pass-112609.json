@@ -1,0 +1,35 @@
+{
+  "base_commit": "a062c834519ead3a32574a8580c9c9218b10f64b",
+  "bug_memory": null,
+  "diff_loc": 528,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T11:26:09Z",
+  "files": [
+    ".github/actions/robot-visitor/action.yml",
+    ".github/workflows/site-watch.yml",
+    "tests/test_account_watch_safety.py",
+    "web/e2e/account-watch.spec.js",
+    "web/e2e/robot-sign-in.js",
+    "web/src/accountWatch.test.js"
+  ],
+  "findings": [],
+  "id": "pr1029-r1-reviewer-pass-112609",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1029,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
