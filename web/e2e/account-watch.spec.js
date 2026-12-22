@@ -13,15 +13,19 @@
 // run (e2e/watch-routes.js). It does not try the emailed link, Google or GitHub: those need
 // an inbox or a third-party login no robot has.
 //
-// Skipped, not failed: without WATCH_URL or WATCH_ROBOT_SECRET (the CI run on a pull
-// request's own build has neither), and while accounts are switched off on the site.
+// Skipped, not failed: without WATCH_URL (the CI run on a pull request's own build has
+// no robot secret), and while accounts are switched off on the site. When /api/auth/state
+// is enabled but WATCH_ROBOT_SECRET is unset, emits a GitHub Actions ::warning:: and writes
+// to GITHUB_STEP_SUMMARY instead of quietly passing (HIR-1187).
 //
 // Env: WATCH_URL, WATCH_AUTH (read by the config), WATCH_ROBOT_SECRET (the ROBOT_SIGN_IN_SECRET
 // repository secret; the server holds the same value as HIRING_RADAR_ROBOT_SECRET).
 import { test as base, expect } from "@playwright/test";
+import { robotSignIn, warnMissingRobotSecret } from "./robot-sign-in.js";
 import { accountWrite, isReport, ourApi } from "./watch-routes.js";
 
 const SECRET = process.env.WATCH_ROBOT_SECRET || "";
+const AUTH = process.env.WATCH_AUTH || "";
 const ROBOT = "robot@hiringradar.app"; // app/robot_sign_in.py ROBOT_EMAIL
 
 const test = base.extend({
@@ -52,14 +56,15 @@ const test = base.extend({
 });
 
 test.skip(!process.env.WATCH_URL, "WATCH_URL not set");
-test.skip(!SECRET, "WATCH_ROBOT_SECRET not set");
 
 // A request from the site's own page: the server refuses any write whose Origin is not the site.
 const fromSite = (baseURL, extra = {}) => ({ headers: { Origin: new URL(baseURL).origin, ...extra } });
 
 async function signIn(page, baseURL) {
-  const r = await page.request.post("/api/auth/robot", fromSite(baseURL, { "X-Robot-Secret": SECRET }));
-  expect(r.status(), "the robot's sign-in (is HIRING_RADAR_ROBOT_SECRET on the server the same as the ROBOT_SIGN_IN_SECRET secret?)").toBe(200);
+  // Sent via Node's fetch rather than page.request.post so Playwright never echoes
+  // X-Robot-Secret into thrown error messages, report.json, or traces (HIR-1187).
+  const r = await robotSignIn({ baseURL, secret: SECRET, auth: AUTH, context: page.context() });
+  expect(r.status, "the robot's sign-in (is HIRING_RADAR_ROBOT_SECRET on the server the same as the ROBOT_SIGN_IN_SECRET secret?)").toBe(200);
 }
 
 const read = async (page, path) => (await page.request.get(path)).json();
@@ -67,6 +72,10 @@ const read = async (page, path) => (await page.request.get(path)).json();
 test("sign in, save a job, edit the profile, sign out", async ({ page, baseURL, problems }) => {
   const state = await read(page, "/api/auth/state");
   test.skip(!state.enabled, "accounts are switched off on this site");
+  if (!SECRET) {
+    warnMissingRobotSecret({ baseURL });
+    test.skip(true, "WATCH_ROBOT_SECRET not set (accounts are enabled on this site)");
+  }
 
   // A clean account every run: sign in, delete the account with everything in it, sign in
   // again. The delete is checked too: the deleted session no longer signs anyone in.

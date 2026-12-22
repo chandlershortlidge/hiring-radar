@@ -60,6 +60,13 @@ on:
 permissions:
   contents: read
 
+# Serialize standalone site-watch runs (morning + manual). `robot` and `recheck` also hold
+# their own `robot-visitor` lock below so a morning run and a ci.yml release never run the
+# account robot against the shared test account at the same time (HIR-1187).
+concurrency:
+  group: site-watch
+  cancel-in-progress: false
+
 env:
   SITE: https://hiringradar.app
 
@@ -137,6 +144,9 @@ jobs:
       actions: read # see which PR-screenshot runs are in progress (HIR-524)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: robot-visitor
+      cancel-in-progress: false
     outputs:
       ok: ${{ steps.robot.outputs.ok }}
     steps:
@@ -201,6 +211,9 @@ jobs:
       actions: read # see which PR-screenshot runs are in progress (HIR-524)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: robot-visitor
+      cancel-in-progress: false
     outputs:
       ok: ${{ steps.robot.outputs.ok }}
     steps:
