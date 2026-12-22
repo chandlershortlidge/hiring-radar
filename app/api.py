@@ -571,13 +571,6 @@ def create_app(
             return Response(status_code=304, headers=taxonomy_headers)
         return Response(taxonomy_bytes, media_type="application/json", headers=taxonomy_headers)
 
-    @app.get("/api/proposed")
-    def get_proposed(status: str = "pending"):
-        if status not in ("pending", "accepted", "rejected"):
-            raise HTTPException(422, "bad status")
-        with db.readonly(db_path) as conn:
-            return {"groups": q.proposed_skills(conn, status)}
-
     # --- sign-in (HIR-561, app/accounts.py) --------------------------------------------
     # Only when accounts are switched on; off, these addresses are unknown like any other.
     # The web server lets them through without the password (deploy/Caddyfile): the app

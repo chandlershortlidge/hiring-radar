@@ -185,10 +185,6 @@ def test_an_incubating_citys_jobs_are_stored_but_absent_from_the_public_api(
     assert together["total"] == 3 and "aws" not in together["together"]
     assert all("aws" not in pairs for pairs in together["together"].values())
 
-    # The review queue names each job's company: Windy's proposal is not in it.
-    groups = api.get("/api/proposed").json()["groups"]
-    assert {g["label"] for g in groups} == {"Mojo"}
-
     # A job posted for a live city too is shown, as a job in its live city only.
     job = api.get(f"/api/jobs/{both}").json()
     assert job["places"] == ["Berlin"] and job["city"] == "Berlin"
@@ -263,7 +259,6 @@ def test_an_incubating_tracks_jobs_are_stored_but_absent_from_the_public_api(
     assert stats["open_by_city"] == {"Berlin": 2, "Chicago": 2}
     skills = api.get("/api/skills", params={"window": "all"}).json()
     assert skills["total"] == 3 and "docker" not in {s["skill_id"] for s in skills["skills"]}
-    assert {g["label"] for g in api.get("/api/proposed").json()["groups"]} == {"Zig"}
 
 
 def test_switching_a_track_to_live_shows_its_jobs_with_their_original_first_seen(
@@ -511,8 +506,6 @@ def test_labelling_and_eval_tools_can_still_read_incubating_jobs(conn, monkeypat
     assert q.job_detail(conn, windy, NOW) is None
     assert q.job_detail(conn, windy, NOW, include_incubating=True)["places"] == ["Chicago"]
     assert q.job_detail(conn, lab, NOW, include_incubating=True)["family"] == "research"
-    assert {g["label"] for g in q.proposed_skills(conn)} == set()
-    assert {g["label"] for g in q.proposed_skills(conn, include_incubating=True)} == {"Zig", "Mojo"}
     # The stored rows themselves are what the sampling scripts read: untouched.
     assert (
         conn.execute(

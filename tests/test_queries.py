@@ -771,7 +771,6 @@ def test_a_stored_job_from_a_fake_posting_site_is_in_no_public_read(conn):
         q.stats(conn, NOW, 0),
         q.city_totals(conn, chart, NOW),
         skill_tree.fetch_jobs(conn, chart, NOW),
-        q.proposed_skills(conn),
         q.text_counts(conn, q.Filters(window="all", text="posting"), NOW),
     )
     jid = _stored_before_the_block(
@@ -783,7 +782,6 @@ def test_a_stored_job_from_a_fake_posting_site_is_in_no_public_read(conn):
         q.stats(conn, NOW, 0),
         q.city_totals(conn, chart, NOW),
         skill_tree.fetch_jobs(conn, chart, NOW),
-        q.proposed_skills(conn),
         q.text_counts(conn, q.Filters(window="all", text="posting"), NOW),
     )
     assert after == before
@@ -959,26 +957,6 @@ def test_too_short_jobs_stay_out_of_the_chart_but_in_the_list(conn):
     assert not any(j["too_short"] for j in r["jobs"] if j["company"] != "Theta")
     assert q.job_detail(conn, jid, NOW)["too_short"] is True
     assert q.stats(conn, NOW, 1)["too_short"] == 1
-
-
-def test_proposed_grouping_and_resolution(conn):
-    groups = q.proposed_skills(conn)
-    assert [(g["label"], g["count"]) for g in groups] == [
-        ("Rust", 2),
-        ("DSPy", 1),
-    ]  # case-insensitive group
-    rust = groups[0]
-    n = q.resolve_proposed(conn, rust["ids"], "accepted", "rust-lang", taxonomy_version=3)
-    assert n == 2
-    assert (
-        conn.execute("SELECT count(*) FROM skill_mention WHERE skill_id='rust-lang'").fetchone()[0]
-        == 2
-    )
-    assert q.proposed_skills(conn) and q.proposed_skills(conn)[0]["label"] == "DSPy"
-    n = q.resolve_proposed(conn, q.proposed_skills(conn)[0]["ids"], "rejected", None, 3)
-    assert n == 1 and q.proposed_skills(conn) == []
-    with pytest.raises(ValueError):
-        q.resolve_proposed(conn, [1], "accepted", None, 3)
 
 
 # --- related skills (HIR-66) -------------------------------------------------------------
