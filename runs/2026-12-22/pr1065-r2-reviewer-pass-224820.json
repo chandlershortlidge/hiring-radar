@@ -1,0 +1,48 @@
+{
+  "base_commit": "d7661a8083d7ce489ea6fbbd6c1f03cb48100aa3",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 77,
+  "duration_s": 288,
+  "effort": null,
+  "ended_at": "2026-12-22T22:48:20Z",
+  "files": [
+    "app/ingest.py",
+    "tests/test_ingest.py"
+  ],
+  "findings": [],
+  "id": "pr1065-r2-reviewer-pass-224820",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "Linear HIR-1125 (description + comments)",
+    "PR #1065 description, commits, comments, check-runs at 9abe23c69c4b285ba9c14f6555833db964e9ed21",
+    "git diff origin/main...9abe23c69c4b285ba9c14f6555833db964e9ed21",
+    "scripts/paperwork_check.py --repo chandlershortlidge/hiring-radar --pr 1065",
+    "live spot-check of ashby:microagi, ashby:clera, ashby:applied and enabled board count (100)",
+    "local guardrail_lint.py, ruff check, pytest tests/test_ingest.py (560 passed)"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "6b4f6f07083e",
+  "pr": 1065,
+  "previous_findings": [
+    {
+      "claim": "Done when #3: PR body did not list newly-admitted postings from a read-only scan of enabled company boards in config/feeds.json",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-22T22:43:32Z",
+  "tokens": null,
+  "verdict": "pass"
+}
