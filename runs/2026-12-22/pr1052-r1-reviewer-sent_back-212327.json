@@ -1,0 +1,84 @@
+{
+  "base_commit": "f5c372a81fdf273c9fff729083e310dc4b349b0c",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 349,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T21:23:27Z",
+  "files": [
+    "app/titles.py",
+    "tests/test_titles.py",
+    "tests/test_titles_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**A cut that would change the track is not made:** `_same_track` guards `_drop_skill_pipes`, `_drop_colon_piece`, `_drop_job_in`, `_strip_tail`, and `_drop_hir1129` (keeping the documented `_BACKED` and `_drop_bracket_skills` exceptions). All evidence rows and Chandler's 16 Dec RAG/MLE cases stay on their tracks.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Only the matched part is cut, up to the next separator:** `_drop_colon_piece` and `_drop_job_in` stop at the next separator, keeping trailing specialisms (`Computer Vision`) while still cutting `Job in Hamburg German Careers` (job 2627).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**\"Deploy Team\" and similar team names stay:** `_DEPLOY_TEAM` excludes team/org/tooling nouns from `_SALES`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**The titles the change was written for are still tidied:** All 555 tests in `tests/test_titles*.py` pass.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Tests cover each row above:** Unit, ingest-dedup, and Hypothesis property tests cover every evidence row and all 4 of Chandler's 16 Dec cases.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Other checks:** `guardrail_lint` (0 violations), `ruff check`, `paperwork_check`, `Rules gate`, `Eval gate`, `Frontend build`, `Web tests`, `Test bench (known jobs)`, and `Robot visitor (this build)` all pass.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1052-r1-reviewer-sent_back-212327",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1052,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
