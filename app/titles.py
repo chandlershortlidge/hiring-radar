@@ -627,8 +627,14 @@ _SALES = re.compile(
 # only when places may, and only this wording: "— London, NLP & Speech" names a specialism.
 _LA_ML_CLOUD = re.compile(r"^LA, ML & Cloud$")
 # " -Microsoft AI tools" (job 4349): the dash gets its missing space. Never after a joining
-# word, where the hyphen is the German one that stands for a word part ("Daten und -Analyse").
-_DASH_NO_SPACE = re.compile(r"(?<![&,/])(?<!\bund)(?<!\boder)\s-(?=[A-ZÄÖÜ])")
+# word, where the hyphen is the German one that stands for a word part ("Daten und -Analyse",
+# "Datenmanagement sowie -Analyse", HIR-962).
+_DASH_NO_SPACE = re.compile(
+    r"(?<![&,/])"
+    r"(?<!(?i:\bund))(?<!(?i:\boder))(?<!(?i:\bsowie))"
+    r"(?<!(?i:\bbzw\.))(?<!(?i:\bbis))(?<!(?i:\band))"
+    r"\s-(?=[A-ZÄÖÜ])"
+)
 _FIELD = re.compile(r"^(?:fin|health|insur|ad|ed|prop|legal|bio|med)[\s-]?tech$", re.I)
 _PRODUCTION = re.compile(r"^production\s+", re.I)
 _NAMES_AI = re.compile(

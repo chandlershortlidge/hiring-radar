@@ -2127,3 +2127,81 @@ def test_hir894_specialism_after_colon_sales_line_prevents_merging_two_jobs(conn
         ("AI Engineer", "ai-engineer"),
         ("AI Engineer - Computer Vision", "ai-engineer"),
     ]
+
+
+# HIR-962: German hanging hyphens after joining words ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "AI Engineer (w/m/d) Datenmanagement sowie -Analyse",
+        "AI Engineer (w/m/d) Datenmanagement bzw. -Analyse",
+        "AI Engineer (w/m/d) Datenmanagement bis -Analyse",
+        "AI Engineer Data Management and -Analysis",
+        "AI Engineer (w/m/d) Datenbanken und -Analyse",
+        "AI Engineer (w/m/d) Datenbanken oder -Analyse",
+        "AI Engineer (w/m/d) Datenbanken UND -ANALYSE",
+        "AI Engineer (w/m/d) Datenbanken ODER -ANALYSE",
+        "AI Engineer (w/m/d) Datenmanagement SOWIE -ANALYSE",
+        "AI Engineer (w/m/d) Datenmanagement BZW. -ANALYSE",
+        "AI Engineer (w/m/d) Datenmanagement BIS -ANALYSE",
+        "AI Engineer Data Management AND -ANALYSIS",
+        "AI Engineer (w/m/d) Datenmanagement Sowie -Analyse",
+        "AI Engineer (w/m/d) Datenmanagement Bzw. -Analyse",
+        "AI Engineer (w/m/d) Datenbanken -analyse",
+    ],
+)
+@pytest.mark.parametrize("keep_places", [False, True])
+def test_hir962_hanging_hyphen_stays_attached_after_joining_words(title, keep_places):
+    assert clean_title(title, keep_places=keep_places) == title
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        (
+            "AI ENGINEER DATENBANKEN UND -ANALYSE",
+            "AI Engineer Datenbanken und -Analyse",
+        ),
+        (
+            "AI ENGINEER DATENBANKEN ODER -ANALYSE",
+            "AI Engineer Datenbanken Oder -Analyse",
+        ),
+        (
+            "AI ENGINEER DATENMANAGEMENT SOWIE -ANALYSE",
+            "AI Engineer Datenmanagement Sowie -Analyse",
+        ),
+        (
+            "AI ENGINEER DATENMANAGEMENT BZW. -ANALYSE",
+            "AI Engineer Datenmanagement Bzw. -Analyse",
+        ),
+        (
+            "AI ENGINEER DATENMANAGEMENT BIS -ANALYSE",
+            "AI Engineer Datenmanagement Bis -Analyse",
+        ),
+        (
+            "AI ENGINEER DATA MANAGEMENT AND -ANALYSIS",
+            "AI Engineer Data Management and -Analysis",
+        ),
+    ],
+)
+def test_hir962_all_caps_hanging_hyphen_stays_attached(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == want
+    assert clean_title(want) == want
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("AI Engineer -Microsoft AI tools", "AI Engineer - Microsoft AI tools"),
+        ("ML Engineer Backend -Microsoft AI tools", "ML Engineer Backend - Microsoft AI tools"),
+        ("AI Engineer Fund -Microsoft AI tools", "AI Engineer Fund - Microsoft AI tools"),
+        ("AI Engineer Coder -Microsoft AI tools", "AI Engineer Coder - Microsoft AI tools"),
+    ],
+)
+def test_hir962_missing_space_after_dash_still_fixed(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == want
+    assert clean_title(want) == want
