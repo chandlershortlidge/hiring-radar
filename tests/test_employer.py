@@ -3320,3 +3320,112 @@ def test_about_gamblingcareers_with_no_employer_gives_via_gamblingcareers(link):
     back to 'via GamblingCareers.com', never 'GamblingCareers'."""
     text = "About GamblingCareers\n\nGamblingCareers connects gaming talent with top employers."
     assert employer.employer_of("GamblingCareers.com", text, link) == "via GamblingCareers.com"
+
+
+@pytest.mark.parametrize(
+    "job, company, text, want",
+    [
+        # Robotics Technologies short summaries (3186, 3019, 3004, 2199, 1961, 1720).
+        (
+            3186,
+            "Robotics Technologies",
+            "Robotics Technologies LLC seeks an experienced Generative AI Developer to design "
+            "and implement AI-powered applications leveraging LLMs.",
+            "via Robotics Technologies",
+        ),
+        (
+            3019,
+            "Robotics Technologies",
+            "Robotics Technologies LLC in Los Angeles, CA is seeking a skilled AI engineer to "
+            "develop GenAI applications using Amazon Bedrock and LLMs.",
+            "via Robotics Technologies",
+        ),
+        (
+            1720,
+            "Robotics Technologies LLC",
+            "Robotics Technologies LLC in Boston, MA is seeking an experienced AI Platform "
+            "Engineer to build and operate a production agentic AI platform.",
+            "via Robotics Technologies",
+        ),
+        # Ethereum Technologies short summaries (4300, 3731, 1968).
+        (
+            4300,
+            "Ethereum Technologies",
+            "Ethereum Technologies is seeking an experienced AI/ML Engineer to design, develop, "
+            "and deploy intelligent applications solving complex business problems.",
+            "via Ethereum Technologies",
+        ),
+        (
+            3731,
+            "Ethereum Technologies",
+            "Ethereum Technologies is seeking a Senior Machine Learning Engineer in San "
+            "Francisco, California. This 12-month position has an advertised bill rate of $88.",
+            "via Ethereum Technologies",
+        ),
+        (
+            1968,
+            "Ethereum Technologies LLC",
+            "Ethereum Technologies in San Jose, CA seeks a Senior Generative AI Engineer to "
+            "build enterprise LLM applications with RAG capabilities.",
+            "via Ethereum Technologies",
+        ),
+        # Aristocrat Gaming beside Aristocrat (3505).
+        (
+            3505,
+            "Aristocrat Gaming",
+            "Aristocrat is seeking an AI/ML Engineer for its Gaming Analytics team to build "
+            "intelligence into a casino analytics platform.",
+            "Aristocrat",
+        ),
+    ],
+)
+def test_hir_1232_staffing_summaries_and_aristocrat_gaming(job, company, text, want):
+    """HIR-1232: short board summaries for Robotics Technologies and Ethereum Technologies are
+    marked 'via', and Aristocrat Gaming folds into Aristocrat."""
+    assert employer.employer_of(company, text) == want, job
+
+
+@pytest.mark.parametrize("staffing", ["Robotics Technologies", "Ethereum Technologies"])
+def test_hir_1232_staffing_firms_still_read_a_named_client(staffing):
+    text = f"Posted by {staffing}.\n\nAcme is seeking an AI Engineer to build LLM systems."
+    assert employer.employer_of(staffing, text) == "Acme"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.jobleads.com/us/job/forward-deployed-ai-engineer-enterprise-impact-travel--chicago--eb21582257e197a08193fc8c999c75862",
+        "https://www.jobleads.com/us/job/forward-deployed-ai-engineer-global-impact--chicago--e8815d679252482d82af74d512fe856b9",
+        None,
+    ],
+)
+def test_hir_1232_united_short_summary_without_proof_keeps_its_name(url):
+    """HIR-1232: job 1874's stored summary and JobLeads links never write 'United Airlines', so
+    'United' stays as stored until full text proves it (while 'United Airlines' in text still
+    renames it)."""
+    text = (
+        "United is seeking a Forward Deployed Engineer to embed with business teams, identify AI "
+        "opportunities, and deliver deployed AI solutions that drive measurable value."
+    )
+    assert employer.employer_of("United", text, url) == "United"
+
+
+@pytest.mark.parametrize("named", ["Acme Robotics Technologies", "Meridian Ethereum Technologies"])
+def test_hir_1232_direct_employers_ending_like_staffing_firms_keep_their_names(named):
+    text = f"{named} is seeking an AI Engineer to build production LLM systems."
+    assert employer.employer_of(named, text) == named
+    assert employer.employer_of("Jobot", text) == named
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        "Robotics Technologies",
+        "Robotics Technologies LLC",
+        "Ethereum Technologies",
+        "Ethereum Technologies LLC",
+    ],
+)
+def test_hir_1232_listed_staffing_firms_are_never_read_as_the_employer(named):
+    text = f"{named} is seeking an AI Engineer to build LLM products in Python."
+    assert employer.employer_of("Jobot", text) == "via Jobot"
