@@ -1,0 +1,9 @@
+[Unit]
+Description=Sync daily site speed and uptime from Sentry at 04:35 Berlin, clear of prune and poll
+
+[Timer]
+OnCalendar=*-*-* 04:35:00 Europe/Berlin
+Persistent=true
+
+[Install]
+WantedBy=timers.target

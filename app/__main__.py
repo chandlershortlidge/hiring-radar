@@ -1053,6 +1053,48 @@ def cmd_prune_telemetry(args):
     )
 
 
+def cmd_site_speed_sync(args):
+    """Fetch daily per-page speed and uptime from Sentry EU into SQLite (HIR-789)."""
+    from datetime import datetime, timezone
+
+    from app import site_speed
+
+    token = site_speed.env_token()
+    if not token:
+        print("site-speed-sync: SENTRY_AUTH_TOKEN is not set; skipping sync")
+        return
+    base_url = os.environ.get("SENTRY_BASE_URL", site_speed.SENTRY_BASE_URL).strip() or (
+        site_speed.SENTRY_BASE_URL
+    )
+    org = os.environ.get("SENTRY_ORG", site_speed.SENTRY_ORG).strip() or site_speed.SENTRY_ORG
+    conn = open_db()
+    fetch_speed = lambda d: site_speed.fetch_speed_day(d, token, base_url=base_url, org=org)  # noqa: E731
+    fetch_uptime = lambda d: site_speed.fetch_uptime_day(d, token, base_url=base_url, org=org)  # noqa: E731
+    today = datetime.now(timezone.utc).date().isoformat()
+    if args.day:
+        res = site_speed.sync_day(conn, args.day, fetch_speed, fetch_uptime, force=True)
+    elif args.backfill:
+        res = site_speed.backfill(
+            conn,
+            today,
+            fetch_speed,
+            fetch_uptime,
+            max_days=args.days,
+            force=args.force,
+        )
+    else:
+        res = site_speed.daily_sync(
+            conn,
+            today,
+            fetch_speed,
+            fetch_uptime,
+            max_backfill_days=args.days,
+        )
+    print(res.line())
+    for err in res.errors:
+        print(f"  error: {err}")
+
+
 def cmd_migrate(args):
     open_db()
     print("ok")
@@ -1302,6 +1344,28 @@ def main(argv=None):
         "prune-telemetry",
         help="roll MCP calls older than 30 days up into daily rows and delete them (HIR-750)",
     ).set_defaults(fn=cmd_prune_telemetry)
+    p = sub.add_parser(
+        "site-speed-sync",
+        help="sync daily per-page latency and uptime from Sentry EU into SQLite (HIR-789)",
+    )
+    p.add_argument("--day", default=None, metavar="YYYY-MM-DD", help="sync one UTC day")
+    p.add_argument(
+        "--backfill",
+        action="store_true",
+        help="scan backwards for every day Sentry still holds",
+    )
+    p.add_argument(
+        "--days",
+        type=int,
+        default=30,
+        help="max days to scan during backfill (default 30)",
+    )
+    p.add_argument(
+        "--force",
+        action="store_true",
+        help="with --backfill: re-fetch days that already have Sentry rows",
+    )
+    p.set_defaults(fn=cmd_site_speed_sync)
     sub.add_parser(
         "reread-cost",
         help="what merging an extractor or skill-list change would spend on re-reading",
