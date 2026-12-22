@@ -1,0 +1,56 @@
+{
+  "base_commit": "1894db89a8b5ad69693d50c07b3d80050ae747cd",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 434,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T20:10:49Z",
+  "files": [
+    "app/backfill_places.py",
+    "app/geo.py",
+    "app/repair.py",
+    "app/sources/jsearch.py",
+    "tests/test_backfill_places.py",
+    "tests/test_places_hir1180.py",
+    "tests/test_sources.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Each wording in the notes gives the places the posting states:** Verified cleanly across all 7 defects (`792-2` `_HOME_AREA` + `_US_SUBURBS`/`_US_HOME_RE`, `858-1` `_GERMANY_ONLY` hiring verbs with negation lookbehinds, `858-2` `_THE_COMPANY`, `870-1` `pay_line_cities` town+state capture, `870-3` `_NOT_REMOTE` qualifiers, `793-1` `jsearch.is_anywhere` `\"Beliebiger Ort\"`, `795-1` `merge_jobs` source ordering + `backfill_places` skipping `duplicate_of IS NOT NULL`). Local checks pass (`guardrail_lint.py` 0 violations, `ruff check .` clean, targeted `pytest` 1,359 passed, 1 xfailed). Round 1 bug-hunt regressions are fixed and `**Bug hunt: none found**` is posted at `a196eb5b8510e320ab11f6a78da9ff146838434b`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**A comparison over all stored jobs lists every place that changes:** Properly deferred as `live-step-owed` and documented in the PR body under `## Not done from the ticket` and `## Follow-ups`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1039-r2-reviewer-sent_back-201049",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1039,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
