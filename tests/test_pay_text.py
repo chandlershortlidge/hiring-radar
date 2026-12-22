@@ -1631,3 +1631,155 @@ def test_too_small_for_a_salary_924():
     assert not too_small_for_a_salary(5, 5, "hour")
     assert not too_small_for_a_salary(350, 350, "month", "Een stagevergoeding van € 350 per maand")
     assert not too_small_for_a_salary(3, 3, "year")  # judged by too_small_for_a_year
+
+
+# HIR-1175: a clearly stated salary went missing when the same sentence mentioned holidays,
+# a bonus, arrows/HTML tags, or interns/trainees in a perks sentence.
+@pytest.mark.parametrize(
+    "text, place, want",
+    [
+        # 1. explicit period label before figures beats a time word in a trailing extra/perk
+        ("Hourly pay: $50 - $70 plus annual bonus", "New York", (50, 70, "USD", "hour")),
+        ("Hourly pay: $50 - $70 + annual bonus", "New York", (50, 70, "USD", "hour")),
+        (
+            "Monthly gross salary: €4,500 - €5,500 and 30 vacation days per year",
+            "Berlin",
+            (4500, 5500, "EUR", "month"),
+        ),
+        (
+            "Monthly salary: €12,000 – €15,000 with an annual review",
+            "Berlin",
+            (12000, 15000, "EUR", "month"),
+        ),
+        # HIR-922 non-regression: yearly salary with trailing monthly/hourly perk (with or without comma)
+        (
+            "Salary: €70,000 – €90,000 plus a monthly team event",
+            "Berlin",
+            (70000, 90000, "EUR", "year"),
+        ),
+        (
+            "Salary: €70,000 – €90,000, plus a monthly team event",
+            "Berlin",
+            (70000, 90000, "EUR", "year"),
+        ),
+        # 2. _FLOOR_AFTER must not fire on holiday/vacation day counts after the salary
+        (
+            "Salary: €60,000 per year, minimum 30 days holiday.",
+            "Berlin",
+            (60000, 60000, "EUR", "year"),
+        ),
+        (
+            "Salary: €60,000 a year and up to 30 days holiday.",
+            "Berlin",
+            (60000, 60000, "EUR", "year"),
+        ),
+        (
+            "Salary: €60,000 per year and over 20 days holiday.",
+            "Berlin",
+            (60000, 60000, "EUR", "year"),
+        ),
+        (
+            "Gehalt: €60,000 pro Jahr und mehr Urlaub.",
+            "Berlin",
+            (60000, 60000, "EUR", "year"),
+        ),
+        (
+            "Salary: up to €80,000 per year and up to 30 days off.",
+            "Berlin",
+            (None, 80000, "EUR", "year"),
+        ),
+        # 3. arrows and HTML tags before a figure are not >= floors
+        ("Compensation -> $120,000 per year", "New York", (120000, 120000, "USD", "year")),
+        ("Salary => $120,000 per year", "New York", (120000, 120000, "USD", "year")),
+        ("Base salary: <b>$120,000 per year", "New York", (120000, 120000, "USD", "year")),
+        (
+            "Base salary: <strong>$120,000 per year</strong>",
+            "New York",
+            (120000, 120000, "USD", "year"),
+        ),
+        # 4. perk stipends/allowances mentioning interns/trainees do not erase the next sentence's salary
+        (
+            "All employees, including interns, receive a $100 monthly wellness stipend. "
+            "Salary: $120,000 - $150,000 per year.",
+            "New York",
+            (120000, 150000, "USD", "year"),
+        ),
+        (
+            "Interns and full-time staff get a $500 home office stipend. "
+            "Salary: $120,000 - $150,000 per year.",
+            "New York",
+            (120000, 150000, "USD", "year"),
+        ),
+        (
+            "Trainees and staff get a lunch allowance of €10 per day. "
+            "Salary: €80,000 - €95,000 per year.",
+            "Berlin",
+            (80000, 95000, "EUR", "year"),
+        ),
+    ],
+)
+def test_salary_beside_bonus_holiday_arrows_or_intern_perks_hir_1175(text, place, want):
+    pay = read_pay(text, [place])
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == want
+    assert pay.quote in text
+
+
+@pytest.mark.parametrize(
+    "text, place",
+    [
+        # real minimum salaries stay empty (HIR-923)
+        ("Salary: €60,000 minimum", "Berlin"),
+        ("Salary: €60,000 per year minimum.", "Berlin"),
+        ("Salary: €60,000 and up", "Berlin"),
+        ("Salary: €60,000 per year and up.", "Berlin"),
+        ("Gehalt: ab €60,000 pro Jahr", "Berlin"),
+        # real > / >= floors stay empty
+        ("Salary: > $120,000 per year", "New York"),
+        ("Salary: >= $120,000 per year", "New York"),
+        ("Compensation: >$120,000 per year", "New York"),
+        # real intern/trainee-only pay stays empty (HIR-895)
+        (
+            "Interns receive a stipend of $8,000 per month plus a travel allowance. "
+            "Salary: $120,000 - $150,000 per year.",
+            "New York",
+        ),
+        (
+            "Trainees receive an allowance of €1,500 per month for travel. "
+            "Salary: €60,000 - €70,000 per year.",
+            "Berlin",
+        ),
+        (
+            "Interns receive a monthly stipend of €800. Salary: €60,000 - €70,000 per year.",
+            "Berlin",
+        ),
+        (
+            "Interns receive a $30/hour travel stipend. Salary: $120,000 - $150,000 per year.",
+            "New York",
+        ),
+    ],
+)
+def test_real_floors_and_trainee_pay_stay_empty_hir_1175(text, place):
+    assert read_pay(text, [place]) is None
+
+
+@pytest.mark.parametrize(
+    "quote, value, floor",
+    [
+        ("Salary: €60,000 per year, minimum 30 days holiday.", 60000, False),
+        ("€60,000 a year and up to 30 days holiday", 60000, False),
+        ("€60,000 per year and over 20 days holiday", 60000, False),
+        ("€60,000 pro Jahr und mehr Urlaub", 60000, False),
+        ("up to €80,000 per year and up to 30 days off", 80000, False),
+        ("Compensation -> $120,000 per year", 120000, False),
+        ("Salary => $120,000 per year", 120000, False),
+        ("Base salary: <b>$120,000 per year", 120000, False),
+        ("€60,000 minimum", 60000, True),
+        ("€60,000 and up", 60000, True),
+        ("ab €60,000", 60000, True),
+        ("> $120,000", 120000, True),
+        (">= $120,000", 120000, True),
+    ],
+)
+def test_states_floor_matches_hir_1175(quote, value, floor):
+    assert states_floor(quote, value) is floor
