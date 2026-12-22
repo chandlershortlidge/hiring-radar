@@ -40,7 +40,8 @@
         {
           "ticket": "HIR-238",
           "answer_key": "langsmith.trace only posts when LANGSMITH_TRACING=true is set; the code and the README treat the API key as the only switch, so with only the key set nothing is traced.",
-          "december": false
+          "december": false,
+          "taught_by": "environment switches"
         }
       ]
     },
