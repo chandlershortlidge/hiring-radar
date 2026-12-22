@@ -1,0 +1,59 @@
+{
+  "base_commit": "d7661a8083d7ce489ea6fbbd6c1f03cb48100aa3",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 77,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T22:41:36Z",
+  "files": [
+    "app/ingest.py",
+    "tests/test_ingest.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Both titles above are collected, and are filed under a sensible career track:** Pass \u2014 `DOMAIN_PATTERN` adds word-bounded `robot learning` (case-insensitive). `\"Robot Learning Engineer, Entry-Level\"` \u2192 `in_scope_title=True`, `family=\"ai-engineer\"`; `\"Forward Deployed Researcher (Robot Learning)\"` \u2192 `in_scope_title=True`, `family=\"forward-deployed-engineer\"`. Covered in `tests/test_ingest.py`.",
+      "file": "tests/test_ingest.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Plain robotics titles stay out, such as \"Robotics Systems Engineer\" and \"Senior Robotic Systems Engineer\" (both on Clera's board):** Pass \u2014 both return `in_scope_title=False`, along with other plain-robotics, bare-\"learning\", non-role, and sales negatives. `HIR-999` cases continue to hold.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**The change lists which jobs on the boards we follow would newly come in, so a flood of wrong ones would be noticed:** **Fail** \u2014 the PR body relies on `.github/workflows/real-diff.yml` (**What changes on real postings**), which runs `scripts/real_diff.py` only over *already-stored* open jobs from `https://hiringradar.app` (comparing `family_of` on 2,438 open jobs, hence its comment `\"No change on real postings: same career track for all 2,438 open jobs.\"`). It does not fetch the boards in `config/feeds.json` or check which unstored postings newly pass `in_scope_title`, so no newly-admitted board jobs are listed (not even Clera's `\"Robot Learning Engineer, Entry-Level\"`).",
+      "file": ".github/workflows/real-diff.yml",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1065-r1-reviewer-sent_back-224136",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1065,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
