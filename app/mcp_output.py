@@ -348,35 +348,52 @@ _ELEMENTS = "|".join(
     )
 )
 _ELEMENTS_SET = frozenset(_ELEMENTS.split("|"))
-_TAG_TOKEN = re.compile(
-    r"</(?P<end_tag>[a-z][\w-]*)\s*>"
-    r"|<(?P<start_tag>[a-z][\w-]*)(?P<attrs>(?:[\s/](?:\"[^\"]*\"|'[^']*'|[^<>\"'])*)?)>",
-    _FLAGS,
-)
 
 
-class _TagAttrs(HTMLParser):
-    def __init__(self) -> None:
+class _HiddenElementScanner(HTMLParser):
+    """Single-pass HTML5 scanner that records raw `[start, end)` spans of hidden elements in
+    `text` using the shared rule in `app/html_text.py` (HIR-1234)."""
+
+    def __init__(self, text: str) -> None:
         super().__init__(convert_charrefs=True)
-        self.attrs: list[tuple[str, str | None]] = []
-        self.self_closing = False
+        self._text = text
+        self._line_starts = [0]
+        idx = 0
+        while (nl := text.find("\n", idx)) != -1:
+            idx = nl + 1
+            self._line_starts.append(idx)
+        self.spans: list[tuple[int, int]] = []
+        self._hidden_tag: str | None = None
+        self._hidden_start = 0
+        self._depth = 0
+
+    def _offset(self) -> int:
+        line, col = self.getpos()
+        return self._line_starts[line - 1] + col
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self.attrs = attrs
-        self.self_closing = False
+        if self._hidden_tag is None:
+            if tag in _ELEMENTS_SET and tag not in VOID_ELEMENTS and attrs_hide(attrs):
+                self._hidden_tag = tag
+                self._hidden_start = self._offset()
+                self._depth = 1
+        elif tag == self._hidden_tag:
+            self._depth += 1
 
-    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self.attrs = attrs
-        self.self_closing = True
+    def handle_endtag(self, tag: str) -> None:
+        if self._hidden_tag is not None and tag == self._hidden_tag:
+            self._depth -= 1
+            if self._depth == 0:
+                gt = self._text.find(">", self._offset())
+                end = gt + 1 if gt != -1 else len(self._text)
+                self.spans.append((self._hidden_start, end))
+                self._hidden_tag = None
 
-
-def _parse_tag(opening_tag: str) -> tuple[bool, bool]:
-    """Return `(hides, self_closing)` for an opening HTML tag, using the shared rule in
-    `app/html_text.py` (HIR-1234)."""
-    parser = _TagAttrs()
-    parser.feed(opening_tag)
-    parser.close()
-    return attrs_hide(parser.attrs), parser.self_closing
+    def close(self) -> None:
+        super().close()
+        if self._hidden_tag is not None:
+            self.spans.append((self._hidden_start, len(self._text)))
+            self._hidden_tag = None
 
 
 def _strip_hidden_elements(text: str) -> tuple[str, int]:
@@ -384,46 +401,20 @@ def _strip_hidden_elements(text: str) -> tuple[str, int]:
     in a single linear pass: only known HTML elements are inspected, void and self-closing tags
     hold no body and are left for the tag stripper, and unclosed non-void hidden elements are
     dropped through EOF."""
+    if "<" not in text:
+        return text, 0
+    scanner = _HiddenElementScanner(text)
+    scanner.feed(text)
+    scanner.close()
+    if not scanner.spans:
+        return text, 0
     out: list[str] = []
     pos = 0
-    hidden_tag: str | None = None
-    depth = 0
-    removed = 0
-    for m in _TAG_TOKEN.finditer(text):
-        end_tag = m.group("end_tag")
-        if hidden_tag is None:
-            if end_tag is not None:
-                continue
-            tag = m.group("start_tag").lower()
-            if tag not in _ELEMENTS_SET or tag in VOID_ELEMENTS:
-                continue
-            attrs = m.group("attrs")
-            attrs_lower = attrs.lower()
-            if "style" in attrs_lower or "hidden" in attrs_lower:
-                hides, self_closing = _parse_tag(m.group(0))
-                if hides and not self_closing:
-                    out.append(text[pos : m.start()])
-                    hidden_tag = tag
-                    depth = 1
-                    removed += 1
-        elif end_tag is not None:
-            if end_tag.lower() == hidden_tag:
-                depth -= 1
-                if depth == 0:
-                    hidden_tag = None
-                    pos = m.end()
-        else:
-            if m.group("start_tag").lower() == hidden_tag:
-                attrs = m.group("attrs")
-                if not attrs.rstrip().endswith("/"):
-                    depth += 1
-                else:
-                    _, self_closing = _parse_tag(m.group(0))
-                    if not self_closing:
-                        depth += 1
-    if hidden_tag is None:
-        out.append(text[pos:])
-    return "".join(out), removed
+    for start, end in scanner.spans:
+        out.append(text[pos:start])
+        pos = end
+    out.append(text[pos:])
+    return "".join(out), len(scanner.spans)
 
 
 def _regex_remover(pattern: str) -> Callable[[str], tuple[str, int]]:
