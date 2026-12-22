@@ -79,6 +79,10 @@ link names ("SAP IT Business Systeme Senior AI Scientist … | SmartRecruiters")
 HIR-927: a slogan, a keyword list or a ":" phrase stays when it is the only part of the title
 that names AI ("Software Engineer — Build AI That Ships"), as a sales tail does: the job's
 family is read from the stored title.
+HIR-894: `_strip_tail` refuses any cut that changes the job's career track (`family_of`,
+except `_BACKED` from HIR-998); ":" and "Job in <place>" cuts stop at the next separator so
+a trailing specialism ("- Computer Vision", "| Computer Vision") stays; and "Deploy Team"
+(and similar team/org/tooling names) is not treated as a sales line.
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -560,7 +564,11 @@ _LEAD_MODE = re.compile(
     re.I,
 )
 # A slogan after ":" ("Spatial AI Engineer: From Vision Breakthroughs to Product", job 3748).
+# Kept for scripts/retrack_cut_ai_titles_hir927.py, which reads _COLON_TAIL directly.
 _COLON_TAIL = re.compile(r":\s+([^:]+)$")
+# HIR-894: cut only up to the next separator so a specialism after it stays.
+_COLON_SEP = re.compile(r":\s+")
+_COLON_PIECE_END = re.compile(_SEPARATOR.pattern + r"|:\s+")
 # After ":" only, "Lead" opening a phrase with no role noun is a call to action too ("AI
 # Engineering Manager: Lead Production-Ready AI", job 3757). After a dash or in brackets it is
 # often a level ("(Lead I - ML Engineering)"), so it is not a slogan there.
@@ -602,11 +610,16 @@ _HAS_JOB_NOUN = re.compile(r"\b" + _JOB_NOUN + r"\b", re.I)
 # "Economic Impact" (teams) stay; "Startups" (Anthropic's and OpenAI's team) stays.
 # HIR-937: "— Global Impact" (job 4316), "— Mission Impact" (4311), "— Power AI at Scale"
 # (4323, 4124). "Production AI at Scale" names the work and stays.
+# HIR-894: "Deploy Team" (and similar team/org/tooling names) is a team, not a sales line.
+_DEPLOY_TEAM = (
+    r"(?:team|squad|group|org|organi[sz]ation|unit|pod|division|department|crew|guild|tribe|"
+    r"chapter|engineering|tools?|tooling|infra\w*)"
+)
 _SALES = re.compile(
     r"^(?:(?:customer|enterprise|production|business|global|mission)\s+impact(?:\s*&\s*travel)?"
     r"|(?:[\w-]+\s+){0,3}start-?up"
     r"|end[\s-]to[\s-]end\s+(?:\w+\s+){0,2}delivery"
-    r"|deploy\s+\S.*"
+    r"|deploy\s+(?!.*\b" + _DEPLOY_TEAM + r"\b)\S.*"
     r"|power\s+ai\s+at\s+scale)$",
     re.I,
 )
@@ -670,6 +683,7 @@ def _drop_skill_pipes(t: str) -> str:
         and _NAMES_AI.search(head)
         and any(_CODE_ONLY.match(p) for p in pieces)
         and all(_is_skill(p) or _LIST_WORD.match(p) for p in pieces)
+        and _same_track(t, head)
     ):
         return head
     return t
@@ -994,54 +1008,91 @@ def _drop_work_mode_pieces(title: str) -> str:
     return title
 
 
+def _same_track(before: str, after: str) -> bool:
+    """True when `family_of` puts both titles in the same career track (HIR-894)."""
+    from app.ingest import family_of  # here: ingest imports titles
+
+    return family_of(after) == family_of(before)
+
+
+def _drop_colon_piece(title: str) -> str:
+    """Cut a slogan, call-to-action or sales line after ":", only up to the next separator
+    (HIR-894), so a real specialism after it ("AI Engineer: Deploy LLMs - Computer Vision")
+    stays. Refuses any cut that changes the job's track (except `_BACKED`, HIR-998)."""
+    for m in _COLON_SEP.finditer(title):
+        head = title[: m.start()].rstrip()
+        if len(head.split()) < 2:
+            continue
+        nxt = _COLON_PIECE_END.search(title, m.end())
+        stop = nxt.start() if nxt else len(title)
+        piece = title[m.end() : stop]
+        if not (
+            (
+                (_SLOGAN.match(piece.strip()) or _COLON_LEAD.match(piece.strip()))
+                and not _names_ai_alone(head, piece)
+            )
+            or _is_sales_tail(head, piece)
+        ):
+            continue
+        candidate = (head + title[stop:]).rstrip()
+        if _BACKED.match(piece.strip()) or _same_track(title, candidate):
+            return candidate
+    return title
+
+
+def _drop_job_in(title: str) -> str:
+    """Cut ". Job in Hamburg German Careers" / "| Job in Berlin" up to the next separator
+    (HIR-894), so a specialism after it ("AI Engineer | Job in Berlin | Computer Vision")
+    stays, while "Job in Hamburg German Careers" (no separator inside) still goes in full."""
+    for m in _JOB_IN.finditer(title):
+        if m.start() == 0 or not _PLACE_NAMES.match(title, m.end()):
+            continue
+        nxt = _SEPARATOR.search(title, m.end())
+        stop = nxt.start() if nxt else len(title)
+        candidate = (title[: m.start()].rstrip() + title[stop:]).rstrip()
+        if _same_track(title, candidate):
+            return candidate
+    return title
+
+
 def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> str:
     while True:
         if not keep_places:
             moded = _drop_work_mode_pieces(title)
-            if moded != title:
+            if moded != title and _same_track(title, moded):
                 title = moded
                 continue
         for tail in (_NEW_TAIL, _EXP_TAIL):
             hit = tail.search(title)
             if hit and hit.start() > 0:
-                title = title[: hit.start()].rstrip(_EDGE)
-                break
+                candidate = title[: hit.start()].rstrip(_EDGE)
+                if _same_track(title, candidate):
+                    title = candidate
+                    break
         else:
             hit = None
         if hit:
             continue
         if not keep_places:
             gendered = _strip_gender_tails(title)
-            if gendered != title:
+            if gendered != title and _same_track(title, gendered):
                 title = gendered
                 continue
-        colon = _COLON_TAIL.search(title)
-        if (
-            colon
-            and len(title[: colon.start()].split()) >= 2
-            and (
-                (
-                    (_SLOGAN.match(colon[1].strip()) or _COLON_LEAD.match(colon[1].strip()))
-                    and not _names_ai_alone(title[: colon.start()], colon[1])
-                )
-                or _is_sales_tail(title[: colon.start()], colon[1])
-            )
-        ):
-            title = title[: colon.start()].rstrip()
+        colon_cut = _drop_colon_piece(title)
+        if colon_cut != title:
+            title = colon_cut
             continue
-        job_in = _JOB_IN.search(title)
-        if (
-            job_in
-            and job_in.start() > 0
-            and not keep_places
-            and _PLACE_NAMES.match(title, job_in.end())
-        ):
-            title = title[: job_in.start()].rstrip()
-            continue
+        if not keep_places:
+            job_in_cut = _drop_job_in(title)
+            if job_in_cut != title:
+                title = job_in_cut
+                continue
         remote = _REMOTE_TAIL.search(title)
         if remote and not keep_places:
-            title = title[: remote.start(1)]
-            continue
+            candidate = title[: remote.start(1)]
+            if _same_track(title, candidate):
+                title = candidate
+                continue
         at = _AT_PLACE.search(title)
         # The word before the comma is the city, the piece after it a state or country:
         # "at Services LLC Seattle, WA".
@@ -1052,16 +1103,22 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             and _ends_in_place(at[2])
             and any(_ends_in_place(" ".join(at[1].split()[-k:])) for k in (1, 2, 3))
         ):
-            title = title[: at.start()].rstrip()
-            continue
+            candidate = title[: at.start()].rstrip()
+            if _same_track(title, candidate):
+                title = candidate
+                continue
         inp = _IN_PLACE.search(title)
         if inp and inp.start() > 0 and not keep_places and _ends_in_place(inp[1]):
-            title = title[: inp.start()].rstrip()
-            continue
+            candidate = title[: inp.start()].rstrip()
+            if _same_track(title, candidate):
+                title = candidate
+                continue
         at_tail = _AT_TAIL.search(title)
         if at_tail and at_tail.start() > 0 and _is_company(at_tail[1], company):
-            title = title[: at_tail.start()].rstrip()
-            continue
+            candidate = title[: at_tail.start()].rstrip()
+            if _same_track(title, candidate):
+                title = candidate
+                continue
         paren = re.search(r"\s*\(([^()]*)\)\s*$", title)
         if (
             paren
@@ -1072,43 +1129,46 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
                 _slogan_or_list(paren[1]) and _names_ai_alone(title[: paren.start()], paren[1])
             )
         ):
-            title = title[: paren.start()].rstrip()
-            continue
+            candidate = title[: paren.start()].rstrip()
+            if _same_track(title, candidate):
+                title = candidate
+                continue
         last = None
         for m in _SEPARATOR.finditer(title):
             if m.start() > 0:
                 last = m
-        if last is not None and (
-            (
-                _is_junk(title[last.end() :], keep_places)
-                and not (
-                    _slogan_or_list(title[last.end() :])
-                    and _names_ai_alone(title[: last.start()], title[last.end() :])
+        if last is not None:
+            head = title[: last.start()].rstrip()
+            tail = title[last.end() :]
+            tail_stripped = tail.strip()
+            if (
+                (
+                    _is_junk(tail, keep_places)
+                    and not (_slogan_or_list(tail) and _names_ai_alone(head, tail))
                 )
-            )
-            or _is_company(title[last.end() :], company)
-            or _is_sales_tail(title[: last.start()], title[last.end() :])
-            or (
-                not keep_places
-                and _LA_ML_CLOUD.match(title[last.end() :].strip())
-                and _NAMES_AI.search(title[: last.start()])
-            )
-            or (
-                not keep_places
-                and _MODE_FOR_FIELD.match(title[last.end() :].strip())
-                and _NAMES_AI.search(title[: last.start()])
-            )
-            or (last[0].strip() == ":" and _CODE_ONLY.match(title[last.end() :].strip()))
-            or ("·" in last[0] and _DOT_TAIL.match(title[last.end() :].strip()))
-        ):
-            title = title[: last.start()].rstrip()
-            continue
+                or _is_company(tail, company)
+                or _is_sales_tail(head, tail)
+                or (
+                    not keep_places and _LA_ML_CLOUD.match(tail_stripped) and _NAMES_AI.search(head)
+                )
+                or (
+                    not keep_places
+                    and _MODE_FOR_FIELD.match(tail_stripped)
+                    and _NAMES_AI.search(head)
+                )
+                or (last[0].strip() == ":" and _CODE_ONLY.match(tail_stripped))
+                or ("·" in last[0] and _DOT_TAIL.match(tail_stripped))
+            ) and (_BACKED.match(tail_stripped) or _same_track(title, head)):
+                title = head
+                continue
         # A trailing ", <place>" (HIR-592). Commas also start real subtitles
         # ("Research Scientist, Post-Training"), so only a named place goes.
         comma = re.search(r",\s*([^,]+)$", title)
         if comma and comma.start() > 0 and not keep_places and _ends_in_place(comma[1]):
-            title = _drop_glued_place(title[: comma.start()].rstrip())
-            continue
+            candidate = _drop_glued_place(title[: comma.start()].rstrip())
+            if _same_track(title, candidate):
+                title = candidate
+                continue
         return title
 
 
@@ -1306,12 +1366,12 @@ def _drop_hir1129(t: str, keep_places: bool, company: str | None) -> str:
     t = _drop_bracket_skills(_drop_cut_employer(t, company))
     t = _SLASH_NUMBER.sub("", t)
     slogan = _END_SLOGAN.search(t)
-    if slogan and _HAS_JOB_NOUN.search(t[: slogan.start()]):
+    if slogan and _HAS_JOB_NOUN.search(t[: slogan.start()]) and _same_track(t, t[: slogan.start()]):
         t = t[: slogan.start()]
     glued = _GLUED_SLOGAN.search(t)
     if glued:
         head = t[: glued.start()]
-        if _JOB_NOUN_LEVEL_END.search(head) and _NAMES_AI.search(head):
+        if _JOB_NOUN_LEVEL_END.search(head) and _NAMES_AI.search(head) and _same_track(t, head):
             t = head
     if keep_places:
         return t
