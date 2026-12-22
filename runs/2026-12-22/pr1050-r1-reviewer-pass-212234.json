@@ -1,0 +1,38 @@
+{
+  "base_commit": "f5c372a81fdf273c9fff729083e310dc4b349b0c",
+  "bug_memory": null,
+  "diff_loc": 36,
+  "duration_s": 854,
+  "effort": null,
+  "ended_at": "2026-12-22T21:22:34Z",
+  "files": [
+    "app/api.py",
+    "tests/test_discovery.py"
+  ],
+  "findings": [],
+  "id": "pr1050-r1-reviewer-pass-212234",
+  "inputs_seen": [
+    "Linear ticket HIR-1281",
+    "PR #1050 metadata, diff, comments, and check-runs",
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "app/api.py",
+    "tests/test_discovery.py",
+    "origin/main:config/lead_agent.json",
+    "local runs: guardrail_lint.py, ruff check, pytest tests/test_discovery.py, paperwork_check.py"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "db8694792488",
+  "pr": 1050,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T21:08:20Z",
+  "tokens": null,
+  "verdict": "pass"
+}
