@@ -1,0 +1,60 @@
+{
+  "base_commit": "aecf4c7787e16e86ed76a92bc1d1d541d9eaa09b",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 296,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T22:03:14Z",
+  "files": [
+    "app/html_text.py",
+    "app/mcp_output.py",
+    "tests/test_mcp_output.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Allow `[\\s/]` at the start of `attrs` in `_TAG_TOKEN`:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Restrict `_strip_hidden_elements` to known HTML elements (`_ELEMENTS_SET = frozenset(_ELEMENTS.split(\"|\"))`) so plain-text placeholders like `<your hidden>` are never treated as HTML tags.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Track `self.self_closing` in `_TagAttrs` (`False` in `handle_starttag`, `True` in `handle_startendtag`) and use `_parse_tag(m.group(0))` instead of `attrs.rstrip().endswith(\"/\")` for both opening hidden elements and nested same-name opening tags (giving 100% parity with `HTMLParser` in `app/html_text.py`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1058-r2-reviewer-sent_back-220314",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1058,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
