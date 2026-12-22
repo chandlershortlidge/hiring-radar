@@ -1,0 +1,42 @@
+{
+  "base_commit": "94dec3e2bc170c6e4658830009b29b941043c37c",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 120,
+  "duration_s": 75,
+  "effort": null,
+  "ended_at": "2026-12-22T05:02:20Z",
+  "files": [
+    ".github/workflows/agent-factory.yml",
+    "scripts/factory_dispatch.py",
+    "tests/test_factory_dispatch.py"
+  ],
+  "findings": [],
+  "id": "pr1028-r1-reviewer-pass-050220",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "gemini-4-argon",
+  "playbook_version": "989b91c1ecf9",
+  "pr": 1028,
+  "previous_findings": [],
+  "prompt_version": "81b6b58613c6",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T05:01:05Z",
+  "tokens": null,
+  "verdict": "pass"
+}
