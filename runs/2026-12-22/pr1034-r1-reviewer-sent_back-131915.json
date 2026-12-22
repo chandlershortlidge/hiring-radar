@@ -1,0 +1,56 @@
+{
+  "base_commit": "f09c952700e57a42c228332955c8a5583663b1c9",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 1977,
+  "duration_s": 553,
+  "effort": null,
+  "ended_at": "2026-12-22T13:19:15Z",
+  "files": [
+    ".env.example",
+    "app/__main__.py",
+    "app/admin.py",
+    "app/api.py",
+    "app/migrations/058_site_speed.sql",
+    "app/site_speed.py",
+    "deploy/hiring-radar-site-speed.service",
+    "deploy/hiring-radar-site-speed.timer",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_site_speed.py"
+  ],
+  "findings": [
+    {
+      "category": "ci-failure",
+      "claim": "Rendering _uptime_card('Last 30 days', s.uptime_30d) on /admin fails Python tests (tests/test_mcp_telemetry.py::test_the_section_has_its_own_admin_page line 833: assert 'Last 30 days' not in main).",
+      "file": "app/admin.py",
+      "line": 1570,
+      "outcome": null,
+      "severity": "blocking"
+    }
+  ],
+  "id": "pr1034-r1-reviewer-sent_back-131915",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "AGENTS.md",
+    "Linear HIR-789 (description + 20 Dec week-after comment + brief)",
+    "PR #1034 description, diff (origin/main...HEAD), comments, and CI check runs on 88831350e890509698e83dc9b9dc2aba3e039692",
+    "local guardrail_lint.py, ruff check, paperwork_check.py, and targeted pytest suite (139 passed)",
+    "GitHub Actions Python tests job 157671814907 failure log"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "f09c952700e5",
+  "pr": 1034,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-22T13:10:02Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
