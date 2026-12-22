@@ -1,0 +1,32 @@
+{
+  "base_commit": "f1ce21a6b07653bc6fdb7f9b310fbc4bca56ef54",
+  "bug_memory": null,
+  "diff_loc": 266,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T20:56:48Z",
+  "files": [
+    "app/__main__.py",
+    "app/access_log.py",
+    "tests/test_access_log.py"
+  ],
+  "findings": [],
+  "id": "pr1046-r1-reviewer-pass-205648",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1046,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
