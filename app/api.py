@@ -322,8 +322,9 @@ def create_app(
         rate=api_rate_per_sec,
         shared=shared_api_limit,
     )
-    # An oversized archived-jobs check is refused before it is read (app/body_limit.py,
-    # HIR-972). Added last, so it runs first: a refused request is never counted as busy.
+    # Oversized requests to the open archived-jobs check (HIR-972) and sign-in/account
+    # addresses (HIR-1030) are refused before they are read (app/body_limit.py). Added
+    # last, so it runs first: a refused request is never counted as busy.
     app.add_middleware(body_limit.BodyLimit)
     mcp_endpoint = mcp_server.endpoint(mcp)
     app.add_route(mcp_server.PATH, mcp_endpoint, include_in_schema=False)

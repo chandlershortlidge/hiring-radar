@@ -22,8 +22,15 @@ hiringradar.app {
 	# Signing in, signing out and "who am I" are open (HIR-561): a visitor's own account is
 	# not behind Chandler's password. The app checks these itself (app/accounts.py: the
 	# request must come from the site, and the session cookie says who is signed in).
+	# Being open, their request size is capped (HIR-1030): the largest real request is the
+	# first sign-in's copy of the browser's data (2,000 saved + 5,000 archived ids + a full
+	# profile, about 90 KB); past 256 KB the request is refused before the app reads it
+	# (the app checks the same cap too, app/body_limit.py).
 	@accounts path /api/auth/* /api/me /api/me/*
 	handle @accounts {
+		request_body {
+			max_size 256KB
+		}
 		reverse_proxy 127.0.0.1:8000 {
 			# While the app restarts on a deploy (a few seconds) the port refuses
 			# connections. Wait for it instead of answering a visitor with a 502.
