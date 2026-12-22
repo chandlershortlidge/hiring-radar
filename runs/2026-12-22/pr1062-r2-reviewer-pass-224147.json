@@ -1,0 +1,38 @@
+{
+  "base_commit": "d7661a8083d7ce489ea6fbbd6c1f03cb48100aa3",
+  "bug_memory": null,
+  "diff_loc": 209,
+  "duration_s": 538,
+  "effort": null,
+  "ended_at": "2026-12-22T22:41:47Z",
+  "files": [
+    "app/check.py",
+    "tests/test_check.py"
+  ],
+  "findings": [],
+  "id": "pr1062-r2-reviewer-pass-224147",
+  "inputs_seen": [
+    "process/roles/reviewer.md",
+    "Linear HIR-602",
+    "git show de0f3860",
+    "git diff origin/main...HEAD",
+    "app/check.py",
+    "tests/test_check.py",
+    "PR #1062 comments and CI checks",
+    "local guardrail_lint, ruff, pytest (236 passed), paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "6b4f6f07083e",
+  "pr": 1062,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-22T22:32:49Z",
+  "tokens": null,
+  "verdict": "pass"
+}
