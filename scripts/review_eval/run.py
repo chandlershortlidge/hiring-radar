@@ -443,9 +443,9 @@ def replay_effort(live: dict, agent: str) -> str | None:
     if agent != "reviewer":
         return None
     effort = live.get("effort")
-    if isinstance(effort, str):
-        effort = effort.strip()
-    return effort or None
+    if not isinstance(effort, str):
+        return None
+    return effort.strip() or None
 
 
 def parse_json_reply(text: str) -> dict:
@@ -498,7 +498,7 @@ def claude(
         "--max-budget-usd",
         str(MAX_USD_PER_SESSION),
     ]
-    effort = effort.strip() if isinstance(effort, str) else effort
+    effort = effort.strip() if isinstance(effort, str) else None
     if effort:
         cmd += ["--effort", effort]
     if tools:

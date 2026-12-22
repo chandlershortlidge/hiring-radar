@@ -679,3 +679,24 @@ def test_hunt_mode_and_bug_hunter_ignore_live_effort(tmp_path, monkeypatch):
     assert seen_efforts == [None, None]
     assert ev.replay_effort({"effort": "high"}, "reviewer") == "high"
     assert ev.replay_effort({"effort": "high"}, "bug-hunter") is None
+
+
+@pytest.mark.parametrize("bad_effort", [3, True, {"level": "high"}, ["high"]])
+def test_non_string_effort_is_ignored_by_replay_effort_and_claude(monkeypatch, bad_effort):
+    assert ev.replay_effort({"effort": bad_effort}, "reviewer") is None
+
+    seen = []
+
+    class Done:
+        returncode, stdout, stderr = 0, json.dumps({"result": "ok", "total_cost_usd": 0.1}), ""
+
+    def fake_run(cmd, **kw):
+        seen.append((cmd, kw["env"]))
+        return Done()
+
+    monkeypatch.setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
+    monkeypatch.setattr(ev.subprocess, "run", fake_run)
+    ev.claude("p", model="m", cwd=Path("/tmp"), tools=True, effort=bad_effort)
+    assert len(seen) == 1
+    assert "--effort" not in seen[0][0]
+    assert seen[0][1]["CLAUDE_CODE_EFFORT_LEVEL"] == "low"
