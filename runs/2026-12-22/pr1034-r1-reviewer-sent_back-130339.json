@@ -1,0 +1,59 @@
+{
+  "base_commit": "f09c952700e57a42c228332955c8a5583663b1c9",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 1799,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-22T13:03:39Z",
+  "files": [
+    ".env.example",
+    "app/__main__.py",
+    "app/admin.py",
+    "app/api.py",
+    "app/migrations/058_site_speed.sql",
+    "app/site_speed.py",
+    "deploy/hiring-radar-site-speed.service",
+    "deploy/hiring-radar-site-speed.timer",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_site_speed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Check speed (`has_sentry_rows(conn, day)`) and uptime (`has_uptime_row(conn, day)`) independently in `sync_day` and `backfill`, so a day with stored speed rows but missing uptime is still eligible for uptime fetch on retry/backfill.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Catch `urllib.error.URLError` (including `HTTPError`) and `TimeoutError` per endpoint call in `sync_day`, record a sanitized summary in `res.errors` (never logging the token), and propagate `day_res.errors` into `backfill`'s `SyncResult` so an uptime `403`/`5xx` never aborts speed sync or historical backfill.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1034-r1-reviewer-sent_back-130339",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1034,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
