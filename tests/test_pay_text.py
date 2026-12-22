@@ -1825,3 +1825,132 @@ def test_real_floors_and_trainee_pay_stay_empty_hir_1175(text, place):
 )
 def test_states_floor_matches_hir_1175(quote, value, floor):
     assert states_floor(quote, value) is floor
+
+
+# HIR-1176: minimum salaries shown as exact and five other misread pay lines.
+@pytest.mark.parametrize(
+    "text, place, want",
+    [
+        # 735-2: explicit "Annual" label before figures beats "paid monthly" after them
+        ("Annual salary: £18,000 paid monthly", "London", (18000, 18000, "GBP", "year")),
+        ("Annual salary: £60,000 paid monthly", "London", (60000, 60000, "GBP", "year")),
+        ("Salary: €65,000 annual paid monthly", "Berlin", (65000, 65000, "EUR", "year")),
+        # Swiss-pay decision log preserved: without an annual label, 10k-19.9k paid monthly stays monthly
+        ("Salary: £18,000, paid monthly", "London", (18000, 18000, "GBP", "month")),
+        ("Salary: CHF 15,000, paid monthly", "Zurich", (15000, 15000, "CHF", "month")),
+        # 855-3 non-regression (HIR-1175): general-staff perk mentioning working students keeps salary
+        (
+            "All employees, including working students, receive a €100 monthly wellness stipend. "
+            "Salary: €60,000 - €70,000 per year.",
+            "Berlin",
+            (60000, 70000, "EUR", "year"),
+        ),
+        # 855-4 non-regression (HIR-1175): spaced '+' before bonus/extras stays a salary
+        ("Salary: 90.000 € + Bonus", "Berlin", (90000, 90000, "EUR", "year")),
+        ("Salary: €60,000 + bonus", "Berlin", (60000, 60000, "EUR", "year")),
+        ("Hourly pay: $50 - $70 + Annual Bonus", "New York", (50, 70, "USD", "hour")),
+        # 855-5 non-regression: legitimate bare numbers (year, holiday days, street, headcount, zip)
+        (
+            "Salary: $120,000 - $150,000 (effective 2026)",
+            "New York",
+            (120000, 150000, "USD", "year"),
+        ),
+        (
+            "Salary: $120,000 - $150,000 per year, 30 days holiday",
+            "New York",
+            (120000, 150000, "USD", "year"),
+        ),
+        (
+            "Salary: $120,000 - $150,000 at our 1234 Main Street office",
+            "New York",
+            (120000, 150000, "USD", "year"),
+        ),
+        (
+            "Salary: $120,000 - $150,000 for a company of 50,000 employees",
+            "New York",
+            (120000, 150000, "USD", "year"),
+        ),
+        ("Salary: €60,000 - €80,000 (10115 Berlin)", "Berlin", (60000, 80000, "EUR", "year")),
+    ],
+)
+def test_hir_1176_valid_pay_lines_and_non_regressions(text, place, want):
+    pay = read_pay(text, [place])
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == want
+    assert pay.quote in text
+
+
+@pytest.mark.parametrize(
+    "text, place",
+    [
+        # 810-2: common minimum wordings before and after the figure
+        ("Minimum salary of €60,000 per year", "Berlin"),
+        ("The minimum salary for this role is €60,000", "Berlin"),
+        ("Das Mindestgehalt beträgt 60.000 €", "Berlin"),
+        ("Das Mindestgehalt für diese Position beträgt 60.000 €", "Berlin"),
+        ("Salary: €60,000 gross per year or more", "Berlin"),
+        ("Salaris: €60.000 per jaar of meer", "Amsterdam"),
+        ("Salary: €60,000 (minimum) per year", "Berlin"),
+        ("Salary: €60,000 per year (minimum)", "Berlin"),
+        # 855-3: English "working student(s)" allowance
+        (
+            "Working students receive an allowance of €1,500 per month for travel. "
+            "Salary: €60,000 - €70,000 per year.",
+            "Berlin",
+        ),
+        (
+            "Working student receives a stipend of €1,200 per month. "
+            "Salary: €60,000 - €70,000 per year.",
+            "Berlin",
+        ),
+        # 855-4: trailing '+' after trailing currency symbol or code
+        ("Salary: 90.000€+ Bonus", "Berlin"),
+        ("Salary: 90k€+ Bonus", "Berlin"),
+        ("Salary: 90.000€+", "Berlin"),
+        ("Salary: 90.000 EUR+ bonus", "Berlin"),
+        ("Salary: 150,000 USD+", "New York"),
+        # 855-5: unsigned second pay figure in the same salary sentence
+        ("Salary: $120,000 - $150,000 and 200,000 for senior staff", "New York"),
+        ("Salary: $120,000 - $150,000 and 200k for senior staff", "New York"),
+        ("Gehalt: 60.000 - 80.000 € und 100.000 für Senior", "Berlin"),
+        ("Salary: $120,000 - $150,000 for mid-level, 180,000 - 200,000 for senior", "New York"),
+    ],
+)
+def test_hir_1176_floors_working_students_and_second_pay_stay_empty(text, place):
+    assert read_pay(text, [place]) is None
+
+
+@pytest.mark.parametrize(
+    "quote, value, text, floor",
+    [
+        # 810-2
+        ("Minimum salary of €60,000 per year", 60000, None, True),
+        ("The minimum salary for this role is €60,000", 60000, None, True),
+        ("Das Mindestgehalt beträgt 60.000 €", 60000, None, True),
+        ("€60,000 gross per year or more", 60000, None, True),
+        ("€60.000 per jaar of meer", 60000, None, True),
+        ("€60,000 (minimum) per year", 60000, None, True),
+        # 855-4
+        ("90.000€+ Bonus", 90000, None, True),
+        ("90k€+ Bonus", 90000, None, True),
+        ("90.000€+", 90000, None, True),
+        ("90.000 EUR+ bonus", 90000, None, True),
+        ("150,000 USD+", 150000, None, True),
+        ("90.000 € + Bonus", 90000, None, False),
+        ("€60,000 + bonus", 60000, None, False),
+        # 810-3: over-short quote checked against surrounding posting text
+        ("€60,000", 60000, "Salary: from €60,000 a year.", True),
+        ("€60,000", 60000, "Minimum Pay Range\n€60,000", True),
+        ("€60,000", 60000, "Salary: €60,000 or more", True),
+        ("€60,000", 60000, "Salary: €60,000 a year.", False),
+        ("€60,000", 60000, "Salary: from €60,000 to €80,000 a year.", False),
+        (
+            "$140,000.00",
+            140000,
+            "Minimum Pay Range\n$140,000.00\nMaximum Pay Range\n$150,000.00",
+            False,
+        ),
+    ],
+)
+def test_states_floor_matches_hir_1176(quote, value, text, floor):
+    assert states_floor(quote, value, text) is floor

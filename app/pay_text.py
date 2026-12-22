@@ -96,17 +96,21 @@ FOREIGN = ("CAD", "AUD", "NZD", "SGD", "INR", "JPY", "SEK", "NOK", "DKK", "PLN",
 _CODE = r"(?:EUR|USD|GBP|CHF|" + "|".join(FOREIGN) + r")"
 # One amount: an optional currency before, the number, an optional k, an optional "+",
 # an optional currency after. "CA$" / "A$" is a foreign dollar.
+# "+" is a floor ("$90K+", "90.000€+"), unless it stands apart and extras follow it ("€90k +
+# equity", HIR-746). One touching the figure or its trailing currency is a floor whatever
+# follows: "$150K+ Bonus" and "90.000€+ Bonus" are minimums with a bonus on top (HIR-895,
+# HIR-1176).
+_PLUS = (
+    r"\+|\s\+(?!\s*(?:(?i:meaningful|generous|significant|competitive|attractive|annual|performance|discretionary)\s+)?"
+    # (in any case: "£165,000 + Bonus + Equity", job 2126, HIR-822)
+    r"(?i:equity|stock|options|esop|vsop|bonus|benefits|rsus?|shares)\b)"
+)
 _AMOUNT = re.compile(
     r"(?P<pre>(?:[A-Z]{1,2}\$|US\$|\$|€|£)|\b" + _CODE + r"\b)?\s?"
     r"(?P<num>\d(?:[\d.,]*\d)?)"
     r"(?P<k>\s?[kK](?![A-Za-z]))?"
-    # "+" is a floor ("$90K+"), unless it stands apart and extras follow it ("€90k + equity",
-    # HIR-746). One touching the figure is a floor whatever follows: "$150K+ Bonus" is at
-    # least $150K, with a bonus on top (HIR-895)
-    r"(?P<plus>\+|\s\+(?!\s*(?:(?i:meaningful|generous|significant|competitive|attractive|annual|performance|discretionary)\s+)?"
-    # (in any case: "£165,000 + Bonus + Equity", job 2126, HIR-822)
-    r"(?i:equity|stock|options|esop|vsop|bonus|benefits|rsus?|shares)\b))?"
-    r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b))?"
+    r"(?P<plus>" + _PLUS + r")?"
+    r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b)(?P<post_plus>" + _PLUS + r")?)?"
 )
 # What may stand between the two ends of a range.
 _BETWEEN = re.compile(r"\s*(?:-|‐|‑|‒|–|—|―|−|to|bis|tot|and|und|en)\s*", re.I)
@@ -119,28 +123,38 @@ _FLOOR = re.compile(
     r"|über|mehr\s+als|meer\s+dan|minimaal)"
     # "≥", ">", ">=" as a floor, but not arrows ("->", "=>", ">>") or HTML tags ("<b>") (HIR-1175)
     r"|≥|(?<![-–—=>\w\"'/])>=?"
-    # a label that names the figure a minimum: "Minimum salary: $120,000", "Minimum base
-    # salary:", a lone "Minimum Pay Range" line, "Salary floor:", "Mindestgehalt:" (HIR-923)
+    # a label that names the figure a minimum: "Minimum salary: $120,000", "Minimum salary of
+    # €60,000", "The minimum salary for this role is €60,000", "Minimum base salary:", a lone
+    # "Minimum Pay Range" line, "Salary floor:", "Mindestgehalt:", "Das Mindestgehalt beträgt
+    # 60.000 €" (HIR-923, HIR-1176)
     r"|\b(?:minimum|min\.?)\s+(?:(?:annual|yearly|monthly|hourly|base|gross|starting)\s+)*"
-    r"(?:salary|pay|compensation|wage|rate)(?:\s+range)?(?:\s+is)?\s*:?"
+    r"(?:salary|pay|compensation|wage|rate)(?:\s+range)?"
+    r"(?:\s+(?:for\s+(?:this|the)\s+(?:role|position|job)|offered))?"
+    r"(?:\s+(?:is|of|starts?\s+at))?\s*:?"
     r"|\b(?:salary|pay|compensation|wage)\s+floor(?:\s+is|\s+of)?\s*:?"
-    r"|\bmindest\w*(?:gehalt|lohn|vergütung|verguetung|entgelt)\s*:?(?:\s*von)?)\s*$",
+    r"|\bmindest\w*(?:gehalt|lohn|vergütung|verguetung|entgelt)"
+    r"(?:\s+f(?:ü|ue)r\s+(?:diese[ns]?|die)\s+(?:position|stelle|rolle))?"
+    r"\s*:?(?:\s*(?:von|betr(?:ä|ae)gt|liegt\s+bei|ist))?)\s*$",
     re.I,
 )
 # The same said after the figure: "€60,000 or more", "$90K or higher", "£60,000 upwards",
-# "€60,000 minimum", "60.000 € oder mehr" (HIR-923). A period may stand between ("€60,000 a
-# year or more"). Ambiguous branches ("and up", "and over/above", "minimum", "und mehr") are
-# guarded so a following perk or count ("minimum 30 days holiday", "and up to 30 days
-# holiday", "and over 20 days holiday", "und mehr Urlaub") is not misread as a salary floor,
-# while real floors ("$120,000 or more commensurate with experience") stay floors (HIR-1175).
+# "€60,000 minimum", "€60,000 (minimum) per year", "€60,000 gross per year or more",
+# "€60.000 per jaar of meer", "60.000 € oder mehr" (HIR-923, HIR-1176). Ambiguous branches
+# ("and up", "and over/above", "minimum", "und mehr") are guarded so a following perk or count
+# ("minimum 30 days holiday", "and up to 30 days holiday", "and over 20 days holiday", "und
+# mehr Urlaub") is not misread as a salary floor, while real floors ("$120,000 or more
+# commensurate with experience") stay floors (HIR-1175).
 _FLOOR_AFTER = re.compile(
-    r"(?:\s*(?:/|per|a|an|pro|im)\s*(?:year|yr|annum|jahr|month|monat|hour|stunde)\b\.?)?"
+    r"(?:\s+(?:gross|brutto|net|netto|base))?"
+    r"(?:\s*(?:/|per|a|an|pro|im)\s*(?:year|yr|annum|jahr|jaar|month|monat|maand|hour|stunde|uur)\b\.?)?"
+    r"(?:\s+(?:gross|brutto|net|netto|base))?"
     r"\s*,?\s*(?:or\s+(?:more|higher|above|over|greater)\b"
     r"|and\s+(?:upwards|higher)\b"
     r"|and\s+up\b(?!\s+to\b)"
     r"|and\s+(?:above|over)\b(?!\s+\d)"
     r"|upwards\b"
     r"|(?:minimum\b|min(?:\.|(?![a-z.])))(?!\s+(?:of\s+)?\d)"
+    r"|\(\s*(?:minimum|min\.?|or\s+more|or\s+higher|and\s+up|oder\s+mehr|of\s+meer)\s*\)"
     r"|oder\s+mehr\b"
     r"|und\s+mehr\b(?!\s+(?:urlaub\w*|ferien|freizeit|tage\w*|benefits?|flexibilit\w*|\d))"
     r"|of\s+meer\b|of\s+hoger\b|en\s+hoger\b)",
@@ -193,7 +207,9 @@ _STIPEND = re.compile(r"stipend|allowance", re.I)
 _PERK_STIPEND = re.compile(
     r"(?:" + _PERK_THING.pattern + r")\w*[\s-]+(?:stipend|allowance)\b", re.I
 )
-_TRAINEE_PAY = re.compile(r"\bintern(?:s|ship)?\b|\btrainees?\b|praktik|werkstudent", re.I)
+_TRAINEE_PAY = re.compile(
+    r"\bintern(?:s|ship)?\b|\btrainees?\b|praktik|werkstudent|\bworking\s+students?\b", re.I
+)
 _HOURLY_PAY = re.compile(r"\bhourly\b|\bper\s+hour\b|\ban\s+hour\b|/\s?(?:hour|hr|h)\b", re.I)
 _GENERAL_STAFF = re.compile(r"\b(?:employees?|staff|team\s+members?|everyone|full[- ]time)\b", re.I)
 # Words that make it more than a perk: the sentence is then read as before.
@@ -308,12 +324,13 @@ PERIOD_WORDS = (
 # semicolon, bracket or full stop, and back from them to the clause's start ("Jahresgehalt:
 # 65.000 €"). "€70,000 – €90,000, plus a monthly team event" has no period word of its own.
 _CLAUSE_END = re.compile(r"[,;()\[\]]|\.(?=\s|$)")
-# After the figures, a conjunction or "+" introducing an extra ("plus annual bonus", "and 30
-# vacation days per year", "with an annual review") ends the figures' own period suffix so a
-# time word in that tail cannot override an explicit label before the figures (HIR-1175).
+# After the figures, a conjunction, "+", or payout cadence ("paid monthly", HIR-1176) ends the
+# figures' own period suffix so a time word in that tail cannot override an explicit label before
+# the figures (HIR-1175). Without a label before ("Salary: £18,000, paid monthly"), the
+# sentence-level check still reads monthly for figures under 20,000.
 _AFTER_CLAUSE_END = re.compile(
     r"[,;()\[\]]|\.(?=\s|$)|\+"
-    r"|\b(?:plus|and|und|with|mit|without|ohne|sowie|zzgl\.?|zuzüglich|including|inkl\.?|excluding|exkl\.?)\b",
+    r"|\b(?:paid|plus|and|und|with|mit|without|ohne|sowie|zzgl\.?|zuzüglich|including|inkl\.?|excluding|exkl\.?)\b",
     re.I,
 )
 
@@ -569,7 +586,7 @@ def _amounts(sentence: str) -> list[_Amount]:
                 m.end(),
                 _number(m.group("num"), k),
                 _currency(m.group("pre"), m.group("post")),
-                bool(m.group("plus")),
+                bool(m.group("plus") or m.group("post_plus")),
                 k,
             )
         )
@@ -942,6 +959,71 @@ def _without_holiday_beside(judged: str, sentence: str, statements: list, pay_na
     return _HOLIDAY_BESIDE.sub(_keep_or_drop, judged)
 
 
+# An unsigned second pay figure in the same salary sentence ("$120,000 - $150,000 and 200,000
+# for senior staff", HIR-1176) means the sentence states more than one pay, while bare years
+# (2026), counts (30 days, 50,000 employees), street numbers, zip codes and 401k stay ignored.
+_PAY_JOIN = re.compile(
+    r"\s*(?:,|;|/|&|\b(?:and|or|und|oder|en|of)\b)(?:\s*(?:up\s+to|bis\s+zu|from|ab))?\s*",
+    re.I,
+)
+_NON_PAY_UNIT = re.compile(
+    r"\s*(?:%|\b(?:days?|hours?|hrs?|months?|years?|yrs?|weeks?|tage\w*|stunden|monate\w*|jahre\w*"
+    r"|employees?|people|users?|customers?|clients?|engineers?|members?|companies|patients|students"
+    r"|mitarbeiter\w*|kunden|nutzer\w*|sq\.?\s*ft|km|miles?|meters?)\b)",
+    re.I,
+)
+
+
+def _has_unsigned_pay(sentence: str, found: list[_Amount], statements: list[tuple]) -> bool:
+    """True when `found` holds an unsigned number (outside `statements`) that states another
+    pay figure in the same sentence, such as '200,000' in '$120,000 - $150,000 and 200,000 for
+    senior staff' (HIR-1176)."""
+    used = {id(x) for pair in statements for x in pair if x is not None}
+    unused = [a for a in found if id(a) not in used and a.currency is None and a.value is not None]
+    if not unused:
+        return False
+    stmt_ends = [(b or a).end for a, b in statements]
+    has_monthly = any(
+        (b or a).value is not None and MONTH_RANGE[0] <= (b or a).value < YEAR_FROM
+        for a, b in statements
+    )
+    i = 0
+    while i < len(unused):
+        a = unused[i]
+        raw = sentence[a.start : a.end]
+        if raw.lower().replace(" ", "") == "401k" or _scaled(sentence, found, a):
+            i += 1
+            continue
+        if _NON_PAY_UNIT.match(sentence, a.end):
+            i += 1
+            continue
+        b = unused[i + 1] if i + 1 < len(unused) else None
+        if b is not None and _BETWEEN.fullmatch(sentence[a.end : b.start]):
+            lo = a.value * 1000 if b.k and not a.k and a.value < 1000 else a.value
+            if (
+                not _NON_PAY_UNIT.match(sentence, b.end)
+                and not _scaled(sentence, found, b)
+                and YEAR_MIN <= lo <= b.value
+            ):
+                return True
+            i += 2
+            continue
+        has_sep = "," in raw or "." in raw
+        is_year = not has_sep and not a.k and 1900 <= a.value <= 2100
+        if is_year:
+            i += 1
+            continue
+        prev = max((e for e in stmt_ends if e <= a.start), default=None)
+        joined = prev is not None and _PAY_JOIN.fullmatch(sentence[prev : a.start]) is not None
+        if joined and (has_sep or a.k or a.value % 500 == 0):
+            if a.value >= YEAR_MIN or (has_monthly and a.value >= MONTH_RANGE[0]):
+                return True
+        if a.value >= YEAR_FROM and (has_sep or a.k):
+            return True
+        i += 1
+    return False
+
+
 def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word: bool = True):
     """The salary one sentence states, None when it states no money, _UNREADABLE when it
     states money this module will not turn into a salary. `pay_named`: the posting's layout
@@ -974,6 +1056,8 @@ def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word
             i += 1
         else:
             i += 1  # a bare number: a year, a count, a street number
+    if _has_unsigned_pay(sentence, found, statements):
+        return _UNREADABLE
     judged = _PERK_BARE.sub(
         "",
         _without_holiday_beside(_without_add_on(sentence, money), sentence, statements, pay_named),
@@ -1174,29 +1258,52 @@ def _most_specific(stated: list) -> list | None:
     return None
 
 
-def states_floor(quote: str | None, value: int | None) -> bool:
+_DASHES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"})
+
+
+def _norm_ws(s: str) -> str:
+    return " ".join(s.translate(_DASHES).split()).lower()
+
+
+def _states_floor_in(words: str, value: int) -> bool:
+    found = _amounts(words)
+    for i, a in enumerate(found):
+        if a.currency is None or a.value != value:
+            continue
+        before = found[i - 1] if i > 0 else None
+        after = found[i + 1] if i + 1 < len(found) else None
+        if (after is not None and _BETWEEN.fullmatch(words[a.end : after.start])) or (
+            before is not None and _BETWEEN.fullmatch(words[before.end : a.start])
+        ):
+            continue  # one end of a range
+        if _is_floor(words, a):
+            return True
+    return False
+
+
+def states_floor(quote: str | None, value: int | None, text: str | None = None) -> bool:
     """True when the pay `quote` states `value` as where pay starts, with no top:
     "$110,000 + depending on qualifications" (job 3735), "starts at $90K+", "ab 60.000 €",
     "over €60,000", "€60,000 or more", "Minimum salary: $120,000" (HIR-923).
     Such a figure is not a salary: storing it as both ends shows a fixed pay the posting
     never states (HIR-689). A figure that is one end of a range ("$90K – $110K", "from
     €60,000 to €80,000") is not a floor, and neither is one with extras on top
-    ("€90k + equity")."""
+    ("€90k + equity"). When `text` is given and `quote` itself does not hold the floor words
+    (an over-short quote like "€60,000" from "from €60,000 a year." or "Minimum Pay Range\\n
+    €60,000", HIR-1176), the surrounding unit(s) in `text` are checked too."""
     if not isinstance(quote, str) or value is None:
         return False
-    found = _amounts(quote)
-    for i, a in enumerate(found):
-        if a.currency is None or a.value != value:
-            continue
-        before = found[i - 1] if i > 0 else None
-        after = found[i + 1] if i + 1 < len(found) else None
-        if (after is not None and _BETWEEN.fullmatch(quote[a.end : after.start])) or (
-            before is not None and _BETWEEN.fullmatch(quote[before.end : a.start])
-        ):
-            continue  # one end of a range
-        if _is_floor(quote, a):
-            return True
-    return False
+    if _states_floor_in(quote, value):
+        return True
+    if not isinstance(text, str) or not quote.strip():
+        return False
+    q = quote.strip()
+    units = list(_units(text))
+    matches = [read for read, quoted, _ in units if q in quoted]
+    if not matches:
+        nq = _norm_ws(q)
+        matches = [read for read, quoted, _ in units if nq in _norm_ws(quoted)]
+    return bool(matches) and all(_states_floor_in(read, value) for read in matches)
 
 
 def _is_floor(words: str, a) -> bool:
