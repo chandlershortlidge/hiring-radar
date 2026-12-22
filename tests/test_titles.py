@@ -2026,3 +2026,104 @@ def test_ingest_keeps_a_products_job_apart_from_the_employers_other_job(conn, co
 def test_united_airlines_titles_read_a_country_as_any_employers_do(title, keep):
     want = clean_title(title, keep_places=keep, company="Acme")
     assert clean_title(title, keep_places=keep, company="United Airlines") == want
+
+
+# HIR-894: sales-line and Job-in cuts never change the track, drop a trailing specialism,
+# or cut team names like "Deploy Team". ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("title", "want_family"),
+    [
+        # Evidence table rows where cutting the sales line would change the career track.
+        ("AI Engineer - Deploy ML Platform", "ml-platform"),
+        ("AI Engineer: Deploy LLMs, Forward Deployed", "forward-deployed-engineer"),
+        # Chandler's 16 Dec cases: _NAMES_AI accepts RAG/MLE, but family_of needs the tail.
+        ("Software Engineer (RAG) — Power AI at Scale", "ai-engineer"),
+        ("Software Engineer (MLE) — Power AI at Scale", "ml-engineer"),
+        ("Software Engineer (RAG) — LA, ML & Cloud", "ai-engineer"),
+        ("Software Engineer (RAG) — Legal AI Startup", "ai-engineer"),
+    ],
+)
+@pytest.mark.parametrize("keep_places", [False, True])
+def test_hir894_a_cut_that_would_change_the_track_is_not_made(title, want_family, keep_places):
+    assert family_of(title) == want_family
+    cleaned = clean_title(title, keep_places=keep_places)
+    assert cleaned == title
+    assert family_of(cleaned) == want_family
+    assert clean_title(cleaned, keep_places=keep_places) == cleaned
+
+
+@pytest.mark.parametrize(
+    ("raw", "want", "want_keep_places"),
+    [
+        (
+            "AI Engineer | Job in Berlin | Computer Vision",
+            "AI Engineer | Computer Vision",
+            "AI Engineer | Job in Berlin | Computer Vision",
+        ),
+        (
+            "AI Engineer: Deploy LLMs - Computer Vision",
+            "AI Engineer - Computer Vision",
+            "AI Engineer - Computer Vision",
+        ),
+        (  # job 2627: no separator before "German Careers", so it still goes in full.
+            "(Junior) Machine Learning Engineer (all genders). Job in Hamburg German Careers",
+            "(Junior) Machine Learning Engineer (all genders)",
+            "(Junior) Machine Learning Engineer (all genders). Job in Hamburg German Careers",
+        ),
+    ],
+)
+def test_hir894_only_the_matched_part_is_cut_up_to_the_next_separator(raw, want, want_keep_places):
+    assert clean_title(raw) == want
+    assert clean_title(want) == want
+    assert clean_title(raw, keep_places=True) == want_keep_places
+    assert family_of(want) == family_of(raw)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "ML Engineer - Deploy Team",
+        "ML Engineer: Deploy Team",
+        "ML Engineer - Deploy Core Team",
+        "ML Engineer - Deploy Squad",
+        "ML Engineer - Deploy Group",
+        "ML Engineer - Deploy Org",
+        "ML Engineer - Deploy Unit",
+        "ML Engineer - Deploy Engineering",
+        "ML Engineer - Deploy Infrastructure",
+        "AI Engineer - Deploy Tooling",
+    ],
+)
+@pytest.mark.parametrize("keep_places", [False, True])
+def test_hir894_deploy_team_and_similar_team_names_stay(title, keep_places):
+    assert clean_title(title, keep_places=keep_places) == title
+
+
+def test_hir894_specialism_after_colon_sales_line_prevents_merging_two_jobs(conn):
+    cv_text = (
+        "You train and evaluate computer vision detection models in PyTorch for warehouse cameras. "
+        "You own dataset curation, augmentation and latency benchmarks on edge GPUs."
+    )
+    ingest_one(
+        conn,
+        Posting("greenhouse", "1", "https://x/1", "Acme", "AI Engineer", "Berlin", JD),
+    )
+    ingest_one(
+        conn,
+        Posting(
+            "greenhouse",
+            "2",
+            "https://x/2",
+            "Acme",
+            "AI Engineer: Deploy LLMs - Computer Vision",
+            "Berlin",
+            cv_text,
+        ),
+    )
+    rows = conn.execute("SELECT title, family FROM job ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == [
+        ("AI Engineer", "ai-engineer"),
+        ("AI Engineer - Computer Vision", "ai-engineer"),
+    ]

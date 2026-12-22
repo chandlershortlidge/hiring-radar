@@ -188,3 +188,61 @@ def test_hir1260_sole_ai_keyword_in_tail_preserves_ai_track(head, sep, ai_tail):
     raw_family = family_of(raw)
     cleaned = clean_title(raw)
     assert family_of(cleaned) == raw_family, (raw, cleaned, raw_family, family_of(cleaned))
+
+
+# --- HIR-894: track invariance over tails with track-naming words and trailing specialisms ---
+
+HIR894_HEADS = (
+    *AI_HEADS,
+    *OTHER_HEADS,
+    "Software Engineer (RAG)",
+    "Software Engineer (MLE)",
+    "ML Engineer",
+)
+HIR894_TRACK_TAILS = (
+    *TAILS,
+    "Deploy ML Platform",
+    "Deploy LLMs, Forward Deployed",
+    "Deploy Research Models",
+    "Deploy Data Science Pipelines",
+    "Deploy Team",
+    "Deploy Squad",
+    "Deploy Engineering",
+    "LA, ML & Cloud",
+    "Legal AI Startup",
+    "Job in Berlin",
+    "Job in Hamburg German Careers",
+)
+HIR894_SPECIALISMS = ("Computer Vision", "NLP", "Speech Recognition")
+
+
+@given(
+    st.sampled_from(HIR894_HEADS),
+    st.lists(
+        st.tuples(st.sampled_from(SEPARATORS), st.sampled_from(HIR894_TRACK_TAILS)),
+        min_size=1,
+        max_size=3,
+    ),
+    st.booleans(),
+)
+def test_hir894_cleaning_never_changes_the_track_even_with_track_naming_tails(
+    head, pieces, keep_places
+):
+    raw = head + "".join(sep + tail for sep, tail in pieces)
+    cleaned = clean_title(raw, keep_places=keep_places)
+    assert family_of(cleaned) == family_of(raw), (raw, cleaned, family_of(raw), family_of(cleaned))
+    assert clean_title(cleaned, keep_places=keep_places) == cleaned
+
+
+@given(
+    st.sampled_from(AI_HEADS),
+    st.sampled_from((": Deploy LLMs", " | Job in Berlin", " - Job in Munich")),
+    st.sampled_from((" - ", " | ", " — ")),
+    st.sampled_from(HIR894_SPECIALISMS),
+)
+def test_hir894_a_specialism_after_a_cut_segment_is_preserved(head, middle, sep, specialism):
+    raw = f"{head}{middle}{sep}{specialism}"
+    cleaned = clean_title(raw)
+    assert specialism in cleaned, (raw, cleaned)
+    assert family_of(cleaned) == family_of(raw)
+    assert clean_title(cleaned) == cleaned
