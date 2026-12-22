@@ -34,7 +34,15 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
-from app import caretaker, mcp_telemetry as tel, mcp_usage, poll, run_cost, scope
+from app import (
+    caretaker,
+    mcp_telemetry as tel,
+    mcp_usage,
+    poll,
+    run_cost,
+    scope,
+    site_speed as site_speed_mod,
+)
 from app.ingest import family_of
 from app.launch_read import MAX_LAUNCH_COST_EUR
 from app.pipeline import pending_counts_by_family, pending_counts_by_place
@@ -1142,6 +1150,18 @@ a { color: var(--plum-2); }
 .mcpx .back, .topbar { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 12px; }
 .topbar a { text-decoration: none; font-weight: 500; }
 .topbar a:hover { text-decoration: underline; }
+.adm .speed-grid { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.adm .speed-main { flex: 1 1 680px; min-width: 0; }
+.adm .uptime-panel { flex: 0 1 250px; min-width: 220px; display: flex; flex-direction: column; gap: 12px; }
+.adm .uptime-panel h3, .adm .speed-main h3 { margin-top: 0; }
+.adm .speed-chart-wrap { margin-top: 18px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.adm .speed-chart-wrap h3 { margin: 0 0 8px; }
+.adm svg.speed-chart { width: 100%; height: auto; display: block; overflow: visible; }
+.adm .speed-legend { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 10px; font-size: 12px; color: var(--muted); align-items: center; }
+.adm .speed-legend .item { display: inline-flex; align-items: center; gap: 6px; }
+.adm .speed-legend .swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.adm .speed-legend .swatch-marker { width: 14px; height: 0; border-top: 2px dashed var(--plum-2); display: inline-block; }
+.adm .speed-legend .swatch-outage { width: 8px; height: 8px; background: var(--red); transform: rotate(45deg); display: inline-block; }
 """
 
 # Kept as an alias for callers that expect _CSS; both pages use the unified plum theme.
@@ -1325,16 +1345,250 @@ def _overview_cards(
     )
 
 
+# --- Site speed & uptime (HIR-789) ---------------------------------------------------------
+
+_SPEED_COLORS = ("#3E1A40", "#E8735A", "#2B7A78", "#B87D14", "#5C6BC0")
+
+
+def site_speed(conn: sqlite3.Connection, now: str) -> site_speed_mod.AdminSiteSpeed | None:
+    """The Site speed section's data from SQLite; None on a database from before migration 058."""
+    return site_speed_mod.build_admin_view(conn, now)
+
+
+def _ms(val: float | None) -> str:
+    return "–" if val is None else f"{val:,.0f} ms"
+
+
+def _speed_delta(pct: float | None) -> str:
+    if pct is None:
+        return "<td class=n>–</td>"
+    if abs(pct) < 0.5:
+        return "<td class=n>0%</td>"
+    text = f"−{abs(pct):.0f}%" if pct < 0 else f"+{pct:.0f}%"
+    if pct <= -15.0:
+        return f"<td class=n><span class='pill live'>{_e(text)}</span></td>"
+    if pct >= 25.0:
+        return f"<td class=n><span class='pill hot'>{_e(text)}</span></td>"
+    return f"<td class=n>{_e(text)}</td>"
+
+
+def _uptime_card(title: str, w: site_speed_mod.UptimeWindow) -> str:
+    if w.days_recorded == 0 or w.pass_share is None:
+        return _card(title, "–", ["No uptime recorded yet", "History starts 13 Dec 2026"])
+    pct = f"{w.pass_share * 100:.2f}%"
+    outage_line = (
+        f"<b class=alarm>{_e(_n(w.outage_count, 'outage'))} · {w.down_minutes:.0f} min down</b>"
+        if w.outage_count > 0
+        else "0 outages · 0 min down"
+    )
+    return _card(
+        title,
+        pct,
+        [outage_line, _e(f"{_n(w.days_recorded, 'day')} recorded")],
+        alarm=w.outage_count > 0,
+    )
+
+
+def _speed_chart_svg(s: site_speed_mod.AdminSiteSpeed) -> str:
+    """Pure SVG line chart of daily p95 (ms) for the 5 busiest addresses, with markers and outages."""
+    if not s.trend_days or not s.trend_series:
+        return "<p class=empty>No daily p95 series recorded yet.</p>"
+
+    w, h = 760, 230
+    left, right, top, bottom = 68, 20, 26, 36
+    plot_w = w - left - right
+    plot_h = h - top - bottom
+    days = s.trend_days
+    day_index = {d: i for i, d in enumerate(days)}
+    n_days = len(days)
+
+    def x_of(i: int) -> float:
+        if n_days <= 1:
+            return left + plot_w / 2.0
+        return left + plot_w * i / (n_days - 1)
+
+    all_vals = [v for ser in s.trend_series for v in ser.points.values()]
+    max_y = max(all_vals) if all_vals else 100.0
+    max_y = max(max_y, 1.0)
+
+    def y_of(v: float) -> float:
+        return top + plot_h * (1.0 - min(max(v, 0.0), max_y) / max_y)
+
+    parts: list[str] = []
+
+    # Horizontal gridlines (0%, 50%, 100%)
+    for frac in (0.0, 0.5, 1.0):
+        val = max_y * frac
+        yy = y_of(val)
+        parts.append(
+            f'<line x1="{left}" x2="{w - right}" y1="{yy:.1f}" y2="{yy:.1f}"'
+            f' stroke="#EFE8E0" stroke-width="1" />'
+        )
+        parts.append(
+            f'<text x="{left - 8}" y="{yy + 4:.1f}" text-anchor="end"'
+            f' fill="#5E555E" font-size="11">{_e(f"{val:,.0f} ms")}</text>'
+        )
+
+    # X-axis date labels (first, middle, last)
+    tick_indices = sorted({0, n_days // 2, n_days - 1})
+    for idx in tick_indices:
+        xx = x_of(idx)
+        anchor = "start" if idx == 0 else ("end" if idx == n_days - 1 else "middle")
+        parts.append(
+            f'<text x="{xx:.1f}" y="{h - 10}" text-anchor="{anchor}"'
+            f' fill="#5E555E" font-size="11">{_e(days[idx])}</text>'
+        )
+
+    # Markers (vertical dashed lines)
+    for m in s.markers:
+        if m.day not in day_index:
+            continue
+        xx = x_of(day_index[m.day])
+        parts.append(
+            f"<g class=marker><title>{_e(f'{m.day}: {m.label}')}</title>"
+            f'<line x1="{xx:.1f}" x2="{xx:.1f}" y1="{top}" y2="{top + plot_h}"'
+            f' stroke="#5B2A5E" stroke-width="1.5" stroke-dasharray="4 3" />'
+            f'<text x="{xx + 4:.1f}" y="{top + 11}" fill="#3E1A40" font-size="11"'
+            f' font-weight="600">{_e(m.label)}</text></g>'
+        )
+
+    # Outages (red vertical tint + diamond mark on bottom axis)
+    for o in s.outage_days:
+        if o.day not in day_index:
+            continue
+        xx = x_of(day_index[o.day])
+        by = top + plot_h
+        tip = f"{o.day}: {_n(o.outage_count, 'outage')}, {o.down_minutes:.0f} min down"
+        parts.append(
+            f"<g class=outage><title>{_e(tip)}</title>"
+            f'<line x1="{xx:.1f}" x2="{xx:.1f}" y1="{top}" y2="{by}"'
+            f' stroke="#A3361F" stroke-opacity="0.28" stroke-width="3" />'
+            f'<polygon points="{xx:.1f},{by - 5:.1f} {xx + 5:.1f},{by:.1f}'
+            f' {xx:.1f},{by + 5:.1f} {xx - 5:.1f},{by:.1f}" fill="#A3361F" /></g>'
+        )
+
+    # Series polylines (split on missing days)
+    for idx, ser in enumerate(s.trend_series):
+        color = _SPEED_COLORS[idx % len(_SPEED_COLORS)]
+        seg: list[tuple[float, float]] = []
+
+        def _flush_seg() -> None:
+            if len(seg) >= 2:
+                pts = " ".join(f"{px:.1f},{py:.1f}" for px, py in seg)
+                parts.append(
+                    f'<polyline fill="none" stroke="{color}" stroke-width="2"'
+                    f' points="{pts}"><title>{_e(ser.display)} (p95)</title></polyline>'
+                )
+            elif len(seg) == 1:
+                px, py = seg[0]
+                parts.append(
+                    f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3" fill="{color}">'
+                    f"<title>{_e(ser.display)} (p95)</title></circle>"
+                )
+            seg.clear()
+
+        for i, d in enumerate(days):
+            val = ser.points.get(d)
+            if val is None:
+                _flush_seg()
+            else:
+                seg.append((x_of(i), y_of(val)))
+        _flush_seg()
+
+    legend_items = [
+        f'<span class=item><span class=swatch style="background:{_SPEED_COLORS[i % len(_SPEED_COLORS)]}"></span>'
+        f"<span class=mono>{_e(ser.display)}</span></span>"
+        for i, ser in enumerate(s.trend_series)
+    ]
+    if s.markers:
+        legend_items.append(
+            "<span class=item><span class=swatch-marker></span><span>Speed marker</span></span>"
+        )
+    outage_label = (
+        f"Outage ({len(s.outage_days)} day{'s' if len(s.outage_days) != 1 else ''})"
+        if s.outage_days
+        else "Outage (none in range)"
+    )
+    legend_items.append(
+        f"<span class=item><span class=swatch-outage></span><span>{_e(outage_label)}</span></span>"
+    )
+
+    return (
+        f'<svg class=speed-chart viewBox="0 0 {w} {h}" role="img"'
+        f' aria-label="Daily p95 latency in milliseconds for the 5 busiest addresses">'
+        + "".join(parts)
+        + f"</svg><div class=speed-legend>{''.join(legend_items)}</div>"
+    )
+
+
+def _site_speed_html(s: site_speed_mod.AdminSiteSpeed) -> str:
+    marker_text = (
+        f" vs 7 days before {s.latest_marker.label} ({s.before_start} to {s.before_end})"
+        if s.latest_marker and s.before_start and s.before_end
+        else ""
+    )
+    body = "".join(
+        "<tr>"
+        + _cell(r.display, "mono")
+        + _cell(r.recent.sampled_requests if r.recent else None, "n")
+        + _cell(_ms(r.recent.p50_ms) if r.recent else "–", "n")
+        + _cell(_ms(r.recent.p95_ms) if r.recent else "–", "n")
+        + _cell(_ms(r.before.p50_ms) if r.before else "–", "n")
+        + _cell(_ms(r.before.p95_ms) if r.before else "–", "n")
+        + _speed_delta(r.p50_change_pct)
+        + _speed_delta(r.p95_change_pct)
+        + "</tr>"
+        for r in s.rows
+    )
+    head = (
+        ("Page address", 0),
+        ("Sampled requests (7d)", 1),
+        ("p50 (7d)", 1),
+        ("p95 (7d)", 1),
+        ("p50 (before)", 1),
+        ("p95 (before)", 1),
+        ("p50 change", 1),
+        ("p95 change", 1),
+    )
+    seed_note = (
+        ""
+        if s.has_sentry_data
+        else " Showing the captured baseline and week-after numbers until the first live Sentry sync runs."
+    )
+    return f"""<section class=speed>
+<h2>Site speed</h2>
+<p class=intro>Daily per-page latency (p50 and p95 in milliseconds) kept in our own database so history never ages out.
+Server sampling is 20%, so counts are sampled requests. Nothing about visitors is stored.{_e(seed_note)}</p>
+<div class=speed-grid>
+<div class=speed-main>
+<h3>Last 7 days ({_e(s.recent_start)} to {_e(s.recent_end)}){_e(marker_text)}</h3>
+{_table(head, body) if s.rows else "<p class=empty>No site speed data recorded yet.</p>"}
+</div>
+<div class=uptime-panel>
+<h3>Uptime (hiringradar.app)</h3>
+{_uptime_card("Last 7 days", s.uptime_7d)}
+{_uptime_card("Last 30 days", s.uptime_30d)}
+</div>
+</div>
+<div class=speed-chart-wrap>
+<h3>p95 over time (5 busiest addresses)</h3>
+{_speed_chart_svg(s)}
+</div>
+</section>"""
+
+
 def page(
     rows: list[Row],
     spending: list[Spend],
     now: str,
     model_costs: Costs | None = None,
     mcp_days: list[mcp_usage.Day] | None = None,
+    speed: site_speed_mod.AdminSiteSpeed | None = None,
 ) -> str:
     """The whole page as HTML. Pure; every value is escaped. `model_costs` left out leaves
-    the model-cost section off; `mcp_days` left out (None) the MCP use section. The MCP calls
-    section has its own page (`mcp_page`), linked from here (HIR-762)."""
+    the model-cost section off; `mcp_days` left out (None) the MCP use section; `speed` left
+    out (None) the Site speed section. The MCP calls section has its own page (`mcp_page`),
+    linked from here (HIR-762)."""
     places = [r for r in rows if r.kind == PLACE]
     tracks = [r for r in rows if r.kind == TRACK]
     spend_rows = "".join(
@@ -1372,6 +1626,7 @@ def page(
 <p class=footnote>A posting for two cities counts in both rows. "Waiting to be read" counts every stored posting the model has
 still to read, held back on purpose or not. "Days" runs from the first collection day to the day a posting was last seen.</p>
 </section>
+{_site_speed_html(speed) if speed is not None else ""}
 <section class=spending>
 <h2>Spending in {html.escape(now[:7])}</h2>
 <div class=scroll><table><thead><tr><th>What</th><th>Used this month</th><th>Limit</th><th>Note</th></tr></thead>

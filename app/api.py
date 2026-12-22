@@ -631,6 +631,7 @@ def create_app(
                 now,
                 admin.costs(c, now),
                 admin.mcp_use(c, now),
+                admin.site_speed(c, now),
             )
 
     # /admin reads tables beyond `job` (model_run, extraction_log, caretaker_log, feed_run,
