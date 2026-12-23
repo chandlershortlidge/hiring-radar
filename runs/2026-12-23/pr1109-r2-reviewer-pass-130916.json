@@ -1,0 +1,36 @@
+{
+  "base_commit": "18281669811f669b8439ee5c1e66c8958936f5fd",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 153,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T13:09:16Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py",
+    "tests/test_employer_properties.py",
+    "tests/test_fix_employer_names.py"
+  ],
+  "findings": [],
+  "id": "pr1109-r2-reviewer-pass-130916",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1109,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
