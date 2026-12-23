@@ -1,0 +1,94 @@
+{
+  "base_commit": "45349ae851e37eb0521fc05cf17d97dc3fdc6452",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 648,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T16:54:11Z",
+  "files": [
+    "app/pay_text.py",
+    "testbench/cases/pay-for-lisbon-hub-on-berlin-job/case.json",
+    "testbench/cases/pay-for-manchester-office-on-london-job/case.json",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Gehalt: 80.000 \u20ac - 100.000 \u20ac in Europa.\", [\"Remote (EU)\"])`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Gehalt (Berlin): 80.000 \u20ac \u2013 100.000 \u20ac.\\nGehalt (Europa): 65.000 \u20ac \u2013 80.000 \u20ac.\", [\"Remote (EU)\"])`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Observed:** Both return `None` (`named_places` returns `{\"unknown:europa\"}`). On `origin/main`, the first returns `Pay(80000, 100000, \"EUR\", \"year\", ...)`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Expected:** `Europa` resolves to `\"EU\"`, so the first returns `\u20ac80,000\u2013\u20ac100,000` and the second picks `\u20ac65,000\u2013\u20ac80,000`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/pay_text.py:487` (`_ALIASES[\"EU\"]`).",
+      "file": "app/pay_text.py",
+      "line": 487,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix & test:** Add `Europa` to `_ALIASES[\"EU\"]` (`Europ(?:a|e(?:an(?:\\s+Union)?)?)`) and add tests for both inputs above.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1120-r1-reviewer-sent_back-165411",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1120,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
