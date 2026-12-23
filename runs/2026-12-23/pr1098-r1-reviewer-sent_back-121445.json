@@ -1,0 +1,63 @@
+{
+  "base_commit": "033fe330dec68d72aaecca11d9249c23edeae9f4",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786"
+    ],
+    "used": []
+  },
+  "diff_loc": 173,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:14:45Z",
+  "files": [
+    "app/migrations/061_job_filter_read_version.sql",
+    "app/queries.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_queries.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**CI (`Python tests`) \u2014 failed:** `tests/test_reread_cost.py::test_a_database_without_the_retired_copies_column_is_reported_and_left_alone` failed with `sqlite3.OperationalError: no such index: job_filter` (1 failed, 11326 passed). Because migration `061_job_filter_read_version.sql` rebuilds `job_filter`, a pre-038 database built without `038`/`041` fails when `061` runs.",
+      "file": "tests/test_reread_cost.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** In `tests/test_reread_cost.py` line 397, add `61` to the excluded migration versions (`lambda v: v not in (38, 41, 43, 57, 61)`), update the comment on lines 395\u2013396 to include `061 (HIR-1082)`, and verify with `uv run pytest -q tests/test_reread_cost.py`.",
+      "file": "tests/test_reread_cost.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "All other checks (rules gate, path stops, Chandler's list, paperwork, scope, brief, regression tests, and the other 7 CI checks) passed.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1098-r1-reviewer-sent_back-121445",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1098,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
