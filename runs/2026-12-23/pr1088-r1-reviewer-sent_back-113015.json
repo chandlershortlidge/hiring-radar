@@ -1,0 +1,51 @@
+{
+  "base_commit": "2418a47adfd5bd819e8edbd7d4121f610bf69209",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 396,
+  "duration_s": 721,
+  "effort": null,
+  "ended_at": "2026-12-23T11:30:15Z",
+  "files": [
+    "scripts/merge_pairs_hir1259.py",
+    "tests/test_merge_pairs_hir1259_script.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Update the Undo: paragraph in scripts/merge_pairs_hir1259.py's docstring to include the exact UNDO_TEXT from tests/test_repair.py lines 549-557 so Python tests (test_every_merge_undo_note_says_the_same) pass.",
+      "file": "scripts/merge_pairs_hir1259.py",
+      "line": 34,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1088-r1-reviewer-sent_back-113015",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "6fc829ed2fe9",
+  "pr": 1088,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-23T11:18:14Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
