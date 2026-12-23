@@ -2543,3 +2543,103 @@ def test_round2_pay_qualifiers_and_new_non_places_store_hir_925(text, places, ex
 )
 def test_new_prefixed_other_cities_are_refused_hir_925(text):
     assert read_pay(text, ["San Francisco"]) is None, text
+
+
+# --- HIR-926: multi-city jobs only keep a narrower band when it applies to all places ------
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        # Ticket example 1: Germany + Munich on Berlin + Munich
+        (
+            "Base salary in Germany: €70,000 – €90,000. Base salary in Munich: €80,000 – €100,000.",
+            ["Berlin", "Munich"],
+        ),
+        # Ticket example 2 (short and full Adobe wording): U.S. + California on San Jose + New York
+        (
+            "The U.S. base pay range is $139,000 – $257,550. In California, $177,900 – $257,550.",
+            ["San Jose", "New York"],
+        ),
+        (ADOBE, ["San Jose", "New York"]),
+        # Europe + Munich on Munich + Amsterdam (testbench case) or Munich + Remote (EU)
+        (
+            "Base salary in Europe: €70,000 – €90,000. Base salary in Munich: €80,000 – €100,000.",
+            ["Munich", "Amsterdam"],
+        ),
+        (
+            "Base salary in Europe: €70,000 – €90,000. Base salary in Munich: €80,000 – €100,000.",
+            ["Munich", "Remote (EU)"],
+        ),
+        # Qualified city names ("Munich, Germany", "San Jose, CA") must not be treated as
+        # covering every other city in the enclosing country or state
+        (
+            "Base salary: €70,000 – €90,000. Base salary in Munich, Germany: €80,000 – €100,000.",
+            ["Berlin", "Munich"],
+        ),
+        (
+            "Base salary in Europe: €70,000 – €90,000. "
+            "Base salary in Munich, Germany: €80,000 – €100,000.",
+            ["Berlin", "Munich"],
+        ),
+        (
+            "Base salary in Germany: €70,000 – €90,000. "
+            "Base salary in Munich, Germany: €80,000 – €100,000.",
+            ["Berlin", "Munich"],
+        ),
+        (
+            "The U.S. base pay range is $139,000 – $257,550. "
+            "In San Jose, CA, the base pay range is $177,900 – $257,550.",
+            ["San Jose", "San Francisco"],
+        ),
+        # Europe + Germany on Berlin + Amsterdam: Germany does not cover Amsterdam
+        (
+            "Base salary in Europe: €70,000 – €90,000. Base salary in Germany: €75,000 – €95,000.",
+            ["Berlin", "Amsterdam"],
+        ),
+    ],
+)
+def test_multi_city_job_refuses_narrower_band_that_misses_another_city_hir_926(text, places):
+    assert read_pay(text, places) is None, (places, text)
+
+
+@pytest.mark.parametrize(
+    "text, places, expected",
+    [
+        # One-city jobs still get their narrower band
+        (
+            "Base salary in Germany: €70,000 – €90,000. Base salary in Munich: €80,000 – €100,000.",
+            ["Munich"],
+            (80000, 100000, "EUR"),
+        ),
+        (
+            "Base salary in Germany: €70,000 – €90,000. "
+            "Base salary in Munich, Germany: €80,000 – €100,000.",
+            ["Munich"],
+            (80000, 100000, "EUR"),
+        ),
+        (
+            "The U.S. base pay range is $139,000 – $257,550. "
+            "In San Jose, CA, the base pay range is $177,900 – $257,550.",
+            ["San Jose"],
+            (177900, 257550, "USD"),
+        ),
+        # Multi-city jobs keep the narrower band when it covers every city
+        (
+            "Base salary in Europe: €70,000 – €90,000. Base salary in Germany: €75,000 – €95,000.",
+            ["Berlin", "Munich"],
+            (75000, 95000, "EUR"),
+        ),
+        (
+            "Base salary in Germany: €70,000 – €90,000. "
+            "Base salary in Berlin: €80,000 – €100,000. "
+            "Base salary in Munich: €80,000 – €100,000.",
+            ["Berlin", "Munich"],
+            (80000, 100000, "EUR"),
+        ),
+    ],
+)
+def test_narrower_band_applies_when_it_covers_all_job_places_hir_926(text, places, expected):
+    pay = read_pay(text, places)
+    assert pay is not None, (places, text)
+    assert (pay.min, pay.max, pay.currency, pay.period) == (*expected, "year")

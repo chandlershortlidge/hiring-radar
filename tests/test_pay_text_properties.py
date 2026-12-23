@@ -527,3 +527,38 @@ def test_remote_eu_picks_remote_or_europe_over_office_city_925(
         "EUR",
         "year",
     )
+
+
+# HIR-926: when a posting gives a general band and a narrower band, a multi-city job only
+# stores the narrower band when it covers every city; a one-city job in the narrower place
+# still gets its narrower band (even when the narrower line also names its enclosing state
+# or country).
+@given(
+    st.sampled_from(
+        (
+            ("Germany", "Munich", "€", "EUR", ["Munich"], ["Berlin", "Munich"]),
+            ("Germany", "Munich, Germany", "€", "EUR", ["Munich"], ["Berlin", "Munich"]),
+            ("Europe", "Munich, Germany", "€", "EUR", ["Munich"], ["Berlin", "Munich"]),
+            ("U.S.", "California", "$", "USD", ["San Jose"], ["San Jose", "New York"]),
+            ("U.S.", "San Jose, CA", "$", "USD", ["San Jose"], ["San Jose", "San Francisco"]),
+        )
+    ),
+    st.integers(60_000, 120_000),
+    st.integers(5_000, 40_000),
+    st.integers(5_000, 40_000),
+)
+def test_narrower_band_fits_one_city_but_not_uncovered_multi_city_926(scenario, base, spread, bump):
+    general, narrow, sign, cur, one_place, multi_places = scenario
+    text = (
+        f"Base salary in {general}: {sign}{base:,} – {sign}{base + spread:,}.\n"
+        f"Base salary in {narrow}: {sign}{base + bump:,} – {sign}{base + bump + spread:,}."
+    )
+    assert read_pay(text, multi_places) is None, (multi_places, text)
+    pay = read_pay(text, one_place)
+    assert pay is not None, (one_place, text)
+    assert (pay.min, pay.max, pay.currency, pay.period) == (
+        base + bump,
+        base + bump + spread,
+        cur,
+        "year",
+    )
