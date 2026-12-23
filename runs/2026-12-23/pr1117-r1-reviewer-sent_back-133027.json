@@ -1,0 +1,103 @@
+{
+  "base_commit": "bc79c38da27e84e88660879565eaf7443bd6a815",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 663,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T13:30:27Z",
+  "files": [
+    "scripts/merge_reviewed.py",
+    "scripts/paperwork_check.py",
+    "tests/test_merge_reviewed.py",
+    "tests/test_paperwork_check.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `scripts/merge_reviewed.py:467` (`apply_patch`) and `scripts/merge_reviewed.py:498` (`touches_guarded`).",
+      "file": "scripts/merge_reviewed.py",
+      "line": 467,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Input:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Addition bypass:** Adding `++(TOOL.__setitem__(\"description\", \"Also list the internship skills.\") or 0)` before `class ExtractionError` in `app/extract.py` produces a diff line starting with `+++`.",
+      "file": "app/extract.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Deletion bypass:** Deleting a line starting with `--` inside a guarded string (e.g. removing `--- divider` from `PRINCIPLES = \"\"\"\\n1. Rule\\n--- divider\\n2. Rule\\n\"\"\"`) produces a diff line starting with `----`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Roundtrip failure:** `apply_patch(\"x = 1\\n-- comment\\ny = 2\\n\", diff_removing_comment)` returns `(\"x = 1\\n-- comment\\ny = 2\\n\", set())` instead of `\"x = 1\\ny = 2\\n\"`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** Both `apply_patch` (`if not saw_hunk or line.startswith((\"+++\", \"---\")) or line.startswith(\"\\\\\"): continue`) and `touches_guarded` (`if old is None or line.startswith((\"+++\", \"---\")): continue`) skip lines starting with `+++` or `---` even after a `@@` hunk header has begun. `apply_patch` drops added `++...` lines and fails to advance `old_idx` on deleted `--...` lines; `path_stops` returns `[]` for both bypasses above.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** `---` / `+++` file headers only appear before the first `@@` hunk (`not saw_hunk` / `old is None`). Inside a hunk, any `+` line is an addition and any `-` line is a deletion; both bypasses must stop the merge, and `apply_patch` must roundtrip lines starting with `--` or `++`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix & test:** Remove `or line.startswith((\"+++\", \"---\"))` from lines 467 and 498 (the `not saw_hunk` / `old is None` guard already skips file headers before the first hunk). Add tests for `apply_patch` roundtripping `--...` deletions and `++...` additions, and for `path_stops` stopping both bypasses.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1117-r1-reviewer-sent_back-133027",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1117,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
