@@ -228,9 +228,11 @@ def _int(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def parse_facts(data: dict, text: str, places=None) -> Facts:
+def parse_facts(data: dict, text: str, places=None, location_raw: str | None = None) -> Facts:
     """Validate one answer against the posting it came from; drop anything unsupported.
-    `places` are the job's places, for the rule-based pay reader (app/pay_text.py)."""
+    `places` are the job's places, for the rule-based pay reader (app/pay_text.py);
+    `location_raw` is the raw location string from the job board so untracked foreign
+    cities stop an unsigned US-dollar reading (HIR-1080)."""
     summary = _short(data.get("summary"), SUMMARY_MAX)
     duties = tuple(
         d
@@ -284,7 +286,7 @@ def parse_facts(data: dict, text: str, places=None) -> Facts:
         or too_big_for_period(smin, smax, period)
     ):
         smin = smax = cur = period = ssig = None
-    if smax is None and (pay := read_pay(cleaned, places)) is not None:
+    if smax is None and (pay := read_pay(cleaned, places, location_raw=location_raw)) is not None:
         # The model left pay empty, or gave one this check dropped (a period it did not
         # name, HIR-689): the rule-based reader fills it when the posting's money says one
         # thing, quoted from the posting like every other fact.
@@ -315,7 +317,7 @@ def parse_facts(data: dict, text: str, places=None) -> Facts:
     )
 
 
-def facts_from_message(response, text: str, places=None) -> Facts:
+def facts_from_message(response, text: str, places=None, location_raw: str | None = None) -> Facts:
     if getattr(response, "stop_reason", None) in ("max_tokens", "refusal"):
         raise FactsError(f"call did not complete: stop_reason={response.stop_reason!r}")
     blocks = [
@@ -325,7 +327,7 @@ def facts_from_message(response, text: str, places=None) -> Facts:
     ]
     if len(blocks) != 1:
         raise FactsError(f"expected one {TOOL['name']} call, got {len(blocks)}")
-    facts = parse_facts(dict(blocks[0].input), text, places)
+    facts = parse_facts(dict(blocks[0].input), text, places, location_raw=location_raw)
     if not facts.summary and not facts.duties:
         raise FactsError("answer carried no summary and no duties")
     usage = getattr(response, "usage", None)
@@ -366,7 +368,7 @@ def pending_jobs(
         return []
     where, params = _pending_where(version, now or now_iso(), job_ids)
     sql = (
-        f"SELECT j.id, j.title, j.description_text, j.city FROM job j WHERE {where} ORDER BY j.id"
+        f"SELECT j.id, j.title, j.description_text, j.city, j.location_raw FROM job j WHERE {where} ORDER BY j.id"
         + (f" LIMIT {int(limit)}" if limit else "")
     )
     return conn.execute(sql, params).fetchall()
@@ -448,7 +450,8 @@ def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
     there, any other column, or any other table. Does not commit: the caller decides."""
     public_rule, public_params = public_clause()
     rows = conn.execute(
-        "SELECT j.id, j.title, j.description_text, j.city, f.job_id AS has_row FROM job j"
+        "SELECT j.id, j.title, j.description_text, j.city, j.location_raw,"
+        " f.job_id AS has_row FROM job j"
         " LEFT JOIN job_facts f ON f.job_id = j.id"
         f" WHERE {public_rule} AND f.salary_max IS NULL"
         " AND j.description_text IS NOT NULL ORDER BY j.id",
@@ -460,7 +463,11 @@ def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
             p["place"]
             for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
         ] or ([r["city"]] if r["city"] else [])
-        pay = read_pay(_shown_text(r["title"], r["description_text"]), places)
+        pay = read_pay(
+            _shown_text(r["title"], r["description_text"]),
+            places,
+            location_raw=r["location_raw"],
+        )
         if pay is None:
             continue
         values = (pay.min, pay.max, pay.currency, pay.period, pay.quote)
@@ -515,7 +522,8 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     Does not commit: the caller decides."""
     public_rule, public_params = public_clause()
     rows = conn.execute(
-        "SELECT j.id, j.title, j.description_text, j.city, f.salary_min, f.salary_max,"
+        "SELECT j.id, j.title, j.description_text, j.city, j.location_raw,"
+        " f.salary_min, f.salary_max,"
         " f.salary_currency, f.salary_period, f.salary_signal FROM job j"
         " JOIN job_facts f ON f.job_id = j.id"
         f" WHERE {public_rule} AND f.salary_max IS NOT NULL"
@@ -544,7 +552,7 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
                 p["place"]
                 for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
             ] or ([r["city"]] if r["city"] else [])
-            if read_pay(shown, places) is not None:
+            if read_pay(shown, places, location_raw=r["location_raw"]) is not None:
                 continue
         conn.execute(
             "UPDATE job_facts SET salary_min = NULL, salary_max = NULL, salary_currency = NULL,"
@@ -580,7 +588,8 @@ def repair_wrong_period_salaries(conn: sqlite3.Connection) -> list[PeriodRepair]
     Does not commit: the caller decides."""
     public_rule, public_params = public_clause()
     rows = conn.execute(
-        "SELECT j.id, j.title, j.description_text, j.city, f.salary_min, f.salary_max,"
+        "SELECT j.id, j.title, j.description_text, j.city, j.location_raw,"
+        " f.salary_min, f.salary_max,"
         " f.salary_currency, f.salary_period FROM job j JOIN job_facts f ON f.job_id = j.id"
         f" WHERE {public_rule} AND f.salary_max IS NOT NULL"
         " AND f.salary_period IN ('month', 'hour') ORDER BY j.id",
@@ -597,7 +606,11 @@ def repair_wrong_period_salaries(conn: sqlite3.Connection) -> list[PeriodRepair]
                 p["place"]
                 for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
             ] or ([r["city"]] if r["city"] else [])
-            pay = read_pay(_shown_text(r["title"], r["description_text"]), places)
+            pay = read_pay(
+                _shown_text(r["title"], r["description_text"]),
+                places,
+                location_raw=r["location_raw"],
+            )
         values = (
             (None,) * 5 if pay is None else (pay.min, pay.max, pay.currency, pay.period, pay.quote)
         )
@@ -741,6 +754,7 @@ def _apply(conn, row, response_or_exc, version, model, report, batch, log):
             response_or_exc,
             extraction_input(row["title"], row["description_text"]),
             [row["city"]] if row["city"] else [],
+            location_raw=row["location_raw"],
         )
     except FactsError as e:
         report.failed.append((row["id"], str(e)))

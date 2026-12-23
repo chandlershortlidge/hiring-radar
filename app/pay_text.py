@@ -256,7 +256,7 @@ NOT_PAY = re.compile(
     r"bonus|budget|stipend|allowance|equity|stock|\brsu|\bote\b|on-target|commission|signing"
     r"|sign-on|relocation|revenue|funding|raised|valuation|million|billion|\bmio\b|zuschuss"
     r"|prämie|praemie|reimburs|discount|zuschlag|voucher|per employee"
-    r"|variable|incentive|total\s+cash|total\s+(?:target\s+)?compensation|total\s+rewards?"
+    r"|variable|incentive|total\s+cash|total\s+(?:target\s+)?comp(?:ensation)?\b|total\s+rewards?"
     r"|\bTTC\b|(?-i:\bTC\b)|\bOTE\b|profit[- ]shar"
     # round 2: target pay (on-target earnings), commission, all-in packages
     r"|zielgehalt|zieleinkommen|provision|total\s+package|all[- ]in\b"
@@ -301,7 +301,7 @@ TOTAL_PAY = re.compile(
 # $X - $Y. Base salary is one part of total compensation."; states_total_pay).
 TOTAL_COMP = re.compile(
     r"(?<!part of )(?<!part of the )(?<!part of our )(?<!part of your )"
-    r"\btotal\s+(?:target\s+)?(?:cash\s+)?compensation\b(?!\s+packages?\b)",
+    r"\btotal\s+(?:target\s+)?(?:cash\s+)?comp(?:ensation)?\b(?!\s+packages?\b)",
     re.I,
 )
 # A band or figure stated to cover base and equity together (HIR-1061, job 428:
@@ -364,8 +364,23 @@ def _states_equity_total(words: str) -> bool:
     return bool(_EQUITY_TOTAL.search(cleaned))
 
 
-# "TC" (total compensation) right after a figure: "£750k+ TC" (HIR-940, job 2979).
-_TC_AFTER = re.compile(r"[ \t]*TC\b")
+# "TC" (total compensation) next to a figure: "£750k+ TC" (HIR-940, job 2979), "TC: £300k",
+# "TC up to £300k", "£300k (TC)", "Up to £300k in TC", "£300k/year TC", "£300,000 per year TC"
+# (HIR-1080). Case-sensitive `\bTC\b` so words like "TC39" or lowercase "tc" never match.
+_TC_PERIOD = (
+    r"(?:[ \t]*(?i:/|per|a|an|pro|im)[ \t]*(?i:year|yr|annum|jahr|jaar|month|mo|monat|maand"
+    r"|hour|hr|h|stunde|uur)\b\.?"
+    r"|[ \t]*(?i:annually|yearly|monthly|hourly|p\.?[ \t]?a\.?|p\.?[ \t]?m\.?)\b\.?)"
+)
+_TC_AFTER = re.compile(
+    r"(?:" + _TC_PERIOD + r")?"
+    r"[ \t]*(?:(?i:in|of|as)[ \t]+|,[ \t]*|\([ \t]*(?:(?i:in|of|as)[ \t]+)?)?TC\b"
+)
+_TC_BEFORE = re.compile(
+    r"\bTC(?:[ \t]+(?i:range|package))?(?:[ \t]*[:\-–—](?:[ \t]*\n)?|[ \t]+(?i:is|of))?"
+    r"(?:[ \t]+(?i:up[ \t]+to|from|between|around|about|approx\.?|approximately"
+    r"|starting[ \t]+at|over|above))?[ \t]*$"
+)
 _POINTS_BACK = re.compile(
     r"\b(?:this|these|that|the|above)\s+(?:range|ranges|figures?|amounts?|salary|pay)\b"
     r"|\b(?:listed|stated|shown)\s+above\b|^\s*(?:this|that|it)\s+(?:is|reflects)\b",
@@ -1772,6 +1787,103 @@ _CURRENCY_NAMED = re.compile(
 )
 
 
+_UNSIGNED_SINGLE_END = re.compile(
+    r"\s*(?:$|[.,;)(+:\-–—/]|plus\b|per\s+(?:year|annum)\b|a\s+year\b|/\s?y(?:ea)?r\b|annual"
+    r"|yearly\b|p\.\s?a\b|depending\b|based\s+on\b|DOE\b|at\s+(?:[\w-]+\s+){1,2}level\b|for\b)",
+    re.I,
+)
+# Location metadata lines in the posting text ("Location: San Francisco, CA; Toronto, Canada",
+# "Locations: San Francisco, Tel Aviv", HIR-1080).
+_LOCATION_LINE = re.compile(
+    r"^[ \t]*(?:[•\-*]\s*)?(?:\*\*)?(?:(?:work|job|office|role|position)\s+)?locations?"
+    r"(?:\*\*)?\s*[:\-–—]\s*(.*)$",
+    re.I | re.M,
+)
+_NON_US_LOCATION = re.compile(
+    r"\b(?:global|worldwide|international|apac|latam|emea"
+    r"|south\s+korea|korea|seoul|taiwan|taipei|hong\s+kong|china|beijing|shanghai|shenzhen"
+    r"|uae|dubai|abu\s+dhabi|new\s+zealand|auckland|wellington"
+    r"|argentina|buenos\s+aires|colombia|bogot[aá]|chile|santiago|mexico\s+city"
+    r"|s[aã]o\s+paulo|rio\s+de\s+janeiro|philippines|manila|vietnam|indonesia|jakarta"
+    r"|thailand|bangkok|malaysia|kuala\s+lumpur|south\s+africa|cape\s+town|ukraine|kyiv)\b",
+    re.I,
+)
+
+
+def _known_places(text: str) -> set[str]:
+    """Places in `text` from the known-place list and US state codes (without `_unknown_places`,
+    so work-mode words in brackets like "(In-Person)" or "(Headquarters)" are not taken for
+    foreign cities)."""
+    found = {name for name, rx in _PLACE_RE if rx.search(text)}
+    found |= {_STATE_CODES[m.group(1)] for m in _STATE_CODE_RE.finditer(text)}
+    return found
+
+
+def _has_non_us_place(loc: str | None) -> bool:
+    """True when a location string (`job.location_raw` or a Location: line in the posting)
+    names a place outside the United States (HIR-1080)."""
+    if not loc or not loc.strip():
+        return False
+    if _NON_US_LOCATION.search(loc):
+        return True
+    return any("United States" not in _lineage(p) for p in _known_places(loc))
+
+
+def _text_location_lines(text: str) -> list[str]:
+    """Values of explicit Location: / Locations: metadata lines in `text`."""
+    lines = text.splitlines()
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        m = _LOCATION_LINE.match(line)
+        if not m:
+            continue
+        val = m.group(1).strip()
+        if not val and i + 1 < len(lines):
+            val = lines[i + 1].strip()
+        if val and len(val) <= 160:
+            out.append(val)
+    return out
+
+
+def _unsigned_units(text: str) -> list[str]:
+    """Sentences of `text` for `_read_unsigned`, joining a short pay label on its own line
+    with the line of bare figures right below it ("Base salary range:\\n200,000 - 300,000",
+    HIR-1080)."""
+    spans = [(s, e) for s, e in _sentences(text) if text[s:e].strip()]
+
+    def line(i):
+        return text[spans[i][0] : spans[i][1]].strip()
+
+    def own_line(i):
+        before = i == 0 or "\n" in text[spans[i - 1][1] : spans[i][0]]
+        return before and i + 1 < len(spans) and "\n" in text[spans[i][1] : spans[i + 1][0]]
+
+    out: list[str] = []
+    i = 0
+    while i < len(spans):
+        cur = line(i)
+        if (
+            own_line(i)
+            and len(cur) <= _LABEL_MAX
+            and _UNSIGNED_LABEL.search(cur)
+            and not _amounts(cur)
+        ):
+            nxt = line(i + 1)
+            nxt_amounts = _amounts(nxt)
+            prefix = nxt[: nxt_amounts[0].start] if nxt_amounts else ""
+            if (
+                nxt_amounts
+                and all(a.currency is None for a in nxt_amounts)
+                and not _UP_TO.sub("", _FLOOR.sub("", prefix)).strip(" ([")
+            ):
+                out.append(text[spans[i][0] : spans[i + 1][1]].strip())
+                i += 2
+                continue
+        out.append(cur)
+        i += 1
+    return out
+
+
 def _unsigned_ranges(sentence: str) -> list[tuple]:
     """The (first, last, low, high) of each range in thousands that has no currency."""
     found, out = _amounts(sentence), []
@@ -1786,16 +1898,57 @@ def _unsigned_ranges(sentence: str) -> list[tuple]:
     return out
 
 
-def _read_unsigned(text: str, places) -> Pay | None:
+def _has_unsigned_single(sentence: str, range_spans: set[tuple[int, int]]) -> bool:
+    """True when `sentence` holds a standalone unsigned yearly pay figure outside any unsigned
+    range (another level's pay like "350K base at Staff level" or "Staff level: up to 400K
+    base", HIR-1080)."""
+    for a in _amounts(sentence):
+        if (
+            a.currency is not None
+            or a.value is None
+            or a.value < YEAR_FROM
+            or (a.start, a.end) in range_spans
+        ):
+            continue
+        named = _UNSIGNED_NAMED.match(sentence, a.end)
+        if named and _UNSIGNED_SINGLE_END.match(sentence, named.end()):
+            return True
+        before = sentence[: a.start]
+        before_base = _UP_TO.sub("", _FLOOR.sub("", before))
+        if _UNSIGNED_LABEL.search(before_base) and _UNSIGNED_SINGLE_END.match(sentence, a.end):
+            return True
+        if (
+            (_UP_TO.search(before) or _FLOOR.search(before))
+            and PAY_WORDS.search(sentence)
+            and _UNSIGNED_SINGLE_END.match(sentence, a.end)
+        ):
+            return True
+    return False
+
+
+def _read_unsigned(text: str, places, location_raw: str | None = None) -> Pay | None:
     """The yearly US dollar salary of a posting that gives it with no currency (HIR-1002),
     or None. read_pay asks only when no figure with a currency states or may state pay.
-    Every place of the job must be in the US, and the posting must hold one range in
-    thousands, not two: a second one may be another level's pay."""
+    Every place of the job must be in the US (including untracked cities in `location_raw`
+    or a Location: line, HIR-1080), and the posting must hold one range in thousands and no
+    other unsigned pay figure: a second range or single figure may be another level's pay."""
     if not places or not all("United States" in _lineage(p) for p in places):
+        return None
+    if _has_non_us_place(location_raw) or any(
+        _has_non_us_place(loc) for loc in _text_location_lines(text)
+    ):
         return None
     if _CURRENCY_NAMED.search(text):
         return None
-    ranges = [(text[s:e], *r) for s, e in _sentences(text) for r in _unsigned_ranges(text[s:e])]
+    units = _unsigned_units(text)
+    ranges = []
+    for unit in units:
+        unit_ranges = _unsigned_ranges(unit)
+        range_spans = {(x.start, x.end) for a, b, _, _ in unit_ranges for x in (a, b)}
+        if _has_unsigned_single(unit, range_spans):
+            return None
+        for r in unit_ranges:
+            ranges.append((unit, *r))
     if len({r[3:] for r in ranges}) != 1:
         return None
     for sentence, a, b, lo, hi in ranges:
@@ -1806,7 +1959,8 @@ def _read_unsigned(text: str, places) -> Pay | None:
             continue
         if NOT_PAY.search(_without_add_on(sentence, [a, b])):
             return None
-        if any(_TC_AFTER.match(text, x.end) for x in _amounts(text)):
+        all_amounts = _amounts(text)
+        if any(_is_tc_amount(text, all_amounts, i) for i in range(len(all_amounts))):
             return None
         where = named_places(sentence)
         if (
@@ -1842,10 +1996,12 @@ def _quote(sentence: str, start: int, end: int) -> str:
     return sentence[lo:hi].strip()
 
 
-def read_pay(text: str, places=None) -> Pay | None:
+def read_pay(text: str, places=None, location_raw: str | None = None) -> Pay | None:
     """The one salary the posting states for a job in `places` (geo.CITIES names or
     "Remote (EU)"), or None (see the module docstring). Pay a sentence ties to another
-    place gives None; with no places given, any sentence that names a place does."""
+    place gives None; with no places given, any sentence that names a place does.
+    `location_raw` is the raw location string from the job board so untracked foreign
+    cities stop an unsigned US-dollar reading (HIR-1080)."""
     if not isinstance(text, str) or not text:
         return None
     stated = []  # (reading, quote, places the sentence names, is_remote), in posting order
@@ -1864,7 +2020,7 @@ def read_pay(text: str, places=None) -> Pay | None:
         quote = _quote(sentence, *span) if sentence == quoted else quoted
         stated.append((reading, quote, named_places(quoted), bool(_REMOTE_LINE.search(quoted))))
     if not stated:
-        return None if repeats else _read_unsigned(text, places)
+        return None if repeats else _read_unsigned(text, places, location_raw)
     if len({x[0] for x in stated}) > 1:
         stated = _most_specific(stated, places)
         if stated is None:
@@ -1991,18 +2147,37 @@ def _is_floor(words: str, a) -> bool:
     return bool(a.plus or _FLOOR.search(words[: a.start]) or _FLOOR_AFTER.match(words, a.end))
 
 
+def _is_tc_amount(words: str, found: list, i: int) -> bool:
+    """True when amount `found[i]` (or the range it is one end of) is labelled "TC"."""
+    a = found[i]
+    if _TC_AFTER.match(words, a.end) or _TC_BEFORE.search(words[: a.start]):
+        return True
+    if i > 0 and _BETWEEN.fullmatch(words[found[i - 1].end : a.start]):
+        if _TC_BEFORE.search(words[: found[i - 1].start]):
+            return True
+    if i + 1 < len(found) and _BETWEEN.fullmatch(words[a.end : found[i + 1].start]):
+        if _TC_AFTER.match(words, found[i + 1].end):
+            return True
+    return False
+
+
 def _called_tc(text, quote: str) -> bool:
     """True when a figure of the pay `quote` is called "TC" in the quote or elsewhere in the
-    posting (HIR-940, job 2979: the quote "Up to £750k+" under the line "£750k+ TC"). A quote
-    that names a base figure is not judged: "£150k base, £250k TC" states one."""
+    posting (HIR-940, job 2979: the quote "Up to £750k+" under the line "£750k+ TC";
+    HIR-1080: "TC: £300k", "TC up to £300k", "£300k (TC)", "Up to £300k in TC",
+    "£300k/year TC", "£300,000 per year TC"). A quote that names a base figure is not judged:
+    "£150k base, £250k TC" states one."""
     if re.search(r"\bbase\b", quote, re.I):
         return False
     values = {a.value for a in _amounts(quote) if a.currency is not None}
-    return any(
-        a.currency is not None and a.value in values and _TC_AFTER.match(words, a.end)
-        for words in (quote, text if isinstance(text, str) else "")
-        for a in _amounts(words)
-    )
+    for words in (quote, text if isinstance(text, str) else ""):
+        found = _amounts(words)
+        if any(
+            a.currency is not None and a.value in values and _is_tc_amount(words, found, i)
+            for i, a in enumerate(found)
+        ):
+            return True
+    return False
 
 
 def states_total_pay(text: str, quote: str | None) -> bool:
