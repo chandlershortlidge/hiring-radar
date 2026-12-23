@@ -2890,6 +2890,9 @@ def test_non_salary_money_under_pay_heading_does_not_block_real_salary_hir_896(t
     [
         ("Compensation\nUp to:\n€120,000", (None, 120000, "EUR", "year")),
         ("Salary\nMaximum:\n€100,000", (None, 100000, "EUR", "year")),
+        ("Compensation\nUp to:\n- €120,000", (None, 120000, "EUR", "year")),
+        ("Salary\nMaximum:\n• €100,000", (None, 100000, "EUR", "year")),
+        ("Salary up to:\n- €120,000", (None, 120000, "EUR", "year")),
     ],
 )
 def test_ceiling_sublabels_with_colons_read_as_up_to_hir_896(text, want):
@@ -2902,13 +2905,18 @@ def test_ceiling_sublabels_with_colons_read_as_up_to_hir_896(text, want):
 @pytest.mark.parametrize(
     "text, places",
     [
-        # Floor sub-labels with colons
+        # Floor sub-labels with colons (plain and bulleted)
         ("Salary\nFrom:\n€60,000", ["Berlin"]),
         ("Salary\nFrom: €60,000", ["Berlin"]),
         ("Salary\nStarting at:\n€60,000", ["Berlin"]),
         ("Salary\nAt least:\n€60,000", ["Berlin"]),
         ("Gehalt\nAb:\n€60,000", ["Berlin"]),
         ("Gehalt\nMindestens:\n€60,000", ["Berlin"]),
+        ("Minimum salary:\n- €60,000", ["Berlin"]),
+        ("Salary\nFrom:\n- €60,000", ["Berlin"]),
+        ("Salary\nMinimum:\n- €60,000", ["Berlin"]),
+        ("Salary\nStarting at:\n• €60,000", ["Berlin"]),
+        ("Gehalt\nAb:\n- €60,000", ["Berlin"]),
         # Non-allowlisted sub-labels and non-range prose under pay headings
         ("Salary\nHome office:\n€2,000", ["Berlin"]),
         ("Salary\nLearning & Development:\n€2,000", ["Berlin"]),
@@ -2935,3 +2943,14 @@ def test_ceiling_sublabels_with_colons_read_as_up_to_hir_896(text, want):
 )
 def test_bug_hunter_false_positives_stay_empty_hir_896(text, places):
     assert read_pay(text, places) is None, text
+
+
+def test_bulleted_floor_html_and_states_floor_hir_896():
+    from app.html_text import clean_posting_text
+    from app.pay_text import states_floor
+
+    cleaned = clean_posting_text("<h3>Minimum salary:</h3><ul><li>€60,000</li></ul>")
+    assert read_pay(cleaned, ["Berlin"]) is None, cleaned
+    assert states_floor("€60,000", 60000, "Minimum salary:\n- €60,000")
+    assert states_floor("Minimum salary:\n- €60,000", 60000)
+    assert states_floor("€60,000", 60000, cleaned)

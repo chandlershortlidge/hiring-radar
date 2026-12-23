@@ -1549,6 +1549,7 @@ def _units(text: str):
                 i += 4
                 continue
             quote = text[spans[i][0] : spans[i + 1][1]].strip()
+            read = f"{line(i)}\n{_LEADING_BULLET.sub('', line(i + 1))}"
             # a range in brackets alone under a heading (job 71)
             heading = (
                 len(fig) == 2
@@ -1556,7 +1557,7 @@ def _units(text: str):
                 and line(i + 1).endswith(")")
                 and _HEADING.fullmatch(line(i))
             )
-            yield quote, quote, bool(heading)
+            yield read, quote, bool(heading)
             i += 2
             continue
         if (
@@ -1567,7 +1568,8 @@ def _units(text: str):
             and _figures_only(line(i + 2))
         ):
             quote = text[spans[i][0] : spans[i + 2][1]].strip()
-            yield quote, quote, False
+            read = f"{line(i)}\n{line(i + 1)}\n{_LEADING_BULLET.sub('', line(i + 2))}"
+            yield read, quote, False
             i += 3
             continue
         if pay_heading(i) and i + 1 < len(spans):
@@ -2236,7 +2238,11 @@ def _norm_ws(s: str) -> str:
     return " ".join(s.translate(_DASHES).split()).lower()
 
 
+_LINE_BULLET = re.compile(r"(?m)^\s*(?:" + _BULLET + r")+")
+
+
 def _states_floor_in(words: str, value: int) -> bool:
+    words = _LINE_BULLET.sub("", words)
     found = _amounts(words)
     for i, a in enumerate(found):
         if a.currency is None or a.value != value:
