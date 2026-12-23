@@ -2694,6 +2694,13 @@ def test_unsigned_range_ignores_unrelated_non_pay_single_figure_hir_1080():
         "San Francisco or Remote (Global)",
         "New York / London",
         "US / Canada",
+        "Toronto or Austin, TX",
+        "Toronto and Seattle, WA",
+        "Paris or Boston, MA",
+        "Singapore or Denver, CO",
+        "Global or Austin, TX",
+        "Canada or Seattle, WA",
+        "Toronto\nAustin, TX",
     ],
 )
 def test_unsigned_range_refuses_untracked_non_us_city_in_location_raw_hir_1080(location_raw):
@@ -2730,6 +2737,8 @@ def test_unsigned_range_refuses_untracked_non_us_city_in_location_line_hir_1080(
         "San Francisco, CA; Paris, TX",
         "San Francisco, CA; Albuquerque, New Mexico",
         "Boston, MA (New England)",
+        "Portland, OR",
+        "Salt Lake City, UT",
     ],
 )
 def test_unsigned_range_still_reads_us_only_location_raw_hir_1080(location_raw):

@@ -1820,8 +1820,9 @@ _US_STATE_ABBRS = (
     "VT", "VA", "WA", "WV", "WI", "WY",
 )  # fmt: skip
 _US_COMPOUND_PLACE = re.compile(r"\bNew\s+(?:Mexico|England)\b", re.I)
+_US_CITY_WORD = r"(?!(?i:or|and)\b)[A-Za-z][A-Za-z.'-]*"
 _US_CITY_STATE = re.compile(
-    r"\b[A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){0,2},\s*"
+    rf"\b{_US_CITY_WORD}(?:[ \t]+{_US_CITY_WORD}){{0,2}},[ \t]*"
     r"(?:(?i:" + "|".join(re.escape(s) for s in _US_STATE_NAMES) + r")\b"
     r"|(?:" + "|".join(_US_STATE_ABBRS) + r")(?![A-Za-z$]))"
 )
