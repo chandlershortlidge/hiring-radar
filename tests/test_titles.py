@@ -1866,6 +1866,158 @@ def test_smartrecruiters_job_is_stored_with_the_title_only_and_repair_fixes_a_st
     assert [r["title"] for r in conn.execute("SELECT title FROM job")] == [SR_TITLE]
 
 
+# --- HIR-1074: SmartRecruiters links whose company slug carries trailing digits -----------
+
+
+@pytest.mark.parametrize(
+    ("raw", "url", "company", "clean"),
+    [
+        # Ticket evidence: trailing single-digit company slugs strip the leading employer.
+        (
+            "Ubisoft Senior Gameplay Animator (First-Person) – [Far Cry] | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/Ubisoft2/744000167723016",
+            "Ubisoft",
+            "Senior Gameplay Animator (First-Person) – [Far Cry]",
+        ),
+        (
+            "Sopra Steria Analyste – Soutien aux ateliers digitaux | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/SopraSteria1/744000167733987",
+            "Sopra Steria",
+            "Analyste – Soutien aux ateliers digitaux",
+        ),
+        (
+            "AECOM AI Engineer | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/AECOM2/744000167723016",
+            "AECOM",
+            "AI Engineer",
+        ),
+        # Control: no trailing digit continues to work.
+        (
+            "Bosch Group AI Forward Deployed Engineer (f/m/div.) | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/BoschGroup/744000167768204",
+            "Bosch Group",
+            "AI Forward Deployed Engineer (f/m/div.)",
+        ),
+        # Multi-digit suffixes on the link slug.
+        (
+            "Ubisoft Senior AI Engineer | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/Ubisoft12/744000167723016",
+            "Ubisoft",
+            "Senior AI Engineer",
+        ),
+        (
+            "Sopra Steria ML Engineer | SmartRecruiters",
+            "https://careers.smartrecruiters.com/SopraSteria2026/744000167733987",
+            "Sopra Steria",
+            "ML Engineer",
+        ),
+        # Company names that legitimately include or end in digits: exact match works first.
+        (
+            "3M Senior AI Engineer | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/3M/744000167700001",
+            "3M",
+            "Senior AI Engineer",
+        ),
+        (
+            "C3 Senior AI Engineer | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/C3/744000167700002",
+            "C3",
+            "Senior AI Engineer",
+        ),
+        (
+            "Formula 1 AI Engineer | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/Formula1/744000167700003",
+            "Formula 1",
+            "AI Engineer",
+        ),
+        (
+            "AI2 Research Scientist | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/AI2/744000167700004",
+            "AI2",
+            "Research Scientist",
+        ),
+        # Negative guards: short digit-stripped bases (< 3 chars) must not strip role words.
+        (
+            "C++ Engineer | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/C3/744000167700005",
+            "C3",
+            "C++ Engineer",
+        ),
+        (
+            "AI Engineer | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/AI2/744000167700006",
+            "AI2",
+            "AI Engineer",
+        ),
+        # All-digit slug: only the SmartRecruiters tail goes.
+        (
+            "Senior AI Engineer | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/12345/744000167700007",
+            "12345",
+            "Senior AI Engineer",
+        ),
+        # Link with trailing digit names another employer: words in front stay.
+        (
+            "Acme Senior AI Scientist | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/OtherCo2/1-x",
+            "Acme",
+            "Acme Senior AI Scientist",
+        ),
+        # No "| SmartRecruiters" tail: employer words in front stay even with a trailing-digit link.
+        (
+            "Ubisoft AI Engineer",
+            "https://jobs.smartrecruiters.com/Ubisoft2/1-x",
+            "Ubisoft",
+            "Ubisoft AI Engineer",
+        ),
+        # Employer is the only word before "| SmartRecruiters": never empties the title.
+        (
+            "Ubisoft | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/Ubisoft2/1-x",
+            "Ubisoft",
+            "Ubisoft",
+        ),
+    ],
+)
+def test_hir1074_smartrecruiters_trailing_digit_slugs(raw, url, company, clean):
+    assert stored_title("Berlin, Germany", raw, JD, company, [url]) == clean
+    assert stored_title("Berlin, Germany", clean, JD, company, [url]) == clean
+
+
+def test_hir1074_smartrecruiters_trailing_digit_merges_with_search_copy_and_repairs(conn):
+    sr_url = "https://jobs.smartrecruiters.com/AECOM2/744000167723016"
+    raw = "AECOM AI Engineer | SmartRecruiters"
+    first = ingest_one(
+        conn,
+        Posting("url", "", sr_url, "AECOM", raw, "Berlin, Germany", JD),
+        when="2026-12-18T00:00:00Z",
+    )
+    assert [r["title"] for r in conn.execute("SELECT title FROM job")] == ["AI Engineer"]
+
+    # A search-service copy with the clean title and a different short text merges into job 1.
+    other_text = "Short summary for AECOM AI Engineer in Berlin."
+    second = ingest_one(
+        conn,
+        Posting(
+            "jsearch",
+            "aecom-1",
+            "https://example.com/aecom",
+            "AECOM",
+            "AI Engineer",
+            "Berlin",
+            other_text,
+        ),
+        when="2026-12-18T01:00:00Z",
+    )
+    assert second.job_id == first.job_id
+    assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 1
+
+    # Title repair also fixes an existing row whose raw headline was stored with a trailing-digit link.
+    conn.execute("UPDATE job SET title = ? WHERE id = ?", (raw, first.job_id))
+    assert [(l.old, l.new) for l in repair_titles(conn)] == [(raw, "AI Engineer")]
+    assert [r["title"] for r in conn.execute("SELECT title FROM job")] == ["AI Engineer"]
+
+
 # HIR-927: a slogan, keyword list or ":" phrase that is the only part naming AI stays ---------
 
 _HIR927 = [

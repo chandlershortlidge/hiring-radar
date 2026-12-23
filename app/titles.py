@@ -75,7 +75,8 @@ HIR-1225 adds: "Location : <place>" (what follows the place stays); "(PST Candid
 star; a garbled Windows apostrophe is put back; and every other control or unassigned character counts as a space, every format character goes.
 HIR-990 adds, in `stored_title` only, for a posting with a SmartRecruiters job link: the page
 headline's "| SmartRecruiters" and the employer in front, when that employer is the one the
-link names ("SAP IT Business Systeme Senior AI Scientist … | SmartRecruiters").
+link names ("SAP IT Business Systeme Senior AI Scientist … | SmartRecruiters"). HIR-1074:
+trailing digits on the link's employer slug ("Ubisoft2", "SopraSteria1", "AECOM2") still match.
 HIR-927: a slogan, a keyword list or a ":" phrase stays when it is the only part of the title
 that names AI ("Software Engineer — Build AI That Ships"), as a sales tail does: the job's
 family is read from the stored title.
@@ -1605,10 +1606,13 @@ def _drop_glued_company(t: str, company: str | None) -> str:
 # A SmartRecruiters job page's headline: "<Employer> <title> | SmartRecruiters" (SAP's job
 # 1086: "SAP IT Business Systeme Senior AI Scientist (f/m/d) … | SmartRecruiters"). The
 # employer is the one the link names, written there without spaces (`SAPITBusinessSysteme`).
+# HIR-1074: some SmartRecruiters company slugs carry trailing digits (`Ubisoft2`,
+# `SopraSteria1`, `AECOM2`) that do not appear in the headline's employer prefix.
 _SMARTRECRUITERS_LINK = re.compile(
     r"^https?://(?:jobs|careers)\.smartrecruiters\.com/(?P<employer>[^/?#]+)/", re.I
 )
 _SMARTRECRUITERS_TAIL = re.compile(r"\s*\|\s*SmartRecruiters\s*$", re.I)
+_TRAILING_DIGITS = re.compile(r"\d+$")
 
 
 def _squashed(s: str) -> str:
@@ -1616,13 +1620,17 @@ def _squashed(s: str) -> str:
 
 
 def _drop_smartrecruiters_headline(title: str, urls: Sequence[str | None]) -> str:
-    """A SmartRecruiters link's page headline → the job title (HIR-990). Only a title ending
-    in "| SmartRecruiters", from a posting with a SmartRecruiters link, changes: the tail goes,
-    and so do the words in front that spell the employer the link names (spaces, punctuation
-    and case aside). Any other title is returned as it is."""
-    employers = [
-        _squashed(m["employer"]) for u in urls if u and (m := _SMARTRECRUITERS_LINK.match(u))
-    ]
+    """A SmartRecruiters link's page headline → the job title (HIR-990, HIR-1074). Only a
+    title ending in "| SmartRecruiters", from a posting with a SmartRecruiters link, changes:
+    the tail goes, and so do the words in front that spell the employer the link names
+    (spaces, punctuation and case aside; exact slug match first, then with trailing digits
+    dropped from the link slug when at least three characters remain). Any other title is
+    returned as it is."""
+    employers = {
+        s
+        for u in urls
+        if u and (m := _SMARTRECRUITERS_LINK.match(u)) and (s := _squashed(m["employer"]))
+    }
     tail = _SMARTRECRUITERS_TAIL.search(title)
     if not employers or not tail:
         return title
@@ -1630,6 +1638,15 @@ def _drop_smartrecruiters_headline(title: str, urls: Sequence[str | None]) -> st
     for k in range(1, len(words)):
         if _squashed("".join(words[:k])) in employers:
             return " ".join(words[k:])
+    trimmed = {
+        base
+        for emp in employers
+        if (base := _TRAILING_DIGITS.sub("", emp)) != emp and len(base) >= 3
+    }
+    if trimmed:
+        for k in range(1, len(words)):
+            if _squashed("".join(words[:k])) in trimmed:
+                return " ".join(words[k:])
     return " ".join(words) or title
 
 
