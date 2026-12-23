@@ -160,6 +160,7 @@
     {"type": "join", "enabled": true, "token": "genobroker", "company": "GENO Broker GmbH"},
     {"type": "ashby", "enabled": true, "token": "moss", "company": "Moss"},
     {"type": "ashby", "enabled": true, "token": "kuro", "company": "Kuro Technology"},
-    {"type": "ashby", "enabled": true, "token": "linro", "company": "Linro"}
+    {"type": "ashby", "enabled": true, "token": "linro", "company": "Linro"},
+    {"type": "ashby", "enabled": true, "token": "AlephAlpha", "company": "Aleph Alpha"}
   ]
 }
