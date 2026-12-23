@@ -1,0 +1,35 @@
+{
+  "base_commit": "384e9b5b551d302b7b674619f07b06c3f5aaf134",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 249,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T11:10:15Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_places_hir891.py",
+    "tests/test_places_hir939.py"
+  ],
+  "findings": [],
+  "id": "pr1080-r3-reviewer-pass-111015",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1080,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
