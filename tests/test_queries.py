@@ -1981,3 +1981,95 @@ def test_jobs_the_model_has_not_read_yet_stay_out_of_the_chart_but_in_the_list(t
     listed = q.list_jobs(c, f, NOW)
     assert listed["total"] == 8
     assert sum(1 for j in listed["jobs"] if not j["read"]) == 4
+
+
+def test_jobs_queued_for_reread_stay_in_charts_while_never_read_and_legacy_stay_out(tmp_path):
+    """HIR-1082: a repair that clears extracted_version to queue a job for a second reading
+    leaves read_version and the stored skills intact, so the job must stay in the skill
+    charts and assistant skill answers until the new reading lands. A never-read job
+    (both stamps NULL) and any legacy job must stay out."""
+    from app import full_text, repair, skill_tree
+
+    c = db.connect(tmp_path / "reread.db")
+    db.migrate(c)
+    # 4 read Berlin jobs all asking for Python (and RAG on 2 so related_skills has signal).
+    j_repair = add(
+        c,
+        "Placeholder",
+        "AI Engineer at Acme Corp",
+        "Berlin",
+        "greenhouse",
+        ts(1),
+        [("python", "required")],
+    )
+    # Blank the company as a pre-fix stored posting could have, so repair_companies acts on it.
+    c.execute("UPDATE job SET company = '' WHERE id = ?", (j_repair,))
+    j_text = add(c, "Beta", "AI Engineer", "Berlin", "greenhouse", ts(1), [("python", "required")])
+    add(c, "Gamma", "AI Engineer", "Berlin", "greenhouse", ts(1), [("python", "required")])
+    add(c, "Delta", "AI Engineer", "Berlin", "greenhouse", ts(1), [("python", "required")])
+
+    f = q.Filters(cities=("Berlin",), window="all")
+    assert q.skill_frequency(c, f, NOW)["total"] == 4
+
+    # 1. Real repair_companies resolves company from the stored title tail and rewrites title,
+    #    clearing extracted_version to queue a re-read while keeping read_version and skills.
+    lines = repair.repair_companies(c, fetch_page=lambda _url: "")
+    assert len(lines) == 1 and lines[0].company == "Acme Corp"
+    row = c.execute(
+        "SELECT extracted_version, read_version FROM job WHERE id = ?", (j_repair,)
+    ).fetchone()
+    assert row["extracted_version"] is None and row["read_version"] == "t"
+
+    freq = q.skill_frequency(c, f, NOW)
+    assert freq["total"] == 4 and freq["skills"][0]["count"] == 4
+    assert freq["skills"][0]["pct"] == 100.0
+    assert q.city_totals(c, f, NOW) == {"Berlin": 4}
+    assert q.related_skills(c, q.replace(f, skill_ids=("python",)), NOW)["total"] == 4
+    assert q.skills_together(c, f, NOW)["total"] == 4
+    assert skill_tree.fetch_jobs(c, f, NOW)[0] == 4
+    total, counts = q._open_during(c, f, ts(14), NOW)
+    assert total == 4 and counts["python"] == 4
+
+    # 2. Real full_text._set_text also clears extracted_version while keeping read_version.
+    old_text = c.execute("SELECT description_text FROM job WHERE id = ?", (j_text,)).fetchone()[0]
+    assert full_text._set_text(c, j_text, old_text, "Full posting body with python. " * 25)
+    row = c.execute(
+        "SELECT extracted_version, read_version FROM job WHERE id = ?", (j_text,)
+    ).fetchone()
+    assert row["extracted_version"] is None and row["read_version"] == "t"
+    freq = q.skill_frequency(c, f, NOW)
+    assert freq["total"] == 4 and freq["skills"][0]["count"] == 4
+
+    # 3. A never-read job (extracted_version IS NULL AND read_version IS NULL) stays out.
+    p_unread = Posting(
+        "greenhouse",
+        "gh-never-read",
+        "",
+        "UnreadCo",
+        "AI Engineer",
+        "Berlin",
+        "Fresh posting body. " * 40,
+    )
+    ingest_one(c, p_unread, ts(0), require_city=False, trust_title=True)
+
+    # 4. Legacy jobs stay out (both fully legacy and queued-with-legacy-read_version).
+    j_legacy_both = add(
+        c, "LegacyBoth", "AI Engineer", "Berlin", "paste", ts(1), [("python", "required")]
+    )
+    c.execute(
+        "UPDATE job SET extracted_version = 'legacy', read_version = 'legacy' WHERE id = ?",
+        (j_legacy_both,),
+    )
+    j_legacy_read = add(
+        c, "LegacyRead", "AI Engineer", "Berlin", "paste", ts(1), [("python", "required")]
+    )
+    c.execute(
+        "UPDATE job SET extracted_version = NULL, read_version = 'legacy' WHERE id = ?",
+        (j_legacy_read,),
+    )
+
+    freq = q.skill_frequency(c, f, NOW)
+    assert freq["total"] == 4 and freq["skills"][0]["count"] == 4
+    assert freq["skills"][0]["pct"] == 100.0
+    assert q.city_totals(c, f, NOW) == {"Berlin": 4}
+    assert skill_tree.fetch_jobs(c, f, NOW)[0] == 4
