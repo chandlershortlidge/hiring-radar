@@ -1,0 +1,92 @@
+{
+  "base_commit": "384e9b5b551d302b7b674619f07b06c3f5aaf134",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 170,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T10:56:00Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_places_hir891.py",
+    "tests/test_places_hir939.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `app/geo.py:2715-2720` (`places_of`)",
+      "file": "app/geo.py",
+      "line": 2715,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Input:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`location_raw=\"Remote (Germany)\"`, `title=\"AI Engineer\"`, `text=\"Dein Wohnsitz muss in Deutschland liegen. Unser B\u00fcro ist in Stuttgart.\"`, `url=\"https://www.arbeitnow.com/jobs/companies/rockstar-recruiting-ag/senior-ai-engineer-stuttgart-12345\"`",
+      "file": "//www.arbeitnow.com",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Also: `text=\"We welcome applicants from Germany. Office in Stuttgart.\"`, `text=\"We only hire in Germany. Work at our Stuttgart site.\"`, and `text=\"Wir bieten mobiles Arbeiten innerhalb Deutschlands m\u00f6glich. B\u00fcro in Stuttgart.\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `places_of` returns `['Berlin', 'Hamburg', 'Frankfurt', 'Munich']` (`origin/main` returned `[]`). Because `_germany_sentences(text)` uses `_GERMANY_ONLY`, which intentionally matches non-remote residency/applicant rules (`Wohnsitz in Deutschland`, `applicants from Germany`, `only hire in Germany`, `residency in Germany`, `must be located in Germany`) and office-job perks (`mobiles Arbeiten innerhalb Deutschlands m\u00f6glich`) under the assumption that the job is already confirmed remote, bypassing the HIR-939 `link_town_elsewhere(url)` guard on `germany_only_remote(title, text) and _germany_sentences(text)` lets untrusted Arbeitnow `Remote (Germany)` Stuttgart office postings through with zero remote wording in the title or text.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** `[]` (dropped, as on `origin/main`). Only postings whose text itself states that the job can be done remotely / anywhere in Germany (e.g., `100% mobiles Arbeiten innerhalb Deutschlands`, `Du kannst \u00fcberall in Deutschland arbeiten`) should bypass the `link_town_elsewhere(url)` guard.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1080-r1-reviewer-sent_back-105600",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1080,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
