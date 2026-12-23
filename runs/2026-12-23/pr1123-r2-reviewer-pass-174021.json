@@ -1,0 +1,35 @@
+{
+  "base_commit": "e73e78d89b04c800f72adf5e40027ad14ed6f62e",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 194,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T17:40:21Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [],
+  "id": "pr1123-r2-reviewer-pass-174021",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1123,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
