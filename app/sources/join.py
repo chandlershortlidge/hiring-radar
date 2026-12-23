@@ -1,12 +1,15 @@
 """JOIN company boards: https://join.com/companies/<slug>
 
-No API. JOIN pages are Next.js, and each one embeds its data as JSON in
-`<script id="__NEXT_DATA__">` under `props.pageProps` (robots.txt allows crawling
-`/companies/`). The key under `pageProps` differs by page and has changed once already:
-company pages used `initialState` until late October 2026 and now use `pageData`; job pages
-still use `initialState`. `page_state` accepts either, so a rename on one page type does
-not empty the feed. Two kinds of page (shapes recorded from live pages, 2026-10-19 and
-2026-10-28):
+No API. JOIN embeds each page's data as JSON in the HTML (robots.txt allows crawling
+`/companies/`). The container has changed twice:
+- originally `<script id="__NEXT_DATA__">` under `props.pageProps.initialState` (and from
+  late October 2026 `props.pageProps.pageData` on company pages);
+- since December 2026 (HIR-684) `<script type="application/json" id="island-page-data">`
+  with `pageData` at the top level on both company and job pages.
+`page_state` reads `island-page-data` and falls back to `__NEXT_DATA__`, checking both
+`pageData` and `initialState`, so a container or key rename on one page type does not empty
+the feed. Two kinds of page (shapes recorded from live pages, 2026-10-19, 2026-10-28, and
+2026-12-23):
 - company page `/companies/<slug>?page=N` → `jobs.items` (title, `idParam`, `createdAt`,
   `city`, `workplaceType`, but no description) and `jobs.pagination` (`page`, `pageCount`),
   five jobs per page;
@@ -32,26 +35,40 @@ from app.sources import Posting, fetch_text
 
 SOURCE = "join"
 BASE = "https://join.com/companies"
-_NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
+_ISLAND_DATA = re.compile(
+    r'<script\b[^>]*\bid=["\']island-page-data["\'][^>]*>(.*?)</script>', re.I | re.S
+)
+_NEXT_DATA = re.compile(
+    r'<script\b[^>]*\bid=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>', re.I | re.S
+)
 
 
 _STATE_KEYS = ("initialState", "pageData")
 
 
-def page_state(markup: str) -> dict:
-    """A JOIN page's embedded state (`initialState` or `pageData`), or {} when it has none."""
-    m = _NEXT_DATA.search(markup)
-    if not m:
-        return {}
-    try:
-        props = json.loads(m.group(1))["props"]["pageProps"]
-    except (ValueError, KeyError, TypeError):
-        return {}
-    if not isinstance(props, dict):
+def _extract_state(container: object) -> dict:
+    if not isinstance(container, dict):
         return {}
     for key in _STATE_KEYS:
-        state = props.get(key)
+        state = container.get(key)
         if isinstance(state, dict) and state:
+            return state
+    return {}
+
+
+def page_state(markup: str) -> dict:
+    """A JOIN page's embedded state (`island-page-data` or `__NEXT_DATA__`), or {}."""
+    for pattern, unwrap_next in ((_ISLAND_DATA, False), (_NEXT_DATA, True)):
+        m = pattern.search(markup)
+        if not m:
+            continue
+        try:
+            payload = json.loads(m.group(1))
+            container = payload["props"]["pageProps"] if unwrap_next else payload
+        except (ValueError, KeyError, TypeError):
+            continue
+        state = _extract_state(container)
+        if state:
             return state
     return {}
 
