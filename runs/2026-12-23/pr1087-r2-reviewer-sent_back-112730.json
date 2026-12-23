@@ -1,0 +1,64 @@
+{
+  "base_commit": "2418a47adfd5bd819e8edbd7d4121f610bf69209",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 201,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T11:27:30Z",
+  "files": [
+    "app/titles.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Remove `\"expected_to_fail\": \"HIR-930\"` and `\"wrong_today\": [\"title\"]` from `testbench/cases/remote-tag-in-title/case.json` so the test bench guards the HIR-930 fix.",
+      "file": "testbench/cases/remote-tag-in-title/case.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Resolve the test bench deduplication collision between `testbench/cases/remote-tag-in-title/case.json` and `testbench/cases/salary-from-is-a-minimum/case.json`: both use `\"board\": \"greenhouse:fernwehmobility\"`, `\"company\": \"Fernweh Mobility\"`, and `\"location\": \"Austin, TX\"`, so once `\"[Remote] AI Engineer\"` cleans to `\"AI Engineer\"`, both postings deduplicate into one job (`job 26`) and `salary-from-is-a-minimum` fails expecting `Python, Agents` instead of `Computer Vision, Python`. Differentiate `remote-tag-in-title` (for example, a distinct company/board or distinct AI role title in `case.json`, `posting.txt`, and `model.json`) so the two bench cases stay separate jobs, and confirm `cd web && npm run bench` (and `Test bench (known jobs)` in CI) passes.",
+      "file": "testbench/cases/remote-tag-in-title/case.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Wait for `Python tests` and `Test bench (known jobs)` to go green on the updated head commit, and update the PR body's `## Testing` and `## How to revert` sections to reflect the latest test count and commits.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1087-r2-reviewer-sent_back-112730",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1087,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
