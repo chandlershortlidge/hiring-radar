@@ -1,0 +1,53 @@
+{
+  "base_commit": "72bf1d3129324ecb35b24f8b051e494e62687f26",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 140,
+  "duration_s": 594,
+  "effort": null,
+  "ended_at": "2026-12-23T10:44:19Z",
+  "files": [
+    "app/titles.py",
+    "testbench/cases/german-voll-oder-teilzeit-title/case.json",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr1075-r2-reviewer-pass-104419",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "aece8f3fc607",
+  "pr": 1075,
+  "previous_findings": [
+    {
+      "claim": "Remove \"expected_to_fail\" and \"wrong_today\" from testbench/cases/german-voll-oder-teilzeit-title/case.json (keep \"bug\": \"HIR-929\"), so the bench guards the HIR-929 fix and both e2e/bench/known-jobs.spec.js and e2e/bench/assistant.spec.js pass.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T10:34:25Z",
+  "tokens": null,
+  "verdict": "pass"
+}
