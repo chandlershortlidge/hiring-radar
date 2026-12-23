@@ -893,8 +893,24 @@ _NON_PLACE_WORDS = frozenset(
         "qualifikationen",
         "vereinbarung",
         "verhandlungsbasis",
+        "verhandlungssache",
         "verhandelbar",
+        "abstimmung",
         "richtwert",
+        "per",
+        "annum",
+        "bruto",
+        "fulltime",
+        "parttime",
+        "exempt",
+        "non-exempt",
+        "salaried",
+        "indicative",
+        "jaar",
+        "maand",
+        "uur",
+        "marktconform",
+        "onderhandelbaar",
         "pro",
         "rata",
         "annually",
@@ -969,8 +985,8 @@ _NON_PLACE_WORDS = frozenset(
 )
 _CAMEL_CASE = re.compile(rf"[{_LATIN_LOWER}][{_LATIN_UPPER}]")
 _PAY_OR_LEVEL_WORD = re.compile(
-    r"(?:gehalt|brutto|netto|lohn|verg(?:ü|ue)tung|salaris|verhandlungsbasis|-level|level"
-    r"|annually|annuali[sz]ed|monthly|hourly|weekly|biweekly|quarterly|prorated)$",
+    r"(?:gehalt|brutto|bruto|netto|lohn|verg(?:ü|ue)tung|salaris|verhandlungs(?:basis|sache)"
+    r"|-level|level|annually|annuali[sz]ed|monthly|hourly|weekly|biweekly|quarterly|prorated)$",
     re.I,
 )
 
@@ -981,7 +997,9 @@ def _clean_place_candidate(raw: str) -> str | None:
     words = raw.split()
     while words and words[-1].lower() in _NON_PLACE_WORDS:
         words.pop()
-    if not words or words[0].lower() in _NON_PLACE_WORDS:
+    if not words or (
+        words[0].lower() in _NON_PLACE_WORDS and not (len(words) >= 2 and words[0].lower() == "new")
+    ):
         return None
     if any(_CAMEL_CASE.search(w) or _PAY_OR_LEVEL_WORD.search(w) for w in words):
         return None

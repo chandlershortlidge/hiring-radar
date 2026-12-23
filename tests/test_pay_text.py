@@ -2468,3 +2468,78 @@ def test_europa_and_pay_qualifiers_and_domain_phrases_store_hir_925(text, places
     pay = read_pay(text, places)
     assert pay is not None, text
     assert (pay.min, pay.max, pay.currency, pay.period) == (*expected, "year")
+
+
+@pytest.mark.parametrize(
+    "text, places, expected",
+    [
+        ("Salary: £80,000 – £100,000 (Per Annum).", ["London"], (80000, 100000, "GBP", "year")),
+        ("Salary: £80,000 – £100,000 (Per Year).", ["London"], (80000, 100000, "GBP", "year")),
+        ("Salary: €5,000 – €6,500 (Per Month).", ["Berlin"], (5000, 6500, "EUR", "month")),
+        ("Pay: $60 – $80 (Per Hour).", ["San Francisco"], (60, 80, "USD", "hour")),
+        ("Salaris: €5.000 – €6.500 (Bruto).", ["Amsterdam"], (5000, 6500, "EUR", "month")),
+        ("Salaris: €5.000 – €6.500 (Fulltime).", ["Amsterdam"], (5000, 6500, "EUR", "month")),
+        (
+            "Salary: $150,000 – $180,000 (Exempt).",
+            ["San Francisco"],
+            (150000, 180000, "USD", "year"),
+        ),
+        (
+            "Salary: $150,000 – $180,000 (Non-Exempt).",
+            ["San Francisco"],
+            (150000, 180000, "USD", "year"),
+        ),
+        (
+            "Salary: $150,000 – $180,000 (Salaried).",
+            ["San Francisco"],
+            (150000, 180000, "USD", "year"),
+        ),
+        ("Salary: £80,000 – £100,000 (Indicative).", ["London"], (80000, 100000, "GBP", "year")),
+        (
+            "Gehalt: 80.000 – 100.000 € (Verhandlungssache).",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+        (
+            "Gehalt: 80.000 – 100.000 € in Abstimmung mit dir.",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+        (
+            "Gehalt: 80.000 – 100.000 € in Absprache mit dem Team.",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+        (
+            "Gehalt: 80.000 – 100.000 € in Vereinbarung.",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+        (
+            "Salary for our New office: €80,000 – €100,000.",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+        (
+            "Salary: €80,000 – €100,000 (New Role).",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+    ],
+)
+def test_round2_pay_qualifiers_and_new_non_places_store_hir_925(text, places, expected):
+    pay = read_pay(text, places)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary in New Orleans: $110,000 - $130,000.",
+        "Salary (New Haven office): $110,000 - $130,000.",
+        "Salary for our New Delhi hub: $40,000 - $55,000.",
+    ],
+)
+def test_new_prefixed_other_cities_are_refused_hir_925(text):
+    assert read_pay(text, ["San Francisco"]) is None, text
