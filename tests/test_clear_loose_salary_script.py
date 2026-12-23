@@ -563,3 +563,51 @@ def test_hir_1061_base_and_equity_band_is_emptied_428(path):
     assert after[428]["summary"] == before[428]["summary"]
     assert after[429] == before[429]
     assert listed(run(path)) == set()
+
+
+# HIR-896: older HTML postings whose pay sits in a bullet, after a "Range:" sub-label, or in
+# a sentence under a "Salary" / "Base salary" heading still state that salary after cleaning,
+# so re-running the clean-up keeps all three; a total-compensation bullet (9204) is emptied.
+def test_hir_896_heading_layouts_in_html_are_kept_by_cleanup(path):
+    c = db.connect(path)
+    posts = {
+        9201: "<h3>Salary:</h3><ul><li>€60.000 - €80.000</li></ul>",
+        9202: "<h3>Salary</h3><p>Range:</p><p>€60.000 - €80.000 per year</p>",
+        9203: "<h3>Base salary</h3><p>The range is €60.000 - €80.000 per year</p>",
+        9204: "<h3>Total compensation</h3><ul><li>€60.000 - €80.000</li></ul>",
+    }
+    for job_id, text in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Acme',"
+            " 'AI Engineer', 'x', 'Berlin', 'Berlin', ?, 'ai-engineer',"
+            " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, text),
+        )
+        first = read_pay_v1(job_facts.extraction_input("AI Engineer", text))
+        assert first is not None, job_id
+        assert (first.min, first.max, first.currency, first.period) == (
+            60000,
+            80000,
+            "EUR",
+            "year",
+        )
+        facts = job_facts.Facts(
+            summary="Builds AI.",
+            salary_min=first.min,
+            salary_max=first.max,
+            salary_currency=first.currency,
+            salary_period=first.period,
+            salary_signal=first.quote,
+        )
+        job_facts.store(c, job_id, facts, "f1", "m")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    assert listed(run(path)) == EMPTIED | {9204}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    for job_id in (9201, 9202, 9203):
+        assert after[job_id] == before[job_id]
+    assert all(after[9204][k] is None for k in SALARY)
+    assert listed(run(path)) == set()

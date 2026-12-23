@@ -2818,3 +2818,68 @@ def test_tc_wordings_keep_non_total_cases_hir_1080():
     assert not states_total_pay("Salary: £150,000. TC39 member.", "Salary: £150,000.")
     assert not states_total_pay("£150k base, £250k TC", "£150k base")
     assert not states_total_pay("Salary: £150k, £250k TC", "Salary: £150k")
+
+
+# HIR-896: older HTML postings cleaned to plain text put the "Salary" heading on its own line
+# above a bulleted figure, a sub-label ("Range:"), or a prose sentence ("The range is ...").
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "<h3>Salary:</h3><ul><li>€60.000 - €80.000</li></ul>",
+        "Salary:\n- €60.000 - €80.000",
+        "Salary:\n• €60.000 - €80.000",
+        "<h3>Salary</h3><p>Range:</p><p>€60.000 - €80.000 per year</p>",
+        "Salary\nRange:\n€60.000 - €80.000 per year",
+        "<h3>Base salary</h3><p>The range is €60.000 - €80.000 per year</p>",
+        "Base salary\nThe range is €60.000 - €80.000 per year",
+    ],
+)
+def test_pay_under_salary_heading_layouts_hir_896(raw):
+    from app.html_text import clean_posting_text
+
+    cleaned = clean_posting_text(raw)
+    pay = read_pay(cleaned, ["Berlin"])
+    assert pay is not None, cleaned
+    assert (pay.min, pay.max, pay.currency, pay.period) == (60000, 80000, "EUR", "year")
+    assert pay.quote in cleaned
+
+
+def test_bulleted_pay_under_compensation_heading_1069_hir_896():
+    text = "Compensation\n• $153K – $210.5K"
+    pay = read_pay(text, ["San Francisco"])
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == (153000, 210500, "USD", "year")
+    assert pay.quote == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Total compensation\n- €60.000 - €80.000",
+        "Total compensation\nRange:\n€60.000 - €80.000 per year",
+        "Total compensation\nThe range is €60.000 - €80.000 per year",
+        "Our numbers\n- €60.000 - €80.000",
+        "Salary\nMinimum:\n€60.000",
+        "Salary:\n- €60.000 - €80.000\n- €90.000 - €110.000",
+        "Base salary\nThe range is €60.000 - €80.000 per year, including bonus",
+        "Salary\nThe range starts at €60.000 per year",
+        "Salary\nIn Zurich, the range is €60.000 - €80.000 per year",
+    ],
+)
+def test_heading_layouts_still_refuse_non_base_and_ambiguous_pay_hir_896(text):
+    assert read_pay(text, ["Berlin"]) is None, text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary & Benefits\n- €1,000 learning budget\n\nBase salary: €70,000 - €90,000",
+        "Compensation & Mission\nWe raised $50M in Series B funding.\n\nSalary: €70,000 - €90,000",
+        "Compensation\n- €5,000 signing bonus\n\nBase salary: €70,000 - €90,000",
+        "Salary\nLearning budget:\n€1,000\n\nBase salary: €70,000 - €90,000",
+    ],
+)
+def test_non_salary_money_under_pay_heading_does_not_block_real_salary_hir_896(text):
+    pay = read_pay(text, ["Berlin"])
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == (70000, 90000, "EUR", "year")

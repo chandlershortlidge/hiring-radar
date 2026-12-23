@@ -116,7 +116,7 @@ _AMOUNT = re.compile(
 _BETWEEN = re.compile(r"\s*(?:-|‐|‑|‒|–|—|―|−|to|bis|tot|and|und|en)\s*", re.I)
 _UP_TO = re.compile(r"(?:up\s+to|bis\s+zu|tot\s+maximaal|maximal|max\.?)\s*$", re.I)
 _FLOOR = re.compile(
-    r"(?:\b(?:from|starting\s+at|starts\s+at|at\s+least|minimum(?:\s+of)?|min\.?|ab|vanaf"
+    r"(?:\b(?:from|starting\s+at|starts\s+at|at\s+least|minimum(?:\s+of)?\s*:?|min\.?\s*:?|ab|vanaf"
     r"|mindestens"
     # "over €60,000", "upwards of $90K", "in excess of", "no less than" (HIR-923)
     r"|over|above|upwards\s+of|in\s+excess\s+of|(?:no|not)\s+less\s+than|more\s+than"
@@ -1422,15 +1422,23 @@ def _base_before_bonus(sentence: str, places) -> str | None:
     return m.group("base")
 
 
+# Leading list bullets before a figures-only line ("- €60.000 - €80.000", "• $153K – $210.5K",
+# "- • €45K – €58K", HIR-896). ASCII dashes/asterisks require space after them so a negative sign
+# touching a figure is never treated as a bullet.
+_BULLET = r"(?:[-*–—]\s+|[•▪▸◦·]\s*)"
+_LEADING_BULLET = re.compile(r"^\s*(?:" + _BULLET + r")+")
+_FIGURES_PREFIX = re.compile(r"\s*(?:" + _BULLET + r")*[\s(\[]*")
+
+
 def _figures_only(line: str) -> list | None:
     """The amounts of a line that holds nothing but one figure or one range, with at least
-    one currency sign, maybe in brackets, maybe with a period word after it
-    ("$95,770.00 - $133,630.00", "(€60K – €130K)", "€70,000 - €90,000 per year"); otherwise
-    None."""
+    one currency sign, maybe with a list bullet, maybe in brackets, maybe with a period word
+    after it ("$95,770.00 - $133,630.00", "- €60.000 - €80.000", "• $153K – $210.5K",
+    "(€60K – €130K)", "€70,000 - €90,000 per year"); otherwise None."""
     found = _amounts(line)
     if not 1 <= len(found) <= 2 or all(a.currency is None for a in found):
         return None
-    if not re.fullmatch(r"[\s(\[]*", line[: found[0].start]):
+    if not _FIGURES_PREFIX.fullmatch(line[: found[0].start]):
         return None
     # extras on top of base pay may follow the figures ("€85,000 to €160,000 annually, plus
     # equity.", job 1688, HIR-808); the label and NOT_PAY still judge the rest
@@ -1454,12 +1462,18 @@ _HEADING = re.compile(r"[^.:;!?,]*[A-Za-zÀ-ÿ][^.:;!?,]*")
 
 def _units(text: str):
     """What read_pay reads, in posting order: (words read, words quoted, pay named). Each is
-    one sentence of the posting (_sentences), except a line holding only figures, which is
-    read with its label on the line above it (HIR-781): "Salary Range:\\n$95,770.00 -
-    $133,630.00" (job 4010); "Minimum Pay Range\\n$140,000.00\\nMaximum Pay Range\\n
-    $150,000.00", one range (job 4074); and "AI FULL STACK ENGINEER\\n(€60K – €130K)", a
-    range in brackets alone under a heading, which is the pay of the job that heading names
-    (job 71). The words quoted are always a piece of the posting."""
+    one sentence of the posting (_sentences), except:
+    - a line holding only figures (optionally bulleted), read with its label on the line above
+      it (HIR-781, HIR-896): "Salary Range:\\n$95,770.00 - $133,630.00" (job 4010); "Salary:\\n
+      - €60.000 - €80.000"; "Compensation\\n• $153K – $210.5K" (job 1069); "Minimum Pay Range\\n
+      $140,000.00\\nMaximum Pay Range\\n$150,000.00", one range (job 4074); and "AI FULL STACK
+      ENGINEER\\n(€60K – €130K)", a range in brackets alone under a heading (job 71).
+    - a pay heading followed by a short non-pay sub-label and a figures-only line
+      ("Salary\\nRange:\\n€60.000 - €80.000 per year", HIR-896).
+    - a pay heading followed directly by a sentence that states money with no pay word of its
+      own ("Base salary\\nThe range is €60.000 - €80.000 per year", HIR-896), unless that
+      sentence is company money, a perk budget, or a one-off bonus.
+    The words quoted are always a piece of the posting."""
     spans = [(s, e) for s, e in _sentences(text) if text[s:e].strip()]
 
     def line(i):
@@ -1476,6 +1490,10 @@ def _units(text: str):
             and not any(a.currency is not None for a in _amounts(line(i)))
         )
 
+    def pay_heading(i):
+        s = line(i)
+        return label(i) and bool(PAY_WORDS.search(s)) and not s.endswith((".", "!", "?"))
+
     i = 0
     while i < len(spans):
         if label(i) and (fig := _figures_only(line(i + 1))):
@@ -1491,7 +1509,9 @@ def _units(text: str):
                 and (hi_fig := _figures_only(line(i + 3)))
                 and len(hi_fig) == 1
             ):
-                read = f"{lo_m.group('rest')} {line(i + 1)} - {line(i + 3)}"
+                lo_txt = _LEADING_BULLET.sub("", line(i + 1))
+                hi_txt = _LEADING_BULLET.sub("", line(i + 3))
+                read = f"{lo_m.group('rest')} {lo_txt} - {hi_txt}"
                 quote = text[spans[i][0] : spans[i + 3][1]].strip()
                 yield read, quote, False
                 i += 4
@@ -1507,6 +1527,33 @@ def _units(text: str):
             yield quote, quote, bool(heading)
             i += 2
             continue
+        if (
+            pay_heading(i)
+            and i + 2 < len(spans)
+            and label(i + 1)
+            and not line(i + 1).endswith((".", "!", "?"))
+            and not PAY_WORDS.search(line(i + 1))
+            and not NOT_PAY.search(line(i + 1))
+            and not _PERK_MONEY.search(line(i + 1))
+            and _figures_only(line(i + 2))
+        ):
+            quote = text[spans[i][0] : spans[i + 2][1]].strip()
+            yield quote, quote, False
+            i += 3
+            continue
+        if pay_heading(i) and i + 1 < len(spans):
+            nxt = line(i + 1)
+            nxt_found = _amounts(nxt)
+            if (
+                any(a.currency is not None for a in nxt_found)
+                and not PAY_WORDS.search(nxt)
+                and not ONE_OFF.search(nxt)
+                and not _other_money(nxt, nxt_found)
+            ):
+                quote = text[spans[i][0] : spans[i + 1][1]].strip()
+                yield quote, quote, False
+                i += 2
+                continue
         yield line(i), line(i), False
         i += 1
 

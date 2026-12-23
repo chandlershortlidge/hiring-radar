@@ -624,3 +624,33 @@ def test_tc_wordings_always_state_total_pay_1080(n_k, sign, template):
     text = template.format(s=sign, n=n_k)
     assert states_total_pay(text, text), text
     assert read_pay(text, ["London"]) is None, text
+
+
+# HIR-896: a salary in a bullet, after a sub-label ("Range:"), or in a sentence directly
+# under a pay heading reads as itself after HTML cleaning, while a Total compensation heading
+# still gives nothing.
+@given(
+    stated_range(),
+    st.sampled_from(
+        (
+            "<h3>{label}:</h3><ul><li>{figures}</li></ul>",
+            "{label}:\n• {figures}",
+            "<h3>{label}</h3><p>Range:</p><p>{figures}</p>",
+            "{label}\nRange:\n{figures}",
+            "<h3>{label}</h3><p>The range is {figures}</p>",
+            "{label}\nThe range is {figures}",
+        )
+    ),
+)
+def test_pay_under_heading_layouts_reads_as_itself_896(stated, template):
+    from app.html_text import clean_posting_text
+
+    line, want = stated
+    label, figures = line.split(": ", 1)
+    cleaned = clean_posting_text(template.format(label=label, figures=figures))
+    pay = read_pay(cleaned)
+    assert pay is not None, cleaned
+    assert (pay.min, pay.max, pay.currency, pay.period) == want, cleaned
+    assert pay.quote in cleaned
+    total = clean_posting_text(template.format(label="Total compensation", figures=figures))
+    assert read_pay(total) is None, total
