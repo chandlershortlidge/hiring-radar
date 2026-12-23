@@ -1,0 +1,41 @@
+{
+  "base_commit": "2f7771d5660ff86717bfad391b7a13bf2b3080a7",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 212,
+  "duration_s": 653,
+  "effort": null,
+  "ended_at": "2026-12-23T12:07:15Z",
+  "files": [
+    "app/dedup.py",
+    "config/feeds.json",
+    "tests/test_dedup.py"
+  ],
+  "findings": [],
+  "id": "pr1096-r1-reviewer-pass-120715",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "paperwork_check",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "e3ed7eab9a23",
+  "pr": 1096,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-23T11:56:22Z",
+  "tokens": null,
+  "verdict": "pass"
+}
