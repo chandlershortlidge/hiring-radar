@@ -1,0 +1,50 @@
+{
+  "base_commit": "4039dcae2c24024399af77b4830f2cfdaba0af32",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 138,
+  "duration_s": 596,
+  "effort": null,
+  "ended_at": "2026-12-23T13:12:09Z",
+  "files": [
+    "AGENTS.md",
+    "app/__main__.py",
+    "app/discover.py",
+    "config/discover.json",
+    "tests/test_discover.py"
+  ],
+  "findings": [],
+  "id": "pr1112-r2-reviewer-pass-131209",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "831e50252bc5",
+  "pr": 1112,
+  "previous_findings": [
+    {
+      "claim": "Empty or single-space `city` bypasses the unmatched-query guard and runs Brave searches",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T13:02:13Z",
+  "tokens": null,
+  "verdict": "pass"
+}
