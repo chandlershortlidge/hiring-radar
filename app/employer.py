@@ -1126,19 +1126,23 @@ def clean_name(name: str | None) -> str | None:
     s = _SPACES.sub(" ", name).strip()
     s = _TITLE_AT.sub("", s)
     s = _LEADING_NUMBER.sub("", s)
-    if not is_via(s):
-        stripped = _BOARD_SUFFIX.sub("", s)
-        if (
-            stripped
-            and stripped.casefold() not in _BOARD_CONNECTORS
-            and any(c.isalnum() for c in stripped)
-        ):
-            s = stripped
-    s = _CAREERS_SUFFIX.sub("", s)
-    s = _OLD_SUFFIX.sub("", s)
-    office = _HEAD_OFFICE.sub("", s)
-    if office != s:  # the legal form before the address goes with it
-        s = without_legal_form(office)
+    while True:
+        prev = s
+        if not is_via(s):
+            stripped = _BOARD_SUFFIX.sub("", s)
+            if (
+                stripped
+                and stripped.casefold() not in _BOARD_CONNECTORS
+                and any(c.isalnum() for c in stripped)
+            ):
+                s = stripped
+        s = _CAREERS_SUFFIX.sub("", s)
+        s = _OLD_SUFFIX.sub("", s)
+        office = _HEAD_OFFICE.sub("", s)
+        if office != s:  # the legal form before the address goes with it
+            s = without_legal_form(office)
+        if s == prev:
+            break
     return DISPLAY_ALIASES.get(dedup.company_key(s), s)
 
 

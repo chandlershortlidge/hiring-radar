@@ -3616,6 +3616,10 @@ def test_hir_1173_recruiters_are_marked_via(company, text, want):
         ("Talon.One über LinkedIn", "Talon.One"),
         ("Talon.One (LinkedIn)", "Talon.One"),
         ("Talon.One Careers LinkedIn", "Talon.One"),
+        ("Talon.One LinkedIn Careers", "Talon.One"),
+        ("Talon.One LinkedIn (old)", "Talon.One"),
+        ("Talon.One LinkedIn Hauptsitz Berlin", "Talon.One"),
+        ("Talon.One LinkedIn LinkedIn", "Talon.One"),
         ("Acme Indeed", "Acme"),
         ("Acme - StepStone", "Acme"),
         ("Acme via Glassdoor", "Acme"),
@@ -3625,6 +3629,7 @@ def test_hir_1173_recruiters_are_marked_via(company, text, want):
 )
 def test_hir_1154_trailing_job_board_suffixes_are_stripped(company, want):
     assert employer.clean_name(company) == want
+    assert employer.clean_name(employer.clean_name(company)) == want
     assert employer.employer_of(company, "We are hiring a Senior Backend Engineer.") == want
 
 
