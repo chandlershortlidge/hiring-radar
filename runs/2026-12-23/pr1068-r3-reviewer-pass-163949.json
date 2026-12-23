@@ -1,0 +1,37 @@
+{
+  "base_commit": "02939ad70a4a8f23c9695539b00e26f76d975372",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 503,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T16:39:49Z",
+  "files": [
+    "app/pay_text.py",
+    "scripts/show_salary_hir558.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_pay_text.py",
+    "tests/test_show_salary_hir558_script.py"
+  ],
+  "findings": [],
+  "id": "pr1068-r3-reviewer-pass-163949",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1068,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
