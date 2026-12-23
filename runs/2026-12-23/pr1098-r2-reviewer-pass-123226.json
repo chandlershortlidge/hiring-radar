@@ -1,0 +1,39 @@
+{
+  "base_commit": "033fe330dec68d72aaecca11d9249c23edeae9f4",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786"
+    ],
+    "used": []
+  },
+  "diff_loc": 179,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:32:26Z",
+  "files": [
+    "app/migrations/061_job_filter_read_version.sql",
+    "app/queries.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_queries.py",
+    "tests/test_reread_cost.py"
+  ],
+  "findings": [],
+  "id": "pr1098-r2-reviewer-pass-123226",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1098,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
