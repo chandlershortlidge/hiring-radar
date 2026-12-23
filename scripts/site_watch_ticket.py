@@ -38,6 +38,8 @@ ordinary per-path tickets are joined by "Site watch: a deploy failed and was rol
 
 `--robot-cut-off` (HIR-969): GitHub stopped the robot visitor at its time limit. That
 counts as a failure: a ticket for it, alongside any path it had already found failing.
+With `--robot-started no` (HIR-1091), setup ran out of time before the robot reached the
+site, so the ticket says so and does not blame the site.
 A deploy cut off for time is passed as `--deploy-failed`.
 
 `--deploy-failed` (HIR-760): the deploy itself failed, so the robot never ran on the new
@@ -291,16 +293,28 @@ DEPLOY_FAILED = {
 
 
 # What stands in for the robot's findings when GitHub cut the robot's job off for time
-# (HIR-969). On 4 Dec it ran past its 30 minutes on a slow site, ended "cancelled", and
-# nothing was rolled back or filed.
+# (HIR-969, HIR-1091). Does not say whether the site was rolled back: each ticket kind
+# already states which version is live, so repeating "the site was rolled back" here
+# contradicted rollback-not-done and morning tickets.
 ROBOT_CUT_OFF = {
     "test": "the robot visitor ran out of time",
     "projects": ["any"],
     "screenshots": [],
     "error": "GitHub stopped the robot visitor at its time limit before it finished, so the "
-    "site answered too slowly or not at all. It was treated as a failure: after a deploy "
-    'the site was rolled back. The "Robot visitor" job in the run below shows the last '
-    "page it was waiting for.",
+    'site answered too slowly or not at all. The "Robot visitor" job in the run below shows '
+    "the last page it was waiting for.",
+}
+
+# When setup ran out of time before the robot step started (4 Dec: waiting for screenshot
+# jobs plus Playwright install ate the 30 minutes; HIR-1091). Must not blame the site.
+ROBOT_SETUP_CUT_OFF = {
+    "test": "the robot visitor ran out of time during setup",
+    "projects": ["any"],
+    "screenshots": [],
+    "error": "GitHub stopped the robot visitor job at its time limit during setup, so the "
+    "robot never reached the site (for example, waiting for screenshot jobs or installing "
+    'dependencies). The "Robot visitor" job in the run below shows which setup step ran out '
+    "of time.",
 }
 
 
@@ -568,7 +582,12 @@ def tickets(args) -> list[dict]:
     fails = failures(_read(args.report))
     if args.robot_cut_off:
         # Whatever it found before it was stopped, and that it was stopped.
-        fails = fails + [ROBOT_CUT_OFF]
+        cut_off = (
+            ROBOT_SETUP_CUT_OFF
+            if getattr(args, "robot_started", "unknown") == "no"
+            else ROBOT_CUT_OFF
+        )
+        fails = fails + [cut_off]
     if args.deploy_failed:
         # The robot never ran on the new version: its report, if any, is not this deploy's.
         fails = [DEPLOY_FAILED]
@@ -654,6 +673,12 @@ def main(argv=None, linear=None) -> int:
         "--robot-cut-off",
         action="store_true",
         help="GitHub stopped the robot visitor at its time limit (HIR-969)",
+    )
+    ap.add_argument(
+        "--robot-started",
+        choices=["yes", "no", "unknown"],
+        default="unknown",
+        help="with --robot-cut-off: whether the robot step started before time ran out (HIR-1091)",
     )
     args = ap.parse_args(argv)
 

@@ -151,3 +151,67 @@ def test_the_ticket_says_a_cut_off_deploy_failed_and_a_cut_off_robot_ran_out_of_
     assert pick("success", "cancelled") == "|--robot-cut-off"
     assert pick("success", "success") == "|"
     assert "$failed $cutoff" in script
+
+
+def test_a_release_the_robot_passed_is_never_undone_for_time():
+    """HIR-1091: if the robot passed (ok='true') and the job ran out of time afterwards
+    (during artifact upload or post steps), do not roll back or file a ticket."""
+    passed_then_cut_off = scenario(robot="cancelled", ok="true")
+    assert not rolls_back(passed_then_cut_off)
+    assert records(passed_then_cut_off)
+    assert not files_ticket(passed_then_cut_off)
+
+    morning_passed = scenario(
+        deploy="skipped", started="", robot="cancelled", ok="true", mode="morning"
+    )
+    assert not rolls_back(morning_passed)
+    assert records(morning_passed)
+    assert not files_ticket(morning_passed)
+
+
+def test_robot_visitor_action_marks_started_after_install_and_before_run():
+    """HIR-1091: `started` is set in its own step after Playwright install and before
+    `id: run`, so a timeout during setup leaves `started` empty."""
+    action = yaml.safe_load(
+        (ROOT / ".github" / "actions" / "robot-visitor" / "action.yml").read_text()
+    )
+    assert action["outputs"]["started"]["value"] == "${{ steps.started.outputs.started }}"
+    steps = action["runs"]["steps"]
+    install_idx = next(
+        i for i, s in enumerate(steps) if "playwright install" in (s.get("run") or "")
+    )
+    started_idx = next(i for i, s in enumerate(steps) if s.get("id") == "started")
+    run_idx = next(i for i, s in enumerate(steps) if s.get("id") == "run")
+    assert install_idx < started_idx < run_idx
+    assert 'echo "started=true" >> "$GITHUB_OUTPUT"' in steps[started_idx]["run"]
+    assert JOBS["robot"]["outputs"]["started"] == "${{ steps.robot.outputs.started }}"
+
+
+def test_file_the_ticket_passes_robot_started_when_robot_was_cut_off():
+    """HIR-1091: site-watch.yml tells site_watch_ticket.py whether the robot reached the site."""
+    [step] = [s for s in JOBS["report"]["steps"] if s.get("name") == "File the ticket"]
+    assert step["env"]["ROBOT_STARTED"] == "${{ needs.robot.outputs.started }}"
+    script = step["run"]
+    assert "$r_started" in script
+    picker = script[script.index('if [ "$MODE" = morning ]') : script.index('echo "Filing')]
+
+    def pick(robot, robot_started):
+        return subprocess.run(
+            ["bash", "-ec", picker + '\necho "$cutoff|$r_started"'],
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "MODE": "deploy",
+                "DEPLOY": "success",
+                "ROBOT": robot,
+                "ROBOT_STARTED": robot_started,
+                "ROLLBACK": "success",
+                "RECHECK": "true",
+            },
+            check=True,
+        ).stdout.strip()
+
+    assert pick("cancelled", "true") == "--robot-cut-off|--robot-started yes"
+    assert pick("cancelled", "") == "--robot-cut-off|--robot-started no"
+    assert pick("success", "true") == "|"
