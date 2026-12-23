@@ -1,0 +1,67 @@
+{
+  "base_commit": "86f822f4f185342bc63dad8d76cfee11557ad0c1",
+  "bug_memory": {
+    "loaded": [
+      "HIR-642",
+      "HIR-643"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 524,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T18:08:23Z",
+  "files": [
+    "app/job_facts.py",
+    "app/pay_text.py",
+    "tests/test_job_facts.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `app/pay_text.py` (`_US_CITY_STATE` / `_has_non_us_place`, lines 1823\u20131852).",
+      "file": "app/pay_text.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Why:** `_US_CITY_STATE` matches up to 3 whitespace-separated tokens before `, <US State>` (`\\b[A-Za-z][A-Za-z.'-]*(?:\\s+[A-Za-z][A-Za-z.'-]*){0,2},\\s*...`). Because it runs across the whole string without splitting on conjunctions (`or` / `and`) or newlines (`\\n`), a non-US city/region followed by `or <US City>, <ST>`, `and <US City>, <ST>`, or `\\n<US City>, <ST>` is matched as a single 2\u20133 word city prefix and stripped out before `_NON_US_LOCATION` / `_known_places` run. `read_pay` then treats the multi-country job as US-only and stores unsigned figures as USD.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Repro:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1125-r2-reviewer-sent_back-180823",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1125,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
