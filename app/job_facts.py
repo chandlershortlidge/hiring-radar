@@ -49,6 +49,7 @@ from app.pay_text import (
     read_pay,
     states_floor,
     states_total_pay,
+    states_unnamed_zone,
     too_big_for_period,
     too_small_for_a_year,
 )
@@ -284,6 +285,8 @@ def parse_facts(data: dict, text: str, places=None, location_raw: str | None = N
         or too_small_for_a_year(smin, smax, period)
         # a year's salary said to be per month or per hour: "€70,000 a month" (HIR-922)
         or too_big_for_period(smin, smax, period)
+        # a pay range tied to an unnamed zone: "Zone 1 Pay Range" (HIR-827, job 2043)
+        or states_unnamed_zone(floor_text, ssig, places)
     ):
         smin = smax = cur = period = ssig = None
     if smax is None and (pay := read_pay(cleaned, places, location_raw=location_raw)) is not None:
@@ -517,8 +520,9 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     quote gives it as a floor with no top ("$110,000 + depending on qualifications",
     HIR-689, job 3735): it was stored as a fixed salary the posting never states. And any stored yearly
     salary too small to be one ("USD 121, per year", HIR-822, job 4209), or any monthly or
-    hourly one of 20,000 or more, a year's salary read with the wrong period (HIR-922). Writes only
-    the five salary columns of `job_facts`, to NULL; no row and no job is ever deleted.
+    hourly one of 20,000 or more, a year's salary read with the wrong period (HIR-922), or
+    any salary labelled for an unnamed pay zone ("Zone 1 Pay Range", HIR-827, job 2043). Writes
+    only the five salary columns of `job_facts`, to NULL; no row and no job is ever deleted.
     Does not commit: the caller decides."""
     public_rule, public_params = public_clause()
     rows = conn.execute(
@@ -538,20 +542,21 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
         # A quote taken from the markup itself is not in the shown text: judge it where it is.
         text = shown if quote and quote in shown else raw
         stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
+        places = [
+            p["place"]
+            for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
+        ] or ([r["city"]] if r["city"] else [])
         floor = stored[0] == stored[1] and states_floor(r["salary_signal"], stored[1], text)
         small = too_small_for_a_year(stored[0], stored[1], stored[3]) or too_big_for_period(
             stored[0], stored[1], stored[3]
         )
-        if not floor and not small and not states_total_pay(text, r["salary_signal"]):
+        zone = states_unnamed_zone(text, r["salary_signal"], places)
+        if not floor and not small and not zone and not states_total_pay(text, r["salary_signal"]):
             first = read_pay_v1(raw)  # what the first reader was given
             if first is None or (first.min, first.max, first.currency, first.period) != stored:
                 continue
             if not r["salary_signal"] or r["salary_signal"] not in first.quote:
                 continue
-            places = [
-                p["place"]
-                for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
-            ] or ([r["city"]] if r["city"] else [])
             if read_pay(shown, places, location_raw=r["location_raw"]) is not None:
                 continue
         conn.execute(

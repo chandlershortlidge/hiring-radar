@@ -32,7 +32,9 @@ Invariants (tests/test_pay_text_properties.py):
   - Base pay only, for this job's place, both ends read (HIR-689 round 1): a sentence that
     says the figure includes variable pay, an incentive or "total cash/compensation" gives
     None; so does one that names a place (city, state, country) none of the job's places
-    is in or contains; and so does one figure whose range goes on past what could be read
+    is in or contains; so does one labelled with a pay zone ("Zone 1 Pay Range", "Zone A:",
+    "US Zone 1", HIR-827) without naming cities or US states that cover every place of the
+    job; and so does one figure whose range goes on past what could be read
     ("$193,461.00 to $1…"): it is never stored as both ends.
   - Extras listed after the figures with "+" or "plus" and no figure of their own (equity,
     stock, options, bonus, benefits: "€80k - €120k base + meaningful equity") come on top
@@ -1084,6 +1086,27 @@ def _fits(named: set[str], places) -> bool:
     return False
 
 
+# A labelled pay/location zone ("Zone 1 Pay Range", "Zone A:", "Zone II", "US Zone 1",
+# HIR-827). Excludes "time zone" and requires a digit or uppercase letter / Roman numeral
+# so prose like "in this time zone a salary of $150,000" never matches.
+_PAY_ZONE = re.compile(
+    r"(?<!\b(?i:time)\s)(?<!\b(?i:time)-)\b(?i:zone)"
+    r"(?:\s*-?\s*\d{1,2}[A-Za-z]?|(?:\s+|-\s*)(?:I{1,3}|IV|V|[A-Z]))\b"
+)
+
+
+def _unnamed_zone(sentence: str, places) -> bool:
+    """True when `sentence` labels pay with a zone ("Zone 1 Pay Range", "Zone A:", HIR-827)
+    without naming sub-country places (cities or US states) that cover every one of the job's
+    places. Naming only a country ("US Zone 1") does not say which cities are in that zone."""
+    if not _PAY_ZONE.search(sentence):
+        return False
+    if not places:
+        return True
+    specific = {p for p in named_places(sentence) if p in _PARENT and _PARENT[p] != "EU"}
+    return not specific or not _covers_all(specific, places)
+
+
 # The money each of the job's places pays in (HIR-689 follow-up, job 1593). Pay in a
 # currency none of the job's places uses ("250,000 to 300,000 USD per year (or local
 # equivalent)" on a London job) is a band for somewhere else, or one to be converted: it is
@@ -1838,6 +1861,8 @@ def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word
         return _UNREADABLE
     if not _fits(named_places(sentence), places):
         return _UNREADABLE  # pay for another place than the job's
+    if _unnamed_zone(sentence, places):
+        return _UNREADABLE  # pay labelled for a zone without places covering the job (HIR-827)
     if not _currency_fits(next(iter(readings))[2], places):
         return _UNREADABLE  # pay in money none of the job's places uses
     span = (statements[0][0].start, max(x.end for s in statements for x in s if x is not None))
@@ -2103,6 +2128,7 @@ def _read_unsigned(text: str, places, location_raw: str | None = None) -> Pay | 
         where = named_places(sentence)
         if (
             not all(_fits(where, [p]) for p in places)
+            or _unnamed_zone(sentence, places)
             or _period(sentence, lo, hi, a.start, b.end) != "year"
         ):
             return None
@@ -2281,6 +2307,26 @@ def states_floor(quote: str | None, value: int | None, text: str | None = None) 
         nq = _norm_ws(q)
         matches = [read for read, quoted, _ in units if nq in _norm_ws(quoted)]
     return bool(matches) and all(_states_floor_in(read, value) for read in matches)
+
+
+def states_unnamed_zone(text: str | None, quote: str | None, places=None) -> bool:
+    """True when the pay `quote` (or every unit of `text` holding it) labels the salary with
+    a pay zone ("Zone 1 Pay Range", "Zone A:", "US Zone 1", HIR-827) without naming cities or
+    US states that cover every one of `places`. Checking the surrounding unit(s) in `text`
+    first handles both an over-short quote ("$219,765—$302,220 USD" under "Zone 1 Pay Range")
+    and a short quote cut inside a sentence that did name the zone's cities."""
+    if not isinstance(quote, str) or not quote.strip():
+        return False
+    if isinstance(text, str):
+        q = quote.strip()
+        units = list(_units(text))
+        matches = [read for read, quoted, _ in units if q in quoted]
+        if not matches:
+            nq = _norm_ws(q)
+            matches = [read for read, quoted, _ in units if nq in _norm_ws(quoted)]
+        if matches:
+            return all(_unnamed_zone(read, places) for read in matches)
+    return _unnamed_zone(quote, places)
 
 
 def _is_floor(words: str, a) -> bool:

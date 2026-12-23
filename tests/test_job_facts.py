@@ -697,3 +697,40 @@ def test_hir_1080_location_raw_blocks_unsigned_usd_for_non_us_city():
         "USD",
         "year",
     )
+
+
+def test_hir_827_unnamed_zone_is_dropped_by_parse_facts():
+    text = "Zone 1 Pay Range\n$219,765—$302,220 USD"
+    for quote in (text, "$219,765—$302,220 USD"):
+        answer = dict(
+            salary_min=219765,
+            salary_max=302220,
+            salary_currency="USD",
+            salary_period="year",
+            salary_signal=quote,
+        )
+        facts = job_facts.parse_facts(
+            {**ANSWER, **answer},
+            text,
+            places=["San Francisco", "New York", "Boston", "Chicago"],
+        )
+        assert facts.salary_max is None, quote
+    named = "Zone 1 (San Francisco) Pay Range: $219,765 - $302,220 USD"
+    kept = job_facts.parse_facts(
+        {
+            **ANSWER,
+            "salary_min": 219765,
+            "salary_max": 302220,
+            "salary_currency": "USD",
+            "salary_period": "year",
+            "salary_signal": named,
+        },
+        named,
+        places=["San Francisco"],
+    )
+    assert (kept.salary_min, kept.salary_max, kept.salary_currency, kept.salary_period) == (
+        219765,
+        302220,
+        "USD",
+        "year",
+    )

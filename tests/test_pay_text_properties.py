@@ -654,3 +654,23 @@ def test_pay_under_heading_layouts_reads_as_itself_896(stated, template):
     assert pay.quote in cleaned
     total = clean_posting_text(template.format(label="Total compensation", figures=figures))
     assert read_pay(total) is None, total
+
+
+# HIR-827 (job 2043): a pay range labelled for an unnamed pay zone ("Zone 1 Pay Range",
+# "Zone A:", "US Zone 1") always gives nothing and is flagged by states_unnamed_zone.
+@given(
+    stated_range(),
+    st.sampled_from(("Zone 1", "Zone 2", "Zone A", "Zone B", "Zone II", "US Zone 1")),
+    st.sampled_from(
+        ("{zone} Pay Range\n{figures}", "{zone} Pay Range: {figures}", "{zone} {line}")
+    ),
+    JOB_PLACES,
+)
+def test_single_unnamed_pay_zone_always_gives_nothing_827(stated, zone, template, places):
+    from app.pay_text import states_unnamed_zone
+
+    line, _ = stated
+    _, figures = line.split(": ", 1)
+    text = template.format(zone=zone, figures=figures, line=line)
+    assert read_pay(text, places) is None, (text, places)
+    assert states_unnamed_zone(text, text, places), (text, places)

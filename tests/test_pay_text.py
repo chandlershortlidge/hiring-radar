@@ -2954,3 +2954,116 @@ def test_bulleted_floor_html_and_states_floor_hir_896():
     assert states_floor("€60,000", 60000, "Minimum salary:\n- €60,000")
     assert states_floor("Minimum salary:\n- €60,000", 60000)
     assert states_floor("€60,000", 60000, cleaned)
+
+
+# HIR-827 (job 2043): a posting with a single labelled pay zone ("Zone 1 Pay Range") stays
+# empty like postings with several zones unless the sentence names cities or states covering
+# every place of the job.
+DATABRICKS_2043 = (
+    "Pay Range Transparency\n"
+    "The pay range(s) for this role is listed below.\n\n"
+    "Zone 1 Pay Range\n"
+    "$219,765—$302,220 USD"
+)
+
+
+def test_single_unnamed_zone_pay_range_stays_empty_2043():
+    places = ["San Francisco", "New York", "Boston", "Chicago"]
+    assert read_pay(DATABRICKS_2043, places) is None
+    assert read_pay(DATABRICKS_2043, ["San Francisco"]) is None
+    assert read_pay(DATABRICKS_2043) is None
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        (
+            "Zone 1 Pay Range: $219,765 - $302,220 USD",
+            ["San Francisco", "New York", "Boston", "Chicago"],
+        ),
+        ("Zone 1 Pay Range: $219,765 - $302,220 USD", ["San Francisco"]),
+        ("Zone 2 Base Salary: $180,000 - $220,000", ["Austin"]),
+        ("Zone A Pay Range: $210,300 - $273,400", ["San Francisco"]),
+        ("Zone-1 Salary: $200,000 - $250,000", ["New York"]),
+        ("Zone 1A Pay Range: $200,000 - $250,000", ["New York"]),
+        ("Zone II Pay Range: $190,000 - $240,000", ["Boston"]),
+        ("Pay Range (Zone 1): $219,765 - $302,220 USD", ["San Francisco"]),
+        ("US Zone 1 Pay Range: $219,765 - $302,220 USD", ["San Francisco"]),
+        ("US Zone 1 Pay Range\n$219,765—$302,220 USD", ["San Francisco", "New York"]),
+        ("Zone 1 Base Salary: 200K–300K", ["San Francisco"]),
+        (
+            "Zone 1 (San Francisco, New York) Pay Range: $219,765 - $302,220 USD",
+            ["San Francisco", "New York", "Boston", "Chicago"],
+        ),
+        (
+            "Zone 1 (Germany) Pay Range: €80,000 - €100,000",
+            ["Remote (EU)"],
+        ),
+    ],
+)
+def test_unnamed_or_partial_pay_zone_stays_empty_hir_827(text, places):
+    assert read_pay(text, places) is None, (text, places)
+
+
+def test_single_unnamed_zone_in_html_stays_empty_hir_827():
+    from app.html_text import clean_posting_text
+
+    html = "<h3>Zone 1 Pay Range</h3><p>$219,765&mdash;$302,220 USD</p>"
+    assert (
+        read_pay(clean_posting_text(html), ["San Francisco", "New York", "Boston", "Chicago"])
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "text, places, want",
+    [
+        (
+            "Zone 1 (San Francisco, New York) Pay Range: $219,765 - $302,220 USD",
+            ["San Francisco", "New York"],
+            (219765, 302220, "USD", "year"),
+        ),
+        (
+            "Zone 1 (California) Pay Range: $219,765 - $302,220 USD",
+            ["San Francisco", "San Jose"],
+            (219765, 302220, "USD", "year"),
+        ),
+        (
+            "Based in our Zone 1 London office, base salary is £80,000 - £100,000.",
+            ["London"],
+            (80000, 100000, "GBP", "year"),
+        ),
+        (
+            "In this time zone a salary of $150,000 - $200,000 is offered.",
+            ["San Francisco"],
+            (150000, 200000, "USD", "year"),
+        ),
+        (
+            "Salary: $150,000 - $200,000 (US time zone).",
+            ["San Francisco"],
+            (150000, 200000, "USD", "year"),
+        ),
+        (
+            "Zone & Co offers a base salary of $150,000 - $200,000.",
+            ["Boston"],
+            (150000, 200000, "USD", "year"),
+        ),
+    ],
+)
+def test_named_zone_covering_job_and_non_zone_prose_still_read_hir_827(text, places, want):
+    pay = read_pay(text, places)
+    assert pay is not None, (text, places)
+    assert (pay.min, pay.max, pay.currency, pay.period) == want
+
+
+def test_states_unnamed_zone_hir_827():
+    from app.pay_text import states_unnamed_zone
+
+    places = ["San Francisco", "New York", "Boston", "Chicago"]
+    assert states_unnamed_zone(DATABRICKS_2043, "Zone 1 Pay Range\n$219,765—$302,220 USD", places)
+    assert states_unnamed_zone(DATABRICKS_2043, "$219,765—$302,220 USD", places)
+    assert states_unnamed_zone(None, "Zone 1 Pay Range: $219,765 - $302,220 USD", places)
+    # A short quote cut inside a sentence that DID name San Francisco is kept for San Francisco.
+    named = "Salary for San Francisco (Zone 1): $219,765 - $302,220 USD"
+    assert not states_unnamed_zone(named, "Zone 1): $219,765 - $302,220 USD", ["San Francisco"])
+    assert states_unnamed_zone(named, "Zone 1): $219,765 - $302,220 USD", places)
