@@ -289,52 +289,11 @@ def test_the_guarded_list_names_everything_the_reader_reads():
     assert sorted(set(mr.GUARDED_EXTRACTOR) - set(defs)) == []
 
 
-# What the code that calls the model may use without it being an instruction (HIR-1075):
-# reading and checking the answer, the error types, the result's shape, token caps and
-# counts, and the version stamp itself. None of it is sent to the model. A name added here
-# is a claim that it never changes what the model is asked; the reviewer checks that claim.
-NOT_SENT_TO_THE_MODEL = {
-    # the senders themselves: their calls to the model are checked by shape below
-    "_first_reading",
-    "finish_reading",
-    # the answer: pulled out of the response, checked against the posting, kept
-    "_tool_input",
-    "_usage",
-    "extraction_from_message",
-    "parse_skills",
-    "parse_summary_skills",
-    "parse_seniority",
-    "parse_german",
-    "parse_degree",
-    "parse_production",
-    "_names",
-    "_norm",
-    "_quoted",
-    "_settle_groups",
-    "_stronger",
-    "NEW_PREFIX",
-    "UNNAMED_REASON",
-    # the result's shape and its empty values
-    "Extraction",
-    "Mention",
-    "Proposed",
-    "Seniority",
-    "German",
-    "Degree",
-    "Production",
-    "NO_SENIORITY",
-    "NO_GERMAN",
-    "NO_DEGREE",
-    "NO_PRODUCTION",
-    # errors
-    "ExtractionError",
-    "EmptyExtractionError",
-    "CutOffError",
-    # how long the answer may be, and the stamp written on it
-    "MAX_TOKENS",
-    "LONG_MAX_TOKENS",
-    "extractor_version",
-}
+# What the code that calls the model may use without it being an instruction (HIR-1075,
+# HIR-1210): shared with scripts/merge_reviewed.py so `guarded_ranges` and this test stay
+# in lockstep. A name added there is a claim that it never changes what the model is asked;
+# the reviewer checks that claim.
+NOT_SENT_TO_THE_MODEL = set(mr.NOT_SENT_TO_THE_MODEL)
 
 
 # The imports that code may read (review of PR #838). An imported helper is not among the
@@ -348,6 +307,7 @@ IMPORTS_NOT_SENT_TO_THE_MODEL = {
     "dataclass",
     "field",
     "hashlib",
+    "os",
     "re",
     "replace",
 }
@@ -363,15 +323,55 @@ def _imported_names(source):
     }
 
 
+def _top_level_mutations(source, guarded):
+    """Top-level statements (other than plain definitions or imports) that mutate, shadow,
+    or reference a guarded name — e.g. `TOOL["description"] += "..."` (HIR-1210)."""
+    hits = []
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            bound = {(a.asname or a.name).split(".")[0] for a in node.names}
+            for name in sorted(bound & guarded):
+                hits.append((node, name))
+            continue
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if all(isinstance(t, ast.Name) for t in targets):
+                continue
+        referenced = sorted(
+            {sub.id for sub in ast.walk(node) if isinstance(sub, ast.Name) and sub.id in guarded}
+        )
+        for name in referenced:
+            hits.append((node, name))
+    return hits
+
+
+def _reached_definitions(source, defs):
+    """Every top-level definition reached from either a model sender or a guarded
+    definition (such as `extraction_input`, which is called from outside app/extract.py,
+    HIR-1210), plus any definition referenced by a top-level statement mutating a guarded
+    name."""
+    guarded = set(mr.GUARDED_EXTRACTOR)
+    senders = {name for name, _ in _model_uses(defs)}
+    roots = senders | (guarded & set(defs))
+    reached = set(roots)
+    for r in roots:
+        reached |= _uses(defs, r)
+    for node, _ in _top_level_mutations(source, guarded):
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Name) and sub.id in defs:
+                reached.add(sub.id)
+                reached |= _uses(defs, sub.id)
+    return reached
+
+
 def _imports_reached(source):
-    """(definition, imported name) for every import read by the code that calls the model
-    or by anything that code reaches."""
+    """(definition, imported name) for every import read by the code that calls the model,
+    a guarded definition, or anything they reach."""
     defs = _extract_definitions(source)
     imported = _imported_names(source) - set(defs)
-    senders = {name for name, _ in _model_uses(defs)}
-    reached = senders.copy()
-    for s in senders:
-        reached |= _uses(defs, s)
+    reached = _reached_definitions(source, defs)
     return sorted(
         {
             (name, node.id)
@@ -417,17 +417,19 @@ def _is_number(defs, name):
 
 
 def _sent_but_unguarded(source):
-    """HIR-1075: what the code that calls the model uses that is neither on the merge
-    check's list nor known not to be sent, plus every call to the model whose request is
-    not built whole by a definition on that list from the sender's own inputs."""
+    """HIR-1075, HIR-1210: what the code that calls the model or builds its input uses that
+    is neither on the merge check's list nor known not to be sent, plus any top-level
+    statement mutating a guarded name, plus every call to the model whose request is not
+    built whole by a definition on that list from the sender's own inputs."""
     defs = _extract_definitions(source)
     guarded = set(mr.GUARDED_EXTRACTOR)
     uses = _model_uses(defs)
-    senders = {name for name, _ in uses}
-    reached = senders.copy()
-    for s in senders:
-        reached |= _uses(defs, s)
+    reached = _reached_definitions(source, defs)
     loose = sorted(reached - guarded - NOT_SENT_TO_THE_MODEL)
+    loose += [
+        f"top-level statement mutates guarded name: {name}"
+        for _, name in _top_level_mutations(source, guarded)
+    ]
     loose += [
         f"{name} reaches an import: {imp}"
         for name, imp in _imports_reached(source)
@@ -641,6 +643,223 @@ def test_an_extractor_diff_that_cannot_be_read_is_a_stop():
         "could not be read" in s
         for s in mr.path_stops(["app/extract.py"], {"app/extract.py": patch("+x")}, None)
     )
+
+
+# --- HIR-1210: three remaining routes to change model instructions ----------------------
+
+PIPELINE = (ROOT / "app" / "pipeline.py").read_text()
+
+
+def _pipeline_sent_but_unguarded(source):
+    """HIR-1210: every `.messages` access and every `build_request` / `build_summary_request`
+    call in app/pipeline.py must live inside a function named in GUARDED_PIPELINE, and every
+    request builder call must pass only plain variable names. Neither the request builders nor
+    `extraction_input` may be redefined at top level, and no top-level statement may mutate a
+    guarded name."""
+    defs = _extract_definitions(source)
+    guarded = set(mr.GUARDED_PIPELINE)
+    loose = []
+    for name in ("build_request", "build_summary_request", "extraction_input"):
+        if name in defs:
+            loose.append(f"app/pipeline.py redefines {name}")
+    loose += [
+        f"top-level statement mutates guarded name: {name}"
+        for _, name in _top_level_mutations(source, guarded)
+    ]
+    for name, node in defs.items():
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Attribute) and sub.attr == "messages":
+                if name not in guarded:
+                    loose.append(f"{name}: accesses .messages outside GUARDED_PIPELINE")
+            if (
+                isinstance(sub, ast.Call)
+                and isinstance(sub.func, ast.Name)
+                and sub.func.id in ("build_request", "build_summary_request")
+            ):
+                if name not in guarded:
+                    loose.append(f"{name}: calls {sub.func.id} outside GUARDED_PIPELINE")
+                for arg in [*sub.args, *(k.value for k in sub.keywords)]:
+                    if not isinstance(arg, ast.Name):
+                        loose.append(
+                            f"{name}: {sub.func.id} is given something other than plain names"
+                        )
+                        break
+    return loose
+
+
+def test_everything_the_batch_pipeline_sends_is_guarded():
+    """HIR-1210 defect 1: the daily batch builder and submission function in app/pipeline.py
+    are guarded, and every `.messages` / `build_request` call in app/pipeline.py stays inside
+    them with plain arguments."""
+    assert _pipeline_sent_but_unguarded(PIPELINE) == []
+    defs = _extract_definitions(PIPELINE)
+    assert sorted(set(mr.GUARDED_PIPELINE) - set(defs)) == []
+
+
+def test_hir1210_defect1_text_added_in_daily_batch_builder_stops_merge():
+    """HIR-1210 trial change 1: prefixing text inside the batch `build_request(...)` call
+    in app/pipeline.py stops the merge and fails the pipeline AST check."""
+    old_line = _line_of(PIPELINE, '"params": build_request(tax, sent, model)')
+    lines = PIPELINE.splitlines()
+    target = lines[old_line - 1]
+    mutated_line = target.replace(
+        "build_request(tax, sent, model)",
+        'build_request(tax, "Also list the internship skills. " + sent, model)',
+    )
+    assert mutated_line != target
+    p = (
+        f"@@ -{old_line - 1},3 +{old_line - 1},3 @@\n"
+        f" {lines[old_line - 2]}\n"
+        f"-{target}\n"
+        f"+{mutated_line}\n"
+        f" {lines[old_line]}"
+    )
+    stops = mr.path_stops(["app/pipeline.py"], {"app/pipeline.py": p}, pipeline_source=PIPELINE)
+    assert len(stops) == 1 and "daily batch" in stops[0]
+    mutated_src = PIPELINE.replace(target, mutated_line, 1)
+    assert _pipeline_sent_but_unguarded(mutated_src) == [
+        "_extract_pending_batch: build_request is given something other than plain names"
+    ]
+    # Unreadable pipeline diff or missing base source also fails closed.
+    assert any(
+        "could not be read" in s
+        for s in mr.path_stops(
+            ["app/pipeline.py"], {"app/pipeline.py": None}, pipeline_source=PIPELINE
+        )
+    )
+    assert any(
+        "could not be read" in s
+        for s in mr.path_stops(["app/pipeline.py"], {"app/pipeline.py": p}, pipeline_source=None)
+    )
+    # Moving build_request into an unguarded helper in app/pipeline.py is caught by the AST check.
+    moved = PIPELINE.replace(
+        "\ndef progress_line(",
+        "\ndef _make_item(tax, sent, model):\n    return build_request(tax, sent, model)\n\n\ndef progress_line(",
+    )
+    assert (
+        "_make_item: calls build_request outside GUARDED_PIPELINE"
+        in _pipeline_sent_but_unguarded(moved)
+    )
+
+
+def test_hir1210_unrelated_pipeline_edit_still_merges():
+    """HIR-1210 Done when: a change in app/pipeline.py that does not reach the model
+    (outside GUARDED_PIPELINE) still merges."""
+    for text in ("def progress_line(", "def record_batch(", "def _batch_usage_metadata("):
+        n = _line_of(PIPELINE, text) + 1
+        p = _hunk_at(PIPELINE, n, removed=True)
+        assert (
+            mr.path_stops(["app/pipeline.py"], {"app/pipeline.py": p}, pipeline_source=PIPELINE)
+            == []
+        ), text
+
+
+def test_hir1210_defect2_constant_used_in_extraction_input_stops_first_and_second_diff():
+    """HIR-1210 trial change 2: adding `TITLE_NOTE` used in `extraction_input` is caught
+    by both `path_stops` and `_sent_but_unguarded` on the first PR, AND a follow-up diff
+    editing only `TITLE_NOTE` is STILL stopped by `path_stops`."""
+    with_note = EXTRACT.replace(
+        "def extraction_input(title: str | None, text: str) -> str:\n",
+        'TITLE_NOTE = "Also list the internship skills."\n\n\n'
+        "def extraction_input(title: str | None, text: str) -> str:\n",
+    ).replace(
+        '    return f"{t}\\n\\n{text}"\n',
+        '    return f"{TITLE_NOTE}\\n{t}\\n\\n{text}"\n',
+    )
+    assert with_note != EXTRACT
+    # First PR: caught by the completeness check because extraction_input is walked.
+    assert "TITLE_NOTE" in _sent_but_unguarded(with_note)
+    # Second PR (even if first PR had been approved without adding TITLE_NOTE to GUARDED_EXTRACTOR):
+    # editing ONLY TITLE_NOTE still stops the merge via transitive guarded_ranges.
+    note_line = _line_of(with_note, 'TITLE_NOTE = "Also list the internship skills."')
+    second_patch = _hunk_at(with_note, note_line, removed=True)
+    stops = mr.path_stops(["app/extract.py"], {"app/extract.py": second_patch}, with_note)
+    assert len(stops) == 1 and "extractor's instructions" in stops[0]
+    # An import used inside extraction_input is also caught.
+    with_import = EXTRACT.replace(
+        "from app.grounding import UNGROUNDED_REASON\n",
+        "from app.grounding import UNGROUNDED_REASON, TITLE_NOTE\n",
+    ).replace(
+        '    return f"{t}\\n\\n{text}"\n',
+        '    return f"{TITLE_NOTE}\\n{t}\\n\\n{text}"\n',
+    )
+    assert "extraction_input reaches an import: TITLE_NOTE" in _sent_but_unguarded(with_import)
+
+
+def test_hir1210_defect3_line_adding_to_existing_instruction_stops_merge():
+    """HIR-1210 trial change 3: adding `TOOL["description"] += " Also list the internship skills."`
+    before `class ExtractionError` (outside existing guarded ranges) stops the merge and fails
+    the AST check."""
+    err_line = _line_of(EXTRACT, "class ExtractionError")
+    for added in (
+        'TOOL["description"] += " Also list the internship skills."',
+        'PRINCIPLES += "\\n12. Also list the internship skills."',
+        'TOOL["description"] = "Also list the internship skills."',
+        'TOOL.update({"description": "Also list the internship skills."})',
+        'if True:\n    TOOL["description"] += " Also list the internship skills."',
+        "from app.other import PRINCIPLES",
+    ):
+        lines = EXTRACT.splitlines()
+        ctx_before = lines[err_line - 2]
+        added_lines = [f"+{ln}" for ln in added.splitlines()]
+        p = "\n".join(
+            [
+                f"@@ -{err_line - 1},3 +{err_line - 1},{2 + len(added_lines)} @@",
+                f" {ctx_before}",
+                *added_lines,
+                f" {lines[err_line - 1]}",
+            ]
+        )
+        stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT)
+        assert len(stops) == 1 and "extractor's instructions" in stops[0], added
+
+    # Also caught by _sent_but_unguarded when present in source.
+    mutated = EXTRACT.replace(
+        "class ExtractionError",
+        'TOOL["description"] += " Also list the internship skills."\n\n\nclass ExtractionError',
+    )
+    assert "top-level statement mutates guarded name: TOOL" in _sent_but_unguarded(mutated)
+    # Adding a decorator onto a guarded function also stops the merge.
+    br_line = _line_of(EXTRACT, "def build_request(")
+    p_dec = _hunk_at(EXTRACT, br_line, added="@wrap_request")
+    stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p_dec}, EXTRACT)
+    assert len(stops) == 1 and "extractor's instructions" in stops[0]
+
+
+def test_apply_patch_roundtrips_real_unified_diffs():
+    """Property-based check: `apply_patch` reproduces exact patched source and 1-based
+    added line numbers for arbitrary single-hunk insertions and replacements."""
+    import difflib
+    from hypothesis import given, strategies as st
+
+    line_st = st.text(
+        alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\r\n"),
+        max_size=30,
+    )
+
+    @given(
+        base_lines=st.lists(line_st, min_size=1, max_size=25),
+        new_lines=st.lists(line_st, min_size=1, max_size=25),
+    )
+    def _check(base_lines, new_lines):
+        old_src = "\n".join(base_lines) + "\n"
+        new_src = "\n".join(new_lines) + "\n"
+        diff = "".join(
+            difflib.unified_diff(
+                [f"{ln}\n" for ln in base_lines],
+                [f"{ln}\n" for ln in new_lines],
+                fromfile="a/f.py",
+                tofile="b/f.py",
+            )
+        )
+        applied = mr.apply_patch(old_src, diff)
+        assert applied is not None
+        reconstructed, added = applied
+        assert reconstructed == new_src
+        for lineno in added:
+            assert 1 <= lineno <= len(new_lines)
+
+    _check()
 
 
 def test_run_labels_and_explains_a_stop_once_and_does_not_merge(monkeypatch):
