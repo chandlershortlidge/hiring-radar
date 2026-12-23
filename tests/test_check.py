@@ -2551,3 +2551,55 @@ def test_explicit_flags_still_override_heading_title_and_location():
     )
     assert p.title == "Custom AI Role"
     assert p.location_raw == "Munich"
+
+
+def test_header_locations_link_does_not_beat_heading_place_badge(conn):
+    """HIR-1220 bug-hunter fix: a <header> link 'Locations' followed by 'Careers' must not
+    hijack location extraction ahead of the 'Berlin / Hybrid' badge under <h1>."""
+    markup = (
+        "<html><head><title>Senior AI Engineer | Acme</title></head><body>"
+        '<header><a href="/">Home</a><a href="/locations">Locations</a>'
+        '<a href="/careers">Careers</a></header>'
+        "<main><h1>Senior AI Engineer</h1>"
+        '<span class="city">Berlin</span><span class="remote">/ Hybrid</span>'
+        f"<p>{JD}</p></main></body></html>"
+    )
+    r = check_url(
+        conn,
+        "https://acme.example/jobs/ai",
+        FEEDS,
+        fetch_page=lambda u: markup,
+        fetch_board=no_fetch,
+    )
+    assert r.posting is not None
+    assert r.posting.location_raw == "Berlin / Hybrid"
+    assert r.miss is not None and r.miss.stops == ()
+    assert "would also be dropped" not in r.diagnosis
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "<h2>Locations</h2><p>We have offices in Berlin and Munich.</p>",
+        "<span>Location</span><span>We are headquartered in London and Berlin.</span>",
+    ],
+    ids=["h2-locations-heading", "split-location-label-with-prose"],
+)
+def test_locations_heading_and_prose_label_do_not_fabricate_location(conn, snippet):
+    """HIR-1220 bug-hunter fix: a section heading <h2>Locations</h2> or a bare 'Location'
+    label followed by a prose sentence mentioning cities must not fabricate a location."""
+    markup = (
+        "<html><head><title>Senior AI Engineer | Acme</title></head><body>"
+        f"<main><h1>Senior AI Engineer</h1><p>{JD}</p>{snippet}</main></body></html>"
+    )
+    r = check_url(
+        conn,
+        "https://acme.example/jobs/ai",
+        FEEDS,
+        fetch_page=lambda u: markup,
+        fetch_board=no_fetch,
+    )
+    assert r.posting is not None
+    assert r.posting.location_raw is None
+    assert r.miss is not None
+    assert any(s.name == check.ingest.SKIPPED_CITY for s in r.miss.stops)

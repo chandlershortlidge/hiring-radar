@@ -345,7 +345,16 @@ _CITY_ALIAS_RE = re.compile(
 )
 _PLACE_SPLIT_RE = re.compile(r"[\s,/|·•()–—📍]+")
 _SKIP_BODY_TAGS = frozenset({"head", "script", "style", "noscript", "svg", "nav", "footer", "form"})
-_BREAK_META_TAGS = frozenset({"h2", "h3", "h4", "h5", "h6", "input", "select", "textarea"})
+_HEADING_BREAK_TAGS = frozenset({"h2", "h3", "h4", "h5", "h6"})
+_BREAK_META_TAGS = _HEADING_BREAK_TAGS | frozenset({"input", "select", "textarea"})
+_BREAK_TOKEN_TAGS = _HEADING_BREAK_TAGS | frozenset({"a", "header"})
+
+
+def _is_place_tokens(text: str) -> bool:
+    """True when every word in `text` outside recognized city names is a place/work-mode word."""
+    remainder = _CITY_ALIAS_RE.sub(" ", text)
+    tokens = [t.strip("-").lower() for t in _PLACE_SPLIT_RE.split(remainder)]
+    return all(t in _PLACE_BADGE_WORDS for t in tokens if t)
 
 
 def _is_place_badge(text: str) -> bool:
@@ -353,9 +362,15 @@ def _is_place_badge(text: str) -> bool:
     'San Francisco, CA'), not a prose sentence that happens to mention a city."""
     if not text or len(text) > _MAX_LOCATION_LINE or city_of(text) is None:
         return False
-    remainder = _CITY_ALIAS_RE.sub(" ", text)
-    tokens = [t.strip("-").lower() for t in _PLACE_SPLIT_RE.split(remainder)]
-    return all(t in _PLACE_BADGE_WORDS for t in tokens if t)
+    return _is_place_tokens(text)
+
+
+def _is_place_value(text: str) -> bool:
+    """True when `text` is a short place or remote-region value (e.g. 'Berlin', 'Remote (EU)'),
+    not a prose sentence or nav link paired with a bare 'Location'/'Locations' label."""
+    if not text or len(text) > _MAX_LOCATION_LINE or place_of(text) is None:
+        return False
+    return _is_place_tokens(text)
 
 
 def _is_work_mode_suffix(text: str) -> bool:
@@ -371,22 +386,23 @@ def _labelled_location(tokens: list[str | None]) -> str | None:
     """First labelled location value in a sequence of visible HTML text tokens, or None.
 
     Handles both inline 'Location: Berlin' and split-element pairs like
-    <span>Location</span><span>Berlin</span> (Freshflow) or <dt>Standort</dt><dd>Berlin</dd>."""
+    <span>Location</span><span>Berlin</span> (Freshflow) or <dt>Standort</dt><dd>Berlin</dd>.
+    Rejects nav labels and prose sentences via `_is_place_value`."""
     for i, tok in enumerate(tokens):
         if tok is None:
             continue
         m = _LOCATION_LINE_RE.match(tok)
         if m:
             value = " ".join(m["v"].split())
-            if value and len(value) <= _MAX_LOCATION_LINE:
+            if _is_place_value(value):
                 return value
         if _LOCATION_LABEL_RE.match(tok) and i + 1 < len(tokens):
             val = tokens[i + 1]
             if (
                 val
-                and len(val) <= _MAX_LOCATION_LINE
                 and not _LOCATION_LABEL_RE.match(val)
                 and val.rstrip(":").lower() not in _META_LABELS
+                and _is_place_value(val)
             ):
                 if (
                     i + 2 < len(tokens)
@@ -428,7 +444,8 @@ def _title_from_headings(page_title: str, headings: list[str]) -> tuple[str, int
 def _heading_location(
     parser: "_PageParser", heading_idx: int | None
 ) -> tuple[str | None, str | None]:
-    """Extract a location from labelled HTML fields or short place badges right under <h1>.
+    """Extract a location from labelled HTML fields or short place badges right under <h1>,
+    falling back to labelled HTML fields in the main body only if the heading area has none.
 
     Returns (location, source_label) where source_label is 'location field' or 'heading',
     or (None, None) when nothing usable is found."""
@@ -441,8 +458,6 @@ def _heading_location(
     for meta in meta_order:
         if loc := _labelled_location(list(meta)):
             return loc, "location field"
-    if loc := _labelled_location(parser.body_tokens):
-        return loc, "location field"
     for meta in meta_order:
         for i, tok in enumerate(meta):
             if _is_place_badge(tok):
@@ -454,6 +469,8 @@ def _heading_location(
                 ):
                     return f"{clean} {meta[i + 1]}", "heading"
                 return clean, "heading"
+    if loc := _labelled_location(parser.body_tokens):
+        return loc, "location field"
     return None, None
 
 
@@ -627,6 +644,8 @@ class _PageParser(HTMLParser):
         elif tag in _BREAK_META_TAGS:
             self._collecting_meta = False
             self.body_tokens.append(None)
+        elif tag in _BREAK_TOKEN_TAGS:
+            self.body_tokens.append(None)
 
     def handle_endtag(self, tag):
         if (tag == "title" and self._in == "title") or (tag == "script" and self._in == "ld"):
@@ -649,6 +668,8 @@ class _PageParser(HTMLParser):
                 self.headings.append(heading)
                 self.heading_meta.append([])
                 self._collecting_meta = True
+        elif tag in _BREAK_TOKEN_TAGS:
+            self.body_tokens.append(None)
 
     def handle_data(self, data):
         if self._in == "title":
