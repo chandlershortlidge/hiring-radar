@@ -8,9 +8,29 @@ from app import dedup, employer
 names = st.one_of(
     st.text(max_size=40),
     st.lists(
-        st.sampled_from(("Acme", "Robotics", "GmbH", "AI", "020", "Labs", "&", "gitlab")),
+        st.sampled_from(
+            (
+                "Acme",
+                "Robotics",
+                "GmbH",
+                "AI",
+                "020",
+                "Labs",
+                "&",
+                "gitlab",
+                "LinkedIn",
+                "Indeed",
+                "StepStone",
+                "Glassdoor",
+                "ZipRecruiter",
+                "Careers",
+                "(old)",
+                "via",
+                "-",
+            )
+        ),
         min_size=1,
-        max_size=4,
+        max_size=5,
     ).map(" ".join),
 )
 texts = st.text(max_size=200)
@@ -20,6 +40,9 @@ texts = st.text(max_size=200)
 @example("020 Cisco Systems, Inc.")
 @example("Deliveroo ")
 @example("SAP Careers")
+@example("Talon.One LinkedIn Careers")
+@example("Talon.One LinkedIn (old)")
+@example("Talon.One LinkedIn LinkedIn")
 def test_tidying_twice_changes_nothing(name):
     once = employer.clean_name(name)
     assert employer.clean_name(once) == once

@@ -771,3 +771,29 @@ def test_hir_1232_staffing_summaries_and_aristocrat_gaming_are_repaired_once(con
     script.apply(conn, found, commit=True)
     assert _company(conn, united) == "United"
     assert script.renames(conn) == []
+
+
+def test_hir_1154_talon_one_linkedin_jobs_are_renamed_and_matched_with_talon_one(conn):
+    """HIR-1154: stored Talon.One LinkedIn jobs (2652, 2654) rename to Talon.One and
+    surface as alike to the existing Talon.One jobs (2653, 2644)."""
+    sr_linkedin = _add(
+        conn, "Talon.One LinkedIn", "Talon.One is hiring.", title="Senior Backend Engineer - Go"
+    )
+    sr_direct = _add(
+        conn, "Talon.One", "Talon.One is hiring.", title="Senior Backend Engineer - Go"
+    )
+    be_linkedin = _add(
+        conn, "Talon.One LinkedIn", "Talon.One is hiring.", title="Backend Engineer - Go"
+    )
+    be_direct = _add(conn, "Talon.One", "Talon.One is hiring.", title="Backend Engineer - Go")
+    found = script.renames(conn)
+    assert {c["id"]: c["new"] for c in found} == {
+        sr_linkedin: "Talon.One",
+        be_linkedin: "Talon.One",
+    }
+    script.apply(conn, found, commit=True)
+    assert set(script.now_alike(conn, {c["id"] for c in found})) == {
+        (sr_linkedin, sr_direct),
+        (be_linkedin, be_direct),
+    }
+    assert script.renames(conn) == []
