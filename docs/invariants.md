@@ -77,11 +77,13 @@ writes the counts into the "broken" column, and files one bug ticket per broken 
 | 34 | `login-link-15-min` | **An emailed sign-in link expires at most 15 minutes after it was sent, and is used, if at all, inside that window.** A long-lived or late-used link lets anyone who later reads the email sign in as its owner. | HIR-559; migration 039 | not counted yet | monitor |
 | 35 | `saved-job-live` | **No saved or archived job points at a copy that was folded into another job.** The saved job opens on a page the site no longer shows; the person loses it from their list. | HIR-591, HIR-560 | not counted yet | monitor |
 | 36 | `saved-or-archived` | **No person has the same job both saved and archived.** The job shows in their Saved list while their job list hides it as archived, so the two lists contradict each other. | HIR-740, HIR-865 | not counted yet | monitor |
+| 37 | `employer-today` | **A job's stored employer is the one today's employer rule gives it.** After an employer rule changes, older jobs keep the recruiter's name or an old spelling beside new ones, and duplicates the tidy names would have revealed stay hidden (HIR-795). | HIR-539, HIR-703, HIR-795; app/employer.py | not counted yet | property test (HIR-494) |
+| 38 | `title-today` | **A job's stored title is the one today's title rule gives it.** After a title rule changes, older jobs keep board junk around the title beside clean new ones, and duplicates the tidy titles would have revealed stay hidden (HIR-795). | HIR-540, HIR-795; app/titles.py | not counted yet | property test (HIR-494) |
 
 The key is the rule's name in `app/invariants.py` and in its output. Some rows are expected
 for reasons already on record, and the count should be read with them in mind: rule 27
 counts every reading made before the log existed (HIR-170), rule 6 the duplicate pairs
-HIR-108 left unmerged until someone merges them, and rules 4, 5 and 11 any job stored under an older
+HIR-108 left unmerged until someone merges them, and rules 4, 5, 11, 37 and 38 any job stored under an older
 version of a rule that has since changed.
 
 ## Rules in code only (handed to HIR-494 as property tests)

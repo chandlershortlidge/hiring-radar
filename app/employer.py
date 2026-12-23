@@ -78,9 +78,9 @@ Does: `employer_of(company, text, url)` gives the name to store.
   HIR-1224 added "Client: To Be Discussed Later", "Engineer sought by a … company", and "Für
   unseren Kunden suchen wir" beside "Übernahmechancen bei unserem Kunden".
 
-Does NOT: call a model, fetch anything, or touch the database. Nor does it decide whether a
-posting is stored: the agency screen in app/ingest.py does that, on the name as the
-source gave it.
+Does NOT: call a model, fetch anything, or write to the database (`renames` is a pure read,
+HIR-795). Nor does it decide whether a posting is stored: the agency screen in app/ingest.py
+does that, on the name as the source gave it.
 
 Add a name to REPOSTERS only from a stored job actually seen with it: a real employer put
 there would have its name replaced by whatever its posting happens to mention.
@@ -88,8 +88,9 @@ there would have its name replaced by whatever its posting happens to mention.
 
 import json
 import re
+import sqlite3
 import urllib.parse
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
@@ -1761,3 +1762,64 @@ def shown_names(spellings: dict[str, int], texts: Iterable[str] = ()) -> dict[st
         return name.casefold() == winner.casefold()
 
     return {s: winner if takes_winner(own[s]) else own[s] for s in spellings}
+
+
+def _is_mark(name: str | None) -> bool:
+    return not name or is_via(name) or name == UNNAMED
+
+
+def _employer_names(conn: sqlite3.Connection) -> list[dict]:
+    """{"id", "old", "new", "title", "text"} for every live stored job, "new" as employer_of
+    gives it. Retired duplicate copies (`duplicate_of` set, HIR-591) are left out."""
+    has_dup = any(r[1] == "duplicate_of" for r in conn.execute("PRAGMA table_info(job)"))
+    where = "company IS NOT NULL AND duplicate_of IS NULL" if has_dup else "company IS NOT NULL"
+    urls_by_job: dict[int, list[str]] = defaultdict(list)
+    for s in conn.execute(
+        "SELECT job_id, url FROM job_source WHERE url IS NOT NULL ORDER BY id"
+    ).fetchall():
+        urls_by_job[s["job_id"]].append(s["url"])
+    out = []
+    for r in conn.execute(
+        f"SELECT id, company, title, description_text FROM job WHERE {where} ORDER BY id"
+    ).fetchall():
+        new = None
+        for url in urls_by_job.get(r["id"]) or [None]:
+            new = employer_of(r["company"], r["description_text"], url)
+            if not is_via(new) and new != UNNAMED:  # read off this link's posting
+                break
+        out.append(
+            {
+                "id": r["id"],
+                "old": r["company"],
+                "new": new,
+                "title": r["title"],
+                "text": r["description_text"],
+            }
+        )
+    return out
+
+
+def renames(conn: sqlite3.Connection) -> list[dict]:
+    """Pure read: {"id", "old", "new", "title"} for every live job whose name would change.
+
+    First each job's name as employer_of gives it; then, where one employer ends up under
+    several spellings name_key counts as one ("REPLY", "Reply", "Reply Group";
+    "Adobe Systems" and "Adobe", HIR-721), every job of it gets the name
+    shown_names picks from how its postings write it (HIR-703, HIR-795)."""
+    named = _employer_names(conn)
+    groups: dict[str, dict[str, int]] = {}
+    texts: dict[str, list[str]] = {}
+    for r in named:
+        if _is_mark(r["new"]):
+            continue
+        key = name_key(r["new"])
+        g = groups.setdefault(key, {})
+        g[r["new"]] = g.get(r["new"], 0) + 1
+        texts.setdefault(key, []).append(r["text"] or "")
+    shown = {key: shown_names(g, texts[key]) for key, g in groups.items()}
+    out = []
+    for r in named:
+        new = r["new"] if _is_mark(r["new"]) else shown[name_key(r["new"])][r["new"]]
+        if new and new != r["old"] and dedup.company_key(new):
+            out.append({"id": r["id"], "old": r["old"], "new": new, "title": r["title"]})
+    return out
