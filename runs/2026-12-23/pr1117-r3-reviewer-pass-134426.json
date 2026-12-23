@@ -1,0 +1,58 @@
+{
+  "base_commit": "bc79c38da27e84e88660879565eaf7443bd6a815",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 884,
+  "duration_s": 91,
+  "effort": null,
+  "ended_at": "2026-12-23T13:44:26Z",
+  "files": [
+    "scripts/merge_reviewed.py",
+    "scripts/paperwork_check.py",
+    "tests/test_merge_reviewed.py",
+    "tests/test_paperwork_check.py"
+  ],
+  "findings": [],
+  "id": "pr1117-r3-reviewer-pass-134426",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check",
+    "local_tests"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "fe77315c3c4d",
+  "pr": 1117,
+  "previous_findings": [
+    {
+      "claim": "Function parameter and return annotations execute at import time and are omitted by _import_time_exprs",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Class methods, __init__, and metaclass hooks executed at import time bypass _import_time_exprs and _import_time_mutating_funcs",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-23T13:42:55Z",
+  "tokens": null,
+  "verdict": "pass"
+}
