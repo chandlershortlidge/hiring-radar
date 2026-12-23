@@ -1,0 +1,107 @@
+{
+  "base_commit": "1439a87129db2e2c9d10f667fef86daa0ce8ca20",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 162,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:18:32Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`employer_of(\"Morgan Hunt\", \"For this role, Morgan Hunt is acting as an Employment Agency in relation to this vacancy.\")`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`employer_of(\"Oscar Technology\", \"For permanent roles, Oscar Associates (UK) Limited is acting as an Employment Agency in relation to this vacancy.\")`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`employer_of(\"Morgan Hunt\", \"For the purposes of the Conduct Regulations 2003, Morgan Hunt is acting as an Employment Agency in relation to this vacancy.\")`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** Returns `\"Morgan Hunt\"` / `\"Oscar Technology\"` (direct employer).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** Returns `\"via Morgan Hunt\"` / `\"via Oscar Technology\"` (as `origin/main` does).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `_calls_itself_the_agency` (`app/employer.py:1178-1182`) only strips up to `:` and then requires the stored name's first word at position 0 of `clause` (`re.match`). Real UK Conduct Regulations boilerplate commonly starts with a comma-separated prepositional or introductory phrase (`For this role, ...`, `For the purposes of the Conduct Regulations 2003, ...`, `Please note, ...`).",
+      "file": "app/employer.py",
+      "line": 1178,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** `uv run python -c 'from app import employer; print(employer.employer_of(\"Morgan Hunt\", \"For this role, Morgan Hunt is acting as an Employment Agency in relation to this vacancy.\"))'` \u2192 `Morgan Hunt` (was `via Morgan Hunt` on `origin/main`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** Allow a leading comma-separated introductory phrase before the subject (e.g., after stripping an introductory clause ending in `,` that does not introduce another firm as subject like `\"Reed, on behalf of Acme,\"`), while still rejecting `\"on behalf of <name>\"`, possessive `\"<name>'s ...\"`, and clauses where another firm is the subject. Add a test with `\"For this role, Morgan Hunt is acting as an Employment Agency in relation to this vacancy.\"` and `\"For permanent roles, Oscar Associates (UK) Limited is acting as an Employment Agency in relation to this vacancy.\"` returning `\"via ...\"`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1101-r1-reviewer-sent_back-121832",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1101,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
