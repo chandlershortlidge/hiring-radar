@@ -1,0 +1,39 @@
+{
+  "base_commit": "2418a47adfd5bd819e8edbd7d4121f610bf69209",
+  "bug_memory": {
+    "loaded": [
+      "HIR-615"
+    ],
+    "used": []
+  },
+  "diff_loc": 303,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T11:29:13Z",
+  "files": [
+    "app/employer.py",
+    "app/invariants.py",
+    "docs/invariants.md",
+    "scripts/fix_employer_names.py",
+    "tests/test_invariants.py"
+  ],
+  "findings": [],
+  "id": "pr1086-r1-reviewer-pass-112913",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1086,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
