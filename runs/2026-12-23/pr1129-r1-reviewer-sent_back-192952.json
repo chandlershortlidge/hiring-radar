@@ -1,0 +1,65 @@
+{
+  "base_commit": "9681a09550f0d0f4c38a5d2bdc960da3e8140e1e",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 318,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T19:29:52Z",
+  "files": [
+    "app/job_facts.py",
+    "app/pay_text.py",
+    "decisions/2026-12-23-hir-827-single-unnamed-pay-zone-stays-empty.md",
+    "scripts/clear_loose_salary.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_job_facts.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Repro 1:** `read_pay(\"Zone 1 Pay Range\\nBase Salary: $200,000 - $250,000\", [\"San Francisco\", \"Boston\"])` returns `Pay(min=200000, max=250000, currency=\"USD\", period=\"year\", quote=\"Base Salary: $200,000 - $250,000\")` instead of `None`; `states_unnamed_zone(text, \"Base Salary: $200,000 - $250,000\", [\"San Francisco\", \"Boston\"])` returns `False`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Repro 2:** `read_pay(\"Zone 1\\nBase Salary: $200,000 - $250,000\", [\"San Francisco\", \"Boston\"])` returns `Pay(200000, 250000, ...)` instead of `None`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Repro 3:** `read_pay(\"Pay Zone 1\\nBase salary range: $200,000 - $250,000\", [\"San Francisco\", \"Boston\"])` returns `Pay(200000, 250000, ...)` instead of `None`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1129-r1-reviewer-sent_back-192952",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1129,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
