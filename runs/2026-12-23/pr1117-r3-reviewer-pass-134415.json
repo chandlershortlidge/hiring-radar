@@ -1,0 +1,38 @@
+{
+  "base_commit": "bc79c38da27e84e88660879565eaf7443bd6a815",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 884,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T13:44:15Z",
+  "files": [
+    "scripts/merge_reviewed.py",
+    "scripts/paperwork_check.py",
+    "tests/test_merge_reviewed.py",
+    "tests/test_paperwork_check.py"
+  ],
+  "findings": [],
+  "id": "pr1117-r3-reviewer-pass-134415",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1117,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
