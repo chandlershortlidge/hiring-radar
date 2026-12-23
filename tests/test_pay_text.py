@@ -3067,3 +3067,72 @@ def test_states_unnamed_zone_hir_827():
     named = "Salary for San Francisco (Zone 1): $219,765 - $302,220 USD"
     assert not states_unnamed_zone(named, "Zone 1): $219,765 - $302,220 USD", ["San Francisco"])
     assert states_unnamed_zone(named, "Zone 1): $219,765 - $302,220 USD", places)
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        # City + state must narrow to the city, not cover every other city in that state
+        (
+            "Zone 1 (San Francisco, CA) Pay Range: $219,765 - $302,220",
+            ["San Francisco", "San Jose"],
+        ),
+        (
+            "Zone 1 (Los Angeles, CA) Pay Range: $180,000 - $240,000",
+            ["San Francisco"],
+        ),
+        (
+            "Zone 1 (Austin, TX) Pay Range: $180,000 - $240,000",
+            ["Austin", "Dallas"],
+        ),
+        # Zone heading directly above a labelled salary line
+        (
+            "Zone 1 Pay Range\nBase Salary: $200,000 - $250,000",
+            ["San Francisco", "New York", "Boston", "Chicago"],
+        ),
+        (
+            "Zone 1\nBase Salary: $200,000 - $250,000",
+            ["San Francisco"],
+        ),
+        (
+            "Pay Zone 1\nBase salary range: $200,000 - $250,000",
+            ["San Francisco"],
+        ),
+    ],
+)
+def test_bug_hunter_zone_narrowing_and_heading_above_salary_hir_827(text, places):
+    from app.pay_text import states_unnamed_zone
+
+    assert read_pay(text, places) is None, (text, places)
+    last_line = text.splitlines()[-1]
+    assert states_unnamed_zone(text, text, places), (text, places)
+    assert states_unnamed_zone(text, last_line, places), (text, places)
+
+
+@pytest.mark.parametrize(
+    "text, places, want",
+    [
+        (
+            "Zone 1 (San Francisco, CA) Pay Range: $219,765 - $302,220",
+            ["San Francisco"],
+            (219765, 302220, "USD", "year"),
+        ),
+        (
+            "Office in Zone 1, London.\nBase Salary: £100,000 - £120,000",
+            ["London"],
+            (100000, 120000, "GBP", "year"),
+        ),
+        (
+            "Zone 1 (San Francisco)\nBase Salary: $200,000 - $250,000",
+            ["San Francisco"],
+            (200000, 250000, "USD", "year"),
+        ),
+    ],
+)
+def test_bug_hunter_zone_positive_cases_still_read_hir_827(text, places, want):
+    from app.pay_text import states_unnamed_zone
+
+    pay = read_pay(text, places)
+    assert pay is not None, (text, places)
+    assert (pay.min, pay.max, pay.currency, pay.period) == want
+    assert not states_unnamed_zone(text, text.splitlines()[-1], places)

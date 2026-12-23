@@ -1103,7 +1103,9 @@ def _unnamed_zone(sentence: str, places) -> bool:
         return False
     if not places:
         return True
-    specific = {p for p in named_places(sentence) if p in _PARENT and _PARENT[p] != "EU"}
+    specific = {
+        p for p in _narrowest(named_places(sentence)) if p in _PARENT and _PARENT[p] != "EU"
+    }
     return not specific or not _covers_all(specific, places)
 
 
@@ -1545,6 +1547,10 @@ def _units(text: str):
         s = line(i)
         return label(i) and bool(_PAY_HEADING.search(s)) and not s.endswith((".", "!", "?"))
 
+    def zone_heading(i):
+        s = line(i)
+        return label(i) and bool(_PAY_ZONE.search(s)) and not s.endswith((".", "!", "?"))
+
     i = 0
     while i < len(spans):
         if (
@@ -1607,6 +1613,20 @@ def _units(text: str):
             ):
                 quote = text[spans[i][0] : spans[i + 1][1]].strip()
                 yield quote, quote, False
+                i += 2
+                continue
+        if zone_heading(i) and i + 1 < len(spans):
+            nxt = line(i + 1)
+            nxt_found = _amounts(nxt)
+            if (
+                any(a.currency is not None for a in nxt_found)
+                and PAY_WORDS.search(nxt)
+                and not ONE_OFF.search(nxt)
+                and not _other_money(nxt, nxt_found)
+            ):
+                quote = text[spans[i][0] : spans[i + 1][1]].strip()
+                read = f"{line(i)}\n{_LEADING_BULLET.sub('', nxt)}"
+                yield read, quote, False
                 i += 2
                 continue
         yield line(i), line(i), False
