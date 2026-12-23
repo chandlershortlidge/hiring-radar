@@ -48,10 +48,6 @@ permissions:
   pull-requests: write  # merge
   actions: write        # start CI on main afterwards, which deploys
 
-concurrency:
-  group: merge-reviewed-${{ github.event.pull_request.number || github.event.inputs.pr || github.event.workflow_run.head_branch }}
-  cancel-in-progress: false
-
 jobs:
   merge:
     name: Merge if reviewed and green
@@ -61,6 +57,13 @@ jobs:
       (github.event_name == 'pull_request_target' && (github.event.label.name == 'review-passed' || github.event.label.name == 'undo')) ||
       (github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target' || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.head_branch, 'undo/')))) ||
       github.event_name == 'workflow_dispatch'
+    # One repo-wide concurrency group on the job (not workflow-level, so skipped events never
+    # enter the queue or evict a pending merge run): serializes all merge runs across PRs so
+    # two same-file PRs finishing within seconds cannot overlap and both merge without a
+    # combined check (HIR-1209).
+    concurrency:
+      group: merge-reviewed
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
