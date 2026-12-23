@@ -1,0 +1,60 @@
+{
+  "base_commit": "c65723bccf4cbd592b3b66d436e5c2d3e42bcf86",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 487,
+  "duration_s": 119,
+  "effort": null,
+  "ended_at": "2026-12-23T10:29:08Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_geo.py",
+    "tests/test_places_hir650.py"
+  ],
+  "findings": [],
+  "id": "pr1072-r3-reviewer-pass-102908",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "aece8f3fc607",
+  "pr": 1072,
+  "previous_findings": [
+    {
+      "claim": "Iterate for m in _LOCATION_EU_REMOTE.finditer(text): and skip matches where _non_eu_limit_alone(_sentence_around(text, m)) is true; add tests for both inputs.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Add or _ONSITE_LOCATION.search(text) to blocked in remote_open_to_europe, and add a test with Location: On-site above a remote-first \u2026 work from anywhere in the EU paragraph.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Tighten the same-line negative lookahead on _LOCATION_EU_REMOTE to also reject Remote not \u2026, Remote: Nein, Remote: False, Remote: Not \u2026, Remote unavailable, and add tests for both inputs.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-23T10:27:09Z",
+  "tokens": null,
+  "verdict": "pass"
+}
