@@ -1,0 +1,50 @@
+{
+  "base_commit": "8dac3bff785a210aa588bd6076adcfb1f908ed13",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 325,
+  "duration_s": 132,
+  "effort": null,
+  "ended_at": "2026-12-23T19:05:27Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [],
+  "id": "pr1127-r3-reviewer-pass-190527",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check",
+    "local_tests"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "6397bc82ab88",
+  "pr": 1127,
+  "previous_findings": [
+    {
+      "claim": "Bulleted figures under floor or ceiling headings/sub-labels bypass _FLOOR, _UP_TO, and states_floor and are stored as fixed salaries (min == max); strip _LEADING_BULLET from the figures line in read while keeping quote verbatim in both 2-line and 3-line _units branches and add tests.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-23T19:03:15Z",
+  "tokens": null,
+  "verdict": "pass"
+}
