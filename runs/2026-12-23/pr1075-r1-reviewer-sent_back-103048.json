@@ -1,0 +1,48 @@
+{
+  "base_commit": "72bf1d3129324ecb35b24f8b051e494e62687f26",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 136,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T10:30:48Z",
+  "files": [
+    "app/titles.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Test bench (known jobs) check failed (AGENTS.md \"A wrong-data bug is fixed only when its case is on the bench\", HIR-1007):** Remove `\"expected_to_fail\"` and `\"wrong_today\"` from `testbench/cases/german-voll-oder-teilzeit-title/case.json` (keep `\"bug\": \"HIR-929\"`), so the bench guards the HIR-929 fix and both `e2e/bench/known-jobs.spec.js` and `e2e/bench/assistant.spec.js` pass.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1075-r1-reviewer-sent_back-103048",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1075,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
