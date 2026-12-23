@@ -204,3 +204,31 @@ def test_each_page_keeps_the_light_or_dark_pick_from_the_site_header(html):
         r"prefers-color-scheme: dark\) \{\s*:root:not\(\.theme-light\) \{([^}]*)\}", css
     )
     assert dark and device and dark.group(1) == device.group(1)
+
+
+def test_the_account_cookie_lifetimes_and_theme_storage_match_the_code():
+    """HIR-564: the notice must cover the short-lived sign-in cookies (OAuth state and email
+    sign-in link guard) with the exact limits from app/accounts.py, and name the browser-stored
+    light/dark appearance pick in both languages."""
+    from app.accounts import OAUTH_MINUTES
+    from app.invariants import LOGIN_LINK_MINUTES, SESSION_DAYS
+
+    de, en = sections(PRIVACY)
+    assert f"nach {SESSION_DAYS} Tagen" in de and f"after {SESSION_DAYS} days" in en
+    assert f"höchstens {OAUTH_MINUTES} Minuten" in de and f"at most {OAUTH_MINUTES} minutes" in en
+    assert (
+        f"höchstens {LOGIN_LINK_MINUTES} Minuten" in de
+        and f"at most {LOGIN_LINK_MINUTES} minutes" in en
+    )
+    assert "ein einziges, technisch notwendiges Cookie" not in de
+    assert "a single, technically necessary cookie" not in en
+    assert "The only cookie this website sets" not in en
+    assert "helle bzw. dunkle Erscheinungsbild" in de
+    assert "light and dark appearance" in en
+
+
+def test_the_privacy_notice_dates_match_across_languages():
+    """HIR-564: German and English 'as of' dates stay in sync and reflect the 23 Dec 2026 update."""
+    de, en = sections(PRIVACY)
+    assert "Stand: 23. Dezember 2026" in de
+    assert "As of 23 December 2026" in en
