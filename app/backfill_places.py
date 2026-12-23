@@ -24,6 +24,7 @@ Rule: decisions/2026-11-19-hir-331-city-history-includes-stored-jobs.md.
 import sqlite3
 from dataclasses import dataclass, field
 
+from app.db import LIVE_JOB
 from app.geo import CITIES, places_of
 from app.sources import arbeitsagentur
 
@@ -84,7 +85,7 @@ def backfill(conn: sqlite3.Connection, city: str | None = None, apply: bool = Tr
     result = Backfill(applied=apply)
     for r in conn.execute(
         "SELECT id, company, title, location_raw, description_text FROM job"
-        " WHERE duplicate_of IS NULL ORDER BY id"
+        f" WHERE {LIVE_JOB} ORDER BY id"
     ):
         location = r["location_raw"]
         listed = arbeitsagentur.standorte(r["description_text"]) if r["id"] in federal else []

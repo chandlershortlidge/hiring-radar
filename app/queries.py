@@ -41,6 +41,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
 from app import scope
+from app.db import live_job_clause
 from app.extract import SENIORITY_LEVELS
 from app.geo import CITIES, COLLECTING_SINCE, REMOTE_EU
 from app.html_text import clean_posting_text
@@ -282,7 +283,7 @@ _FEED_SEEN = (
 
 # A job retired as a copy of another (HIR-591, migration 038) is neither open nor public,
 # whatever its dates say: its row is kept so nothing is deleted, but it shows nowhere.
-_NOT_RETIRED = "j.duplicate_of IS NULL"
+_NOT_RETIRED = live_job_clause()
 
 
 # A job whose posting link the daily check found dead (HIR-739, migration 045) is closed
@@ -1074,9 +1075,12 @@ def _status(
     dead_at: str | None = None,
     cutoffs: tuple[str, str] | None = None,
 ) -> str:
-    """Python twin of open_clause, over a job row and its job_source rows (need last_seen)
-    and the time its posting link was last found dead (`posting_check.dead_at`), if ever.
-    A retired copy never reaches here: the reads that call it leave those out."""
+    """Python twin of open_clause, over a job row and its job_source rows (need last_seen,
+    and duplicate_of when present) and the time its posting link was last found dead
+    (`posting_check.dead_at`), if ever. A retired copy (`duplicate_of` set) is never open
+    (HIR-678)."""
+    if (row["duplicate_of"] if "duplicate_of" in row.keys() else None) is not None:
+        return "closed"
     if dead_at is not None and row["last_seen"] <= dead_at <= now:
         return "closed"
     feed_seen = [source["last_seen"] for source in sources if source["source"] in FEED_SOURCES]
@@ -1406,7 +1410,7 @@ def list_jobs(
 # The columns of one job in the list's short form: list_jobs and jobs_by_ids both read it.
 _LIST_SELECT = (
     "SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
-    " j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
+    " j.repost_count, j.extracted_version, j.duplicate_of, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
     " f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode, f.summary,"
     " (SELECT c.dead_at FROM posting_check c WHERE c.job_id = j.id) AS dead_at"
     " FROM job j LEFT JOIN job_facts f ON f.job_id = j.id"
@@ -1494,6 +1498,7 @@ def _list_rows(
         job["too_short"] = not job["legacy"] and job.pop("text_len") < MIN_TEXT_CHARS
         job["degree_or_equivalent"] = bool(job["degree_or_equivalent"])
         job["sources"] = sources_by_job[row["id"]]
+        job.pop("duplicate_of", None)
         job["status"] = _status(row, now, job["sources"], job.pop("dead_at"), cutoffs)
         job["apply_url"] = apply_url(apply_sources_by_job[row["id"]])
         job["skill_counts"] = skill_counts[row["id"]]
@@ -1558,7 +1563,7 @@ def job_detail(
         "SELECT id, company, title, city, location_raw, family, seniority, seniority_basis, seniority_signal,"
         " german, german_basis, german_signal, degree, degree_requirement, degree_or_equivalent, degree_signal,"
         " production, production_basis, production_signal,"
-        " first_seen, last_seen, repost_count, extracted_version, description_text, length(description_text) AS text_len,"
+        " first_seen, last_seen, repost_count, extracted_version, duplicate_of, description_text, length(description_text) AS text_len,"
         " (SELECT c.dead_at FROM posting_check c WHERE c.job_id = job.id) AS dead_at"
         " FROM job WHERE id = ?",
         (job_id,),
@@ -1583,6 +1588,7 @@ def job_detail(
     for source in source_rows:
         del source["folded"]
     job["sources"] = source_rows
+    job.pop("duplicate_of", None)
     job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))
     job["read"] = job["extracted_version"] is not None  # as in list_jobs (HIR-484)
     job["legacy"] = job["extracted_version"] == LEGACY_VERSION

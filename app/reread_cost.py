@@ -26,6 +26,7 @@ import json
 import sqlite3
 from dataclasses import dataclass
 
+from app.db import LIVE_JOB
 from app.extract import DEFAULT_MODEL
 
 # Per million tokens, in US dollars, from the published Anthropic price list.
@@ -228,13 +229,13 @@ def reread_cost(
 
 
 def stored_postings(conn: sqlite3.Connection) -> int:
-    """Every stored job a re-read of everything would read, open or closed (HIR-303).
+    """Every stored live job a re-read of everything would read, open or closed (HIR-303).
 
     Legacy imports are left out: they hold an old summary, not the posting, so there is
-    nothing to read again. A job held back by a read-later setting is counted: reading
-    everything means it too."""
+    nothing to read again. Retired duplicate copies are left out too (HIR-678). A job held
+    back by a read-later setting is counted: reading everything means it too."""
     return conn.execute(
-        "SELECT count(*) FROM job WHERE extracted_version IS NOT 'legacy'"
+        f"SELECT count(*) FROM job WHERE {LIVE_JOB} AND extracted_version IS NOT 'legacy'"
     ).fetchone()[0]
 
 
