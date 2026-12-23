@@ -1,0 +1,71 @@
+{
+  "base_commit": "bc79c38da27e84e88660879565eaf7443bd6a815",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 857,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T13:37:06Z",
+  "files": [
+    "scripts/merge_reviewed.py",
+    "scripts/paperwork_check.py",
+    "tests/test_merge_reviewed.py",
+    "tests/test_paperwork_check.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`+++`/`---` lines inside hunks (`apply_patch` and `touches_guarded`): fixed and verified.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Zero-context pure insertions (`old_count == 0`): fixed and verified in both `apply_patch` and `touches_guarded`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`scripts/paperwork_check.py` parity (`pipeline_source` fetched at merge base): verified.",
+      "file": "scripts/paperwork_check.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`uv run pytest tests/test_merge_reviewed.py tests/test_paperwork_check.py`: 294 passed.",
+      "file": "tests/test_merge_reviewed.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1117-r2-reviewer-sent_back-133706",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1117,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
