@@ -2217,6 +2217,44 @@ def test_job_597_multi_level_bands_stay_empty_by_rule():
             "+ benefits including equity.",
             False,
         ),
+        # Unrelated earlier "including <location>" or "reflects base salary only" before add-on
+        (
+            "For US roles, including San Francisco, the base salary is $180,000 - $220,000 "
+            "per year + benefits including equity.",
+            "For US roles, including San Francisco, the base salary is $180,000 - $220,000 "
+            "per year + benefits including equity.",
+            False,
+        ),
+        (
+            "The base salary range for California, including San Francisco, is "
+            "$180,000 - $220,000 per year, along with a comprehensive benefits package "
+            "including equity.",
+            "The base salary range for California, including San Francisco, is "
+            "$180,000 - $220,000 per year, along with a comprehensive benefits package "
+            "including equity.",
+            False,
+        ),
+        (
+            "The posted range of $180,000 - $220,000 per year reflects base salary only, "
+            "plus benefits including equity.",
+            "The posted range of $180,000 - $220,000 per year reflects base salary only, "
+            "plus benefits including equity.",
+            False,
+        ),
+        # Finite-verb "excludes" spans across commas to the end of the sentence
+        (
+            "The base salary range for this position is $180,000 - $220,000 per year. "
+            "This range excludes other components of total compensation, including equity "
+            "and bonus.",
+            "The base salary range for this position is $180,000 - $220,000 per year.",
+            True,
+        ),
+        (
+            "Base salary: $180,000 - $220,000 per year. "
+            "This salary excludes other forms of compensation, including equity and benefits.",
+            "Base salary: $180,000 - $220,000 per year.",
+            True,
+        ),
     ],
 )
 def test_exclusions_addons_and_total_comp_wrappers_are_not_equity_total_hir_1061(

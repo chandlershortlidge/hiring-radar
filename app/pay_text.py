@@ -320,8 +320,9 @@ _EQUITY_TOTAL = re.compile(
     re.I,
 )
 _EQUITY_EXCLUSION = re.compile(
-    r"\b(?:not\s+inclu(?:ding|sive\s+of)|exclud(?:es?|ing))\b[^,;.()\n]*"
-    r"|\b(?:(?:does|do)\s+not\s+include|doesn['’]t\s+include|don['’]t\s+include)\b[^\n]*"
+    r"\b(?:not\s+inclu(?:ding|sive\s+of)|excluding)\b[^,;.()\n]*"
+    r"|\b(?:excludes?|(?:does|do)\s+not\s+include|doesn['’]t\s+include|don['’]t\s+include)\b"
+    r"(?:[^;.\n]|\.(?!\s|$))*"
     r"|\bin\s+addition\s+to\b[^\n]*"
     r"|\bpart\s+of\s+(?:(?:a|an|the|our|your)\s+)?total\s+(?:target\s+)?(?:cash\s+)?compensation\b[^\n]*",
     re.I,
@@ -330,23 +331,31 @@ _EQUITY_ADDON = re.compile(
     r"(?:,\s*|\s+)(?:\+|\bplus\b|\balong\s+with\b)\s+"
     r"(?:(?:a|an|our|the)\s+)?"
     r"(?:(?:comprehensive|competitive|full|generous|meaningful|attractive|additional)\s+)?"
-    r"(?:benefits(?:\s+package)?|perks|bonus(?:es)?|equity|stock|options|rsus?|shares)\b[^\n]*",
+    r"(?:(?P<benefit>benefits(?:\s+package)?|perks)|bonus(?:es)?|equity|stock|options|rsus?|shares)\b[^\n]*",
     re.I,
 )
 _EQUITY_CLAUSE_BREAK = re.compile(r"[;)\n]|\.(?=\s|$)")
 _EQUITY_INCLUSION = re.compile(
     r"(?<!\bnot\s)(?<!n['’]t\s)(?<!\bnever\s)"
-    r"\b(?:inclu(?:des?|ding|sive\s+of)|compris(?:es?|ing)|consist(?:s|ing)?\s+of"
-    r"|made\s+up\s+of|reflects?)\b",
+    r"\binclu(?:des?|ding|sive\s+of)\s+"
+    r"(?:(?:a|an|the|our|your)\s+)?"
+    r"(?:(?:\d+(?:\.\d+)?%\s+)?(?:annual|target|guaranteed|fixed)\s+|\d+(?:\.\d+)?%\s+)?"
+    r"(?:base|salary|pay|cash|bonus(?:es)?|target|ote|incentive|commission)\b",
     re.I,
 )
+_EQUITY_INCLUSION_BREAK = re.compile(r"\bonly\b|[$€£¥]", re.I)
 
 
 def _strip_equity_addon(m: re.Match[str]) -> str:
+    if m.group("benefit"):
+        return ""
     prefix = m.string[: m.start()]
     breaks = list(_EQUITY_CLAUSE_BREAK.finditer(prefix))
     clause = prefix[breaks[-1].end() :] if breaks else prefix
-    return m.group(0) if _EQUITY_INCLUSION.search(clause) else ""
+    inc = _EQUITY_INCLUSION.search(clause)
+    if inc and not _EQUITY_INCLUSION_BREAK.search(clause[inc.end() :]):
+        return m.group(0)
+    return ""
 
 
 def _states_equity_total(words: str) -> bool:
