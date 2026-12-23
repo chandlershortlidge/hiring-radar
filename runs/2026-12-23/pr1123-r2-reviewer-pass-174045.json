@@ -1,0 +1,49 @@
+{
+  "base_commit": "e73e78d89b04c800f72adf5e40027ad14ed6f62e",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 194,
+  "duration_s": 123,
+  "effort": null,
+  "ended_at": "2026-12-23T17:40:45Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [],
+  "id": "pr1123-r2-reviewer-pass-174045",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check",
+    "local_tests"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "gemini-4-argon",
+  "playbook_version": "58d18a34b3e9",
+  "pr": 1123,
+  "previous_findings": [
+    {
+      "claim": "unioned named lets a broader+narrower reading beat an intermediate region that governs another city",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T17:38:42Z",
+  "tokens": null,
+  "verdict": "pass"
+}
