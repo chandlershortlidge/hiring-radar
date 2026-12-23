@@ -1,0 +1,54 @@
+{
+  "base_commit": "384e9b5b551d302b7b674619f07b06c3f5aaf134",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 249,
+  "duration_s": 106,
+  "effort": null,
+  "ended_at": "2026-12-23T11:10:24Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_places_hir891.py",
+    "tests/test_places_hir939.py"
+  ],
+  "findings": [],
+  "id": "pr1080-r2-reviewer-pass-111024",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "72bf1d312932",
+  "pr": 1080,
+  "previous_findings": [
+    {
+      "claim": "Before/after run over stored postings is not met (and the PR body misstates CI coverage): remove Closes HIR-1078., add ## Not done from the ticket (live-step-owed), and remove the inaccurate claim about CI's What changes on real postings",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Stale test count in the PR body: update ## Testing from 1308 passed, 1 xfailed to 1317 passed, 1 xfailed",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T11:08:38Z",
+  "tokens": null,
+  "verdict": "pass"
+}
