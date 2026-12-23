@@ -2883,3 +2883,55 @@ def test_non_salary_money_under_pay_heading_does_not_block_real_salary_hir_896(t
     pay = read_pay(text, ["Berlin"])
     assert pay is not None, text
     assert (pay.min, pay.max, pay.currency, pay.period) == (70000, 90000, "EUR", "year")
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        ("Compensation\nUp to:\n€120,000", (None, 120000, "EUR", "year")),
+        ("Salary\nMaximum:\n€100,000", (None, 100000, "EUR", "year")),
+    ],
+)
+def test_ceiling_sublabels_with_colons_read_as_up_to_hir_896(text, want):
+    pay = read_pay(text, ["Berlin"])
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == want
+    assert pay.quote in text
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        # Floor sub-labels with colons
+        ("Salary\nFrom:\n€60,000", ["Berlin"]),
+        ("Salary\nFrom: €60,000", ["Berlin"]),
+        ("Salary\nStarting at:\n€60,000", ["Berlin"]),
+        ("Salary\nAt least:\n€60,000", ["Berlin"]),
+        ("Gehalt\nAb:\n€60,000", ["Berlin"]),
+        ("Gehalt\nMindestens:\n€60,000", ["Berlin"]),
+        # Non-allowlisted sub-labels and non-range prose under pay headings
+        ("Salary\nHome office:\n€2,000", ["Berlin"]),
+        ("Salary\nLearning & Development:\n€2,000", ["Berlin"]),
+        ("Salary\nTotal:\n€200,000", ["Berlin"]),
+        ("Salary\nZone 1:\n$180,000 - $220,000", ["San Francisco"]),
+        ("Compensation\n- €2,000 for learning and development", ["Berlin"]),
+        ("Compensation\nWe provide €2,000 for home office equipment.", ["Berlin"]),
+        ("Compensation\n-$50,000", ["San Francisco"]),
+        # Non-pay headings that contain "base" or "paid"
+        (
+            "About Coinbase\nOur enterprise tier costs $50,000 - $80,000 per year.",
+            ["San Francisco"],
+        ),
+        (
+            "Our Customer Base\nTypical contracts are $50,000 - $100,000 per year.",
+            ["San Francisco"],
+        ),
+        ("Paid Time Off\nWe give you €2,000 for travel.", ["Berlin"]),
+        ("About Coinbase\n- $50,000 - $80,000", ["San Francisco"]),
+        ("Our Customer Base\n- $50,000 - $80,000", ["San Francisco"]),
+        ("Database\n- $50,000 - $80,000", ["San Francisco"]),
+        ("Paid Time Off\n- €2,000", ["Berlin"]),
+    ],
+)
+def test_bug_hunter_false_positives_stay_empty_hir_896(text, places):
+    assert read_pay(text, places) is None, text

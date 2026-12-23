@@ -114,13 +114,13 @@ _AMOUNT = re.compile(
 )
 # What may stand between the two ends of a range.
 _BETWEEN = re.compile(r"\s*(?:-|‐|‑|‒|–|—|―|−|to|bis|tot|and|und|en)\s*", re.I)
-_UP_TO = re.compile(r"(?:up\s+to|bis\s+zu|tot\s+maximaal|maximal|max\.?)\s*$", re.I)
+_UP_TO = re.compile(r"(?:up\s+to|bis\s+zu|tot\s+maximaal|maximum|maximal|max\.?)\s*:?\s*$", re.I)
 _FLOOR = re.compile(
-    r"(?:\b(?:from|starting\s+at|starts\s+at|at\s+least|minimum(?:\s+of)?\s*:?|min\.?\s*:?|ab|vanaf"
+    r"(?:\b(?:from|starting\s+at|starts\s+at|at\s+least|minimum(?:\s+of)?|min\.?|ab|vanaf"
     r"|mindestens"
     # "over €60,000", "upwards of $90K", "in excess of", "no less than" (HIR-923)
     r"|over|above|upwards\s+of|in\s+excess\s+of|(?:no|not)\s+less\s+than|more\s+than"
-    r"|über|mehr\s+als|meer\s+dan|minimaal)"
+    r"|über|mehr\s+als|meer\s+dan|minimaal)\s*:?"
     # "≥", ">", ">=" as a floor, but not arrows ("->", "=>", ">>") or HTML tags ("<b>") (HIR-1175)
     r"|≥|(?<![-–—=>\w\"'/])>=?"
     # a label that names the figure a minimum: "Minimum salary: $120,000", "Minimum salary of
@@ -1427,7 +1427,6 @@ def _base_before_bonus(sentence: str, places) -> str | None:
 # touching a figure is never treated as a bullet.
 _BULLET = r"(?:[-*–—]\s+|[•▪▸◦·]\s*)"
 _LEADING_BULLET = re.compile(r"^\s*(?:" + _BULLET + r")+")
-_FIGURES_PREFIX = re.compile(r"\s*(?:" + _BULLET + r")*[\s(\[]*")
 
 
 def _figures_only(line: str) -> list | None:
@@ -1435,10 +1434,11 @@ def _figures_only(line: str) -> list | None:
     one currency sign, maybe with a list bullet, maybe in brackets, maybe with a period word
     after it ("$95,770.00 - $133,630.00", "- €60.000 - €80.000", "• $153K – $210.5K",
     "(€60K – €130K)", "€70,000 - €90,000 per year"); otherwise None."""
+    line = _LEADING_BULLET.sub("", line)
     found = _amounts(line)
     if not 1 <= len(found) <= 2 or all(a.currency is None for a in found):
         return None
-    if not _FIGURES_PREFIX.fullmatch(line[: found[0].start]):
+    if not re.fullmatch(r"[\s(\[]*", line[: found[0].start]):
         return None
     # extras on top of base pay may follow the figures ("€85,000 to €160,000 annually, plus
     # equity.", job 1688, HIR-808); the label and NOT_PAY still judge the rest
@@ -1458,6 +1458,33 @@ _MIN_LABEL = re.compile(r"(?:minimum|min\.?)\s+(?P<rest>[^\d$€£]+?)\s*:?", re
 _MAX_LABEL = re.compile(r"(?:maximum|max\.?)\s+(?P<rest>[^\d$€£]+?)\s*:?", re.I)
 # A heading (a job title): no sentence punctuation at its end.
 _HEADING = re.compile(r"[^.:;!?,]*[A-Za-zÀ-ÿ][^.:;!?,]*")
+# Dedicated heading/sub-label/prose allowlists for multi-line salary headings (HIR-896).
+# Stricter than PAY_WORDS so headings like "About Coinbase", "Our Customer Base", "Database",
+# or "Paid Time Off" never trigger, and arbitrary sub-labels ("Home office:", "Total:",
+# "Zone 1:") or non-range prose ("We provide €2,000 for home office equipment.") are not joined.
+_PAY_HEADING = re.compile(
+    r"\b(?:base\s+(?:salary|pay|compensation)|salary|salaries|compensation"
+    r"|pay(?:\s+(?:range|band|bracket|scale))?(?=\s*[:\-–—]?$)"
+    r"|gehalt|jahresgehalt|bruttogehalt|grundgehalt|verg(?:ü|ue)tung|entgelt"
+    r"|lohn|salaris|loon|remuneration|renumeration)\b"
+    r"|💶|💵|💷|💰",
+    re.I,
+)
+_PAY_SUBLABEL = re.compile(
+    r"(?:(?:annual|yearly|monthly|hourly|gross|brutto|base|expected|typical|target|starting)\s+)*"
+    r"(?:range|band|bracket|scale|spanne|gehaltsspanne"
+    r"|annual|yearly|monthly|hourly|gross|brutto"
+    r"|minimum|min\.?|maximum|max\.?|from|starting\s+at|at\s+least|up\s+to|ab|mindestens|bis\s+zu)"
+    r"\s*:?",
+    re.I,
+)
+_PAY_PROSE = re.compile(
+    r"^(?:" + _BULLET + r")?"
+    r"(?:(?:the|our|this|expected|target|typical|annual|yearly|monthly|gross|brutto|base)\s+)*"
+    r"(?:range|band|bracket|spanne)"
+    r"(?:\s+(?:for\s+(?:this|the)\s+(?:role|position|job)|is|starts?\s+at|runs|lies|liegt\s+bei|betr(?:ä|ae)gt)|\s*:)",
+    re.I,
+)
 
 
 def _units(text: str):
@@ -1468,11 +1495,12 @@ def _units(text: str):
       - €60.000 - €80.000"; "Compensation\\n• $153K – $210.5K" (job 1069); "Minimum Pay Range\\n
       $140,000.00\\nMaximum Pay Range\\n$150,000.00", one range (job 4074); and "AI FULL STACK
       ENGINEER\\n(€60K – €130K)", a range in brackets alone under a heading (job 71).
-    - a pay heading followed by a short non-pay sub-label and a figures-only line
+    - a pay heading (_PAY_HEADING) followed by an allowlisted sub-label (_PAY_SUBLABEL, e.g.
+      "Range:", "Annual:", "Up to:") and a figures-only line
       ("Salary\\nRange:\\n€60.000 - €80.000 per year", HIR-896).
-    - a pay heading followed directly by a sentence that states money with no pay word of its
-      own ("Base salary\\nThe range is €60.000 - €80.000 per year", HIR-896), unless that
-      sentence is company money, a perk budget, or a one-off bonus.
+    - a pay heading (_PAY_HEADING) followed directly by a range/band sentence (_PAY_PROSE)
+      that states money with no pay word of its own
+      ("Base salary\\nThe range is €60.000 - €80.000 per year", HIR-896).
     The words quoted are always a piece of the posting."""
     spans = [(s, e) for s, e in _sentences(text) if text[s:e].strip()]
 
@@ -1492,11 +1520,15 @@ def _units(text: str):
 
     def pay_heading(i):
         s = line(i)
-        return label(i) and bool(PAY_WORDS.search(s)) and not s.endswith((".", "!", "?"))
+        return label(i) and bool(_PAY_HEADING.search(s)) and not s.endswith((".", "!", "?"))
 
     i = 0
     while i < len(spans):
-        if label(i) and (fig := _figures_only(line(i + 1))):
+        if (
+            label(i)
+            and (fig := _figures_only(line(i + 1)))
+            and (not _LEADING_BULLET.match(line(i + 1)) or pay_heading(i))
+        ):
             # "Minimum <x>" + figure, then "Maximum <x>" + figure: one range
             lo_m = _MIN_LABEL.fullmatch(line(i))
             if (
@@ -1531,10 +1563,7 @@ def _units(text: str):
             pay_heading(i)
             and i + 2 < len(spans)
             and label(i + 1)
-            and not line(i + 1).endswith((".", "!", "?"))
-            and not PAY_WORDS.search(line(i + 1))
-            and not NOT_PAY.search(line(i + 1))
-            and not _PERK_MONEY.search(line(i + 1))
+            and _PAY_SUBLABEL.fullmatch(line(i + 1))
             and _figures_only(line(i + 2))
         ):
             quote = text[spans[i][0] : spans[i + 2][1]].strip()
@@ -1545,7 +1574,8 @@ def _units(text: str):
             nxt = line(i + 1)
             nxt_found = _amounts(nxt)
             if (
-                any(a.currency is not None for a in nxt_found)
+                _PAY_PROSE.search(nxt)
+                and any(a.currency is not None for a in nxt_found)
                 and not PAY_WORDS.search(nxt)
                 and not ONE_OFF.search(nxt)
                 and not _other_money(nxt, nxt_found)
