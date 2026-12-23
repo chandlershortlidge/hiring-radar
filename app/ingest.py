@@ -1282,6 +1282,8 @@ def ingest_one(
             if row and move_from is not None and row["job_id"] == move_from:
                 moving = row["id"]
             elif row:
+                # `folded` is intentionally left untouched: re-sighting a folded copy's link
+                # refreshes its last_seen without letting it reclaim the Apply link (HIR-1111).
                 conn.execute(
                     "UPDATE job_source SET last_seen=?, board=coalesce(?, board) WHERE id=?",
                     (when, p.board, row["id"]),
@@ -1378,7 +1380,7 @@ def _put_sighting(
     mismatch = int(link_mismatch(p.url, job_title))
     if moving is not None:
         conn.execute(
-            "UPDATE job_source SET job_id=?, last_seen=?, link_mismatch=? WHERE id=?",
+            "UPDATE job_source SET job_id=?, last_seen=?, link_mismatch=?, folded=0 WHERE id=?",
             (job_id, when, mismatch, moving),
         )
         return

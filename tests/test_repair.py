@@ -805,3 +805,19 @@ def test_the_guide_changes_nothing_when_the_ids_are_not_a_fold(conn, tmp_path):
         conn.execute("DETACH bk")
 
     assert {j: _holding(conn, j) for j in (keep, copy)} == after_once
+
+
+@pytest.mark.parametrize("drop_is_older", [False, True])
+def test_merge_jobs_marks_moved_sources_as_folded(conn, drop_is_older):
+    """HIR-1111: job_source rows moved from a folded copy are marked folded=1 whether or
+    not their ids are bumped, while the kept job's own sightings stay folded=0."""
+    first = add_blank_job(conn, "https://x/first", "2026-11-01T10:00:00Z")
+    second = add_blank_job(conn, "https://x/second", "2026-11-02T10:00:00Z")
+    keep, drop = (second, first) if drop_is_older else (first, second)
+    merge_jobs(conn, keep=keep, drop=drop, retire=True)
+    by_url = dict(
+        conn.execute("SELECT url, folded FROM job_source WHERE job_id = ?", (keep,)).fetchall()
+    )
+    keep_url = "https://x/second" if drop_is_older else "https://x/first"
+    drop_url = "https://x/first" if drop_is_older else "https://x/second"
+    assert by_url == {keep_url: 0, drop_url: 1}

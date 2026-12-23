@@ -340,6 +340,32 @@ def test_the_apply_link_prefers_a_board_then_the_latest_sighting_then_the_first(
     assert q.apply_url([]) is None
 
 
+def test_the_apply_link_ranks_kept_sightings_ahead_of_folded_copies():
+    """HIR-1111: a link moved from a folded copy never outranks the kept job's own link
+    within the same source tier, however recently it is re-sighted."""
+
+    def s(source, url, first, last, folded=0):
+        return {
+            "source": source,
+            "url": url,
+            "first_seen": first,
+            "last_seen": last,
+            "folded": folded,
+        }
+
+    own = s("jsearch", "https://employer.example/1", "2026-11-10", "2026-11-20", folded=0)
+    folded_newer = s("jsearch", "https://board.example/1", "2026-11-01", "2026-12-22", folded=1)
+    assert q.apply_url([folded_newer, own]) == "https://employer.example/1"
+    # A folded link is still used when the kept job has no URL of its own.
+    no_url = s("paste", None, "2026-11-10", "2026-11-20", folded=0)
+    assert q.apply_url([no_url, folded_newer]) == "https://board.example/1"
+    # Complete feeds still outrank search sources, and own board outranks folded board.
+    own_board = s("greenhouse", GREENHOUSE, "2026-11-15", "2026-12-01", folded=0)
+    folded_board = s("lever", "https://jobs.lever.co/x/1", "2026-11-01", "2026-12-22", folded=1)
+    assert q.apply_url([own, folded_board]) == "https://jobs.lever.co/x/1"
+    assert q.apply_url([folded_board, own_board]) == GREENHOUSE
+
+
 # --- a page whose site names a character set Python does not know (HIR-844) -------------
 
 

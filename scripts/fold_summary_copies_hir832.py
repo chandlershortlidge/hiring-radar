@@ -110,7 +110,7 @@ def _sources(conn: sqlite3.Connection, job_id: int) -> list[dict]:
     return [
         dict(r)
         for r in conn.execute(
-            "SELECT id, source, url, first_seen, last_seen FROM job_source WHERE job_id = ?"
+            "SELECT id, source, url, first_seen, last_seen, folded FROM job_source WHERE job_id = ?"
             " ORDER BY first_seen, id",
             (job_id,),
         )

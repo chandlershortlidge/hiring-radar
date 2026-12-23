@@ -527,3 +527,21 @@ def test_readonly_reuses_thread_local_connection_and_reopens_on_file_replacement
     with db.readonly(p) as c3:
         assert id(c3) != id1
         assert c3.execute("SELECT v FROM t").fetchall()[0][0] == 2
+
+
+def test_migration_060_adds_job_source_folded_with_check(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    jid = _job(conn)
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, first_seen, last_seen)"
+        " VALUES (?, 'jsearch', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+        (jid,),
+    )
+    assert conn.execute("SELECT folded FROM job_source WHERE job_id = ?", (jid,)).fetchone()[0] == 0
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, first_seen, last_seen, folded)"
+            " VALUES (?, 'jsearch', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 2)",
+            (jid,),
+        )
