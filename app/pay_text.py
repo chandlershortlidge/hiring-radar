@@ -1822,10 +1822,30 @@ _US_STATE_ABBRS = (
 _US_COMPOUND_PLACE = re.compile(r"\bNew\s+(?:Mexico|England)\b", re.I)
 _US_CITY_WORD = r"(?!(?i:or|and)\b)[A-Za-z][A-Za-z.'-]*"
 _US_CITY_STATE = re.compile(
-    rf"\b{_US_CITY_WORD}(?:[ \t]+{_US_CITY_WORD}){{0,2}},[ \t]*"
+    rf"\b(?P<city>{_US_CITY_WORD}(?:[ \t]+{_US_CITY_WORD}){{0,2}}),[ \t]*"
     r"(?:(?i:" + "|".join(re.escape(s) for s in _US_STATE_NAMES) + r")\b"
-    r"|(?:" + "|".join(_US_STATE_ABBRS) + r")(?![A-Za-z$]))"
+    r"|(?P<abbr>" + "|".join(_US_STATE_ABBRS) + r")(?![A-Za-z$]))"
 )
+# 2-letter US state abbreviations that collide with ISO-2 country codes (HIR-1080):
+# "Toronto, CA", "Tel Aviv, IL", "Bangalore, IN", "Berlin, DE", "Buenos Aires, AR",
+# "Bogota, CO", "Jakarta, ID" must not be stripped as US cities.
+_ISO2_COLLISION_COUNTRY = {
+    "CA": "Canada",
+    "IL": "Israel",
+    "IN": "India",
+    "DE": "Germany",
+    "AR": "Argentina",
+    "CO": "Colombia",
+    "ID": "Indonesia",
+}
+_ISO2_EXTRA_CITIES = {
+    "CA": re.compile(r"\b(?:waterloo|edmonton|winnipeg|quebec|halifax)\b", re.I),
+    "IL": re.compile(r"\b(?:jerusalem|haifa|herzliya|ramat\s+gan|petah\s+tikva)\b", re.I),
+    "IN": re.compile(r"\b(?:delhi|new\s+delhi|chennai|gurgaon|gurugram|noida|kolkata)\b", re.I),
+    "AR": re.compile(r"\b(?:buenos\s+aires|c[oó]rdoba|rosario)\b", re.I),
+    "CO": re.compile(r"\b(?:bogot[aá]|medell[ií]n|cali)\b", re.I),
+    "ID": re.compile(r"\b(?:jakarta|bandung|surabaya|bali)\b", re.I),
+}
 
 
 def _known_places(text: str) -> set[str]:
@@ -1837,6 +1857,22 @@ def _known_places(text: str) -> set[str]:
     return found
 
 
+def _strip_us_city_state(m: re.Match[str]) -> str:
+    """Replace a US `<City>, <State>` span with a space, except when the 2-letter code is an
+    ISO-2 country code (`CA`, `IL`, `IN`, `DE`, `AR`, `CO`, `ID`) and the city belongs to that
+    country (HIR-1080)."""
+    abbr = m.group("abbr")
+    if abbr in _ISO2_COLLISION_COUNTRY:
+        city = m.group("city")
+        country = _ISO2_COLLISION_COUNTRY[abbr]
+        if any(country in _lineage(p) for p in _known_places(city)):
+            return f" {country} "
+        extra = _ISO2_EXTRA_CITIES.get(abbr)
+        if extra and extra.search(city):
+            return f" {country} "
+    return " "
+
+
 def _has_non_us_place(loc: str | None) -> bool:
     """True when a location string (`job.location_raw` or a Location: line in the posting)
     names a place outside the United States (HIR-1080). US `<City>, <State>` spans (such as
@@ -1845,7 +1881,7 @@ def _has_non_us_place(loc: str | None) -> bool:
     "England") never count as foreign places."""
     if not loc or not loc.strip():
         return False
-    cleaned = _US_CITY_STATE.sub(" ", loc)
+    cleaned = _US_CITY_STATE.sub(_strip_us_city_state, loc)
     cleaned = _US_COMPOUND_PLACE.sub(" ", cleaned)
     if _NON_US_LOCATION.search(cleaned):
         return True

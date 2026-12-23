@@ -2701,6 +2701,16 @@ def test_unsigned_range_ignores_unrelated_non_pay_single_figure_hir_1080():
         "Global or Austin, TX",
         "Canada or Seattle, WA",
         "Toronto\nAustin, TX",
+        "San Francisco, CA; Toronto, CA",
+        "San Francisco, CA; Vancouver, CA",
+        "San Francisco, CA; Montreal, CA",
+        "San Francisco, CA; Tel Aviv, IL",
+        "San Francisco, CA; Bangalore, IN",
+        "San Francisco, CA; Mumbai, IN",
+        "San Francisco, CA; Berlin, DE",
+        "San Francisco, CA; Buenos Aires, AR",
+        "San Francisco, CA; Bogota, CO",
+        "San Francisco, CA; Jakarta, ID",
     ],
 )
 def test_unsigned_range_refuses_untracked_non_us_city_in_location_raw_hir_1080(location_raw):
@@ -2739,6 +2749,13 @@ def test_unsigned_range_refuses_untracked_non_us_city_in_location_line_hir_1080(
         "Boston, MA (New England)",
         "Portland, OR",
         "Salt Lake City, UT",
+        "San Francisco, CA; Geneva, IL",
+        "San Francisco, CA; Chicago, IL",
+        "San Francisco, CA; Denver, CO",
+        "San Francisco, CA; Boise, ID",
+        "San Francisco, CA; Wilmington, DE",
+        "San Francisco, CA; Indianapolis, IN",
+        "San Francisco, CA; Little Rock, AR",
     ],
 )
 def test_unsigned_range_still_reads_us_only_location_raw_hir_1080(location_raw):
