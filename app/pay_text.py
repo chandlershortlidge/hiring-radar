@@ -1929,7 +1929,9 @@ def _most_specific(stated: list, places=None) -> list | None:
             continue
         if places and not _covers_all(named, places):
             continue
-        around = set().union(*(_lineage(p) for p in named)) - named
+        around = {
+            a for p in named for a in _lineage(p) - {p} if not (named & (_lineage(a) - {a}))
+        } - named
         if all(r == reading or not n or n <= around for r, n in narrowed):
             return [x for x in stated if x[0] == reading]
     return None

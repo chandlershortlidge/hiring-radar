@@ -2597,6 +2597,20 @@ def test_new_prefixed_other_cities_are_refused_hir_925(text):
             "Base salary in Europe: €70,000 – €90,000. Base salary in Germany: €75,000 – €95,000.",
             ["Berlin", "Amsterdam"],
         ),
+        # 3-tier hierarchy: a broader+narrower reading must not beat an intermediate region
+        # that governs the job's other city
+        (
+            "Base salary in Europe: €70,000 - €90,000. "
+            "Base salary in Munich: €70,000 - €90,000. "
+            "Base salary in Germany: €80,000 - €100,000.",
+            ["Berlin", "Munich"],
+        ),
+        (
+            "Base salary in U.S.: $140,000 - $180,000. "
+            "Base salary in San Jose: $140,000 - $180,000. "
+            "Base salary in California: $160,000 - $200,000.",
+            ["San Francisco", "San Jose"],
+        ),
     ],
 )
 def test_multi_city_job_refuses_narrower_band_that_misses_another_city_hir_926(text, places):
