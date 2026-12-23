@@ -415,12 +415,17 @@ _A_JOB = (
 # a way for analysts to" and "seeking to help engineers" name no hire.
 _THE_JOB = r"(?:(?!(?:to|for|that|which|of|how|with|by|in)\b)[\w/&+-]+,?\s+){0,7}?" + _A_JOB + r"\b"
 # One character of the clause between the partner and its hire, where the hire is not the
-# poster's own: never at "and are looking for", "and we're hiring" (HIR-893), so "We're working
-# with several Fortune 500 customers and are looking for a Machine Learning Engineer" is the
+# poster's own: never at "and are looking for", "and we're hiring", "and need to recruit",
+# "and would like to hire", or "and are excited to be looking for" (HIR-893, HIR-1173), so
+# "We're working with several enterprise clients and need to recruit an AI Engineer" is the
 # employer speaking of its customers.
 _NOT_OUR_HIRE = (
-    r"(?:(?!(?i:\band\s+(?:(?:we|I)(?:['’](?:re|m)|\s+(?:are|am))|are|am)?\s*"
-    r"(?:(?:also|now|currently|actively)\s+)*(?:looking|seeking|hiring)\b))[^.\n])"
+    r"(?:(?!(?i:\band\s+(?:(?:(?:we|I)(?:['’](?:re|m|d|ll|ve)|\s+(?:are|am))?|are|am)\s+)?"
+    r"(?:(?:also|now|currently|actively)\s+)*"
+    r"(?:(?:(?:excited|pleased|thrilled|proud|happy|delighted|eager|keen|ready)\s+to\s+be\s+)?"
+    r"(?:looking|seeking|hiring|recruiting)\b"
+    r"|(?:needs?|wants?|(?:would\s+)?like|hopes?|plans?|aims?|wish(?:es)?)\s+to\s+"
+    r"(?:hire|recruit|find|appoint|identify|bring\s+on|look\s+for)\b)))[^.\n])"
 )
 # A hire for the poster's own team: "an AI Engineer to join us", "to join our team" (HIR-893).
 _JOINS_US = r"(?![^.\n]{0,80}?(?i:\bto\s+join\s+(?:us|our)\b))"
@@ -494,6 +499,13 @@ _CLIENT_CUES = tuple(
         rf"{_PARTNERED}{_NOT_OUR_HIRE}{{0,120}}?\b(?i:{_A_COMPANY}|clients?)\b{_NOT_OUR_HIRE}{{0,160}}?"
         r"\b(?i:(?:(?:to|looking\s+to)\s+(?:hire|recruit|identify|find|appoint)"
         rf"|seeking|looking\s+for)\s+{_THE_JOB}){_JOINS_US}",
+        # The same sentence, even with "and are looking for", when it explicitly puts the
+        # hire on the client's team or behalf ("to join their team", "on their behalf",
+        # HIR-1173).
+        rf"{_PARTNERED}[^.\n]{{0,120}}?\b(?i:{_A_COMPANY}|clients?)\b[^.\n]{{0,160}}?"
+        r"\b(?i:(?:(?:to|looking\s+to)\s+(?:hire|recruit|identify|find|appoint)"
+        rf"|seeking|looking\s+for|hiring|recruiting)\s+{_THE_JOB}){_JOINS_US}"
+        r"[^.\n]{0,80}?\b(?i:to\s+join\s+(?:their|its)\b|on\s+(?:their|its)\s+behalf\b)",
         # "on a high-impact Applied Scientist hire" (3161).
         rf"{_PARTNERED}[^.\n]{{1,120}}?\s(?i:on\s+an?)\s[^.\n]{{0,60}}?\b(?i:hire)\b",
         # "an Austin-based AI company expanding its engineering team" (1710), "a leading
@@ -572,9 +584,9 @@ _CLIENT_CUES = tuple(
         # "W2 contractor only as position is a contract to hire" (4501): a staffing firm's words.
         r"(?i:\bW2\s+contractor\s+only\s+as\s+(?:the\s+)?position\s+is\s+a\s+contract\b)",
         # "Sorcer works with a profitable, growing applied AI company in London seeking a Senior
-        # AI Engineer" (4541).
-        rf"(?<![\w$€£])(?P<poster>{_POSTER})[ \t]+works\s+with\s+an?\s+[^.\n]{{0,80}}?"
-        rf"\b(?i:{_A_COMPANY})\b[^.\n]{{0,40}}?\s(?i:(?:seeking|looking\s+for)\s+{_THE_JOB})",
+        # AI Engineer" (4541). _NOT_OUR_HIRE and _JOINS_US keep direct employers out (HIR-1173).
+        rf"(?<![\w$€£])(?P<poster>{_POSTER})[ \t]+works\s+with\s+an?\s+{_NOT_OUR_HIRE}{{0,80}}?"
+        rf"\b(?i:{_A_COMPANY})\b{_NOT_OUR_HIRE}{{0,40}}?\s(?i:(?:seeking|looking\s+for)\s+{_THE_JOB}){_JOINS_US}",
         # German: "suchen für ein junges Tech-Startup einen erfahrenen AI Engineer" (3438), "ist
         # als Personalvermittlung auf der Suche nach" (1817).
         r"(?i:\bsuchen\s+(?:wir\s+)?für\s+ein\s+(?:[\w-]+\s+){0,3}?[\w-]*(?:start-?up|unternehmen)"
@@ -603,7 +615,24 @@ _SAYS_IT_IS_THE_AGENCY = re.compile(
 # Where a sentence ends: a line break, or a stop before a capital ("Ltd. is acting" goes on).
 _SENTENCE_END = re.compile(r"\n|[.!?]\s+(?=[A-Z])")
 # Who says it is any agency, or none: "any agency that acts as", "No third party is acting as".
-_NO_ONE_AGENCY = re.compile(r"(?i:\b(?:no|any|not|never|nor|neither|that|which|who|third)\b)")
+_NO_ONE_AGENCY = re.compile(r"(?i:\b(?:no|any|not|never|nor|neither|third)\b)")
+# A leading introductory phrase before the agency's name ("For this role, Morgan Hunt is acting",
+# "Please note Morgan Hunt is acting", "In respect of this vacancy, Morgan Hunt …", HIR-1173).
+_AGENCY_INTRO = re.compile(
+    r"^(?i:(?:please\s+)?note(?:\s*,\s*|\s+)(?:that\s+)?"
+    r"|(?:for|in\s+(?:relation\s+to|respect\s+of|connection\s+with|this\s+instance)"
+    r"|with\s+respect\s+to|under|pursuant\s+to|regarding|on\s+(?:behalf\s+of|this\s+occasion)"
+    r"|as\s+an?)\b[^,\n]{0,80},\s*)"
+)
+# A relative/complement word inside the clause before "acts as" / "is acting as": only allowed
+# when the subject defines itself with "is a … that/which … and" ("Morgan Hunt is a recruitment
+# business that specialises in tech and acts as"), never when the subject governs another firm
+# ("Acme works with a partner that … and acts as", "Acme confirms that Reed … and is acting as").
+_AGENCY_RELATIVE = re.compile(r"(?i:\b(?:that|which|who|whose)\b)")
+_SELF_RELATIVE = re.compile(
+    r"(?i:\bis\s+an?\s+(?:(?!\b(?:that|which|who|whose)\b).){1,120}?\b(?:that|which)\b"
+    r"(?:(?!\b(?:that|which|who|whose)\b).){1,120}?\band\s*$)"
+)
 # Marks and symbols around a recruiter's name: "®", "™", and an emoji ("Code Compass 🧭",
 # HIR-780).
 _MARKS = re.compile(r"[®™©\u2190-\u2bff\U0001f000-\U0001faff\ufe0f]")
@@ -1133,9 +1162,16 @@ def _calls_itself_a_recruiter(name: str, text: str | None) -> bool:
         and re.search(
             rf"(?<!\w){re.escape(short)}(?i:\s+is\s+an?\s+(?:[\w-]+\s+){{0,6}}?"
             r"(?:recruitment|recruiting|staffing)\s+(?:firm|agency|specialist|consultancy|partner)\b"
-            # Not "we specialize in software for recruiting": "for" names what the company
-            # sells to recruiters, not what it does (HIR-1081).
-            r"|,?\s+we\s+speciali[sz]e\s+in\s+(?:(?!for\b)[\w-]+\s+){0,5}?(?:recruitment|recruiting|staffing)"
+            # Not "we specialize in software for / that automates / used in recruiting" or
+            # "tools to improve recruiting": a clause connector or product-action participle
+            # names what the company sells to recruiters, not what it does (HIR-1081,
+            # HIR-1173). Tech-domain modifiers ("software recruitment", "product recruitment",
+            # "platform engineering recruitment", "in-house recruitment") stay recruiters.
+            r"|,?\s+we\s+speciali[sz]e\s+in\s+"
+            r"(?:(?!(?:for|to|in|that|which"
+            r"|automating|powering|improving|streamlining|supporting|enabling|simplifying"
+            r"|moderni[sz]ing|transforming|used|built|designed|made)(?=\s))[\w-]+\s+){0,5}?"
+            r"(?:recruitment|recruiting|staffing)"
             r"(?=\s*(?:[.,;\n]|$)|\s+(?:for|across|within)\b))",
             text or "",
         )
@@ -1144,21 +1180,37 @@ def _calls_itself_a_recruiter(name: str, text: str | None) -> bool:
 
 def _calls_itself_the_agency(name: str, text: str | None) -> bool:
     """Whether the posting says the poster is the employment agency for this role (HIR-936):
-    the sentence UK law has a recruiter write (_SAYS_IT_IS_THE_AGENCY), said by a name whose
-    first word is the stored name's first word, and by no "any", "no" or "third party"
-    (HIR-893). Not the whole name: job 2831 is stored as "Oscar Technology" and says "Oscar
-    Associates (UK) Limited is acting as". So "Reed acts as an employment agency …" on Acme's
-    posting, or "any agency that acts as an employment agency in relation to our roles",
-    leaves Acme its name. Pure."""
+    the sentence UK law has a recruiter write (_SAYS_IT_IS_THE_AGENCY), said by a subject
+    whose first word is the stored name's first word (not possessive, and not named inside
+    another firm's clause, HIR-1173), and by no "any", "no" or "third party" (HIR-893). Not
+    the whole name: job 2831 is stored as "Oscar Technology" and says "Oscar Associates (UK)
+    Limited is acting as". So "Reed, on behalf of Acme, is acting as an employment agency …",
+    "Acme's partner Reed is acting …", or "any agency that acts as an employment agency in
+    relation to our roles", leaves Acme its name. Pure."""
     first = re.split(r"[\W_]+", without_legal_form(name).strip(), maxsplit=1)[0].casefold()
     text = text or ""
     for m in _SAYS_IT_IS_THE_AGENCY.finditer(text):
         before = text[max(0, m.start() - 300) : m.start()]
         before = _SENTENCE_END.split(before)[-1]
-        if _NO_ONE_AGENCY.search(before):
+        clause = before.rsplit(":", 1)[-1].lstrip()
+        for _ in range(2):
+            clause = re.sub(r"^[^\w]+", "", clause)
+            stripped = _AGENCY_INTRO.sub("", clause)
+            if stripped == clause:
+                break
+            clause = stripped
+        clause = re.sub(r"^[^\w]+", "", clause)
+        if _NO_ONE_AGENCY.search(clause):
             continue
-        if first and first in (w.casefold() for w in re.split(r"[\W_]+", before)):
-            return True
+        if not first:
+            continue
+        m_subj = re.match(rf"{re.escape(first)}(?!['’]s\b)(?:$|[\W_])", clause, re.IGNORECASE)
+        if not m_subj:
+            continue
+        rest = clause[m_subj.end() :]
+        if _AGENCY_RELATIVE.search(rest) and not _SELF_RELATIVE.search(rest):
+            continue
+        return True
     return False
 
 

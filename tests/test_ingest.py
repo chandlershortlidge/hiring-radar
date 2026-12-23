@@ -2223,3 +2223,79 @@ def test_relisted_folded_summary_copy_with_new_source_id_is_inserted_folded(conn
     assert row["job_id"] == kept.job_id and row["folded"] == 1
     detail = queries.job_detail(conn, kept.job_id, "2026-11-15T10:00:00Z", include_incubating=True)
     assert detail["apply_url"] == "https://acme.example/careers/ai"
+
+
+def test_reingesting_url_with_shorter_text_keeps_stored_description_and_single_link(conn):
+    """HIR-1182: re-ingesting the same URL with shorter text keeps the fuller stored text,
+    keeps extracted_version intact, and does not insert a duplicate job_source row."""
+    full_text = (
+        "Build distributed inference engines and ranking models in Python, PyTorch, and SQL "
+        "for our Berlin AI team. " * 10
+    )
+    first = ingest_one(
+        conn,
+        posting(
+            source="url",
+            sid="",
+            company="Bolt",
+            title="Senior AI Engineer",
+            url="https://bolt.eu/en/careers/positions/abc-123/",
+            text=full_text,
+        ),
+        when="2026-11-01T10:00:00Z",
+    )
+    assert first.is_new
+    conn.execute("UPDATE job SET extracted_version = 'v1' WHERE id = ?", (first.job_id,))
+    conn.commit()
+
+    again = ingest_one(
+        conn,
+        posting(
+            source="url",
+            sid="",
+            company="Bolt",
+            title="Senior AI Engineer",
+            url="https://bolt.eu/en/careers/positions/abc-123",  # without trailing slash
+            text="Short menu text only.",
+        ),
+        when="2026-11-05T10:00:00Z",
+    )
+    assert again.kind == "still_listed" and again.job_id == first.job_id and not again.refreshed
+    assert conn.execute("SELECT count(*) FROM job_source").fetchone()[0] == 1
+    row = conn.execute(
+        "SELECT description_text, extracted_version FROM job WHERE id = ?", (first.job_id,)
+    ).fetchone()
+    assert row["description_text"] == full_text
+    assert row["extracted_version"] == "v1"
+
+
+def test_different_role_on_same_generic_careers_url_is_not_overwritten(conn):
+    """HIR-1182 regression guard: two distinct roles sharing a generic careers index URL
+    must stay separate jobs rather than overwriting each other."""
+    url = "https://acme.example/careers"
+    first = ingest_one(
+        conn,
+        posting(
+            source="url",
+            sid="",
+            company="Acme",
+            title="Senior AI Engineer",
+            url=url,
+            text="Short AI engineer description.",
+        ),
+        when="2026-11-01T10:00:00Z",
+    )
+    second = ingest_one(
+        conn,
+        posting(
+            source="url",
+            sid="",
+            company="Acme",
+            title="Staff ML Platform Engineer",
+            url=url,
+            text="Much longer ML platform engineer description covering Kubernetes and Ray. " * 10,
+        ),
+        when="2026-11-02T10:00:00Z",
+    )
+    assert first.is_new and second.is_new and first.job_id != second.job_id
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 2

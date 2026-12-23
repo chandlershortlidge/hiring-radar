@@ -60,7 +60,7 @@ class AddDecision:
 
 def decide(r: CheckResult) -> AddDecision:
     """The whole rule set, in the order the rules apply. Pure."""
-    if r.verdict == "found":
+    if r.verdict == "found" and not r.can_refresh:
         # Ingest's own dedup is symmetric Jaccard, which a full careers page can fail against
         # a shorter stored transcript; the check's containment match already said it is stored.
         return AddDecision(EXISTS, job_id=r.job_id)
