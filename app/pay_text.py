@@ -377,9 +377,9 @@ _TC_AFTER = re.compile(
     r"[ \t]*(?:(?i:in|of|as)[ \t]+|,[ \t]*|\([ \t]*(?:(?i:in|of|as)[ \t]+)?)?TC\b"
 )
 _TC_BEFORE = re.compile(
-    r"\bTC(?:[ \t]+(?i:range|package))?(?:[ \t]*[:\-–—](?:[ \t]*\n)?|[ \t]+(?i:is|of))?"
-    r"(?:[ \t]+(?i:up[ \t]+to|from|between|around|about|approx\.?|approximately"
-    r"|starting[ \t]+at|over|above))?[ \t]*$"
+    r"\bTC(?:[ \t]+(?i:range|package))?(?:[ \t]*[:\-–—](?:[ \t]*\n){0,2}|[ \t]+(?i:is|of))?"
+    r"(?:(?:(?<=[:\-–—\n])[ \t]*|[ \t]+)(?i:up[ \t]+to|from|between|around|about|approx\.?"
+    r"|approximately|starting[ \t]+at|over|above))?[ \t]*$"
 )
 _POINTS_BACK = re.compile(
     r"\b(?:this|these|that|the|above)\s+(?:range|ranges|figures?|amounts?|salary|pay)\b"
@@ -1810,6 +1810,23 @@ _NON_US_LOCATION = re.compile(
 )
 
 
+_US_STATE_NAMES = tuple(
+    sorted((k for k, v in _PARENT.items() if v == "United States"), key=len, reverse=True)
+)
+_US_STATE_ABBRS = (
+    "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN",
+    "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH",
+    "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT",
+    "VT", "VA", "WA", "WV", "WI", "WY",
+)  # fmt: skip
+_US_COMPOUND_PLACE = re.compile(r"\bNew\s+(?:Mexico|England)\b", re.I)
+_US_CITY_STATE = re.compile(
+    r"\b[A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){0,2},\s*"
+    r"(?:(?i:" + "|".join(re.escape(s) for s in _US_STATE_NAMES) + r")\b"
+    r"|(?:" + "|".join(_US_STATE_ABBRS) + r")(?![A-Za-z$]))"
+)
+
+
 def _known_places(text: str) -> set[str]:
     """Places in `text` from the known-place list and US state codes (without `_unknown_places`,
     so work-mode words in brackets like "(In-Person)" or "(Headquarters)" are not taken for
@@ -1821,12 +1838,17 @@ def _known_places(text: str) -> set[str]:
 
 def _has_non_us_place(loc: str | None) -> bool:
     """True when a location string (`job.location_raw` or a Location: line in the posting)
-    names a place outside the United States (HIR-1080)."""
+    names a place outside the United States (HIR-1080). US `<City>, <State>` spans (such as
+    "Cambridge, MA", "Dublin, CA", "Paris, TX") and US compound regions ("New Mexico",
+    "New England") are stripped first so US homonym cities and substrings ("Mexico",
+    "England") never count as foreign places."""
     if not loc or not loc.strip():
         return False
-    if _NON_US_LOCATION.search(loc):
+    cleaned = _US_CITY_STATE.sub(" ", loc)
+    cleaned = _US_COMPOUND_PLACE.sub(" ", cleaned)
+    if _NON_US_LOCATION.search(cleaned):
         return True
-    return any("United States" not in _lineage(p) for p in _known_places(loc))
+    return any("United States" not in _lineage(p) for p in _known_places(cleaned))
 
 
 def _text_location_lines(text: str) -> list[str]:

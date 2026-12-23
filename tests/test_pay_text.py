@@ -2685,11 +2685,15 @@ def test_unsigned_range_ignores_unrelated_non_pay_single_figure_hir_1080():
     "location_raw",
     [
         "San Francisco, CA; Toronto, Canada",
+        "San Francisco, CA; Toronto, ON",
         "San Francisco, CA; Tel Aviv",
         "San Francisco, CA; Singapore",
         "San Francisco, CA; Paris",
         "San Francisco, CA; Vancouver",
         "San Francisco, CA; Remote (Global)",
+        "San Francisco or Remote (Global)",
+        "New York / London",
+        "US / Canada",
     ],
 )
 def test_unsigned_range_refuses_untracked_non_us_city_in_location_raw_hir_1080(location_raw):
@@ -2718,15 +2722,23 @@ def test_unsigned_range_refuses_untracked_non_us_city_in_location_line_hir_1080(
         "San Francisco, CA (Hybrid)",
         "San Francisco, CA (In-Person)",
         "San Francisco, CA; New York, NY",
+        "Cambridge, MA",
+        "Boston / Cambridge, MA",
+        "Cambridge, Massachusetts",
+        "San Francisco, CA; Dublin, CA",
+        "San Francisco, CA; Dublin, Ohio",
+        "San Francisco, CA; Paris, TX",
+        "San Francisco, CA; Albuquerque, New Mexico",
+        "Boston, MA (New England)",
     ],
 )
 def test_unsigned_range_still_reads_us_only_location_raw_hir_1080(location_raw):
     pay = read_pay(HARTLEYCO, ["San Francisco"], location_raw=location_raw)
-    assert pay is not None
+    assert pay is not None, location_raw
     assert (pay.min, pay.max, pay.currency, pay.period) == (200000, 300000, "USD", "year")
     with_header = f"Location: {location_raw}\n\n{HARTLEYCO}"
     pay2 = read_pay(with_header, ["San Francisco"], location_raw=location_raw)
-    assert pay2 is not None
+    assert pay2 is not None, location_raw
     assert (pay2.min, pay2.max, pay2.currency, pay2.period) == (200000, 300000, "USD", "year")
 
 
@@ -2759,6 +2771,9 @@ def test_unsigned_two_line_non_pay_stays_empty_hir_1080():
     [
         ("TC: £300k", "£300k"),
         ("TC up to £300k", "£300k"),
+        ("TC:\nUp to £300k", "£300k"),
+        ("TC:\nFrom £250k to £300k", "£250k"),
+        ("TC:\nFrom £250k to £300k", "£300k"),
         ("£300k (TC)", "£300k"),
         ("Up to £300k in TC", "£300k"),
         ("£300k/year TC", "£300k"),
