@@ -2457,7 +2457,7 @@ _HIRING_PREFIX = (
     r"|\binterested\s+(?:only\s+|exclusively\s+)?in"
     r"|\b(?:only|exclusively)\s+for"
     r")\s+(?:only\s+|exclusively\s+)?"
-    r"(?:(?:\d{1,2}(?:\s*[-–—]\s*\d{1,2})?|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"(?:(?:\d{1,2}(?:\s*[-–—]\s*\d{1,2})?|a|an|any|all|one|two|three|four|five|six|seven|eight|nine|ten|"
     r"more|new|additional|talented|great|motivated|experienced|skilled|remote|full[- ]time)\s+){0,2}"
 )
 _HIRING_BEFORE_PERSON = re.compile(_HIRING_PREFIX + r"$", re.I)
@@ -2469,7 +2469,8 @@ _NEGATED_BEFORE = re.compile(
 # range is 70–90k.") is not a residence restriction when no hiring phrase introduces it.
 _PAY_SENTENCE = re.compile(
     r"\b(?:salar(?:y|ies)|compensation|remuneration|pay\s+(?:range|band|scale|rate|is|starts?)|"
-    r"ote|gehalt\w*|vergütung\w*|eur|usd|chf|gbp)\b|[€£$]\s?\d|\b\d{2,3}\s?[-–—]\s?\d{2,3}k\b|\b\d{2,3}k\b",
+    r"ote|gehalt\w*|vergütung\w*|eur|usd|chf|gbp)\b|[€£$]\s?\d|\d\s?[€£$]"
+    r"|\b\d{2,3}\s?[-–—]\s?\d{2,3}k\b|\b\d{2,3}k\b",
     re.I,
 )
 _GERMANY_ONLY = re.compile(

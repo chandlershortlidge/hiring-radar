@@ -335,6 +335,8 @@ def test_customer_and_audience_people_in_germany_stay_in_remote_eu(location, tex
     [
         "For candidates based in Germany, the salary range is 70–90k.",
         "For candidates located in Germany, the base salary is €80,000–€100,000.",
+        "For candidates based in Germany: 70.000–90.000 €.",
+        "For candidates based in Germany: 70,000–90,000€.",
         "For applicants from Germany, compensation is €80,000–€100,000.",
         "For people based in Germany, the salary range is 70–90k.",
         "The salary range for candidates based in Germany is 70–90k.",
@@ -362,6 +364,8 @@ def test_germany_pay_range_sentence_stays_in_remote_eu(sentence):
         "Only people in Germany may apply.",
         "People in Germany only.",
         "We are looking for candidates based in Germany, with a salary range of 70–90k.",
+        "We are looking for a candidate based in Germany, with a salary range of 70–90k.",
+        "We are looking for an applicant from Germany (salary 80k).",
         "This role is open for candidates located in Germany only, salary 70–90k.",
         "For candidates based in Germany only, the salary range is 70–90k.",
         "We help people in Germany save on energy bills, and this role is 100% remote within Germany.",
