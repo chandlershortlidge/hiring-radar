@@ -1,0 +1,75 @@
+{
+  "base_commit": "df41c08f2c687cbd405f90ff734f991f2ad693fc",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 164,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T11:33:00Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_places_hir892.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `geo.places_of(\"Remote\", \"AI Engineer\", \"Fully remote. We are looking for a candidate based in Germany, with a salary range of 70\u201390k.\")` (same for `\"Fully remote. We are looking for an applicant from Germany (salary 80k).\"`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** Returns `[\"Remote (EU)\"]` (`geo.germany_only_remote` returns `False`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** Returns `[\"Berlin\", \"Hamburg\", \"Frankfurt\", \"Munich\"]` (`geo.germany_only_remote` returns `True`), as on `origin/main` and matching the plural test case `\"We are looking for candidates based in Germany, with a salary range of 70\u201390k.\"`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/geo.py:2451-2463` (`_HIRING_PREFIX` / `_HIRING_BEFORE_PERSON`) and `app/geo.py:2582-2589` (`_germany_only_match`). `_GERMANY_ONLY`\u2019s `person` group matches singular `candidate` and `applicant`, but `_HIRING_PREFIX` omits articles `a`/`an` (as well as determiners like `all`/`any`), so `_HIRING_BEFORE_PERSON.search(before)` fails and `_germany_only_match` drops the sentence as a pay-range disclosure.",
+      "file": "app/geo.py",
+      "line": 2451,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1090-r1-reviewer-sent_back-113300",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1090,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
