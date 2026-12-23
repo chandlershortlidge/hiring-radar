@@ -1,0 +1,58 @@
+{
+  "base_commit": "18281669811f669b8439ee5c1e66c8958936f5fd",
+  "bug_memory": {
+    "loaded": [
+      "HIR-615",
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": []
+  },
+  "diff_loc": 437,
+  "duration_s": 787,
+  "effort": null,
+  "ended_at": "2026-12-23T13:05:47Z",
+  "files": [
+    "app/dedup.py",
+    "app/ingest.py",
+    "app/invariants.py",
+    "app/migrations/062_job_freelance.sql",
+    "app/repair.py",
+    "app/titles.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_dedup.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr1108-r2-reviewer-pass-130547",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "1439a87129db",
+  "pr": 1108,
+  "previous_findings": [
+    {
+      "claim": "Run uv run python scripts/record_migration_hashes.py and commit the updated tests/fixtures/migration_sha256.json; verify uv run pytest -q tests/test_migration_immutability.py passes (existing test already catches this).",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T12:52:40Z",
+  "tokens": null,
+  "verdict": "pass"
+}
