@@ -82,3 +82,40 @@ def test_writes_nothing_even_with_apply(path):
 
 def test_passes_the_repair_guard():
     assert repair_guard.check(SCRIPT) is None
+
+
+def test_long_line_preserves_matched_figures():
+    import show_salary_hir558
+
+    long_line = "We build things. " * 30 + "The base salary range is $150,000 - $220,000 per year."
+    lines = show_salary_hir558.pay_lines(long_line)
+    assert len(lines) == 1
+    assert len(lines[0]) <= show_salary_hir558.LINE_MAX
+    assert "$150,000" in lines[0] and "$220,000" in lines[0]
+
+
+def test_standalone_level_labels_are_preserved():
+    import show_salary_hir558
+
+    text = (
+        "The national base pay ranges for this position.\n\n"
+        "I4\n\n$124,100—$182,500 USD\n\n"
+        "I5\n\n$152,000—$223,500 USD\n\n"
+        "I6\n\n$184,300—$271,000 USD\n"
+    )
+    lines = show_salary_hir558.pay_lines(text)
+    assert lines == [
+        "I4: $124,100—$182,500 USD",
+        "I5: $152,000—$223,500 USD",
+        "I6: $184,300—$271,000 USD",
+    ]
+
+
+def test_figure_crossing_line_max_is_not_truncated():
+    import show_salary_hir558
+
+    line = "a" * 397 + "$150,000 per year"
+    lines = show_salary_hir558.pay_lines(line)
+    assert len(lines) == 1
+    assert len(lines[0]) <= show_salary_hir558.LINE_MAX
+    assert "$150,000" in lines[0]
