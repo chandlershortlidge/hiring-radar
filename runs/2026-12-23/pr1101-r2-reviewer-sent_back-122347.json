@@ -1,0 +1,107 @@
+{
+  "base_commit": "1439a87129db2e2c9d10f667fef86daa0ce8ca20",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 231,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:23:47Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`employer_of(\"Enigma\", \"At Enigma, we specialize in product recruitment.\")`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`employer_of(\"Enigma\", \"At Enigma, we specialize in product management recruitment.\")`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`employer_of(\"Enigma\", \"At Enigma, we specialize in platform engineering recruitment.\")`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** Returns `\"Enigma\"`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** Returns `\"via Enigma\"` (as `origin/main` does).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `_calls_itself_a_recruiter` (`app/employer.py:1168`) still blanket-excludes `tools?|platforms?|products?|apps?|applications?` anywhere before `recruitment|recruiting|staffing`. Just like `software recruitment` from Round 1, `product recruitment`, `product management recruitment`, and `platform engineering recruitment` are standard tech recruiting specialties, while every recruiting-software wording (`software that automates recruiting`, `tools to improve recruiting`, `software used in recruiting`, `platforms automating recruiting`, `software automating recruiting`) is already excluded by the connectors (`for|to|in|that|which`) and action participles (`automating|powering|improving|...|used|built|designed|made`).",
+      "file": "app/employer.py",
+      "line": 1168,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** `uv run python -c 'from app import employer; print(employer.employer_of(\"Enigma\", \"At Enigma, we specialize in product recruitment.\"))'` \u2192 `Enigma` (was `via Enigma` on `origin/main`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** Remove the bare product nouns (`tools?|platforms?|products?|apps?|applications?`) from the negative lookahead in `_calls_itself_a_recruiter` and rely on the connectors (`for|to|in|that|which`) and action participles (`automating|powering|improving|...|used|built|designed|made`) to reject recruiting-software/tool descriptions. Add tests with `\"At Enigma, we specialize in product recruitment.\"` and `\"At Enigma, we specialize in platform engineering recruitment.\"` returning `\"via Enigma\"`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1101-r2-reviewer-sent_back-122347",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1101,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
