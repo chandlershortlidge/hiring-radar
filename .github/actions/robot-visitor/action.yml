@@ -22,6 +22,9 @@ outputs:
   ok:
     description: '"true" every path passed; "false" something broke; "nologin" the login secret is missing, so nothing was checked.'
     value: ${{ steps.run.outputs.ok }}
+  started:
+    description: '"true" once setup finished and the robot step is about to run; empty if the job was cut off during setup (HIR-1091).'
+    value: ${{ steps.started.outputs.started }}
 runs:
   using: composite
   steps:
@@ -33,6 +36,11 @@ runs:
     - shell: bash
       working-directory: web
       run: npm ci && npx playwright install --with-deps chromium
+    # Set after install and before the robot visits the site, so a job cut off during setup
+    # leaves `started` empty and the ticket does not blame the site (HIR-1091).
+    - id: started
+      shell: bash
+      run: echo "started=true" >> "$GITHUB_OUTPUT"
     - id: run
       shell: bash
       working-directory: web

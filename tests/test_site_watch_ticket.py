@@ -995,6 +995,92 @@ def test_a_robot_cut_off_keeps_the_paths_it_had_already_found_failing(tmp_path):
     ]
 
 
+def test_a_robot_cut_off_during_setup_says_setup_and_does_not_blame_the_site():
+    """HIR-1091: when setup ran out of time before the robot step started (4 Dec), the
+    ticket must say setup ran out of time and must not blame the site."""
+    from app import site_watch_week as sw
+
+    for kind in ("deploy", "morning", "rollback-not-done", "rollback-failed"):
+        fake = FakeLinear()
+        args = [
+            "--kind",
+            kind,
+            "--robot-cut-off",
+            "--robot-started",
+            "no",
+            "--report",
+            "/nonexistent/report.json",
+            "--change",
+            "79a4cdb Merge pull request #547",
+            "--rolled-back-to",
+            "b5370ce",
+        ]
+        assert run(args, fake) == 0
+        [issue] = fake.created()
+        d = issue["description"]
+        assert "setup" in d and "never reached the site" in d
+        assert "the site answered too slowly or not at all" not in d
+        assert "the last page it was waiting for" not in d
+        assert sw.is_robot_ticket(issue["title"])
+        if kind in ("deploy", "morning"):
+            assert (
+                issue["title"]
+                == 'Site watch: "the robot visitor ran out of time during setup" fails'
+            )
+
+
+def test_a_robot_cut_off_after_starting_still_mentions_the_site():
+    fake = FakeLinear()
+    args = [
+        "--kind",
+        "deploy",
+        "--robot-cut-off",
+        "--robot-started",
+        "yes",
+        "--report",
+        "/nonexistent/report.json",
+        "--change",
+        "79a4cdb Merge pull request #547",
+        "--rolled-back-to",
+        "b5370ce",
+    ]
+    assert run(args, fake) == 0
+    [issue] = fake.created()
+    assert issue["title"] == 'Site watch: "the robot visitor ran out of time" fails'
+    d = issue["description"]
+    assert "the site answered too slowly or not at all" in d
+    assert "the last page it was waiting for" in d
+
+
+def test_cut_off_tickets_say_only_one_thing_about_which_version_is_live():
+    """HIR-1091: rollback-not-done and morning tickets with --robot-cut-off must not
+    contradict themselves by saying 'the site was rolled back'."""
+    for started in ("yes", "no"):
+        for kind, must_have in (
+            ("rollback-not-done", "The site is still on the new version"),
+            ("morning", "Nothing was rolled back"),
+        ):
+            fake = FakeLinear()
+            args = [
+                "--kind",
+                kind,
+                "--robot-cut-off",
+                "--robot-started",
+                started,
+                "--report",
+                "/nonexistent/report.json",
+                "--change",
+                "79a4cdb Merge pull request #547",
+                "--rolled-back-to",
+                "b5370ce",
+            ]
+            assert run(args, fake) == 0
+            [issue] = fake.created()
+            d = issue["description"]
+            assert must_have in d
+            assert "the site was rolled back" not in d
+
+
 # --- what is reported after a failed release (HIR-970) -------------------------------------
 
 
