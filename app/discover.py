@@ -67,6 +67,8 @@ def names_city(query: str, city: str) -> bool:
 
     For "Remote (EU)" (a region rather than a city name), matches a query that names
     "remote" together with "Europe", "EU", or "EMEA" (or literally "Remote (EU)")."""
+    if not city.strip():
+        return False
     if city.casefold() == REMOTE_EU.casefold():
         if re.search(rf"(?<!\w){re.escape(city)}(?!\w)", query, re.IGNORECASE):
             return True

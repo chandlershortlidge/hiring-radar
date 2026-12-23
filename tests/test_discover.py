@@ -548,3 +548,19 @@ def test_remote_eu_launch_matches_eu_remote_queries_only():
         city=REMOTE_EU,
     )
     assert len(seen) == 10 and len(r.queries) == 10
+
+
+@pytest.mark.parametrize("blank", ["", " "])
+def test_a_blank_launch_city_matches_no_queries_and_stops(blank, monkeypatch):
+    """Empty or whitespace-only city must not match regex boundaries or spaces in queries."""
+    assert discover.city_queries(TWO_CITIES, blank) == []
+    with pytest.raises(ValueError, match="no queries in config/discover.json match"):
+        discover.search_queries(TWO_CITIES, blank)
+
+    monkeypatch.setattr(brave, "api_key", lambda: "k")
+    monkeypatch.setattr(
+        brave, "fetch", lambda *a, **k: (_ for _ in ()).throw(AssertionError("searched"))
+    )
+    with pytest.raises(SystemExit) as e:
+        cli.main(["discover-boards", "--launch", blank, "--dry-run"])
+    assert "no queries in config/discover.json match" in str(e.value)
