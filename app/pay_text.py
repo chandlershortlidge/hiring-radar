@@ -1880,16 +1880,33 @@ def read_pay(text: str, places=None) -> Pay | None:
     return Pay(lo, hi, currency, period, quote)
 
 
+def _narrowest(named: set[str]) -> set[str]:
+    """Drop enclosing places that only qualify a narrower place in the same sentence:
+    "Munich, Germany" names Munich and "San Jose, CA" names San Jose, not all of Germany
+    or California (HIR-926)."""
+    if len(named) < 2:
+        return named
+    ancestors = set().union(*(_lineage(p) - {p} for p in named))
+    return named - ancestors
+
+
+def _covers_all(named: set[str], places) -> bool:
+    """True when every place in `places` is covered by at least one place in `named`
+    (the place itself or an enclosing region such as its state, country, or EU, HIR-926)."""
+    return all(any(n in _lineage("EU" if p == "Remote (EU)" else p) for n in named) for p in places)
+
+
 def _most_specific(stated: list, places=None) -> list | None:
     """Of several different salaries, the one tied to the narrowest place, or None. Every
     sentence here already fits the job's places (_read_sentence), so a posting that gives
     "The U.S. pay range is $139,000 - $257,550" and "In California, the pay range is
     $177,900 - $257,550" for a San Jose job means the California range (HIR-771 follow-up,
-    Adobe 1575, 2605, 2786). One salary wins when every sentence stating another one names
-    no place, or only places that hold one of the winner's places (a country around its
-    state). For a Remote (EU)-only job, a "rest of Europe" / EU or remote line wins over
-    an office city's line, and an office city's line never beats another city or a remote
-    line (HIR-925). Anything else (two cities, two ranges with no place) is two salaries:
+    Adobe 1575, 2605, 2786). One salary wins when it applies to every one of the job's
+    places (HIR-926) and every sentence stating another salary names no place, or only
+    places that hold one of the winner's places (a country around its state). For a
+    Remote (EU)-only job, a "rest of Europe" / EU or remote line wins over an office
+    city's line, and an office city's line never beats another city or a remote line
+    (HIR-925). Anything else (two cities, two ranges with no place) is two salaries:
     None."""
     if places and set(places) == {"Remote (EU)"}:
         for reading, _, named, is_remote in stated:
@@ -1901,15 +1918,21 @@ def _most_specific(stated: list, places=None) -> list | None:
             ):
                 return [x for x in stated if x[0] == reading]
         return None
-    for reading, _, named, _ in stated:
+    narrowed = [(r, _narrowest(n)) for r, _, n, _ in stated]
+    seen = set()
+    for reading, _ in narrowed:
+        if reading in seen:
+            continue
+        seen.add(reading)
+        named = set().union(*(n for r, n in narrowed if r == reading))
         if not named:
             continue
-        if places and not all(
-            any(n in _lineage("EU" if p == "Remote (EU)" else p) for n in named) for p in places
-        ):
+        if places and not _covers_all(named, places):
             continue
-        around = set().union(*(_lineage(p) for p in named)) - named
-        if all(r == reading or not n or n <= around for r, _, n, _ in stated):
+        around = {
+            a for p in named for a in _lineage(p) - {p} if not (named & (_lineage(a) - {a}))
+        } - named
+        if all(r == reading or not n or n <= around for r, n in narrowed):
             return [x for x in stated if x[0] == reading]
     return None
 
