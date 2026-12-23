@@ -911,6 +911,49 @@ def test_join_page_state_reads_page_data_on_company_pages():
     )
 
 
+def test_join_page_state_reads_island_page_data_on_company_and_job_pages():
+    # HIR-684: JOIN moved embedded JSON out of Next.js __NEXT_DATA__ into
+    # <script type="application/json" id="island-page-data"> with top-level pageData.
+    company_markup = (
+        '<html><script type="application/json" id="island-page-data">'
+        '{"pageData": {"job": null, "jobs": {"items": ['
+        '{"idParam": "17015403-senior-forward-deployed-engineer-m-w-d", "title": "Senior Forward Deployed Engineer"}'
+        '], "pagination": {"page": 1, "pageCount": 2}}}}'
+        "</script></html>"
+    )
+    assert join.listing(join.page_state(company_markup)) == (
+        ["17015403-senior-forward-deployed-engineer-m-w-d"],
+        2,
+    )
+
+    job_markup = (
+        '<script type="application/json" id="island-page-data">'
+        '{"pageData": {"job": {"id": 15982556, '
+        '"idParam": "17055792-senior-full-stack-and-ai-engineer-m-w-d", '
+        '"title": "Senior Full Stack & AI Engineer (m/w/d)", '
+        '"createdAt": "2026-04-09T10:47:28.748Z", "workplaceType": "HYBRID", '
+        '"city": {"cityName": "Berlin", "countryName": "Germany"}, '
+        '"company": {"name": "Overfly GmbH"}, '
+        '"description": "<p>Build applied AI systems in Python.</p>"}}}'
+        "</script>"
+    )
+    posting = join.parse(join.page_state(job_markup), "overf")
+    assert posting is not None
+    assert posting.source == "join"
+    assert posting.source_job_id == "17055792"
+    assert posting.company == "Overfly GmbH"
+    assert posting.location_raw == "Berlin, Germany"
+    assert "Build applied AI systems in Python." in posting.description_text
+
+    # Broken island-page-data returns {} cleanly and still allows __NEXT_DATA__ fallback.
+    assert join.page_state('<script id="island-page-data">{broken</script>') == {}
+    fallback = (
+        '<script id="island-page-data">{broken</script>'
+        '<script id="__NEXT_DATA__">{"props": {"pageProps": {"pageData": {"job": {"title": "ok"}}}}}</script>'
+    )
+    assert join.page_state(fallback) == {"job": {"title": "ok"}}
+
+
 def test_join_listing_gives_id_params_and_page_count():
     ids, pages = join.listing(load("join_company.json"))
     assert ids[0] == "16792067-ai-developer-llm-products-remote" and len(ids) == 3
