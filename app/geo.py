@@ -2542,6 +2542,7 @@ _TRAVEL_WORD = re.compile(r"\b(?:travel\w*|reise\w*|dienstreise\w*)\b", re.I)
 # beside "abroad" / "(EU-)Ausland" with no clause break, "or"/"oder", recurring weekly/monthly
 # cadence, or vacation wording between them.
 _STAY_DURATION = (
+    r"(?<!\bafter\s)(?<!\bnach\s)(?<!\bfirst\s)(?<!\bersten\s)"
     r"\b(?:\d+(?:\s*[-–—]\s*\d+)?|a\s+few|several|einige|ein\s+paar"
     r"|one|two|three|four|five|six|einen?|zwei|drei|vier|fünf|sechs)\s+"
     r"(?:(?:work(?:ing)?|business)\s+days?|workdays?|days?|weeks?|months?"
@@ -2560,7 +2561,7 @@ _ABROAD_PERK = re.compile(
     + _ABROAD_WORD
     + r"(?:\s*\(?\s*(?:for|of|für|von)?\s*(?:up\s+to|at\s+most|a\s+maximum\s+of|max\.?|bis\s+zu|maximal)?\s*)"
     + _STAY_DURATION
-    + r"(?!\s*(?:of\s+)?(?:vacation|holiday\w*|urlaub\w*|pto|leave)\b)",
+    + r"(?![^,.;)\n]{0,30}\b(?:vacation|holiday\w*|urlaub\w*|pto|leave|paid\s+time\s+off)\b)",
     re.I,
 )
 
