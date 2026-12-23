@@ -2570,6 +2570,13 @@ _PART_REMOTE = re.compile(
 )
 
 _GERMANY_WORDS = frozenset({"germany", "deutschland", "deutschlandweit", "bundesweit"})
+# HIR-1122: words that may sit beside another country or region inside a title's country-list
+# piece ("Remote, Spain", "Austria or Switzerland", "the Netherlands"). Kept narrow so
+# non-country clauses ("UK market", "European team", "EU work permit required", "US timezone")
+# never read as the next country in a list.
+_COUNTRY_PIECE_FILLER = frozenset(
+    {"remote", "remotely", "fully", "full", "100", "or", "and", "oder", "und", "the", "in"}
+)
 
 
 def _germany_only_match(sentence: str) -> re.Match[str] | None:
@@ -2604,10 +2611,28 @@ def _germany_sentences(text: str | None) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?])\s+|\n|[|•]", text or "") if _germany_only_match(s)]
 
 
+def _is_other_country_piece(piece: str) -> bool:
+    """Is this title piece only another country or wider region (with optional remote or
+    connector words), like "Spain", "Remote, Poland", or "the Netherlands" (HIR-1122)? A
+    piece with other words ("UK market", "European team", "EU work permit required") is not."""
+    if not _OTHER_REGION.search(piece):
+        return False
+    rest = _OTHER_REGION.sub(" ", piece)
+    words = set(re.findall(r"[a-zäöüß0-9]+", rest.lower())) - _COUNTRY_PIECE_FILLER - _GERMANY_WORDS
+    return not words
+
+
 def _germany_title(title: str | None, need_remote: bool) -> bool:
     """Does a part of the title tie the job to Germany alone ("Remote (Germany)", "Remote
-    Deutschland", "deutschlandweit")? With `need_remote`, the part must also say remote."""
-    for piece in re.split(r"[()\[\]|–—·]|\s-\s|\s/\s", title or ""):
+    Deutschland", "deutschlandweit")? With `need_remote`, the part must also say remote.
+    A title that also carries a country-list piece naming another country or wider region
+    ("Remote - Germany / Spain", "Germany | Poland", "(Germany) (Spain)", HIR-1122) is
+    not Germany-only; a clause with other words ("UK market", "European team", "EU work
+    permit required") is not such a piece."""
+    pieces = re.split(r"[()\[\]|–—·]|\s-\s|\s/\s", title or "")
+    if any(_is_other_country_piece(p) for p in pieces):
+        return False
+    for piece in pieces:
         words = set(re.findall(r"[a-zäöüß0-9]+", piece.lower())) - _FILLER
         if words and words <= _GERMANY_WORDS and (not need_remote or _REMOTE.search(piece)):
             return True

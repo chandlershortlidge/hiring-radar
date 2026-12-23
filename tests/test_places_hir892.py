@@ -375,3 +375,50 @@ def test_hiring_rules_for_people_and_candidates_in_germany_stay_germany_only(sen
     text = f"Fully remote. {sentence}"
     assert geo.germany_only_remote("AI Engineer", text)
     assert geo.places_of("Remote", "AI Engineer", text) == DE
+
+
+# --- HIR-1122: country lists in job titles ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "AI Engineer (Remote) - Germany / Spain",
+        "AI Engineer - Germany | Poland",
+        "AI Engineer (Remote) (Germany) (Spain)",
+        "AI Engineer - Remote (Spain / Germany)",
+        "AI Engineer - Germany, Spain",
+        "AI Engineer (Remote) - Germany / Austria / Switzerland",
+        "AI Engineer - Deutschland / Österreich",
+        "AI Engineer (Germany) (France)",
+        "AI Engineer (Remote, Germany) (Remote, Spain)",
+        "AI Engineer - Germany | Remote, Poland",
+        "AI Engineer (Remote) - Germany / the Netherlands",
+    ],
+)
+def test_hir1122_title_country_list_with_germany_gives_remote_eu(title):
+    assert not geo.germany_only_remote(title, "Build agents.")
+    assert geo.places_of("Remote", title, "Build agents.") == [R]
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "AI Engineer (Remote, Germany) - UK market",
+        "AI Engineer | Remote Germany | European team",
+        "AI Engineer (Remote, Germany) | EU work permit required",
+        "AI Engineer - Germany | Remote",
+        "AI Engineer (Remote, Germany) | US timezone",
+        "AI Engineer (Remote, Germany) | UK office",
+        "AI Engineer (Remote, Germany) | EU citizens only",
+    ],
+)
+def test_hir1122_title_with_non_country_clause_stays_germany_only(title):
+    assert geo.germany_only_remote(title, "Build agents.")
+    assert geo.places_of("Remote", title, "Build agents.") == DE
+
+
+def test_hir1122_job_text_separator_still_ends_germany_sentence():
+    text = "Remote within Germany | EU work permit required"
+    assert geo.germany_only_remote("AI Engineer", text)
+    assert geo.places_of("Remote", "AI Engineer", text) == DE
