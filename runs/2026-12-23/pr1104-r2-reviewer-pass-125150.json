@@ -1,0 +1,54 @@
+{
+  "base_commit": "49cb3c60fa9b5f4f7080e6cd81d583e0eab0008c",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 106,
+  "duration_s": 515,
+  "effort": null,
+  "ended_at": "2026-12-23T12:51:50Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_places_hir892.py"
+  ],
+  "findings": [],
+  "id": "pr1104-r2-reviewer-pass-125150",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check",
+    "agents_md"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "1439a87129db",
+  "pr": 1104,
+  "previous_findings": [
+    {
+      "claim": "Widen the trailing vacation/leave negative lookahead on _ABROAD_PERK's second branch so vacation/holiday/Urlaub/PTO/leave words preceded by common modifiers or per-year phrasing are rejected, and add regression tests.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Exclude _STAY_DURATION when preceded by wait-period prepositions after / nach, and add regression tests.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T12:43:15Z",
+  "tokens": null,
+  "verdict": "pass"
+}
