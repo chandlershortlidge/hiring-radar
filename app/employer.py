@@ -617,9 +617,12 @@ _SENTENCE_END = re.compile(r"\n|[.!?]\s+(?=[A-Z])")
 # Who says it is any agency, or none: "any agency that acts as", "No third party is acting as".
 _NO_ONE_AGENCY = re.compile(r"(?i:\b(?:no|any|not|never|nor|neither|third)\b)")
 # A leading introductory phrase before the agency's name ("For this role, Morgan Hunt is acting",
-# "For the purposes of the Conduct Regulations 2003, Morgan Hunt …", HIR-1173).
+# "Please note Morgan Hunt is acting", "In respect of this vacancy, Morgan Hunt …", HIR-1173).
 _AGENCY_INTRO = re.compile(
-    r"^(?i:(?:for|in\s+relation\s+to|under|pursuant\s+to|regarding|please\s+note|note)\b[^,\n]{0,80},\s*)"
+    r"^(?i:(?:please\s+)?note(?:\s*,\s*|\s+)(?:that\s+)?"
+    r"|(?:for|in\s+(?:relation\s+to|respect\s+of|connection\s+with|this\s+instance)"
+    r"|with\s+respect\s+to|under|pursuant\s+to|regarding|on\s+(?:behalf\s+of|this\s+occasion)"
+    r"|as\s+an?)\b[^,\n]{0,80},\s*)"
 )
 # A relative/complement word inside the clause before "acts as" / "is acting as": only allowed
 # when the subject defines itself with "is a … that/which … and" ("Morgan Hunt is a recruitment
@@ -1160,14 +1163,14 @@ def _calls_itself_a_recruiter(name: str, text: str | None) -> bool:
             rf"(?<!\w){re.escape(short)}(?i:\s+is\s+an?\s+(?:[\w-]+\s+){{0,6}}?"
             r"(?:recruitment|recruiting|staffing)\s+(?:firm|agency|specialist|consultancy|partner)\b"
             # Not "we specialize in software for / that automates / used in recruiting" or
-            # "tools to improve recruiting": a product word, action participle, or clause
-            # connector names what the company sells to recruiters, not what it does
-            # (HIR-1081, HIR-1173). "software recruitment" and "software sales recruitment"
-            # stay recruiters.
+            # "tools to improve recruiting": a clause connector or product-action participle
+            # names what the company sells to recruiters, not what it does (HIR-1081,
+            # HIR-1173). Tech-domain modifiers ("software recruitment", "product recruitment",
+            # "platform engineering recruitment", "in-house recruitment") stay recruiters.
             r"|,?\s+we\s+speciali[sz]e\s+in\s+"
-            r"(?:(?!(?:for|to|in|that|which|tools?|platforms?|products?|apps?|applications?"
+            r"(?:(?!(?:for|to|in|that|which"
             r"|automating|powering|improving|streamlining|supporting|enabling|simplifying"
-            r"|moderni[sz]ing|transforming|used|built|designed|made)\b)[\w-]+\s+){0,5}?"
+            r"|moderni[sz]ing|transforming|used|built|designed|made)(?=\s))[\w-]+\s+){0,5}?"
             r"(?:recruitment|recruiting|staffing)"
             r"(?=\s*(?:[.,;\n]|$)|\s+(?:for|across|within)\b))",
             text or "",
@@ -1190,8 +1193,13 @@ def _calls_itself_the_agency(name: str, text: str | None) -> bool:
         before = text[max(0, m.start() - 300) : m.start()]
         before = _SENTENCE_END.split(before)[-1]
         clause = before.rsplit(":", 1)[-1].lstrip()
+        for _ in range(2):
+            clause = re.sub(r"^[^\w]+", "", clause)
+            stripped = _AGENCY_INTRO.sub("", clause)
+            if stripped == clause:
+                break
+            clause = stripped
         clause = re.sub(r"^[^\w]+", "", clause)
-        clause = _AGENCY_INTRO.sub("", clause)
         if _NO_ONE_AGENCY.search(clause):
             continue
         if not first:

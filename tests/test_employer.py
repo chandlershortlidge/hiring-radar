@@ -3555,6 +3555,24 @@ def test_hir_1173_direct_employers_keep_their_names(company, text):
             "Employment Agency in relation to this vacancy.",
             "via Morgan Hunt",
         ),
+        (
+            "Morgan Hunt",
+            "Please note Morgan Hunt is acting as an Employment Agency in relation to this "
+            "vacancy.",
+            "via Morgan Hunt",
+        ),
+        (
+            "Morgan Hunt",
+            "In respect of this vacancy, Morgan Hunt is acting as an Employment Agency in "
+            "relation to this vacancy.",
+            "via Morgan Hunt",
+        ),
+        (
+            "Morgan Hunt",
+            "For this role, **Morgan Hunt** is acting as an Employment Agency in relation to "
+            "this vacancy.",
+            "via Morgan Hunt",
+        ),
         # 875-1 boundary: Sorcer (4541) stays marked via.
         (
             "Sorcer",
@@ -3567,6 +3585,9 @@ def test_hir_1173_direct_employers_keep_their_names(company, text):
         ("Enigma", "At Enigma, we specialize in software recruitment.", "via Enigma"),
         ("Enigma", "At Enigma, we specialize in enterprise software recruitment.", "via Enigma"),
         ("Enigma", "At Enigma, we specialize in software sales recruitment.", "via Enigma"),
+        ("Enigma", "At Enigma, we specialize in product recruitment.", "via Enigma"),
+        ("Enigma", "At Enigma, we specialize in product management recruitment.", "via Enigma"),
+        ("Enigma", "At Enigma, we specialize in platform engineering recruitment.", "via Enigma"),
         (
             "Enigma",
             "At Enigma, we specialize in software engineering recruitment.",
