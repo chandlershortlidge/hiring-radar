@@ -1,0 +1,71 @@
+{
+  "base_commit": "384e9b5b551d302b7b674619f07b06c3f5aaf134",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 249,
+  "duration_s": 272,
+  "effort": null,
+  "ended_at": "2026-12-23T11:07:10Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_places_hir891.py",
+    "tests/test_places_hir939.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Done when item 3 (before/after run over stored postings) is not met: only 60 local fixtures were checked, CI's real-diff.yml does not trigger on app/geo.py or compare places_of, and the PR body has Closes HIR-1078 without either running a stored-postings diff or marking it under Not done from the ticket (live-step-owed).",
+      "file": "PR body",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Update stale pytest count in Testing section from 1308 passed, 1 xfailed to 1317 passed, 1 xfailed for HEAD commit a50efe19.",
+      "file": "PR body",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1080-r2-reviewer-sent_back-110710",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "72bf1d312932",
+  "pr": 1080,
+  "previous_findings": [
+    {
+      "claim": "Require the matching Germany sentence in the link_town_elsewhere(url) bypass to express remote / anywhere-in-Germany work, not bare residency/applicant/hiring-country clauses or an office-job mobiles Arbeiten perk.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Stop _HQ_CLAUSE at commas and parentheses so comma-separated or parenthesized Remote and real workplace cities following an HQ mention on the same line are preserved.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T11:02:38Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
