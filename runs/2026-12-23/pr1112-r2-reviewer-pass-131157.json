@@ -1,0 +1,37 @@
+{
+  "base_commit": "4039dcae2c24024399af77b4830f2cfdaba0af32",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 138,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T13:11:57Z",
+  "files": [
+    "AGENTS.md",
+    "app/__main__.py",
+    "app/discover.py",
+    "config/discover.json",
+    "tests/test_discover.py"
+  ],
+  "findings": [],
+  "id": "pr1112-r2-reviewer-pass-131157",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1112,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
