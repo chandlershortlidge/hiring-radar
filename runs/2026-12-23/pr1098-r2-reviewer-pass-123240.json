@@ -1,0 +1,52 @@
+{
+  "base_commit": "033fe330dec68d72aaecca11d9249c23edeae9f4",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786"
+    ],
+    "used": []
+  },
+  "diff_loc": 179,
+  "duration_s": 772,
+  "effort": null,
+  "ended_at": "2026-12-23T12:32:40Z",
+  "files": [
+    "app/migrations/061_job_filter_read_version.sql",
+    "app/queries.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_queries.py",
+    "tests/test_reread_cost.py"
+  ],
+  "findings": [],
+  "id": "pr1098-r2-reviewer-pass-123240",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "e3ed7eab9a23",
+  "pr": 1098,
+  "previous_findings": [
+    {
+      "claim": "In tests/test_reread_cost.py line 397, add 61 to the excluded migration versions (lambda v: v not in (38, 41, 43, 57, 61)), update the comment on lines 395-396 to include 061 (HIR-1082), and verify with uv run pytest -q tests/test_reread_cost.py.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T12:19:48Z",
+  "tokens": null,
+  "verdict": "pass"
+}
