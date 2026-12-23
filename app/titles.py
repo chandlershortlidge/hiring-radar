@@ -88,6 +88,9 @@ before "A/AI"; "(Remote Eligible)"; a work-mode and place tail with no separator
 ("Remote (EU) or Hamburg office"); "Shoreditch" as a London place; "with Stock Options"; a
 trailing "Est." / "OKX Est."; and strips a stray comma or dash left before a closing gender marker
 when a place before it goes ("Senior AI Engineer, Berlin (m/w/d)").
+HIR-929: a German or English hanging hyphen before a joining word ("Voll- oder Teilzeit",
+"Remote- oder Hybrid", "Front- und Backend") is not read as a separator, and working-hours or
+work-mode tails after "in" or a gender marker ("(m/w/d) in Voll- oder Teilzeit") go cleanly.
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -180,10 +183,12 @@ _MONEY = re.compile(
 
 # Where a title's trailing pieces start. Spaced hyphens only: "AI-Engineer" is one word.
 # HIR-742: "::" too, and a hyphen glued to the word before it but spaced after ("Chicago,
-# IL- ONSITE 2X Week- FreeWheel"); "Front- und Backend" splits there too, but a piece that is
-# not junk is never dropped.
+# IL- ONSITE 2X Week- FreeWheel").
+# HIR-929: never split a hanging hyphen before a joining word ("Voll- oder Teilzeit",
+# "Remote- oder Hybrid", "Front- und Backend").
 _SEPARATOR = re.compile(
-    r"\s+(?:·|\||-{1,2}|–|—|//)\s*|\s*(?:·|\||::)\s*|\s+(?:–|—)|(?<=\w)-\s+"
+    r"\s+(?:·|\||-{1,2}|–|—|//)\s*|\s*(?:·|\||::)\s*|\s+(?:–|—)"
+    r"|(?<=\w)-\s+(?!(?:(?i:oder|und|sowie|bzw\.?|bis|and|or)\b|[&/]))"
     # HIR-998: ": Python : New York" (job 4369), a colon with a space on both sides
     r"|\s+:\s+"
     # HIR-937: "Entwickler--remote/Frankfurt" (job 1007); glued, so only before a work mode
@@ -255,14 +260,29 @@ _NEED = re.compile(r"^Need\s+(?=\S+\s+\S)", re.I)
 _LOCAL_ONLY = re.compile(r"(?:\s+-\s+|-)(?:need\s+)?only\s+(?:[\w-]+\s+){0,2}local\s+to\b.*$", re.I)
 _REQ_ID = re.compile(r"^(?:#|id\s*:?\s*)?[A-Z]{0,4}-?\d{4,}$", re.I)
 
+# HIR-929: German and English hanging-hyphen working-hours shorthands ("Voll- oder Teilzeit",
+# "Voll- und Teilzeit", "Teil- oder Vollzeit", "Full- or Part-Time").
+_HOURS_PHRASE = (
+    r"voll-\s*(?:oder|und|sowie|bzw\.?|bis|&|/)\s*teilzeit"
+    r"|teil-\s*(?:oder|und|sowie|bzw\.?|bis|&|/)\s*vollzeit"
+    r"|full-\s*(?:or|and|&|/)\s*part[\s-]?time"
+    r"|part-\s*(?:or|and|&|/)\s*full[\s-]?time"
+)
+_HOURS = re.compile(
+    r"\b(?:" + _HOURS_PHRASE + r"|vollzeit|teilzeit|full[\s-]?time|part[\s-]?time)\b",
+    re.I,
+)
+
 # Words that say how or where, never what: a piece made only of these and place names is
 # not part of the title.
 _MODE_WORDS = re.compile(
     r"\b(?:remote|remotely|hybrid|on-?site|in-?office|office|home ?office|wfh|fully|first|friendly|"
-    r"flexible|based|only|with|equity|w2|c2c|or|oder|and|und|in|within|from|anywhere|worldwide|global|"
-    r"possible|days?|week|months?|asap|\d+%?|"
+    r"flexible|based|only|with|equity|w2|c2c|or|oder|and|und|sowie|bzw\.?|in|within|from|anywhere|"
+    r"worldwide|global|possible|days?|week|months?|asap|\d+%?|"
     # HIR-720: "– Full Time", "Minneapolis or Chicago Preferred, Remote Considered"
-    r"full[\s-]?time|part[\s-]?time|vollzeit|teilzeit|preferred|considered|"
+    # HIR-929: "Voll- oder Teilzeit", "Voll- und Teilzeit", "Teil- oder Vollzeit"
+    + _HOURS_PHRASE
+    + r"|full[\s-]?time|part[\s-]?time|vollzeit|teilzeit|preferred|considered|"
     # HIR-742: "Home-Office", "ONSITE 2X Week", "local to NY", "Local to Tri state", "or remote
     # but nearby", "(Pacific Time)", "Equity & High Impact"
     r"home-office|\d+x|local(?:\s+(?:to|within|in))?|tri[\s-]?state|but\s+nearby|nearby|"
@@ -855,7 +875,7 @@ def _strip_gender_tails(title: str) -> str:
     if m and m.start() > 0 and _PLACE_NAMES.match(title, m.end()):
         return title[: m.end()]
     m = _GENDER_THEN.search(title)
-    if m and m.start() > 0 and _ends_in_place(m[2].strip()):
+    if m and m.start() > 0 and (_ends_in_place(m[2].strip()) or _is_hours_or_mode(m[2].strip())):
         return title[: m.end(1)]
     return _drop_place_before_gender(title)
 
@@ -993,13 +1013,20 @@ def _ends_in_place(piece: str) -> bool:
     return bool(named) and _is_place_or_mode(piece)
 
 
+def _is_hours_or_mode(piece: str) -> bool:
+    """A phrase that names working hours or a work mode and nothing but places and modes:
+    "Voll- oder Teilzeit", "Vollzeit (40h)", "Remote- oder Hybrid" (HIR-929)."""
+    return bool((_HOURS.search(piece) or _WORK_MODE.search(piece)) and _is_place_or_mode(piece))
+
+
 def _is_work_mode(piece: str) -> bool:
     """A piece that only says how the job is worked: "Hybrid (3 days)", "Onsite 4+ Days",
-    "Hybrid" (HIR-770). It names no place, so dropping it never drops a city."""
+    "Hybrid" (HIR-770), "Voll- oder Teilzeit" (HIR-929). It names no place, so dropping it never
+    drops a city."""
     piece = piece.strip(" ,;:/&+()[]")
     return bool(
         piece
-        and _WORK_MODE.search(piece)
+        and (_WORK_MODE.search(piece) or _HOURS.search(piece))
         and _is_place_or_mode(piece)
         and not _PLACE_NAMES.search(piece)
         and not _STATE_CODES.search(piece)
@@ -1165,7 +1192,12 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
                 title = candidate
                 continue
         inp = _IN_PLACE.search(title)
-        if inp and inp.start() > 0 and not keep_places and _ends_in_place(inp[1]):
+        if (
+            inp
+            and inp.start() > 0
+            and not keep_places
+            and (_ends_in_place(inp[1]) or _is_hours_or_mode(inp[1]))
+        ):
             candidate = title[: inp.start()].rstrip()
             if _same_track(title, candidate):
                 title = candidate

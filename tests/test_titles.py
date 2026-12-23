@@ -2490,3 +2490,87 @@ def test_hir648_repair_titles_tidies_stored_remaining_cases(conn):
         3138: "Vision-Based AI Engineer (Remote/Hybrid)",
     }
     assert repair_titles(conn) == []
+
+
+# HIR-929: German hanging-hyphen working-hours/mode tails ("Voll- oder Teilzeit", …) --------
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("AI Engineer (m/w/d) - Voll- oder Teilzeit", "AI Engineer (m/w/d)"),
+        ("AI Engineer (m/w/d) – Voll- und Teilzeit", "AI Engineer (m/w/d)"),
+        ("Data Scientist (m/w/d) in Voll- oder Teilzeit", "Data Scientist (m/w/d)"),
+        ("Data Scientist (m/w/d) - Teil- oder Vollzeit", "Data Scientist (m/w/d)"),
+        ("KI-Entwickler (m/w/d) – Remote- oder Hybrid", "KI-Entwickler (m/w/d)"),
+        ("AI Engineer (m/w/d) - Voll- oder Teilzeit (40h)", "AI Engineer (m/w/d)"),
+        ("AI Engineer (m/w/d) (Voll- oder Teilzeit)", "AI Engineer (m/w/d)"),
+        ("Data Scientist in Voll- oder Teilzeit", "Data Scientist"),
+        ("AI Engineer (m/w/d) – Voll- oder Teilzeit – NLP", "AI Engineer (m/w/d) – NLP"),
+        ("AI Engineer (m/w/d) – Remote- oder Hybrid – NLP", "AI Engineer (m/w/d) – NLP"),
+        ("AI Engineer (m/w/d) - Voll- bzw. Teilzeit", "AI Engineer (m/w/d)"),
+        ("AI Engineer (m/w/d) - Voll- sowie Teilzeit", "AI Engineer (m/w/d)"),
+        ("AI Engineer (m/w/d) - Voll- / Teilzeit", "AI Engineer (m/w/d)"),
+        ("AI Engineer - Full- or Part-Time", "AI Engineer"),
+    ],
+)
+def test_hir929_hanging_hyphen_hours_and_mode_tails_are_removed(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(want) == want
+    assert clean_title(raw, keep_places=True) == raw
+    assert family_of(want) == family_of(raw)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Front- und Backend Engineer",
+        "Pre- und Post-Sales AI Engineer",
+        "Hard- und Software AI Engineer",
+        "AI Engineer - Front- und Backend",
+        "AI Engineer - Pre- und Post-Training",
+        "Data Scientist in Machine Learning",
+        "AI Engineer in Remote Sensing",
+        "AI Engineer in Hybrid Cloud",
+        "AI Engineer in 2026",
+    ],
+)
+def test_hir929_compound_roles_and_real_in_phrases_are_left_alone(title):
+    assert clean_title(title) == title
+    assert clean_title(title, keep_places=True) == title
+
+
+def test_hir929_stored_title_keeps_phrase_when_place_rules_need_it():
+    raw = "KI-Entwickler (m/w/d) – Remote – Voll- oder Teilzeit"
+    assert stored_title(None, raw, "Wir bauen KI-Modelle.") == raw
+    assert stored_title("Berlin", raw, "Wir bauen KI-Modelle in Berlin.") == "KI-Entwickler (m/w/d)"
+    assert (
+        stored_title(
+            "Berlin",
+            "KI-Entwickler (m/w/d) – Remote- oder Hybrid",
+            "Wir bauen KI-Modelle in Berlin.",
+        )
+        == "KI-Entwickler (m/w/d)"
+    )
+
+
+def test_hir929_repair_titles_cleans_stored_hanging_hyphen_tails(conn):
+    rows = [
+        (5001, "AI Engineer (m/w/d) - Voll- oder Teilzeit", "ai-engineer"),
+        (5002, "Data Scientist (m/w/d) in Voll- oder Teilzeit", "data-scientist"),
+        (5003, "KI-Entwickler (m/w/d) – Remote- oder Hybrid", "ai-engineer"),
+    ]
+    for jid, title, fam in rows:
+        conn.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme GmbH', ?, 'x', 'Berlin', 'Berlin',"
+            " ?, ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (jid, title, JD, fam),
+        )
+    lines = repair_titles(conn)
+    assert {line.job_id: line.new for line in lines} == {
+        5001: "AI Engineer (m/w/d)",
+        5002: "Data Scientist (m/w/d)",
+        5003: "KI-Entwickler (m/w/d)",
+    }
+    assert repair_titles(conn) == []

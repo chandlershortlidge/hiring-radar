@@ -4,10 +4,6 @@
   "title": "AI Engineer (m/w/d) - Voll- oder Teilzeit",
   "location": "Berlin, Germany",
   "bug": "HIR-929",
-  "expected_to_fail": "HIR-929",
-  "wrong_today": [
-    "title"
-  ],
   "visitor_sees": "An AI Engineer job at Havelwerk in Berlin. Its title is shown as \"AI Engineer (m/w/d)\", without the broken leftover \"- Voll\" from \"Voll- oder Teilzeit\". It requires German.",
   "expect": {
     "listed": true,
