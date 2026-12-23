@@ -1,0 +1,54 @@
+{
+  "base_commit": "72bf1d3129324ecb35b24f8b051e494e62687f26",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 136,
+  "duration_s": 121,
+  "effort": null,
+  "ended_at": "2026-12-23T10:30:58Z",
+  "files": [
+    "app/titles.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Remove \"expected_to_fail\" and \"wrong_today\" from testbench/cases/german-voll-oder-teilzeit-title/case.json (keep \"bug\": \"HIR-929\") so the Test bench (known jobs) check passes and guards the HIR-929 fix.",
+      "file": "testbench/cases/german-voll-oder-teilzeit-title/case.json",
+      "line": 7,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1075-r1-reviewer-sent_back-103058",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "aece8f3fc607",
+  "pr": 1075,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-23T10:28:57Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
