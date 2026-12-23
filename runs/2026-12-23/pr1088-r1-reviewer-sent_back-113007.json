@@ -1,0 +1,45 @@
+{
+  "base_commit": "2418a47adfd5bd819e8edbd7d4121f610bf69209",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 396,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T11:30:07Z",
+  "files": [
+    "scripts/merge_pairs_hir1259.py",
+    "tests/test_merge_pairs_hir1259_script.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`tests/test_repair.py::test_every_merge_undo_note_says_the_same` failed on `scripts/merge_pairs_hir1259.py` (line 24 mentions `merge_jobs`, which triggers the undo-text check). Update the `Undo:` paragraph in `scripts/merge_pairs_hir1259.py`'s docstring to include the exact `UNDO_TEXT` from `tests/test_repair.py` lines 549\u2013557, and verify `uv run pytest -q tests/test_repair.py::test_every_merge_undo_note_says_the_same` passes.",
+      "file": "tests/test_repair.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1088-r1-reviewer-sent_back-113007",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1088,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
