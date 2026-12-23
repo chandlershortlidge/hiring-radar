@@ -1,0 +1,149 @@
+{
+  "base_commit": "8dac3bff785a210aa588bd6076adcfb1f908ed13",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 298,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T18:56:30Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `app/pay_text.py` `_units` (lines 1551\u20131572).",
+      "file": "app/pay_text.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Why:** `_figures_only` strips `_LEADING_BULLET` (`- `, `\u2022 `, etc.) so bulleted lines join in both the 2-line (`label(i)` + `_figures_only(line(i + 1))`) and 3-line (`pay_heading(i)` + `_PAY_SUBLABEL` + `_figures_only(line(i + 2))`) branches. Unlike the `Minimum <x>` / `Maximum <x>` branch (lines 1544\u20131546), which strips `_LEADING_BULLET` when building `read` while keeping `quote` verbatim from `text`, the 2-line and 3-line branches yield the raw `quote` as `read`. As a result, `sentence[:a.start]` ends in `\\n- ` or `\\n\u2022 ` instead of the floor/ceiling label, so `_FLOOR.search`, `_UP_TO.search`, and `states_floor` all fail to match across the bullet marker. Every case below returned `None` on `origin/main` and now returns a wrong fixed salary (`min == max`), including HTML `<ul><li>` layouts cleaned by `clean_posting_text`:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Repro (`uv run python -c`):**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Minimum salary:\\n- \u20ac60,000\", [\"Berlin\"])` \u2192 `Pay(min=60000, max=60000, currency=\"EUR\", period=\"year\", ...)` (should be `None` \u2014 floor with no ceiling)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(clean_posting_text(\"<h3>Minimum salary:</h3><ul><li>\u20ac60,000</li></ul>\"), [\"Berlin\"])` \u2192 `Pay(min=60000, max=60000, ...)` (should be `None`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary\\nFrom:\\n- \u20ac60,000\", [\"Berlin\"])` \u2192 `Pay(min=60000, max=60000, ...)` (should be `None`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary\\nMinimum:\\n- \u20ac60,000\", [\"Berlin\"])` \u2192 `Pay(min=60000, max=60000, ...)` (should be `None`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary\\nStarting at:\\n\u2022 \u20ac60,000\", [\"Berlin\"])` \u2192 `Pay(min=60000, max=60000, ...)` (should be `None`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Gehalt\\nAb:\\n- \u20ac60,000\", [\"Berlin\"])` \u2192 `Pay(min=60000, max=60000, ...)` (should be `None`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Compensation\\nUp to:\\n- \u20ac120,000\", [\"Berlin\"])` \u2192 `Pay(min=120000, max=120000, ...)` (should be `Pay(min=None, max=120000, ...)`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary\\nMaximum:\\n\u2022 \u20ac100,000\", [\"Berlin\"])` \u2192 `Pay(min=100000, max=100000, ...)` (should be `Pay(min=None, max=100000, ...)`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary up to:\\n- \u20ac120,000\", [\"Berlin\"])` \u2192 `Pay(min=120000, max=120000, ...)` (should be `Pay(min=None, max=120000, ...)`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`states_floor(\"\u20ac60,000\", 60000, \"Minimum salary:\\n- \u20ac60,000\")` \u2192 `False` (should be `True`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix + test:** In `_units`, when the figures line has a `_LEADING_BULLET` in the 2-line or 3-line branch, strip `_LEADING_BULLET` from the figures line in `read` while keeping `quote` verbatim from `text` (preserving `pay.quote in text`), just as the `Minimum <x>` / `Maximum <x>` branch already does. Add tests for bulleted floor headings/sub-labels (`Minimum salary:\\n- \u20ac60,000`, `Salary\\nFrom:\\n- \u20ac60,000`, `Salary\\nMinimum:\\n- \u20ac60,000`, `Gehalt\\nAb:\\n- \u20ac60,000`, plus HTML `<h3>Minimum salary:</h3><ul><li>\u20ac60,000</li></ul>`), bulleted ceiling headings/sub-labels (`Compensation\\nUp to:\\n- \u20ac120,000`, `Salary\\nMaximum:\\n\u2022 \u20ac100,000`, `Salary up to:\\n- \u20ac120,000`), and `states_floor(\"\u20ac60,000\", 60000, \"Minimum salary:\\n- \u20ac60,000\")`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1127-r2-reviewer-sent_back-185630",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1127,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
