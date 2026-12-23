@@ -1,0 +1,41 @@
+{
+  "base_commit": "4039dcae2c24024399af77b4830f2cfdaba0af32",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": [
+      "HIR-293"
+    ]
+  },
+  "diff_loc": 322,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T13:09:37Z",
+  "files": [
+    ".github/workflows/merge-reviewed.yml",
+    "scripts/merge_reviewed.py",
+    "scripts/undo_merge.py",
+    "tests/test_merge_reviewed.py",
+    "tests/test_undo_merge.py"
+  ],
+  "findings": [],
+  "id": "pr1113-r1-reviewer-pass-130937",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1113,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
