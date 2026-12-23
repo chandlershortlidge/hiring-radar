@@ -1,0 +1,67 @@
+{
+  "base_commit": "0fe71fb3f311d9997800825296efb251fa7dc36c",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786"
+    ],
+    "used": []
+  },
+  "diff_loc": 375,
+  "duration_s": 789,
+  "effort": null,
+  "ended_at": "2026-12-23T11:10:21Z",
+  "files": [
+    "app/dedup.py",
+    "app/ingest.py",
+    "app/migrations/060_job_source_folded.sql",
+    "app/posting_check.py",
+    "app/queries.py",
+    "app/repair.py",
+    "scripts/fold_summary_copies_hir832.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_db.py",
+    "tests/test_dedup.py",
+    "tests/test_fold_summary_copies_hir832_script.py",
+    "tests/test_ingest.py",
+    "tests/test_merge_pairs_hir1132_script.py",
+    "tests/test_merge_pairs_hir1153_script.py",
+    "tests/test_merge_pairs_hir1215_script.py",
+    "tests/test_merge_pairs_hir1228_script.py",
+    "tests/test_merge_pairs_hir250_script.py",
+    "tests/test_posting_check.py",
+    "tests/test_repair.py",
+    "tests/test_run_cost.py"
+  ],
+  "findings": [],
+  "id": "pr1077-r3-reviewer-pass-111021",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "aece8f3fc607",
+  "pr": 1077,
+  "previous_findings": [
+    {
+      "claim": "Update tests/test_run_cost.py line 365 to check that migration 59 was applied without forbidding later migrations (for example, assert 59 in db.migrate(c) or applied = db.migrate(c); assert applied[0] == 59), re-run uv run pytest -q tests/test_run_cost.py, push, and wait for Python tests to pass.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-23T10:57:12Z",
+  "tokens": null,
+  "verdict": "pass"
+}
