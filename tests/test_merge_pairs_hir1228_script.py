@@ -116,7 +116,7 @@ def _open_ids(path):
 
 
 def _apply_link(path, job_id):
-    cols = ("source", "url", "first_seen", "last_seen")
+    cols = ("source", "url", "first_seen", "last_seen", "folded")
     rows = _sql(
         path, f"SELECT {', '.join(cols)} FROM job_source WHERE job_id = ? ORDER BY id", job_id
     )

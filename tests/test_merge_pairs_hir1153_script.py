@@ -115,11 +115,14 @@ def _open_ids(path):
 def _apply_link(path, job_id):
     rows = _sql(
         path,
-        "SELECT source, url, first_seen, last_seen FROM job_source WHERE job_id = ? ORDER BY id",
+        "SELECT source, url, first_seen, last_seen, folded FROM job_source WHERE job_id = ? ORDER BY id",
         job_id,
     )
     return queries.apply_url(
-        [dict(zip(("source", "url", "first_seen", "last_seen"), r, strict=True)) for r in rows]
+        [
+            dict(zip(("source", "url", "first_seen", "last_seen", "folded"), r, strict=True))
+            for r in rows
+        ]
     )
 
 

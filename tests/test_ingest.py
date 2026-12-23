@@ -2114,3 +2114,112 @@ def test_unrelated_posting_with_retired_other_employer_copy_stays_new(conn):
     )
     assert later.kind == "new"
     assert later.job_id != kept.job_id
+
+
+def test_resighting_a_folded_source_preserves_folded_and_move_from_clears_it(conn):
+    """HIR-1111: re-sighting a folded job_source row refreshes last_seen without clearing
+    folded=1; splitting it off onto a new job via move_from resets folded=0."""
+    first = ingest_one(
+        conn,
+        posting(source="jsearch", sid="k1", url="https://employer.example/1"),
+        when="2026-11-01T10:00:00Z",
+    )
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen, folded)"
+        " VALUES (?, 'jsearch', 'f1', 'https://board.example/1', '2026-11-02T10:00:00Z',"
+        " '2026-11-02T10:00:00Z', 1)",
+        (first.job_id,),
+    )
+    again = ingest_one(
+        conn,
+        posting(source="jsearch", sid="f1", url="https://board.example/1"),
+        when="2026-11-20T10:00:00Z",
+    )
+    assert again.kind == "still_listed" and again.job_id == first.job_id
+    row = conn.execute(
+        "SELECT last_seen, folded FROM job_source WHERE source='jsearch' AND source_job_id='f1'"
+    ).fetchone()
+    assert row["last_seen"] == "2026-11-20T10:00:00Z" and row["folded"] == 1
+
+    split = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="f1",
+            company="Other GmbH",
+            title="Staff AI Engineer",
+            url="https://board.example/1",
+        ),
+        when="2026-11-21T10:00:00Z",
+        move_from=first.job_id,
+    )
+    assert split.kind == "new" and split.job_id != first.job_id
+    moved = conn.execute(
+        "SELECT job_id, folded FROM job_source WHERE source='jsearch' AND source_job_id='f1'"
+    ).fetchone()
+    assert moved["job_id"] == split.job_id and moved["folded"] == 0
+
+
+def test_relisted_folded_summary_copy_with_new_source_id_is_inserted_folded(conn):
+    """HIR-1111: when a summary copy is folded (`retire=True`) into a kept job and later
+    relisted under a brand-new source_job_id that matches the retired copy's text, the new
+    job_source row is inserted with folded=1 so the kept job's own link stays apply_url."""
+    from app import queries
+    from app.repair import merge_jobs
+
+    full_text = (
+        "Build distributed inference engines, Triton kernels, and model serving infrastructure "
+        "in Python, Rust, and CUDA for our Berlin platform team. You will own latency budgets, "
+        "GPU utilization, and production reliability across multi-region clusters."
+    )
+    summary_text = (
+        "Exciting opportunity via BoardCo for a Berlin AI specialist working on cloud neural "
+        "inference workloads, customer deployments, and modern developer tooling."
+    )
+    kept = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="full-1",
+            company="Acme Labs",
+            title="Senior AI Engineer",
+            url="https://acme.example/careers/ai",
+            text=full_text,
+        ),
+        when="2026-11-01T10:00:00Z",
+    )
+    copy = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="summary-1",
+            company="BoardCo",
+            title="AI Engineer",
+            url="https://board.example/summary-1",
+            text=summary_text,
+        ),
+        when="2026-11-02T10:00:00Z",
+    )
+    assert kept.is_new and copy.is_new and kept.job_id != copy.job_id
+    merge_jobs(conn, keep=kept.job_id, drop=copy.job_id, retire=True)
+    conn.commit()
+
+    relisted = ingest_one(
+        conn,
+        posting(
+            source="jsearch",
+            sid="summary-2",
+            company="BoardCo",
+            title="AI Engineer",
+            url="https://board.example/summary-2",
+            text=summary_text,
+        ),
+        when="2026-11-15T10:00:00Z",
+    )
+    assert relisted.kind == "merged" and relisted.job_id == kept.job_id
+    row = conn.execute(
+        "SELECT job_id, folded FROM job_source WHERE source='jsearch' AND source_job_id='summary-2'"
+    ).fetchone()
+    assert row["job_id"] == kept.job_id and row["folded"] == 1
+    detail = queries.job_detail(conn, kept.job_id, "2026-11-15T10:00:00Z", include_incubating=True)
+    assert detail["apply_url"] == "https://acme.example/careers/ai"

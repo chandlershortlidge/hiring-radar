@@ -207,7 +207,7 @@ def _pair(tmp_path, monkeypatch, *, copy_seen, full_seen, copy_source="jsearch")
 def _apply_link(path, job_id):
     with db.connect(path) as c:
         rows = c.execute(
-            "SELECT source, url, first_seen, last_seen FROM job_source WHERE job_id=?"
+            "SELECT source, url, first_seen, last_seen, folded FROM job_source WHERE job_id=?"
             " ORDER BY first_seen, id",
             (job_id,),
         ).fetchall()
@@ -282,3 +282,53 @@ def test_a_closed_copy_never_closes_the_open_full_job(tmp_path, monkeypatch, cap
     assert state(path) == before
     with db.connect(path) as c:
         assert fold._is_open(c, 20, NOW)
+
+
+def test_resighting_a_folded_copy_never_reclaims_the_apply_or_check_link(
+    tmp_path, monkeypatch, capsys
+):
+    """HIR-1111: after folding a summary copy into the full posting, re-sighting the
+    copy's link later refreshes its last_seen without letting it outrank the kept job's
+    own link in job_detail, list_jobs, or posting_check.due."""
+    from app import ingest, queries
+    from app.sources import Posting
+
+    path = _pair(
+        tmp_path,
+        monkeypatch,
+        copy_seen=(_stamp(12), _stamp(2)),
+        full_seen=(_stamp(9), _stamp(1)),
+    )
+    out = run(capsys, "--apply")
+    assert "#10 -> #20: FOLDED" in out
+
+    later = (CLOCK + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with db.connect(path) as c:
+        t = CASES["thin"]["4064"]
+        resighted = ingest.ingest_one(
+            c,
+            Posting(
+                source="jsearch",
+                source_job_id="s-10",
+                url="https://x/10",
+                company=t["company"],
+                title=t["title"],
+                location_raw=t["places"][0],
+                description_text=t["text"],
+            ),
+            when=later,
+        )
+        assert resighted.kind == ingest.STILL_LISTED and resighted.job_id == 20
+        moved = c.execute(
+            "SELECT last_seen, folded FROM job_source WHERE source_job_id = 's-10'"
+        ).fetchone()
+        assert moved["last_seen"] == later and moved["folded"] == 1
+        assert _apply_link(path, 20) == "https://x/20"
+        detail = queries.job_detail(c, 20, later, include_incubating=True)
+        assert detail["apply_url"] == "https://x/20"
+        assert all("folded" not in s for s in detail["sources"])
+        listed = queries.list_jobs(c, queries.Filters(), later, include_incubating=True)["jobs"]
+        row = next(j for j in listed if j["id"] == 20)
+        assert row["apply_url"] == "https://x/20"
+        assert all("folded" not in s for s in row["sources"])
+        assert posting_check.due(c, later) == [(20, "https://x/20")]

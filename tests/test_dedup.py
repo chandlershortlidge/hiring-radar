@@ -976,10 +976,19 @@ def test_retired_candidate_never_matches_on_title_alone():
 
 
 def test_retired_candidate_still_matches_when_texts_agree():
-    """A relisted posting whose text matches the retired copy still joins the kept job."""
+    """A relisted posting whose text matches the retired copy still joins the kept job,
+    flagged retired=True so ingest marks the new sighting folded (HIR-1111)."""
     retired = [dedup.Candidate(231, "Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired=True)]
     match = dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired)
-    assert match is not None and match.job_id == 231
+    assert match is not None and match.job_id == 231 and match.retired is True
+
+    # On an exact similarity tie, a live (non-retired) candidate wins over a retired copy.
+    both = [
+        dedup.Candidate(231, "Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired=True),
+        dedup.Candidate(231, "Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, retired=False),
+    ]
+    tied = dedup.find_match("Cloover", CLOOVER_DE_TITLE, CLOOVER_DE, both)
+    assert tied is not None and tied.job_id == 231 and tied.retired is False
 
 
 # --- HIR-250: company-name spellings and doubled postings --------------------------------
