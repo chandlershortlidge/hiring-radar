@@ -1,0 +1,166 @@
+{
+  "base_commit": "45349ae851e37eb0521fc05cf17d97dc3fdc6452",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 834,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T17:01:11Z",
+  "files": [
+    "app/pay_text.py",
+    "testbench/cases/pay-for-lisbon-hub-on-berlin-job/case.json",
+    "testbench/cases/pay-for-manchester-office-on-london-job/case.json",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Inputs (all stored on `origin/main`, all return `None` at `3ae5cc72`):**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary: \u20ac90,000 - \u20ac110,000 (Per Annum).\", [\"Berlin\"])` \u2192 `named_places` = `{\"unknown:per annum\"}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary: \u20ac90,000 - \u20ac110,000 (Per Year).\", [\"Berlin\"])` \u2192 `named_places` = `{\"unknown:per\"}` (`\"year\"` is popped from the end, leaving `\"Per\"`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary: \u20ac7,000 - \u20ac9,000 (Per Month).\", [\"Berlin\"])` \u2192 `named_places` = `{\"unknown:per\"}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary: $70 - $90 (Per Hour).\", [\"San Francisco\"])` \u2192 `named_places` = `{\"unknown:per\"}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salaris: \u20ac70.000 - \u20ac90.000 (Bruto).\", [\"Amsterdam\"])` \u2192 `named_places` = `{\"unknown:bruto\"}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salaris: \u20ac70.000 - \u20ac90.000 (Fulltime).\", [\"Amsterdam\"])` \u2192 `named_places` = `{\"unknown:fulltime\"}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary: $150,000 - $180,000 (Exempt).\", [\"San Francisco\"])` \u2192 `named_places` = `{\"unknown:exempt\"}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary: $150,000 - $180,000 (Salaried).\", [\"San Francisco\"])` \u2192 `named_places` = `{\"unknown:salaried\"}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary: \u00a380,000 - \u00a3100,000 (Indicative).\", [\"London\"])` \u2192 `named_places` = `{\"unknown:indicative\"}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Gehalt: 80.000 \u20ac - 100.000 \u20ac (Verhandlungssache).\", [\"Berlin\"])` \u2192 `named_places` = `{\"unknown:verhandlungssache\"}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Gehalt: 80.000 \u20ac - 100.000 \u20ac in Abstimmung mit dir.\", [\"Berlin\"])` \u2192 `named_places` = `{\"unknown:abstimmung\"}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Observed:** Every one of these returns `None` because `_PAREN_AT_END` / `_BARE_IN_PLACE` capture the qualifier and `_NON_PLACE_WORDS` / `_PAY_OR_LEVEL_WORD` omit `per`, `annum`, Dutch `bruto`, `fulltime`/`parttime`, and the Round 1 qualifiers `exempt`, `salaried`, `indicative`, `verhandlungssache`, `abstimmung`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Expected:** All of these store their stated salary (matching `origin/main`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/pay_text.py:591-975` (`_NON_PLACE_WORDS`, `_PAY_OR_LEVEL_WORD`).",
+      "file": "app/pay_text.py",
+      "line": 591,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix & test:** Add `per`, `annum`, `bruto`, `fulltime`, `parttime`, `exempt`, `salaried`, `indicative`, `verhandlungssache`, `abstimmung` (and allow `bruto` in `_PAY_OR_LEVEL_WORD` via `brutt?o`, alongside German `brutto`) so standard English/Dutch/German period and pay qualifiers never register as unknown cities. Add regression tests for `(Per Annum)`, `(Per Year)`, `(Bruto)` on `Amsterdam`, `(Exempt)`, `(Indicative)`, `(Verhandlungssache)`, and `in Abstimmung`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1120-r2-reviewer-sent_back-170111",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1120,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
