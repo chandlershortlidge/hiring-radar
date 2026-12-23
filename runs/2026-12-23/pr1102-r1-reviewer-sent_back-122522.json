@@ -1,0 +1,55 @@
+{
+  "base_commit": "49cb3c60fa9b5f4f7080e6cd81d583e0eab0008c",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 502,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:25:22Z",
+  "files": [
+    "app/__main__.py",
+    "app/add.py",
+    "app/check.py",
+    "app/ingest.py",
+    "tests/test_check.py",
+    "tests/test_ingest.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `uv run pytest -q tests/test_live_job_rule.py` on `c6c6bec0dc0364606a9ee2f9e98dea45ee988e6b`.",
+      "file": "tests/test_live_job_rule.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `test_every_job_query_in_app_uses_live_job_rule_or_is_allowlisted` fails:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1102-r1-reviewer-sent_back-122522",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1102,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
