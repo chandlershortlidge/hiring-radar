@@ -1,0 +1,49 @@
+{
+  "base_commit": "18281669811f669b8439ee5c1e66c8958936f5fd",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 153,
+  "duration_s": 835,
+  "effort": null,
+  "ended_at": "2026-12-23T13:09:29Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py",
+    "tests/test_employer_properties.py",
+    "tests/test_fix_employer_names.py"
+  ],
+  "findings": [],
+  "id": "pr1109-r2-reviewer-pass-130929",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "paperwork_check",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "c2a53095e176",
+  "pr": 1109,
+  "previous_findings": [
+    {
+      "claim": "clean_name is not idempotent when a trailing job-board suffix is followed by another stripped suffix (Careers/Jobs/Karriere, (old), Hauptsitz \u2026, or a second board name).",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T12:55:34Z",
+  "tokens": null,
+  "verdict": "pass"
+}
