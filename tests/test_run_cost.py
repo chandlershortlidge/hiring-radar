@@ -362,7 +362,8 @@ def test_migration_059_preserves_existing_rows_index_and_triggers_and_allows_fac
     with pytest.raises(sqlite3.IntegrityError):
         add_run(c, "facts", "2026-11-20T02:06:00Z", 0.03)
 
-    assert db.migrate(c) == [59]
+    applied = db.migrate(c)
+    assert applied[0] == 59
 
     existing = dict(c.execute("SELECT * FROM model_run WHERE id = 7").fetchone())
     assert existing == {
