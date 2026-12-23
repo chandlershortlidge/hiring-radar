@@ -1,0 +1,93 @@
+{
+  "base_commit": "18281669811f669b8439ee5c1e66c8958936f5fd",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 153,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:50:55Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py",
+    "tests/test_employer_properties.py",
+    "tests/test_fix_employer_names.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**`clean_name` is not idempotent when a trailing job-board suffix is followed by another stripped suffix (`Careers`/`Jobs`/`Karriere`, `(old)`, `Hauptsitz \u2026`, or a second board name).**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Input:** `\"Talon.One LinkedIn Careers\"` (also `\"Talon.One LinkedIn (old)\"`, `\"Talon.One LinkedIn Hauptsitz Berlin\"`, `\"Talon.One LinkedIn LinkedIn\"`, `\"Talon.One Indeed LinkedIn\"`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `clean_name(\"Talon.One LinkedIn Careers\")` returns `\"Talon.One LinkedIn\"` instead of `\"Talon.One\"`, and calling `clean_name` a second time returns `\"Talon.One\"` \u2014 violating the idempotency invariant in `tests/test_employer_properties.py` (`test_tidying_twice_changes_nothing`). In `scripts/fix_employer_names.py`, a single `renames` + `apply` pass renames `\"Talon.One LinkedIn Careers\"` to `\"Talon.One LinkedIn\"` and leaves `renames(conn)` non-empty on the next pass.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** `clean_name(\"Talon.One LinkedIn Careers\")`, `clean_name(\"Talon.One LinkedIn (old)\")`, and `clean_name(\"Talon.One LinkedIn LinkedIn\")` should return `\"Talon.One\"` in one call, and `clean_name(clean_name(x)) == clean_name(x)` must hold for all inputs.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/employer.py:1129-1141` (`clean_name`), where `_BOARD_SUFFIX` runs once *before* `_CAREERS_SUFFIX`, `_OLD_SUFFIX`, and `_HEAD_OFFICE`.",
+      "file": "app/employer.py",
+      "line": 1129,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** Run the trailing-suffix stripping steps (`_BOARD_SUFFIX` with the existing `is_via` / `_BOARD_CONNECTORS` / `isalnum` guards, `_CAREERS_SUFFIX`, `_OLD_SUFFIX`, and `_HEAD_OFFICE`) in a fixed-point loop until `s` stops changing. Add `\"Talon.One LinkedIn Careers\"`, `\"Talon.One LinkedIn (old)\"`, and `\"Talon.One LinkedIn LinkedIn\"` to `tests/test_employer.py` (and include board names + `\"Careers\"` / `\"(old)\"` in `tests/test_employer_properties.py` `test_tidying_twice_changes_nothing`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1109-r1-reviewer-sent_back-125055",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1109,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
