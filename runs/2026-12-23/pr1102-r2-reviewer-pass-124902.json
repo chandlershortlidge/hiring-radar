@@ -1,0 +1,38 @@
+{
+  "base_commit": "49cb3c60fa9b5f4f7080e6cd81d583e0eab0008c",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 519,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:49:02Z",
+  "files": [
+    "app/__main__.py",
+    "app/add.py",
+    "app/check.py",
+    "app/ingest.py",
+    "tests/test_check.py",
+    "tests/test_ingest.py"
+  ],
+  "findings": [],
+  "id": "pr1102-r2-reviewer-pass-124902",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1102,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
