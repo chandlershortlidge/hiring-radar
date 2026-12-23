@@ -845,6 +845,16 @@ _HEAD_OFFICE = re.compile(r"(?<=\S)\s+Hauptsitz\b.*$", re.IGNORECASE)
 # A job title a board put in front of the company ("Principal AI/ML Engineer @ Pragmatike",
 # HIR-745): the part after the last " @ " is the company.
 _TITLE_AT = re.compile(r"^.*\S\s+@\s+(?=\S)")
+# A job-board name a feed appends to the employer ("Talon.One LinkedIn", HIR-1154),
+# optionally after a separator ("-", "–", "—", "|", "via", "on", "über") or in
+# parentheses ("Talon.One (LinkedIn)"). Only unambiguous board names, never standalone
+# ("LinkedIn" stays "LinkedIn") and never a stored "via LinkedIn" mark.
+_BOARD_SUFFIX = re.compile(
+    r"(?<=\S)(?:\s*\((?:linkedin|indeed|stepstone|glassdoor|ziprecruiter)\)"
+    r"|\s+(?:(?:[-–—|]|via|on|über)\s+)?(?:linkedin|indeed|stepstone|glassdoor|ziprecruiter))$",
+    re.IGNORECASE,
+)
+_BOARD_CONNECTORS = frozenset(("via", "on", "über"))
 # Words a board glues onto an employer's slug ("doordashusa", "Artefactlinkedin",
 # "sonyinteractiveentertainmentglobal", HIR-721); tried off when the whole slug is not in
 # the posting text.
@@ -1108,13 +1118,22 @@ def _squash(s: str) -> str:
 
 def clean_name(name: str | None) -> str | None:
     """The name tidied: spaces, a job title in front ("<title> @ <company>"), a leading
-    number, a "Careers" tail, known second names.
+    number, a trailing job-board name ("Talon.One LinkedIn" → "Talon.One"), a "Careers"
+    tail, known second names.
     Pure; None stays None, and a name that is only spaces becomes ""."""
     if name is None:
         return None
     s = _SPACES.sub(" ", name).strip()
     s = _TITLE_AT.sub("", s)
     s = _LEADING_NUMBER.sub("", s)
+    if not is_via(s):
+        stripped = _BOARD_SUFFIX.sub("", s)
+        if (
+            stripped
+            and stripped.casefold() not in _BOARD_CONNECTORS
+            and any(c.isalnum() for c in stripped)
+        ):
+            s = stripped
     s = _CAREERS_SUFFIX.sub("", s)
     s = _OLD_SUFFIX.sub("", s)
     office = _HEAD_OFFICE.sub("", s)

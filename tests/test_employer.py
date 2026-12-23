@@ -3597,3 +3597,63 @@ def test_hir_1173_direct_employers_keep_their_names(company, text):
 )
 def test_hir_1173_recruiters_are_marked_via(company, text, want):
     assert employer.employer_of(company, text) == want
+
+
+# --- Trailing job-board suffixes (HIR-1154) -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "company, want",
+    [
+        ("Talon.One LinkedIn", "Talon.One"),
+        ("Talon.One linkedin", "Talon.One"),
+        ("Talon.One - LinkedIn", "Talon.One"),
+        ("Talon.One – LinkedIn", "Talon.One"),
+        ("Talon.One — LinkedIn", "Talon.One"),
+        ("Talon.One | LinkedIn", "Talon.One"),
+        ("Talon.One via LinkedIn", "Talon.One"),
+        ("Talon.One on LinkedIn", "Talon.One"),
+        ("Talon.One über LinkedIn", "Talon.One"),
+        ("Talon.One (LinkedIn)", "Talon.One"),
+        ("Talon.One Careers LinkedIn", "Talon.One"),
+        ("Acme Indeed", "Acme"),
+        ("Acme - StepStone", "Acme"),
+        ("Acme via Glassdoor", "Acme"),
+        ("Acme (ZipRecruiter)", "Acme"),
+        ("OpenAI, Inc. LinkedIn", "OpenAI"),
+    ],
+)
+def test_hir_1154_trailing_job_board_suffixes_are_stripped(company, want):
+    assert employer.clean_name(company) == want
+    assert employer.employer_of(company, "We are hiring a Senior Backend Engineer.") == want
+
+
+@pytest.mark.parametrize(
+    "company, want",
+    [
+        ("LinkedIn", "LinkedIn"),
+        ("LinkedIn Careers", "LinkedIn"),
+        ("via LinkedIn", "via LinkedIn"),
+        ("Via LinkedIn", "Via LinkedIn"),
+        ("- LinkedIn", "- LinkedIn"),
+        ("LinkedIn Corporation", "LinkedIn Corporation"),
+        ("LinkedIn Job Wrapping", "LinkedIn Job Wrapping"),
+        ("Indeed", "Indeed"),
+        ("StepStone", "StepStone"),
+        ("Glassdoor", "Glassdoor"),
+        ("ZipRecruiter", "ZipRecruiter"),
+        ("Bluestepstone", "Bluestepstone"),
+    ],
+)
+def test_hir_1154_standalone_board_names_and_via_marks_are_preserved_in_clean_name(company, want):
+    assert employer.clean_name(company) == want
+
+
+def test_hir_1154_standalone_board_employers_are_not_stripped_by_employer_of():
+    assert employer.employer_of("Indeed", "") == "Indeed"
+    assert employer.employer_of("StepStone", "") == "StepStone"
+    assert employer.employer_of("Glassdoor", "") == "Glassdoor"
+    assert employer.employer_of("ZipRecruiter", "") == "ZipRecruiter"
+    assert employer.employer_of("Bluestepstone", "") == "Bluestepstone"
+    # Standalone LinkedIn stays a reposter rather than being stripped to empty.
+    assert employer.employer_of("LinkedIn", "We are hiring.") == "via LinkedIn"
