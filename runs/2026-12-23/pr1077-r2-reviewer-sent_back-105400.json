@@ -1,0 +1,83 @@
+{
+  "base_commit": "0fe71fb3f311d9997800825296efb251fa7dc36c",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786"
+    ],
+    "used": [
+      "HIR-786"
+    ]
+  },
+  "diff_loc": 372,
+  "duration_s": 468,
+  "effort": null,
+  "ended_at": "2026-12-23T10:54:00Z",
+  "files": [
+    "app/dedup.py",
+    "app/ingest.py",
+    "app/migrations/060_job_source_folded.sql",
+    "app/posting_check.py",
+    "app/queries.py",
+    "app/repair.py",
+    "scripts/fold_summary_copies_hir832.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_db.py",
+    "tests/test_dedup.py",
+    "tests/test_fold_summary_copies_hir832_script.py",
+    "tests/test_ingest.py",
+    "tests/test_merge_pairs_hir1132_script.py",
+    "tests/test_merge_pairs_hir1153_script.py",
+    "tests/test_merge_pairs_hir1215_script.py",
+    "tests/test_merge_pairs_hir1228_script.py",
+    "tests/test_merge_pairs_hir250_script.py",
+    "tests/test_posting_check.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Update tests/test_run_cost.py line 365 (test_migration_059_preserves_existing_rows_index_and_triggers_and_allows_facts) to check that migration 59 was applied without forbidding later migrations (e.g. assert 59 in db.migrate(c)), so Python tests CI passes with migration 060.",
+      "file": "tests/test_run_cost.py",
+      "line": 365,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1077-r2-reviewer-sent_back-105400",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "aece8f3fc607",
+  "pr": 1077,
+  "previous_findings": [
+    {
+      "claim": "Run uv run python scripts/record_migration_hashes.py and commit the updated tests/fixtures/migration_sha256.json; verify uv run pytest -q tests/test_migration_immutability.py passes.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Carry retired: bool = False on dedup.Match (populated from c.retired in dedup.find_match, preferring a non-retired candidate on an exact similarity tie), and pass folded=match.retired to _put_sighting when moving is None so sightings matched through a retired copy are inserted with folded = 1.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T10:46:12Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
