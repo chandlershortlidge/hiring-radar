@@ -573,6 +573,8 @@ def is_same_posting(
     threshold: float = THRESHOLD,
     title_alone: bool = True,
     same_title_threshold: float | None = None,
+    freelance_a: bool = False,
+    freelance_b: bool = False,
 ) -> bool:
     """Do these two postings (already known to be at the same company) say the same thing?
 
@@ -601,8 +603,14 @@ def is_same_posting(
     `same_title_threshold` (HIR-965): with the exact same title, a Jaccard at or above this
     lower bar is enough. `find_match` passes RECRUITER_SAME_TITLE for a recruiter's own board,
     where a job posted again comes back with its sentences reworded.
+
+    `freelance_a` / `freelance_b` (HIR-1079): when one posting is freelance and the other is
+    permanent, the title-only paths do not apply, because `clean_title` removes "Freelance"
+    from the displayed title; two such postings at one employer merge only when their texts
+    agree.
     """
-    if title_alone:
+    same_contract = freelance_a == freelance_b
+    if title_alone and same_contract:
         if title_key(title_a) and title_key(title_a) == title_key(title_b):
             return True
         if is_translated_twin(title_a, text_a, title_b, text_b):
@@ -614,6 +622,7 @@ def is_same_posting(
         return True
     if (
         same_title_threshold is not None
+        and same_contract
         and sim >= same_title_threshold
         and _same_title(title_a, title_b)
     ):
@@ -656,6 +665,7 @@ class Candidate:
     title: str
     description_text: str
     retired: bool = False
+    freelance: bool = False
 
 
 @dataclass(frozen=True)
@@ -673,6 +683,7 @@ def find_match(
     description_text: str,
     candidates: list[Candidate],
     threshold: float = THRESHOLD,
+    freelance: bool = False,
 ) -> Match | None:
     """The best existing job this posting is a copy of, or None.
 
@@ -712,6 +723,8 @@ def find_match(
                 threshold,
                 title_alone,
                 same_title_threshold=board,
+                freelance_a=freelance,
+                freelance_b=c.freelance,
             ):
                 continue
         elif not is_repost_elsewhere(title, description_text, c.title, c.description_text):

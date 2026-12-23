@@ -312,7 +312,11 @@ _HOURS = re.compile(
 _MODE_WORDS = re.compile(
     r"\b(?:remote|remotely|hybrid|on-?site|in-?office|office|home ?office|wfh|fully|first|friendly|"
     r"flexible|based|only|with|equity|w2|c2c|or|oder|and|und|sowie|bzw\.?|in|within|from|anywhere|"
-    r"worldwide|global|possible|days?|week|months?|asap|\d+%?|"
+    # HIR-998 / HIR-1079: "Vollzeit (40h)" (job 4441), "(40 h)", "(40 Std)", "(40 Std.)",
+    # "(40 Stunden)", "(40h/Woche)", "(40 Std./Woche)" — before \d+%? so the number alone is
+    # not consumed before the unit.
+    r"worldwide|global|possible|days?|week|months?|asap|"
+    r"[1-4]\d\s?(?:h|std\.?|stunden)(?:\s*/\s*woche)?|\d+%?|"
     # HIR-720: "– Full Time", "Minneapolis or Chicago Preferred, Remote Considered"
     # HIR-929: "Voll- oder Teilzeit", "Voll- und Teilzeit", "Teil- oder Vollzeit"
     + _HOURS_PHRASE
@@ -321,8 +325,8 @@ _MODE_WORDS = re.compile(
     # but nearby", "(Pacific Time)", "Equity & High Impact"
     r"home-office|\d+x|local(?:\s+(?:to|within|in))?|tri[\s-]?state|but\s+nearby|nearby|"
     r"(?:pacific|eastern|central|mountain)\s+time(?:\s+zone)?|pst|pdt|cet|cest|high[\s-]impact|"
-    # HIR-998: "Vollzeit (40h)" (job 4441), "- Freelance - Freelance" (job 3377)
-    r"[1-4]\d\s?(?:h|std|stunden)|freelance|"
+    # HIR-998: "- Freelance - Freelance" (job 3377)
+    r"freelance|"
     # HIR-770: "– Hybrid Role", "– Flexible Work", "- 12+ Monate"
     r"role|work|monate|monaten|"
     # HIR-937: "(Remote / Mobil möglich)" (job 4341); "mobil" alone may be what the job builds
@@ -781,21 +785,116 @@ _NSL = re.compile(r"^NSL\s?-\s+(?=\S+\s+\S)")
 _JOB_NOUN_END = re.compile(r"\b" + _JOB_NOUN + r"$", re.I)
 
 
+# HIR-1079: domain specialisms that tell two AI/ML roles apart ("NLP" vs "Computer Vision").
+# Stripping a skill list must never drop these, or two distinct roles at one employer collapse
+# into the same cleaned title and merge on the exact-title dedup path.
+_SPECIALISMS = frozenset(
+    {
+        "ai agents",
+        "ai safety",
+        "agents",
+        "agentic ai",
+        "alignment",
+        "asr",
+        "audio",
+        "autonomous driving",
+        "autonomy",
+        "bioinformatics",
+        "biomedical ai",
+        "computational biology",
+        "computational chemistry",
+        "computer graphics",
+        "computer vision",
+        "cv",
+        "data science",
+        "deep learning",
+        "edge ai",
+        "embedded ai",
+        "evaluation",
+        "evals",
+        "fine-tuning",
+        "finetuning",
+        "forecasting",
+        "genai",
+        "generative ai",
+        "gnn",
+        "gnns",
+        "graph neural networks",
+        "inference",
+        "information retrieval",
+        "knowledge graphs",
+        "large language model",
+        "large language models",
+        "llm",
+        "llmops",
+        "llms",
+        "machine learning",
+        "ml",
+        "mlops",
+        "multimodal",
+        "natural language processing",
+        "nlp",
+        "perception",
+        "post-training",
+        "pre-training",
+        "rag",
+        "ranking",
+        "recommendation systems",
+        "recommendations",
+        "recsys",
+        "reinforcement learning",
+        "retrieval augmented generation",
+        "retrieval-augmented generation",
+        "rl",
+        "rlhf",
+        "robot learning",
+        "robotics",
+        "safety",
+        "search",
+        "speech",
+        "time series",
+        "time-series",
+        "tts",
+        "vision",
+        "voice",
+        "world models",
+        "3d vision",
+    }
+)
+_FREELANCE_TITLE = re.compile(r"\bfreelance(?:r)?\b", re.I)
+
+
+def _is_specialism(item: str) -> bool:
+    norm = " ".join(item.lower().split())
+    return norm in _SPECIALISMS or (norm.endswith("s") and norm[:-1] in _SPECIALISMS)
+
+
+def is_freelance_title(title: str | None) -> bool:
+    """True when the raw title names a freelance contract ("AI Engineer (Freelance)",
+    "AI Engineer - Freelance - Freelance"). Used by ingest/repair/dedup so removing
+    "Freelance" from the displayed title does not merge a freelance role into the same
+    employer's permanent role when their texts differ (HIR-1079)."""
+    return bool(title and _FREELANCE_TITLE.search(title))
+
+
 def _drop_skill_pipes(t: str) -> str:
     """ "Machine Learning Engineer | Python | Pytorch | Distributed Training | Optimisation |
     GPU" (job 4413) → the title in front. Four or more pieces, each a skill or one of two words
     such lists add, at least one a programming language; and only when the title in front holds
-    a job noun and names AI itself, so the family never hangs on the list."""
+    a job noun and names AI itself, so the family never hangs on the list. Any specialism in
+    the list (NLP, LLMs, Computer Vision, …) stays (HIR-1079)."""
     head, *pieces = (p.strip() for p in t.split("|"))
     if (
         len(pieces) >= 4
         and _HAS_JOB_NOUN.search(head)
         and _NAMES_AI.search(head)
         and any(_CODE_ONLY.match(p) for p in pieces)
-        and all(_is_skill(p) or _LIST_WORD.match(p) for p in pieces)
-        and _same_track(t, head)
+        and all(_is_skill(p) or _is_specialism(p) or _LIST_WORD.match(p) for p in pieces)
     ):
-        return head
+        kept = [p for p in pieces if _is_specialism(p)]
+        result = " | ".join([head, *kept])
+        if _same_track(t, result):
+            return result
     return t
 
 
@@ -1479,12 +1578,18 @@ _ONE_AI_SLASH = re.compile(r"\b(AI|ML)/ (?=(?:AI|ML)\b)")
 def _drop_bracket_skills(t: str) -> str:
     """ "Advanced Machine Learning Engineer (PyTorch, TensorFlow, Snowflake, Databricks & Python
     MLOps)" (job 4464) → the title in front. Four or more items closed by "&", each a skill or
-    two skills side by side; only when the title in front names AI itself."""
+    two skills side by side; only when the title in front names AI itself and no item is a
+    specialism (HIR-1079: "(Computer Vision, NLP, Deep Learning & Reinforcement Learning)"
+    stays)."""
     m = re.search(r"\s*\(([^()]*,[^()]*&[^(),&]*)\)$", t)
     if not m or not (_HAS_JOB_NOUN.search(t[: m.start()]) and _NAMES_AI.search(t[: m.start()])):
         return t
     items = [i.strip() for i in re.split(r"[,&]", m[1])]
-    if len(items) >= 4 and all(_is_skill(i) or all(map(_is_skill, i.split())) for i in items):
+    if (
+        len(items) >= 4
+        and not any(_is_specialism(i) for i in items)
+        and all(_is_skill(i) or all(map(_is_skill, i.split())) for i in items)
+    ):
         return t[: m.start()]
     return t
 
