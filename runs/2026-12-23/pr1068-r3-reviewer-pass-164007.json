@@ -1,0 +1,71 @@
+{
+  "base_commit": "02939ad70a4a8f23c9695539b00e26f76d975372",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 503,
+  "duration_s": 985,
+  "effort": null,
+  "ended_at": "2026-12-23T16:40:07Z",
+  "files": [
+    "app/pay_text.py",
+    "scripts/show_salary_hir558.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_pay_text.py",
+    "tests/test_show_salary_hir558_script.py"
+  ],
+  "findings": [],
+  "id": "pr1068-r3-reviewer-pass-164007",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "related_ticket_hir_558",
+    "pr_body",
+    "pr_comments",
+    "diff",
+    "checks",
+    "bug_hunt_comment",
+    "paperwork_check",
+    "local_tests"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "6b4f6f07083e",
+  "pr": 1068,
+  "previous_findings": [
+    {
+      "claim": "_EQUITY_EXCLUSION uses .*$ without re.MULTILINE / line-bounded matching, so any multi-line quote disables all exclusion/add-on guards",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "_EQUITY_EXCLUSION misses typographical apostrophe \u2019 (U+2019) in doesn\u2019t include / don\u2019t include",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Add-on guard only matches literal \" + \", missing \"plus\" and \"along with\"",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Greedy exclud(?:es?|ing)\\b.*$ swallows subsequent equity-inclusion clauses on genuine base+equity bands",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-23T16:23:42Z",
+  "tokens": null,
+  "verdict": "pass"
+}
