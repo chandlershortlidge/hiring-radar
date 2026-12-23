@@ -1,0 +1,53 @@
+{
+  "base_commit": "df41c08f2c687cbd405f90ff734f991f2ad693fc",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 169,
+  "duration_s": 859,
+  "effort": null,
+  "ended_at": "2026-12-23T11:54:28Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_places_hir892.py"
+  ],
+  "findings": [],
+  "id": "pr1090-r2-reviewer-pass-115428",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "702b9714b9b0",
+  "pr": 1090,
+  "previous_findings": [
+    {
+      "claim": "Allow articles/determiners (a, an, any, all) in _HIRING_PREFIX (or allow them before person in _HIRING_BEFORE_PERSON) so singular hiring rules mentioning pay are not dropped; add a test with \"We are looking for a candidate based in Germany, with a salary range of 70\u201390k.\" and \"We are looking for an applicant from Germany (salary 80k).\" asserting DE.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Match trailing currency symbols (\\d\\s?[\u20ac\u00a3$]) in _PAY_SENTENCE; add a test with \"For candidates based in Germany: 70.000\u201390.000 \u20ac.\" asserting [R].",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T11:40:09Z",
+  "tokens": null,
+  "verdict": "pass"
+}
