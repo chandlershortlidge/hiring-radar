@@ -562,3 +562,65 @@ def test_narrower_band_fits_one_city_but_not_uncovered_multi_city_926(scenario, 
         cur,
         "year",
     )
+
+
+# HIR-1080: unsigned US-dollar ranges stay empty when another level's single figure or an
+# untracked non-US city is present, read when a pay label sits on the line above, and any
+# "TC" wording next to a figure counts as total pay.
+@given(
+    st.integers(100, 250),
+    st.integers(10, 100),
+    st.integers(260, 500),
+    st.sampled_from(
+        (
+            "{extra}K base at Staff level.",
+            "Staff level: up to {extra}K base.",
+            "Base salary: {extra},000.",
+        )
+    ),
+)
+def test_unsigned_range_with_second_level_single_figure_gives_nothing_1080(
+    lo_k, spread_k, extra_k, second_line
+):
+    text = f"{lo_k}K–{lo_k + spread_k}K base at Senior level.\n{second_line.format(extra=extra_k)}"
+    assert read_pay(text, ["San Francisco"]) is None, text
+
+
+@given(
+    st.integers(100, 250),
+    st.integers(10, 100),
+    st.sampled_from(("Toronto, Canada", "Tel Aviv", "Singapore", "Paris", "Vancouver")),
+)
+def test_unsigned_range_with_untracked_non_us_city_gives_nothing_1080(lo_k, spread_k, foreign):
+    body = f"Base salary range:\n{lo_k},000 - {lo_k + spread_k},000"
+    pay = read_pay(body, ["San Francisco"], location_raw="San Francisco, CA")
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == (
+        lo_k * 1000,
+        (lo_k + spread_k) * 1000,
+        "USD",
+        "year",
+    )
+    assert pay.quote in body
+    assert read_pay(body, ["San Francisco"], location_raw=f"San Francisco, CA; {foreign}") is None
+    assert read_pay(f"Location: San Francisco, CA; {foreign}\n\n{body}", ["San Francisco"]) is None
+
+
+@given(
+    st.integers(100, 500),
+    st.sampled_from(("£", "$", "€")),
+    st.sampled_from(
+        (
+            "TC: {s}{n}k",
+            "TC up to {s}{n}k",
+            "{s}{n}k (TC)",
+            "Up to {s}{n}k in TC",
+            "{s}{n}k/year TC",
+            "{s}{n},000 per year TC",
+        )
+    ),
+)
+def test_tc_wordings_always_state_total_pay_1080(n_k, sign, template):
+    text = template.format(s=sign, n=n_k)
+    assert states_total_pay(text, text), text
+    assert read_pay(text, ["London"]) is None, text

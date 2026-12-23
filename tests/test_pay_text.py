@@ -2657,3 +2657,164 @@ def test_narrower_band_applies_when_it_covers_all_job_places_hir_926(text, place
     pay = read_pay(text, places)
     assert pay is not None, (places, text)
     assert (pay.min, pay.max, pay.currency, pay.period) == (*expected, "year")
+
+
+# HIR-1080: four salary-reading fixes from the 2026-12-17 second look.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "200K–300K base at Senior level.\n350K base at Staff level.",
+        "200K–300K base at Senior level.\nStaff level: up to 400K base.",
+        "200K–300K base at Senior level, or 350K base at Staff level.",
+        "200K–300K base at Senior level.\nBase salary: 350,000.",
+        "200K–300K base at Senior level.\nBase salary:\n350,000",
+    ],
+)
+def test_unsigned_range_with_another_levels_single_figure_gives_nothing_hir_1080(text):
+    assert read_pay(text, ["San Francisco"]) is None, text
+
+
+def test_unsigned_range_ignores_unrelated_non_pay_single_figure_hir_1080():
+    text = "200K–300K base at Senior level.\nWe serve 500K users."
+    pay = read_pay(text, ["San Francisco"])
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == (200000, 300000, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    "location_raw",
+    [
+        "San Francisco, CA; Toronto, Canada",
+        "San Francisco, CA; Toronto, ON",
+        "San Francisco, CA; Tel Aviv",
+        "San Francisco, CA; Singapore",
+        "San Francisco, CA; Paris",
+        "San Francisco, CA; Vancouver",
+        "San Francisco, CA; Remote (Global)",
+        "San Francisco or Remote (Global)",
+        "New York / London",
+        "US / Canada",
+        "Toronto or Austin, TX",
+        "Toronto and Seattle, WA",
+        "Paris or Boston, MA",
+        "Singapore or Denver, CO",
+        "Global or Austin, TX",
+        "Canada or Seattle, WA",
+        "Toronto\nAustin, TX",
+        "San Francisco, CA; Toronto, CA",
+        "San Francisco, CA; Vancouver, CA",
+        "San Francisco, CA; Montreal, CA",
+        "San Francisco, CA; Tel Aviv, IL",
+        "San Francisco, CA; Bangalore, IN",
+        "San Francisco, CA; Mumbai, IN",
+        "San Francisco, CA; Berlin, DE",
+        "San Francisco, CA; Buenos Aires, AR",
+        "San Francisco, CA; Bogota, CO",
+        "San Francisco, CA; Jakarta, ID",
+    ],
+)
+def test_unsigned_range_refuses_untracked_non_us_city_in_location_raw_hir_1080(location_raw):
+    assert read_pay(HARTLEYCO, ["San Francisco"], location_raw=location_raw) is None
+
+
+@pytest.mark.parametrize(
+    "loc_header",
+    [
+        "Location: San Francisco, CA; Toronto, Canada",
+        "Locations: San Francisco, CA | Tel Aviv",
+        "Office locations: San Francisco, Singapore",
+        "Location: San Francisco, CA / Paris",
+        "Location:\nSan Francisco, CA; Vancouver",
+    ],
+)
+def test_unsigned_range_refuses_untracked_non_us_city_in_location_line_hir_1080(loc_header):
+    text = f"{loc_header}\n\n{HARTLEYCO}"
+    assert read_pay(text, ["San Francisco"]) is None
+
+
+@pytest.mark.parametrize(
+    "location_raw",
+    [
+        "San Francisco, CA",
+        "San Francisco, CA (Hybrid)",
+        "San Francisco, CA (In-Person)",
+        "San Francisco, CA; New York, NY",
+        "Cambridge, MA",
+        "Boston / Cambridge, MA",
+        "Cambridge, Massachusetts",
+        "San Francisco, CA; Dublin, CA",
+        "San Francisco, CA; Dublin, Ohio",
+        "San Francisco, CA; Paris, TX",
+        "San Francisco, CA; Albuquerque, New Mexico",
+        "Boston, MA (New England)",
+        "Portland, OR",
+        "Salt Lake City, UT",
+        "San Francisco, CA; Geneva, IL",
+        "San Francisco, CA; Chicago, IL",
+        "San Francisco, CA; Denver, CO",
+        "San Francisco, CA; Boise, ID",
+        "San Francisco, CA; Wilmington, DE",
+        "San Francisco, CA; Indianapolis, IN",
+        "San Francisco, CA; Little Rock, AR",
+    ],
+)
+def test_unsigned_range_still_reads_us_only_location_raw_hir_1080(location_raw):
+    pay = read_pay(HARTLEYCO, ["San Francisco"], location_raw=location_raw)
+    assert pay is not None, location_raw
+    assert (pay.min, pay.max, pay.currency, pay.period) == (200000, 300000, "USD", "year")
+    with_header = f"Location: {location_raw}\n\n{HARTLEYCO}"
+    pay2 = read_pay(with_header, ["San Francisco"], location_raw=location_raw)
+    assert pay2 is not None, location_raw
+    assert (pay2.min, pay2.max, pay2.currency, pay2.period) == (200000, 300000, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Base salary range:\n200,000 - 300,000",
+        "Base salary range:\n\n200,000 - 300,000",
+        "Base salary:\n200K–300K annually",
+    ],
+)
+def test_unsigned_two_line_pay_label_is_read_hir_1080(text):
+    pay = read_pay(text, ["San Francisco"])
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == (200000, 300000, "USD", "year")
+    assert pay.quote in text
+
+
+def test_unsigned_two_line_non_pay_stays_empty_hir_1080():
+    assert read_pay("Salary range:\n200K–300K records a day", ["San Francisco"]) is None
+    assert read_pay("Base salary range:\n200,000 - 300,000", ["London"]) is None
+    assert (
+        read_pay("The base salary range for this role is 200,000 - 300,000.", ["San Francisco"])
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "text, short_quote",
+    [
+        ("TC: £300k", "£300k"),
+        ("TC up to £300k", "£300k"),
+        ("TC:\nUp to £300k", "£300k"),
+        ("TC:\nFrom £250k to £300k", "£250k"),
+        ("TC:\nFrom £250k to £300k", "£300k"),
+        ("£300k (TC)", "£300k"),
+        ("Up to £300k in TC", "£300k"),
+        ("£300k/year TC", "£300k"),
+        ("£300,000 per year TC", "£300,000"),
+        ("TC: £200k - £300k", "£300k"),
+        ("Up to £300k total comp", "Up to £300k total comp"),
+    ],
+)
+def test_tc_wordings_are_total_pay_hir_1080(text, short_quote):
+    assert states_total_pay(text, text), text
+    assert states_total_pay(text, short_quote), (text, short_quote)
+    assert read_pay(text, ["London"]) is None
+
+
+def test_tc_wordings_keep_non_total_cases_hir_1080():
+    assert not states_total_pay("Salary: £150,000. TC39 member.", "Salary: £150,000.")
+    assert not states_total_pay("£150k base, £250k TC", "£150k base")
+    assert not states_total_pay("Salary: £150k, £250k TC", "Salary: £150k")

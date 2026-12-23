@@ -643,3 +643,57 @@ def test_over_short_quote_from_fixed_salary_is_kept():
         salary_signal="€60,000",
     )
     assert _salary(answer, text) == (60000, 60000, "EUR", "year")
+
+
+# HIR-1080: model-returned TC figures and untracked foreign cities in location_raw are dropped.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "TC: £300k",
+        "TC up to £300k",
+        "£300k (TC)",
+        "Up to £300k in TC",
+        "£300k/year TC",
+        "£300,000 per year TC",
+        "Up to £300k total comp",
+    ],
+)
+def test_hir_1080_tc_wordings_are_dropped_by_parse_facts(text):
+    answer = dict(
+        salary_min=None,
+        salary_max=300000,
+        salary_currency="GBP",
+        salary_period="year",
+        salary_signal=text,
+    )
+    assert _salary(answer, text) == (None, None, None, None)
+
+
+def test_hir_1080_location_raw_blocks_unsigned_usd_for_non_us_city():
+    text = "200K–300K base at Senior level."
+    empty = dict(
+        salary_min=None,
+        salary_max=None,
+        salary_currency=None,
+        salary_period=None,
+        salary_signal=None,
+    )
+    dropped = job_facts.parse_facts(
+        {**ANSWER, **empty},
+        text,
+        places=["San Francisco"],
+        location_raw="San Francisco, CA; Toronto, Canada",
+    )
+    assert dropped.salary_max is None
+    kept = job_facts.parse_facts(
+        {**ANSWER, **empty},
+        text,
+        places=["San Francisco"],
+        location_raw="San Francisco, CA",
+    )
+    assert (kept.salary_min, kept.salary_max, kept.salary_currency, kept.salary_period) == (
+        200000,
+        300000,
+        "USD",
+        "year",
+    )
