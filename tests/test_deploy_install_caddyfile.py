@@ -200,3 +200,180 @@ def test_the_deploy_guide_no_longer_says_the_caddyfile_is_applied_by_hand():
     assert "no deploy touches it" not in text
     assert "No deploy touches the web server's config" not in text
     assert "install-caddyfile.sh" in text
+
+
+def _setup_remote_deploy_env(tmp_path, server_caddyfile):
+    """Build an isolated fake APP and PATH so deploy/remote-deploy.sh can run end-to-end."""
+    app_dir = tmp_path / "app"
+    deploy_dir = app_dir / "deploy"
+    deploy_dir.mkdir(parents=True)
+    for name in (
+        "remote-deploy.sh",
+        "install-caddyfile.sh",
+        "Caddyfile",
+        "journald-retention.conf",
+    ):
+        dst = deploy_dir / name
+        dst.write_text((DEPLOY / name).read_text())
+        if name.endswith(".sh"):
+            dst.chmod(0o755)
+    for stub in ("install-dist.sh", "install-units.sh"):
+        p = deploy_dir / stub
+        p.write_text("#!/usr/bin/env bash\nexit 0\n")
+        p.chmod(0o755)
+    wait_stub = deploy_dir / "wait-for-app.sh"
+    wait_stub.write_text('#!/usr/bin/env bash\nexit "${FAKE_SMOKE_EXIT:-0}"\n')
+    wait_stub.chmod(0o755)
+
+    journald_conf = tmp_path / "hiring-radar-retention.conf"
+    journald_conf.write_text((DEPLOY / "journald-retention.conf").read_text())
+
+    dest = server(tmp_path, server_caddyfile)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "sudo").write_text(
+        '#!/usr/bin/env bash\nwhile [ $# -gt 0 ]; do\n  case "$1" in\n    -u) shift 2 ;;\n    -H) shift ;;\n    *) break ;;\n  esac\ndone\nexec "$@"\n'
+    )
+    (bin_dir / "uv").write_text("#!/usr/bin/env bash\nexit 0\n")
+    (bin_dir / "git").write_text("#!/usr/bin/env bash\necho abc1234\n")
+    (bin_dir / "journalctl").write_text("#!/usr/bin/env bash\nexit 0\n")
+    (bin_dir / "caddy").write_text(
+        '#!/usr/bin/env bash\necho "caddy $*" >> "$FAKE_CALLS"\nexit 0\n'
+    )
+    (bin_dir / "systemctl").write_text(
+        '#!/usr/bin/env bash\necho "systemctl $*" >> "$FAKE_CALLS"\nif [ "$1 $2" = "restart hiring-radar" ]; then\n  exit "${FAKE_RESTART_EXIT:-0}"\nfi\nexit 0\n'
+    )
+    (bin_dir / "curl").write_text(
+        '#!/usr/bin/env bash\necho "curl $*" >> "$FAKE_CALLS"\nurl="${@: -1}"\ncase "$url" in\n  */admin) printf "%s" "${FAKE_ADMIN_CODE:-401}" ;;\n  */mcp) printf "%s" "${FAKE_MCP_CODE:-200}" ;;\n  *) printf "200" ;;\nesac\n'
+    )
+    for f in bin_dir.iterdir():
+        f.chmod(0o755)
+
+    return app_dir, dest, journald_conf, bin_dir
+
+
+def _run_remote_deploy(
+    tmp_path,
+    app_dir,
+    dest,
+    journald_conf,
+    bin_dir,
+    *,
+    smoke_exit="0",
+    restart_exit="0",
+    admin_code="401",
+    mcp_code="200",
+):
+    tarball = tmp_path / "web-dist.tgz"
+    tarball.write_bytes(b"")
+    calls = tmp_path / "deploy_calls"
+    calls.write_text("")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "APP": str(app_dir),
+        "JOURNALD_CONF": str(journald_conf),
+        "CADDYFILE_DEST": str(dest),
+        "CADDYFILE_OWNER": "",
+        "ENV_FILE": str(tmp_path / "no-env-file"),
+        "FAKE_CALLS": str(calls),
+        "FAKE_SMOKE_EXIT": smoke_exit,
+        "FAKE_RESTART_EXIT": restart_exit,
+        "FAKE_ADMIN_CODE": admin_code,
+        "FAKE_MCP_CODE": mcp_code,
+    }
+    p = subprocess.run(
+        ["bash", str(app_dir / "deploy" / "remote-deploy.sh"), str(tarball)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return p, calls.read_text().splitlines()
+
+
+def test_smoke_failure_after_caddyfile_install_restores_old_config_and_rerun_checks_password(
+    tmp_path,
+):
+    """HIR-1092: a failed smoke check after installing a new Caddyfile puts the previous
+    Caddyfile back before exiting 1, so an unchecked config is never left live and a second
+    run of the same release re-installs it and runs the /admin password check.
+    """
+    old = served().replace("lb_try_duration 30s", "lb_try_duration 5s", 1)
+    app_dir, dest, journald_conf, bin_dir = _setup_remote_deploy_env(tmp_path, old)
+
+    # Run 1: new Caddyfile is installed, then smoke check fails.
+    p1, calls1 = _run_remote_deploy(
+        tmp_path, app_dir, dest, journald_conf, bin_dir, smoke_exit="1", admin_code="200"
+    )
+    assert p1.returncode == 1
+    assert "installed  Caddyfile" in p1.stdout
+    assert "restored   Caddyfile" in p1.stdout
+    assert "putting the previous one back" in p1.stderr
+    assert dest.read_text() == old
+    assert calls1.count("systemctl reload caddy") == 2
+    assert not any(c.startswith("curl ") for c in calls1)
+
+    # Run 2: same release re-runs, smoke passes, /admin answers 200 -> check runs and restores.
+    p2, calls2 = _run_remote_deploy(
+        tmp_path, app_dir, dest, journald_conf, bin_dir, smoke_exit="0", admin_code="200"
+    )
+    assert p2.returncode == 1
+    assert "installed  Caddyfile" in p2.stdout
+    assert "→ web server check" in p2.stdout
+    assert "/admin answers 200" in p2.stdout
+    assert "restored   Caddyfile" in p2.stdout
+    assert dest.read_text() == old
+    # Restored once by the web server check, not a second time by the EXIT trap.
+    assert calls2.count("systemctl reload caddy") == 2
+
+    # Run 3: same release with /admin properly returning 401 -> installs, verifies, succeeds.
+    p3, calls3 = _run_remote_deploy(
+        tmp_path, app_dir, dest, journald_conf, bin_dir, smoke_exit="0", admin_code="401"
+    )
+    assert p3.returncode == 0, p3.stderr
+    assert "installed  Caddyfile" in p3.stdout
+    assert "→ web server check" in p3.stdout
+    assert "✓ deployed abc1234" in p3.stdout
+    assert dest.read_text() == served()
+    assert calls3.count("systemctl reload caddy") == 1
+
+
+def test_restart_failure_after_caddyfile_install_restores_old_config(tmp_path):
+    """Any failure between installing a new Caddyfile and the web server check restores it."""
+    old = served().replace("lb_try_duration 30s", "lb_try_duration 5s", 1)
+    app_dir, dest, journald_conf, bin_dir = _setup_remote_deploy_env(tmp_path, old)
+
+    p, calls = _run_remote_deploy(tmp_path, app_dir, dest, journald_conf, bin_dir, restart_exit="1")
+    assert p.returncode != 0
+    assert "restored   Caddyfile" in p.stdout
+    assert dest.read_text() == old
+    assert calls.count("systemctl reload caddy") == 2
+
+
+def test_smoke_failure_without_caddyfile_change_does_not_restore(tmp_path):
+    app_dir, dest, journald_conf, bin_dir = _setup_remote_deploy_env(tmp_path, served())
+
+    p, calls = _run_remote_deploy(tmp_path, app_dir, dest, journald_conf, bin_dir, smoke_exit="1")
+    assert p.returncode == 1
+    assert "same       Caddyfile" in p.stdout
+    assert "restored" not in p.stdout
+    assert "systemctl reload caddy" not in calls
+
+
+def test_the_three_guides_describe_what_a_deploy_applies():
+    readme = (DEPLOY / "README.md").read_text()
+    assert "touches nothing else in `/etc`" not in readme
+    assert "before HIR-473" not in readme
+    assert "before 4 Dec (`cdf4a4ac`)" in readme
+    assert "log-retention file" in readme
+
+    decision = (
+        ROOT / "decisions" / "2026-11-27-hir-473-deploy-applies-the-caddyfile.md"
+    ).read_text()
+    assert "before 4 Dec (`cdf4a4ac`)" in decision
+
+    agents = (ROOT / "AGENTS.md").read_text()
+    assert "a deploy does not apply them" not in agents
+    assert "Every deploy applies both the units" in agents

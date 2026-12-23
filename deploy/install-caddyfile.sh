@@ -40,7 +40,7 @@ put_in_place() {  # <file> <destination>: install with the right mode and owner
 }
 
 if [ "${1:-}" = "--restore" ]; then
-  DEST=${2:-/etc/caddy/Caddyfile}
+  DEST=${2:-${CADDYFILE_DEST:-/etc/caddy/Caddyfile}}
   [ -f "$DEST.before-deploy" ] || { echo "no $DEST.before-deploy to restore" >&2; exit 1; }
   put_in_place "$DEST.before-deploy" "$DEST"
   systemctl reload caddy
@@ -49,7 +49,7 @@ if [ "${1:-}" = "--restore" ]; then
 fi
 
 SRC=${1:-$HERE/Caddyfile}
-DEST=${2:-/etc/caddy/Caddyfile}
+DEST=${2:-${CADDYFILE_DEST:-/etc/caddy/Caddyfile}}
 PLACEHOLDER=REPLACE_WITH_BCRYPT_HASH
 
 [ -f "$SRC" ] || { echo "no such file: $SRC" >&2; exit 1; }
