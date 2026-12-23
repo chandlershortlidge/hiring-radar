@@ -2411,3 +2411,143 @@ def test_check_url_finds_a_stored_job_renamed_from_a_recruiter(conn):
         fetch_board=no_fetch,
     )
     assert r.verdict == "found" and r.job_id == stored.job_id
+
+
+# --- company page heading title & location fallback (HIR-1220) -----------------------------
+
+FRESHFLOW_HTML = (
+    "<html><head>"
+    "<title>Freshflow — AI replenishment for fresh</title>"
+    '<meta property="og:site_name" content="Freshflow">'
+    "</head><body>"
+    "<nav><a href='/'>Discover Freshflow</a><a href='/careers'>Careers</a></nav>"
+    "<main>"
+    '<div class="rs-eyebrow">Data Science</div>'
+    '<h1 class="rs-title">(Senior) AI Engineer (m/f/d)</h1>'
+    '<div class="rs-meta-row">'
+    '<span class="rs-meta-item"><span class="l">Type</span><span class="v">Full-time</span></span>'
+    '<span class="rs-meta-item"><span class="l">Location</span><span class="v">Berlin</span></span>'
+    '<span class="rs-meta-item"><span class="l">Team</span><span class="v">Data Science</span></span>'
+    "</div>"
+    "<h2>About Freshflow</h2>"
+    f"<p>{JD}</p>"
+    "</main>"
+    "</body></html>"
+)
+
+ZEIT_HTML = (
+    "<html><head>"
+    "<title>KI-Entwicklerin – Redaktionelle KI-Anwendungen &amp; Features (deutschsprachig) "
+    "(d/w/m) – Zeit Verlagsgruppe</title>"
+    '<meta name="application-name" content="Die ZEIT Verlagsgruppe">'
+    "</head><body>"
+    "<nav><ul><li>Startseite</li><li>Karriere</li></ul></nav>"
+    '<div class="hero">'
+    '<h1 class="headline">\n\tKI-Entwicklerin &#8211; Redaktionelle KI-Anwendungen &amp; '
+    "Features (deutschsprachig) (d/w/m)\t</h1>"
+    '<span class="city"><span class="icon ic-place"></span>Berlin</span>\n'
+    '<span class="remote">/ Hybrid</span>\n'
+    '<span class="worktime">Vollzeit</span>\n'
+    '<span class="employment"> - Feste Anstellung</span>'
+    "</div>"
+    f"<main><p>{JD}</p></main>"
+    "</body></html>"
+)
+
+
+def test_freshflow_page_reads_job_heading_title_and_berlin_location(conn):
+    """HIR-1220: Freshflow puts its site slogan in <title>, its job title in <h1>, and its
+    city in split inline spans (Location / Berlin). Checking without flags must not drop it."""
+    url = "https://freshflow.ai/role/ai-engineer/"
+    notes: list[str] = []
+    p, how = posting_from_html(url, FRESHFLOW_HTML, notes=notes)
+    assert how == "page-text"
+    assert p.company == "Freshflow"
+    assert p.title == "(Senior) AI Engineer (m/f/d)"
+    assert p.location_raw == "Berlin"
+    assert geo.active_place(p.location_raw, p.title, p.description_text) == "Berlin"
+    assert "title read from the page's heading: '(Senior) AI Engineer (m/f/d)'" in notes
+    assert "location read from the page's location field: 'Berlin'" in notes
+
+    r = check_url(conn, url, FEEDS, fetch_page=lambda u: FRESHFLOW_HTML, fetch_board=no_fetch)
+    assert r.verdict == "not_found"
+    assert r.miss is not None and r.miss.stops == ()
+    assert "would also be dropped" not in r.diagnosis
+
+
+def test_zeit_page_reads_clean_heading_title_and_berlin_hybrid_location(conn):
+    """HIR-1220: ZEIT prints 'Berlin' and '/ Hybrid' under the job <h1> without JSON-LD.
+    Checking without flags must resolve Berlin and not say the job would be dropped."""
+    url = "https://www.zeit-verlagsgruppe.de/jobs/ki-entwicklerin-redaktionelle-ki-anwendungen-features-deutschsprachig-d-w-m/"
+    notes: list[str] = []
+    p, how = posting_from_html(url, ZEIT_HTML, notes=notes)
+    assert how == "page-text"
+    assert p.company == "Die ZEIT Verlagsgruppe"
+    assert (
+        p.title
+        == "KI-Entwicklerin – Redaktionelle KI-Anwendungen & Features (deutschsprachig) (d/w/m)"
+    )
+    assert p.location_raw == "Berlin / Hybrid"
+    assert geo.active_place(p.location_raw, p.title, p.description_text) == "Berlin"
+    assert "location read from the page's heading: 'Berlin / Hybrid'" in notes
+
+    r = check_url(conn, url, FEEDS, fetch_page=lambda u: ZEIT_HTML, fetch_board=no_fetch)
+    assert r.verdict == "not_found"
+    assert r.miss is not None and r.miss.stops == ()
+    assert "would also be dropped" not in r.diagnosis
+
+
+@pytest.mark.parametrize("heading", ["Careers", "Join us", "Open Positions", "Acme"])
+def test_generic_h1_does_not_overwrite_job_title(heading):
+    """A generic nav/banner <h1> must never replace a real job title in <title>."""
+    markup = (
+        "<html><head><title>Senior AI Engineer | Acme</title></head>"
+        f"<body><main><h1>{heading}</h1><p>{JD}</p></main></body></html>"
+    )
+    p, how = posting_from_html("https://acme.example/jobs/ai", markup)
+    assert how == "page-text"
+    assert p.company == "Acme"
+    assert p.title == "Senior AI Engineer"
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "<p>Founded in Berlin in 2019, we serve customers in London and Munich.</p>",
+        "<p>Join our Berlin team</p>",
+        "<p>About our Berlin office</p>",
+        "<footer><span>Location</span><span>Berlin</span></footer>",
+        "<form><label>Location</label><span>Berlin</span></form>",
+        "<nav><span>Berlin</span></nav>",
+        '<span style="display:none">Berlin</span>',
+    ],
+    ids=[
+        "prose-paragraph",
+        "short-prose-subtitle",
+        "office-prose",
+        "footer-location",
+        "form-location",
+        "nav-city",
+        "hidden-city",
+    ],
+)
+def test_boilerplate_city_mentions_do_not_fabricate_location(snippet):
+    """Unrelated city mentions in boilerplate, nav, footer, forms, or hidden elements must
+    not be misread as the job's location."""
+    markup = (
+        "<html><head><title>Senior AI Engineer | Acme</title></head>"
+        f"<body><main><h1>Senior AI Engineer</h1>{snippet}</main></body></html>"
+    )
+    p, _ = posting_from_html("https://acme.example/jobs/ai", markup)
+    assert p.location_raw is None
+
+
+def test_explicit_flags_still_override_heading_title_and_location():
+    p, _ = posting_from_html(
+        "https://freshflow.ai/role/ai-engineer/",
+        FRESHFLOW_HTML,
+        title="Custom AI Role",
+        location="Munich",
+    )
+    assert p.title == "Custom AI Role"
+    assert p.location_raw == "Munich"
