@@ -275,3 +275,99 @@ def test_start_up_with_a_space_is_a_company_word():
     assert geo.places_of("Remote", "AI Engineer", text) == [R]
     text = "We are a remote-friendly start up based in Germany. You will join our Berlin office."
     assert geo.places_of("Berlin", "AI Engineer", text) == ["Berlin"]
+
+
+# --- HIR-1116: customer/audience "people in Germany" and pay-range clauses ----------------
+
+
+@pytest.mark.parametrize(
+    "location, text",
+    [
+        (
+            "Remote (Europe)",
+            f"{EUROPE} We help people in Germany save on energy bills.",
+        ),
+        (
+            "Remote",
+            "Fully remote. Our product is loved by people in Germany.",
+        ),
+        (
+            "Remote (Europe)",
+            f"{EUROPE} Our app helps 5 million people in Germany.",
+        ),
+        (
+            "Remote (Europe)",
+            f"{EUROPE} Trusted by thousands of people in Germany.",
+        ),
+        (
+            "Remote (Europe)",
+            f"{EUROPE} We serve 40,000 people in Germany.",
+        ),
+        (
+            "Remote (Europe)",
+            f"{EUROPE} We are hiring AI engineers to help people in Germany.",
+        ),
+        (
+            "Remote (Europe)",
+            f"{EUROPE} We are hiring engineers to serve 40,000 people in Germany.",
+        ),
+        (
+            "Remote",
+            "Fully remote. We don't only hire people in Germany.",
+        ),
+        (
+            "Remote",
+            "Fully remote. We are not hiring people in Germany.",
+        ),
+        (
+            "Remote",
+            "Fully remote. Not only people in Germany use our app.",
+        ),
+    ],
+)
+def test_customer_and_audience_people_in_germany_stay_in_remote_eu(location, text):
+    assert not geo.germany_only_remote("AI Engineer", text)
+    assert geo.places_of(location, "AI Engineer", text) == [R]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "For candidates based in Germany, the salary range is 70–90k.",
+        "For candidates located in Germany, the base salary is €80,000–€100,000.",
+        "For applicants from Germany, compensation is €80,000–€100,000.",
+        "For people based in Germany, the salary range is 70–90k.",
+        "The salary range for candidates based in Germany is 70–90k.",
+        "We are hiring a Senior Engineer; for candidates based in Germany, the salary range is 70–90k.",
+    ],
+)
+def test_germany_pay_range_sentence_stays_in_remote_eu(sentence):
+    text = f"{EUROPE} {sentence}"
+    assert not geo.germany_only_remote("AI Engineer", text)
+    assert geo.places_of("Remote (Europe)", "AI Engineer", text) == [R]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "We can only hire people from Germany.",
+        "This role is open to people from Germany.",
+        "We only employ people in Germany.",
+        "We are looking for candidates based in Germany.",
+        "This role is open for candidates located in Germany only.",
+        "We are hiring 2 people in Germany for this remote role.",
+        "We are hiring 2–3 people in Germany.",
+        "We are recruiting people from Germany.",
+        "We are looking for people in Germany.",
+        "Only people in Germany may apply.",
+        "People in Germany only.",
+        "We are looking for candidates based in Germany, with a salary range of 70–90k.",
+        "This role is open for candidates located in Germany only, salary 70–90k.",
+        "For candidates based in Germany only, the salary range is 70–90k.",
+        "We help people in Germany save on energy bills, and this role is 100% remote within Germany.",
+    ],
+)
+def test_hiring_rules_for_people_and_candidates_in_germany_stay_germany_only(sentence):
+    text = f"Fully remote. {sentence}"
+    assert geo.germany_only_remote("AI Engineer", text)
+    assert geo.places_of("Remote", "AI Engineer", text) == DE
