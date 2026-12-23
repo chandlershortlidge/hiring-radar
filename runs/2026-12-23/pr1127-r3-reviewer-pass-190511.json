@@ -1,0 +1,36 @@
+{
+  "base_commit": "8dac3bff785a210aa588bd6076adcfb1f908ed13",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 325,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T19:05:11Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [],
+  "id": "pr1127-r3-reviewer-pass-190511",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1127,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
