@@ -478,6 +478,19 @@ def _names_a_job(piece: frozenset[str]) -> bool:
     return any(job_word.fullmatch(w) or w in _LEVEL_WORDS for w in piece)
 
 
+def _levels_differ(title_a: str, title_b: str) -> bool:
+    """Do two titles disagree on seniority or numbered level (HIR-776, HIR-991)?
+
+    Used by both `titles_conflict` (same company) and `is_repost_elsewhere` (across company
+    names): a non-senior title whose words are a subset of a Senior title must never fold
+    into the Senior job, even when the two postings share 97% of their text.
+    """
+    wa, wb = _conflict_words(title_a), _conflict_words(title_b)
+    if {w for w in wa if w in _LEVELS} != {w for w in wb if w in _LEVELS}:
+        return True
+    return _numbered_level(title_a) != _numbered_level(title_b)
+
+
 def titles_conflict(title_a: str, title_b: str) -> bool:
     """Do two non-identical titles at one company name different roles (HIR-776)? True when
     - their level words differ ("Senior" vs "Staff", or "Senior" vs none);
@@ -508,9 +521,7 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
     wa, wb = _conflict_words(title_a), _conflict_words(title_b)
     if wa == wb:
         return False
-    if {w for w in wa if w in _LEVELS} != {w for w in wb if w in _LEVELS}:
-        return True
-    if _numbered_level(title_a) != _numbered_level(title_b):
+    if _levels_differ(title_a, title_b):
         return True
     ra, rb = wa & _ROLE_NOUNS, wb & _ROLE_NOUNS
     if ra - rb and rb - ra:
@@ -621,13 +632,15 @@ def is_repost_elsewhere(title_a: str, text_a: str, title_b: str, text_b: str) ->
 
     The case: a job board or recruiter reposts an employer's posting under its own name, or
     the employer's name arrives in a spelling company_key cannot join. With no shared company
-    to vouch for the pair, all three must hold: the titles agree (`titles_agree`), each text
-    has at least MIN_CONTAINED shingles (too little text cannot establish identity), and the
-    texts are near-identical (Jaccard >= ELSEWHERE) or one is almost wholly inside the other
+    to vouch for the pair, all four must hold: the titles agree (`titles_agree`), their
+    seniority and numbered levels agree (`not _levels_differ`, HIR-991 — a non-senior title
+    whose words are a subset of a Senior title is still a separate role), each text has at
+    least MIN_CONTAINED shingles (too little text cannot establish identity), and the texts
+    are near-identical (Jaccard >= ELSEWHERE) or one is almost wholly inside the other
     (containment >= CONTAINED). There is no exact-title pass here: two employers may well
     use one title for different jobs.
     """
-    if not titles_agree(title_a, title_b):
+    if not titles_agree(title_a, title_b) or _levels_differ(title_a, title_b):
         return False
     sa, sb = shingles(text_a), shingles(text_b)
     if min(len(sa), len(sb)) < MIN_CONTAINED:

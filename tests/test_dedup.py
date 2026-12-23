@@ -1070,3 +1070,185 @@ def test_hir250_doubled_postings_match_across_company_spellings():
         "Almedia", almedia_title, JD_REPOST, [dedup.Candidate(75, "almedia", almedia_title, JD)]
     )
     assert m is not None and m.job_id == 75
+
+
+# --- HIR-991: Aleph Alpha board and Senior vs non-Senior separation ----------------------
+
+
+def _text_with_97_similarity() -> tuple[str, str]:
+    """Two postings >= MIN_CONTAINED shingles whose Jaccard similarity is ~0.97."""
+    words = _LONG.split()
+    edited = words[:120] + ["seniorvariant"] + words[121:]
+    a, b = " ".join(words), " ".join(edited)
+    sim = dedup.similarity(a, b)
+    assert 0.96 <= sim <= 0.98, sim
+    assert len(dedup.shingles(a)) >= dedup.MIN_CONTAINED
+    return a, b
+
+
+def test_hir991_aleph_alpha_non_senior_and_senior_stay_two_jobs_at_97_percent_similarity():
+    non_senior = "AI R&D Engineer – Model Training"
+    senior = "Senior AI R&D Engineer – Model Training"
+    text_a, text_b = _text_with_97_similarity()
+
+    assert dedup.titles_conflict(non_senior, senior)
+    assert not dedup.is_same_posting(non_senior, text_a, senior, text_b)
+    assert not dedup.is_same_posting(senior, text_b, non_senior, text_a)
+    assert not dedup.is_repost_elsewhere(non_senior, text_a, senior, text_b)
+    assert not dedup.is_repost_elsewhere(senior, text_b, non_senior, text_a)
+
+    # Same company (including legal-suffix variant) stays two jobs.
+    for stored_company in ("Aleph Alpha", "Aleph Alpha GmbH"):
+        kept = [dedup.Candidate(809, stored_company, senior, text_b)]
+        assert dedup.find_match("Aleph Alpha", non_senior, text_a, kept) is None
+        kept_ns = [dedup.Candidate(810, "Aleph Alpha", non_senior, text_a)]
+        assert dedup.find_match(stored_company, senior, text_b, kept_ns) is None
+
+    # Cross-company / aggregator copy (different company_key) also stays two jobs.
+    for other_company in ("Aleph Alpha Research", "The Briefed"):
+        assert dedup.company_key("Aleph Alpha") != dedup.company_key(other_company)
+        kept = [dedup.Candidate(809, other_company, senior, text_b)]
+        assert dedup.find_match("Aleph Alpha", non_senior, text_a, kept) is None
+        kept_ns = [dedup.Candidate(810, "Aleph Alpha", non_senior, text_a)]
+        assert dedup.find_match(other_company, senior, text_b, kept_ns) is None
+
+
+def test_hir991_different_seniority_levels_never_merge_at_97_percent_similarity():
+    text_a, text_b = _text_with_97_similarity()
+    base = "AI R&D Engineer – Model Training"
+    for leveled in (
+        f"Senior {base}",
+        f"Lead {base}",
+        f"Staff {base}",
+        f"Principal {base}",
+        f"Junior {base}",
+        f"Intern {base}",
+        "AI R&D Engineer II – Model Training",
+    ):
+        # Same company
+        assert (
+            dedup.find_match(
+                "Aleph Alpha", base, text_a, [dedup.Candidate(1, "Aleph Alpha", leveled, text_b)]
+            )
+            is None
+        )
+        # Cross-company
+        assert (
+            dedup.find_match(
+                "Aleph Alpha", base, text_a, [dedup.Candidate(1, "The Briefed", leveled, text_b)]
+            )
+            is None
+        )
+
+
+def test_hir991_legitimate_same_level_reposts_still_merge():
+    text_a, text_b = _text_with_97_similarity()
+    non_senior = "AI R&D Engineer – Model Training"
+    senior = "Senior AI R&D Engineer – Model Training"
+
+    # Identical role at same company merges.
+    m = dedup.find_match(
+        "Aleph Alpha", non_senior, text_a, [dedup.Candidate(1, "Aleph Alpha", non_senior, text_b)]
+    )
+    assert m is not None and m.job_id == 1
+
+    # Gender tag / dash variant at same company merges.
+    m = dedup.find_match(
+        "Aleph Alpha",
+        "AI R&D Engineer - Model Training (m/w/d)",
+        text_a,
+        [dedup.Candidate(1, "Aleph Alpha", non_senior, text_b)],
+    )
+    assert m is not None and m.job_id == 1
+
+    # Sr. vs Senior at same company merges.
+    m = dedup.find_match(
+        "Aleph Alpha",
+        "Sr. AI R&D Engineer – Model Training",
+        text_a,
+        [dedup.Candidate(2, "Aleph Alpha", senior, text_b)],
+    )
+    assert m is not None and m.job_id == 2
+
+    # Same-level cross-company aggregator repost with a city tag still merges.
+    for title in (non_senior, senior):
+        m = dedup.find_match(
+            "Aleph Alpha",
+            title,
+            text_a,
+            [dedup.Candidate(3, "The Briefed", f"{title} (Berlin)", text_b)],
+        )
+        assert m is not None and m.job_id == 3, title
+
+
+def test_hir991_aleph_alpha_feed_entry_and_ingest_separation(tmp_path):
+    from app import db, ingest
+    from app.sources import Posting
+
+    feeds_path = pathlib.Path(__file__).resolve().parent.parent / "config" / "feeds.json"
+    feeds = json.loads(feeds_path.read_text(encoding="utf-8"))["feeds"]
+    assert {
+        "type": "ashby",
+        "enabled": True,
+        "token": "AlephAlpha",
+        "company": "Aleph Alpha",
+    } in feeds
+
+    text_a, text_b = _text_with_97_similarity()
+    for title in (
+        "AI R&D Engineer – Model Training",
+        "Senior AI R&D Engineer – Model Training",
+        "AI Researcher – Pre-training",
+    ):
+        p = Posting(
+            "ashby",
+            "id-1",
+            "https://jobs.ashbyhq.com/AlephAlpha/id-1",
+            "Aleph Alpha",
+            title,
+            "Berlin",
+            text_a,
+        )
+        assert list(ingest.stops(p)) == [], title
+
+    conn = db.connect(tmp_path / "hir991.db")
+    db.migrate(conn)
+    senior_posting = Posting(
+        "jsearch",
+        "agg-senior-1",
+        "https://jobs.ashbyhq.com/AlephAlpha/senior-id",
+        "Aleph Alpha",
+        "Senior AI R&D Engineer – Model Training",
+        "Berlin",
+        text_b,
+    )
+    non_senior_posting = Posting(
+        "ashby",
+        "0ed0c9ef-8e9f-4161-80e6-55fc95c93736",
+        "https://jobs.ashbyhq.com/AlephAlpha/0ed0c9ef-8e9f-4161-80e6-55fc95c93736",
+        "Aleph Alpha",
+        "AI R&D Engineer – Model Training",
+        "Berlin",
+        text_a,
+    )
+    first = ingest.ingest_one(conn, senior_posting)
+    second = ingest.ingest_one(conn, non_senior_posting)
+    assert first.kind == "new" and second.kind == "new"
+    assert first.job_id != second.job_id
+
+    # Cross-company aggregator copy of Senior also stays separate from Ashby non-Senior.
+    conn2 = db.connect(tmp_path / "hir991_cross.db")
+    db.migrate(conn2)
+    agg_senior = Posting(
+        "jsearch",
+        "agg-senior-2",
+        "https://example.com/senior-id",
+        "The Briefed",
+        "Senior AI R&D Engineer – Model Training",
+        "Berlin",
+        text_b,
+    )
+    first2 = ingest.ingest_one(conn2, agg_senior)
+    second2 = ingest.ingest_one(conn2, non_senior_posting)
+    assert first2.kind == "new" and second2.kind == "new"
+    assert first2.job_id != second2.job_id
