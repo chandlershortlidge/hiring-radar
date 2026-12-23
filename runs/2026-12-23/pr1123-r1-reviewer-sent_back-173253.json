@@ -1,0 +1,44 @@
+{
+  "base_commit": "e73e78d89b04c800f72adf5e40027ad14ed6f62e",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 176,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T17:32:53Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Berlin + Munich (`origin/main` \u2192 `None`, PR #1123 \u2192 `\u20ac70,000\u2013\u20ac90,000`):**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1123-r1-reviewer-sent_back-173253",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1123,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
