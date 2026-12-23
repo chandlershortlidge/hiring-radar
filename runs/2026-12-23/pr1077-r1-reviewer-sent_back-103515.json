@@ -1,0 +1,101 @@
+{
+  "base_commit": "0fe71fb3f311d9997800825296efb251fa7dc36c",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786"
+    ],
+    "used": [
+      "HIR-786"
+    ]
+  },
+  "diff_loc": 273,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T10:35:15Z",
+  "files": [
+    "app/ingest.py",
+    "app/migrations/060_job_source_folded.sql",
+    "app/posting_check.py",
+    "app/queries.py",
+    "app/repair.py",
+    "scripts/fold_summary_copies_hir832.py",
+    "tests/test_db.py",
+    "tests/test_fold_summary_copies_hir832_script.py",
+    "tests/test_ingest.py",
+    "tests/test_merge_pairs_hir1132_script.py",
+    "tests/test_merge_pairs_hir1153_script.py",
+    "tests/test_merge_pairs_hir1215_script.py",
+    "tests/test_merge_pairs_hir1228_script.py",
+    "tests/test_merge_pairs_hir250_script.py",
+    "tests/test_posting_check.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `uv run pytest -q tests/test_migration_immutability.py`",
+      "file": "tests/test_migration_immutability.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `test_no_committed_migration_was_edited_disappeared_or_went_unrecorded` fails with `AssertionError: migration file(s) with no recorded fingerprint: 060_job_source_folded.sql`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** Every committed migration in `app/migrations/` has its SHA-256 recorded in `tests/fixtures/migration_sha256.json`.",
+      "file": "tests/fixtures/migration_sha256.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/migrations/060_job_source_folded.sql` / `tests/fixtures/migration_sha256.json`.",
+      "file": "app/migrations/060_job_source_folded.sql",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** Ran `uv run pytest -q tests/test_migration_immutability.py` in the PR worktree; 1 failed, 4 passed.",
+      "file": "tests/test_migration_immutability.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** Run `uv run python scripts/record_migration_hashes.py` and commit the updated `tests/fixtures/migration_sha256.json`; verify `uv run pytest -q tests/test_migration_immutability.py` passes.",
+      "file": "scripts/record_migration_hashes.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1077-r1-reviewer-sent_back-103515",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1077,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
