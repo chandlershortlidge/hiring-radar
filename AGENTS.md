@@ -289,7 +289,7 @@ uv run python -m app check https://boards.greenhouse.io/acme/jobs/4012345   # in
 uv run python -m app check https://acme.com/careers/ai-engineer --company "Acme" --add   # ...and store it
 uv run python -m app check --file urls.txt          # a batch, one URL per line (- = stdin)
 uv run python -m app poll --only ashby:jupus        # poll just the named feed(s), e.g. after adding a board
-uv run python -m app discover-boards                # find boards we don't poll (Brave search, ~10 searches)
+uv run python -m app discover-boards                # find boards we don't poll (Brave search, ~150 searches = 5 sites × 30 queries; ~10 with --launch CITY)
 uv run python -m app discover-boards --add lever:acme   # or --reject lever:acme --reason "no Berlin AI roles"
 uv run python -m app stats
 

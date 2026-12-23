@@ -49,7 +49,7 @@ from app import reread_cost, scope
 from app.check import default_fetch_board, parse_ats_url
 from app.extract import DEFAULT_MODEL
 from app import ingest
-from app.geo import active_place
+from app.geo import REMOTE_EU, active_place
 from app.ingest import AGENCY_WORDS, agency_name_word  # noqa: F401 (re-export, tested)
 from app.poll import FEEDS_PATH
 from app.sources import registry
@@ -63,7 +63,19 @@ BOARD_SOURCES = registry.BOARD_SOURCES
 
 
 def names_city(query: str, city: str) -> bool:
-    """Does the query name the city, as a whole word or phrase ("San Jose", not "Jose")?"""
+    """Does the query name the place, as a whole word or phrase ("San Jose", not "Jose")?
+
+    For "Remote (EU)" (a region rather than a city name), matches a query that names
+    "remote" together with "Europe", "EU", or "EMEA" (or literally "Remote (EU)")."""
+    if not city.strip():
+        return False
+    if city.casefold() == REMOTE_EU.casefold():
+        if re.search(rf"(?<!\w){re.escape(city)}(?!\w)", query, re.IGNORECASE):
+            return True
+        return (
+            re.search(r"(?<!\w)remote(?!\w)", query, re.IGNORECASE) is not None
+            and re.search(r"(?<!\w)(?:europe|eu|emea)(?!\w)", query, re.IGNORECASE) is not None
+        )
     return re.search(rf"(?<!\w){re.escape(city)}(?!\w)", query, re.IGNORECASE) is not None
 
 
@@ -77,6 +89,10 @@ def city_queries(config: dict, city: str | None = None) -> list[str]:
 
 def search_queries(config: dict, city: str | None = None) -> list[str]:
     queries = city_queries(config, city)
+    if city is not None and not queries:
+        raise ValueError(
+            f"no queries in config/discover.json match {city!r}; add them before launching"
+        )
     return [f"site:{d} {q}" for d in registry.BOARD_SEARCH_SITES for q in queries]
 
 
