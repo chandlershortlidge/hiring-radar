@@ -2784,6 +2784,9 @@ def test_hir930_place_and_mode_leftovers_respect_keep_places(raw, want):
         ("🚀 Remote AI Engineer", "AI Engineer", "Remote AI Engineer"),
         ("🚀 [Remote] AI Engineer", "AI Engineer", "[Remote] AI Engineer"),
         ("AI Engineer [Remote, 90K]", "AI Engineer", "AI Engineer [Remote]"),
+        ("AI Engineer [Remote / 90K]", "AI Engineer", "AI Engineer [Remote]"),
+        ("AI Engineer [Remote: 90K]", "AI Engineer", "AI Engineer [Remote]"),
+        ("AI Engineer [Remote; 90K]", "AI Engineer", "AI Engineer [Remote]"),
     ],
 )
 def test_hir930_leading_emoji_or_salary_in_brackets_strips_cleanly(raw, want, want_keep_places):
@@ -2809,6 +2812,12 @@ def test_hir930_leading_emoji_or_salary_in_brackets_strips_cleanly(raw, want, wa
         "AI Engineer - K8s",
         "AI Engineer - 128k Context",
         "AI Engineer - 401k Platform",
+        "AI Engineer - 401k",
+        "AI Engineer (401k)",
+        "AI Engineer (100k+ users)",
+        "AI Engineer - 100k+ RPS",
+        "AI Engineer - 20k-50k GPU Cluster",
+        "AI Engineer - 128k/256k Context",
         "Remote Sensing Engineer",
         "Remote Sensing ML Engineer",
         "Software Engineer [Build AI That Ships]",
@@ -2824,6 +2833,10 @@ def test_hir930_false_positive_guards_are_left_alone(title):
 def test_hir930_stored_title_preserves_placement_for_brackets_and_leading_remote():
     assert stored_title(None, "AI Engineer [Remote]", "Build models.") == "AI Engineer [Remote]"
     assert stored_title(None, "[Remote] AI Engineer", "Build models.") == "[Remote] AI Engineer"
+    assert (
+        stored_title(None, "AI Engineer [Remote EU / 90K]", "Build AI models.")
+        == "AI Engineer [Remote EU]"
+    )
     assert (
         stored_title(None, "🚀 [Remote] Data Scientist", "Build models.")
         == "[Remote] Data Scientist"

@@ -186,15 +186,26 @@ _QUOTED = re.compile(r'^["“„]([^"“”„]+)["”“]$')
 
 # A "c", "ca." or "Est." before the figure means "about" and goes with it ("c£95K", HIR-702).
 # HIR-930: also a 2- or 3-digit "k" salary without a currency sign ("– 90K + equity",
-# "- Up to 120k") when closed by a delimiter, range dash, "+" or comp word, so non-salary
-# numbers ("4K Video", "5G", "10x", "K8s", "128k Context") stay untouched.
+# "- Up to 120k", "– 80k-100k") when closed by a delimiter, "/yr", "+ <comp>" or a comp word,
+# excluding "401k" and technical specs ("4K Video", "100k+ users", "20k-50k GPU Cluster",
+# "128k/256k Context").
+_COMP_WORDS = (
+    r"(?:equity|bonus|ote|base|total|per|p\.?a\.?|yr|year|annum|gross|brutto|"
+    r"salary|comp|stock|rsus?|shares|commission|benefits|options|tc)"
+)
+_K_NUM = r"(?!401k\b)(?:[2-9]\d|[1-9]\d{2})(?:\.\d+)?k\b"
+_K_CLOSE = (
+    r"(?:\s*(?:[)\]|·,;]|$)"
+    r"|\s*/\s*(?:yr|year|annum|p\.?a\.?)\b"
+    r"|\s*\+\s*(?:[)\]|·,;]|$|" + _COMP_WORDS + r"\b)"
+    r"|\s+" + _COMP_WORDS + r"\b)"
+)
 _MONEY = re.compile(
     r"(?:\bup\s+to\s+|\b(?:c|ca|circa|est|estimated)\.?\s?|~\s?)?"
     r"(?:[$€£]\s?\d"
     r"|\b\d[\d.,]*\s?k?\s?(?:€|(?:eur|usd|gbp|chf)\b)"
     r"|\b(?:eur|usd|gbp|chf)\s?\d"
-    r"|\b(?:[2-9]\d|[1-9]\d{2})(?:\.\d+)?k\b"
-    r"(?=\s*(?:[+/\-–—)\]|·,;]|$)|\s+(?:equity|bonus|ote|base|total|per|p\.?a\.?|yr|year|annum|gross|brutto|salary|comp|stock|rsus?|tc)\b))",
+    r"|\b" + _K_NUM + r"(?:\s*(?:[-–—/]|to)\s*" + _K_NUM + r")?(?=" + _K_CLOSE + r"))",
     re.I,
 )
 
@@ -568,7 +579,7 @@ _SLOGAN = re.compile(
 )
 # learn4good writes "(" as ";" (HIR-702): "Machine Learning Engineer; Clinical AI" is
 # "Machine Learning Engineer (Clinical AI)". Only one short last piece with no bracket in it.
-_SEMI_PAREN = re.compile(r"^([^;]+?)\s*;\s*([^;()]{1,40})$")
+_SEMI_PAREN = re.compile(r"^([^;]+?)\s*;\s*([^;()\[\]]{1,40})$")
 # "<Employer>: <title>" at the start (HIR-702); only when it is the stored employer.
 _COMPANY_PREFIX = re.compile(r"^([^:]{2,60}):\s+(.+)$")
 
@@ -1396,7 +1407,7 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
         had_balanced_sq = t.count("[") == t.count("]")
         t = _drop_glued_company(t[: money.start()], company)
         if had_balanced_sq and t.count("[") > t.count("]"):
-            t = t.rstrip(" ,-–—|·") + "]"
+            t = t.rstrip(_EDGE) + "]"
     t = _strip_edges(t)
     t = _drop_hir1225(t, keep_places)
     t = _strip_tail(_drop_skill_pipes(t), keep_places, company)
