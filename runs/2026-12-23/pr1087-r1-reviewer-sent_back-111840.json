@@ -1,0 +1,112 @@
+{
+  "base_commit": "2418a47adfd5bd819e8edbd7d4121f610bf69209",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 175,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T11:18:40Z",
+  "files": [
+    "app/titles.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `app/titles.py:196-197` (`_MONEY`)",
+      "file": "app/titles.py",
+      "line": 196,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Input \u2192 actual \u2192 expected:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`clean_title(\"AI Engineer (100k+ users)\")` \u2192 `\"AI Engineer\"` (should be `\"AI Engineer (100k+ users)\"`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`clean_title(\"AI Engineer - 100k+ RPS\")` \u2192 `\"AI Engineer\"` (should be `\"AI Engineer - 100k+ RPS\"`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`clean_title(\"AI Engineer - 20k-50k GPU Cluster\")` \u2192 `\"AI Engineer\"` (should be `\"AI Engineer - 20k-50k GPU Cluster\"`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`clean_title(\"AI Engineer - 128k/256k Context\")` \u2192 `\"AI Engineer\"` (should be `\"AI Engineer - 128k/256k Context\"`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`clean_title(\"AI Engineer - 401k\")` / `clean_title(\"AI Engineer (401k)\")` \u2192 `\"AI Engineer\"` (should remain unchanged; `\"AI Engineer - 401k Platform\"` only passes because `\"Platform\"` follows `401k`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Cause:** As in HIR-643 (regex matching tokens in another sense), the lookahead `(?=\\s*(?:[+/\\-\u2013\u2014)\\]|\u00b7,;]|$)|...)` accepts `+`, `-`/`\u2013`/`\u2014`, and `/` unconditionally without checking what follows them, so `100k+ users`, `20k-50k GPU Cluster`, and `128k/256k Context` all match on the first figure, and `401k` is not excluded.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1087-r1-reviewer-sent_back-111840",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1087,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
