@@ -266,7 +266,7 @@ def parse_facts(data: dict, text: str, places=None, location_raw: str | None = N
     cur, period = data.get("salary_currency"), data.get("salary_period")
     ssig = _quote(data.get("salary_signal"), text)
     cleaned = clean_posting_text(text)
-    floor_text = cleaned if ssig and ssig in cleaned else text
+    floor_text = cleaned if ssig and _quote(ssig, cleaned) else text
     if smin is not None and smax is None:
         smax = smin
     if (
@@ -540,7 +540,7 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
         shown = _shown_text(r["title"], r["description_text"])
         quote = r["salary_signal"]
         # A quote taken from the markup itself is not in the shown text: judge it where it is.
-        text = shown if quote and quote in shown else raw
+        text = shown if quote and _quote(quote, shown) else raw
         stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
         places = [
             p["place"]

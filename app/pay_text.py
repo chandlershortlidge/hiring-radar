@@ -1615,6 +1615,18 @@ def _units(text: str):
                 yield quote, quote, False
                 i += 2
                 continue
+        if (
+            zone_heading(i)
+            and i + 2 < len(spans)
+            and label(i + 1)
+            and (pay_heading(i + 1) or _PAY_SUBLABEL.fullmatch(line(i + 1)))
+            and _figures_only(line(i + 2))
+        ):
+            quote = text[spans[i][0] : spans[i + 2][1]].strip()
+            read = f"{line(i)}\n{line(i + 1)}\n{_LEADING_BULLET.sub('', line(i + 2))}"
+            yield read, quote, False
+            i += 3
+            continue
         if zone_heading(i) and i + 1 < len(spans):
             nxt = line(i + 1)
             nxt_found = _amounts(nxt)
@@ -2031,7 +2043,8 @@ def _text_location_lines(text: str) -> list[str]:
 def _unsigned_units(text: str) -> list[str]:
     """Sentences of `text` for `_read_unsigned`, joining a short pay label on its own line
     with the line of bare figures right below it ("Base salary range:\\n200,000 - 300,000",
-    HIR-1080)."""
+    HIR-1080), and keeping a preceding zone heading with its unsigned salary line(s)
+    ("Zone 1\\nBase salary range: 200,000 - 300,000", HIR-827)."""
     spans = [(s, e) for s, e in _sentences(text) if text[s:e].strip()]
 
     def line(i):
@@ -2041,28 +2054,57 @@ def _unsigned_units(text: str) -> list[str]:
         before = i == 0 or "\n" in text[spans[i - 1][1] : spans[i][0]]
         return before and i + 1 < len(spans) and "\n" in text[spans[i][1] : spans[i + 1][0]]
 
+    def bare_figures_line(i):
+        nxt = line(i)
+        nxt_amounts = _amounts(nxt)
+        prefix = nxt[: nxt_amounts[0].start] if nxt_amounts else ""
+        return (
+            bool(nxt_amounts)
+            and all(a.currency is None for a in nxt_amounts)
+            and not _UP_TO.sub("", _FLOOR.sub("", prefix)).strip(" ([")
+        )
+
+    def unsigned_label(i):
+        cur = line(i)
+        return (
+            own_line(i)
+            and len(cur) <= _LABEL_MAX
+            and bool(_UNSIGNED_LABEL.search(cur))
+            and not _amounts(cur)
+        )
+
+    def zone_heading(i):
+        s = line(i)
+        return (
+            own_line(i)
+            and len(s) <= _LABEL_MAX
+            and not any(a.currency is not None for a in _amounts(s))
+            and bool(_PAY_ZONE.search(s))
+            and not s.endswith((".", "!", "?"))
+        )
+
     out: list[str] = []
     i = 0
     while i < len(spans):
-        cur = line(i)
-        if (
-            own_line(i)
-            and len(cur) <= _LABEL_MAX
-            and _UNSIGNED_LABEL.search(cur)
-            and not _amounts(cur)
-        ):
+        if zone_heading(i):
+            if i + 2 < len(spans) and unsigned_label(i + 1) and bare_figures_line(i + 2):
+                out.append(text[spans[i][0] : spans[i + 2][1]].strip())
+                i += 3
+                continue
             nxt = line(i + 1)
-            nxt_amounts = _amounts(nxt)
-            prefix = nxt[: nxt_amounts[0].start] if nxt_amounts else ""
-            if (
-                nxt_amounts
-                and all(a.currency is None for a in nxt_amounts)
-                and not _UP_TO.sub("", _FLOOR.sub("", prefix)).strip(" ([")
+            nxt_ranges = _unsigned_ranges(nxt)
+            if nxt_ranges and any(
+                _UNSIGNED_NAMED.match(nxt, b.end) or _UNSIGNED_LABEL.search(nxt[: a.start])
+                for a, b, _, _ in nxt_ranges
             ):
                 out.append(text[spans[i][0] : spans[i + 1][1]].strip())
                 i += 2
                 continue
-        out.append(cur)
+        if unsigned_label(i) and bare_figures_line(i + 1):
+            out.append(text[spans[i][0] : spans[i + 1][1]].strip())
+            i += 2
+            continue
+        out.append(line(i))
         i += 1
     return out
 

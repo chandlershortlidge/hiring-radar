@@ -631,6 +631,11 @@ def test_hir_827_single_unnamed_zone_is_emptied_2043(path):
             "$219,765—$302,220 USD",
             ["San Francisco", "New York", "Boston", "Chicago"],
         ),
+        2046: (
+            "<h3>Zone 1 Pay Range</h3>\n<p>$219,765&mdash;$302,220 USD</p>",
+            "$219,765-$302,220 USD",
+            ["San Francisco", "New York", "Boston", "Chicago"],
+        ),
         2045: (
             "Zone 1 (San Francisco) Pay Range: $219,765 - $302,220 USD",
             "Zone 1 (San Francisco) Pay Range: $219,765 - $302,220 USD",
@@ -661,10 +666,10 @@ def test_hir_827_single_unnamed_zone_is_emptied_2043(path):
     c.commit()
     c.close()
     _, before = snapshot(path)
-    assert listed(run(path)) == EMPTIED | {2043, 2044}
+    assert listed(run(path)) == EMPTIED | {2043, 2044, 2046}
     run(path, "--apply")
     _, after = snapshot(path)
-    for job_id in (2043, 2044):
+    for job_id in (2043, 2044, 2046):
         assert all(after[job_id][k] is None for k in SALARY)
         assert after[job_id]["summary"] == before[job_id]["summary"]
     assert after[2045] == before[2045]

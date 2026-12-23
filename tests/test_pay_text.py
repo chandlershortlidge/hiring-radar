@@ -3136,3 +3136,63 @@ def test_bug_hunter_zone_positive_cases_still_read_hir_827(text, places, want):
     assert pay is not None, (text, places)
     assert (pay.min, pay.max, pay.currency, pay.period) == want
     assert not states_unnamed_zone(text, text.splitlines()[-1], places)
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        # 3-line zone heading + pay label + figures-only line
+        (
+            "Zone 1 Pay Range\nBase Salary:\n$200,000 - $250,000",
+            ["San Francisco", "Boston"],
+        ),
+        (
+            "Zone 1\nBase Salary:\n$200,000 - $250,000",
+            ["San Francisco", "Boston"],
+        ),
+    ],
+)
+def test_bug_hunter_r2_three_line_zone_heading_stays_empty_hir_827(text, places):
+    from app.pay_text import states_unnamed_zone
+
+    assert read_pay(text, places) is None, (text, places)
+    lines = text.splitlines()
+    assert states_unnamed_zone(text, text, places)
+    assert states_unnamed_zone(text, "\n".join(lines[1:]), places)
+    assert states_unnamed_zone(text, lines[-1], places)
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        ("Zone 1\nBase salary range: 200,000 - 300,000", ["San Francisco", "Boston"]),
+        ("Zone 1 Pay Range\nBase salary range: 200,000 - 300,000", ["San Francisco", "Boston"]),
+        ("Zone 1\nBase salary range:\n200,000 - 300,000", ["San Francisco", "Boston"]),
+        ("Zone 1\n200K–300K base at Senior level.", ["San Francisco", "Boston"]),
+    ],
+)
+def test_bug_hunter_r2_unsigned_salary_under_zone_heading_stays_empty_hir_827(text, places):
+    assert read_pay(text, places) is None, (text, places)
+
+
+def test_bug_hunter_r2_named_zone_three_line_and_unsigned_still_read_hir_827():
+    pay_signed = read_pay(
+        "Zone 1 (San Francisco)\nBase Salary:\n$200,000 - $250,000", ["San Francisco"]
+    )
+    assert pay_signed is not None
+    assert (pay_signed.min, pay_signed.max, pay_signed.currency, pay_signed.period) == (
+        200000,
+        250000,
+        "USD",
+        "year",
+    )
+    pay_unsigned = read_pay(
+        "Zone 1 (San Francisco)\nBase salary range: 200,000 - 300,000", ["San Francisco"]
+    )
+    assert pay_unsigned is not None
+    assert (pay_unsigned.min, pay_unsigned.max, pay_unsigned.currency, pay_unsigned.period) == (
+        200000,
+        300000,
+        "USD",
+        "year",
+    )

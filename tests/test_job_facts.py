@@ -734,3 +734,20 @@ def test_hir_827_unnamed_zone_is_dropped_by_parse_facts():
         "USD",
         "year",
     )
+
+
+def test_hir_827_html_dash_normalized_quote_is_dropped_by_parse_facts():
+    html = "<h3>Zone 1 Pay Range</h3>\n<p>$219,765—$302,220 USD</p>"
+    answer = dict(
+        salary_min=219765,
+        salary_max=302220,
+        salary_currency="USD",
+        salary_period="year",
+        salary_signal="$219,765-$302,220 USD",
+    )
+    facts = job_facts.parse_facts(
+        {**ANSWER, **answer},
+        html,
+        places=["San Francisco", "New York", "Boston", "Chicago"],
+    )
+    assert facts.salary_max is None
