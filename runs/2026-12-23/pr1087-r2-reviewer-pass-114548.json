@@ -1,0 +1,64 @@
+{
+  "base_commit": "2418a47adfd5bd819e8edbd7d4121f610bf69209",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": []
+  },
+  "diff_loc": 217,
+  "duration_s": 747,
+  "effort": null,
+  "ended_at": "2026-12-23T11:45:48Z",
+  "files": [
+    "app/titles.py",
+    "testbench/cases/remote-tag-in-title/case.json",
+    "testbench/cases/remote-tag-in-title/posting.txt",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr1087-r2-reviewer-pass-114548",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "6fc829ed2fe9",
+  "pr": 1087,
+  "previous_findings": [
+    {
+      "claim": "Remove \"expected_to_fail\": \"HIR-930\" and \"wrong_today\": [\"title\"] from testbench/cases/remote-tag-in-title/case.json so the test bench guards the HIR-930 fix.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Resolve the test bench deduplication collision between testbench/cases/remote-tag-in-title/case.json and testbench/cases/salary-from-is-a-minimum/case.json by differentiating remote-tag-in-title so the two bench cases stay separate jobs and confirm Test bench (known jobs) passes.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Wait for Python tests and Test bench (known jobs) to go green on the updated head commit, and update the PR body's Testing and How to revert sections to reflect the latest test count and commits.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T11:33:21Z",
+  "tokens": null,
+  "verdict": "pass"
+}
