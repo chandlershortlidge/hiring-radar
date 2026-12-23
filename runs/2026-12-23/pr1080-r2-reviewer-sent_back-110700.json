@@ -1,0 +1,68 @@
+{
+  "base_commit": "384e9b5b551d302b7b674619f07b06c3f5aaf134",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 249,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T11:07:00Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_places_hir891.py",
+    "tests/test_places_hir939.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Before/after run over stored postings is not met (and the PR body misstates CI coverage):** The PR body opens with `Closes HIR-1078.`, cites only 60 local eval/fixture postings, and claims CI's `What changes on real postings` runs automatically on the PR \u2014 but that workflow does not trigger on `app/geo.py` and does not compare job places. Fix by doing one of the following:",
+      "file": "app/geo.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Run a before/after comparison (`origin/main` vs `HEAD`) over the stored postings from the live site API, report the count checked and every posting whose places changed (confirming only right changes) in the PR body, and remove the inaccurate claim about CI's `What changes on real postings`; **or**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Remove `Closes HIR-1078.` so merging does not close the ticket prematurely, add a `## Not done from the ticket` section stating that the before/after run over all stored postings is still to come after merge (`live-step-owed`), and remove the inaccurate claim about CI's `What changes on real postings`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Stale test count in the PR body:** Update the `## Testing` section from the Round 1 count (`1308 passed, 1 xfailed`) to the current commit's run (`1317 passed, 1 xfailed`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1080-r2-reviewer-sent_back-110700",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1080,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
