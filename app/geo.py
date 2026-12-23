@@ -2444,6 +2444,35 @@ _THE_COMPANY = (
     r"|(?:first|friendly)(?:,\s*|\s+and\s+|\s+)(?:based|located|registered))\b"
 )
 _REMOTE_START = r"\b(?:remote|remotely|mobile\s+work\w*|work(?:ing)?\s+from\s+home)\b"
+# HIR-1116: plain "people in/from Germany" ("We help people in Germany", "5 million people
+# in Germany") is usually about customers or users; count it only when an immediate hiring
+# phrase or "only" introduces it ("only hire people from Germany", "open to people from
+# Germany", "hiring 2 people in Germany").
+_HIRING_PREFIX = (
+    r"(?:"
+    r"\b(?:hires?|hiring(?:\s+for)?|employs?|employing|recruits?|recruiting"
+    r"|accepts?|accepting|considers?|considering|seeking)"
+    r"|\b(?:open|available|restricted|limited)\s+(?:only\s+|exclusively\s+)?(?:to|for)"
+    r"|\b(?:looking|searching)\s+(?:only\s+|exclusively\s+)?for"
+    r"|\binterested\s+(?:only\s+|exclusively\s+)?in"
+    r"|\b(?:only|exclusively)\s+for"
+    r")\s+(?:only\s+|exclusively\s+)?"
+    r"(?:(?:\d{1,2}(?:\s*[-–—]\s*\d{1,2})?|a|an|any|all|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"more|new|additional|talented|great|motivated|experienced|skilled|remote|full[- ]time)\s+){0,2}"
+)
+_HIRING_BEFORE_PERSON = re.compile(_HIRING_PREFIX + r"$", re.I)
+_NEGATED_BEFORE = re.compile(
+    r"(?:\b(?:not|never)|n['’]t)\s+(?:only\s+|exclusively\s+)?$",
+    re.I,
+)
+# HIR-1116: a country-specific pay disclosure ("For candidates based in Germany, the salary
+# range is 70–90k.") is not a residence restriction when no hiring phrase introduces it.
+_PAY_SENTENCE = re.compile(
+    r"\b(?:salar(?:y|ies)|compensation|remuneration|pay\s+(?:range|band|scale|rate|is|starts?)|"
+    r"ote|gehalt\w*|vergütung\w*|eur|usd|chf|gbp)\b|[€£$]\s?\d|\d\s?[€£$]"
+    r"|\b\d{2,3}\s?[-–—]\s?\d{2,3}k\b|\b\d{2,3}k\b",
+    re.I,
+)
 _GERMANY_ONLY = re.compile(
     # "remote within Germany" (DeepRec, 2628), "100% mobile work within Germany" (Sport
     # Alliance, 2202), "working fully remotely from anywhere in Germany" (Findr, 4162)
@@ -2460,8 +2489,15 @@ _GERMANY_ONLY = re.compile(
     r"|\b(?:must|need\s+to|needs\s+to|required\s+to|should)\s+(?:be\s+)?"
     r"(?:located|based|resid\w*|living|live)\s+in\s+germany\b"
     # "we would be interested in applicants from Germany" (Grafana Labs, 3036)
-    r"|\b(?:applicants?|candidates?|people|anyone)\s+(?:who\s+(?:are|is)\s+)?"
+    r"|(?P<person>\b(?:applicants?|candidates?|anyone)\s+(?:who\s+(?:are|is)\s+)?"
     r"(?:from|in|based\s+in|located\s+in|living\s+in|residing\s+in)\s+germany\b"
+    r"|\bpeople\s+(?:who\s+(?:are|is)\s+)?(?:based|located|living|residing)\s+in\s+germany\b)"
+    # Plain "people in/from Germany" only with an immediate hiring phrase or "only" (HIR-1116)
+    r"|(?P<hiring_people>"
+    + _HIRING_PREFIX
+    + r"people\s+(?:who\s+(?:are|is)\s+)?(?:from|in)\s+germany\b"
+    r"|\bonly\s+people\s+(?:who\s+(?:are|is)\s+)?(?:from|in)\s+germany\b"
+    r"|\bpeople\s+(?:who\s+(?:are|is)\s+)?(?:from|in)\s+germany\s+only\b)"
     # "Remote (Germany-based)" (Alignerr, 1101)
     r"|\bremote\W{0,4}germany[- ]based\b"
     # "100 % remote innerhalb von Deutschland" (Projekt 3T, 2806), "remote deutschlandweit"
@@ -2536,19 +2572,36 @@ _PART_REMOTE = re.compile(
 _GERMANY_WORDS = frozenset({"germany", "deutschland", "deutschlandweit", "bundesweit"})
 
 
+def _germany_only_match(sentence: str) -> re.Match[str] | None:
+    """First `_GERMANY_ONLY` match in `sentence` that is a real Germany-only rule:
+    skips negated hiring phrases, Germany pay-range disclosures with no hiring phrase or
+    trailing "only" (HIR-1116), and matches beside another place, travel, or part-remote."""
+    for m in _GERMANY_ONLY.finditer(sentence):
+        before = sentence[: m.start()]
+        if m.group("hiring_people") and _NEGATED_BEFORE.search(before):
+            continue
+        if m.group("person"):
+            after = sentence[m.end() :]
+            if (
+                _PAY_SENTENCE.search(sentence)
+                and not _HIRING_BEFORE_PERSON.search(before)
+                and not re.match(r"\s+only\b", after, re.I)
+            ):
+                continue
+        near = sentence[max(0, m.start() - 30) :]
+        if _OTHER_PLACE.search(near) or _PART_REMOTE.search(near):
+            continue
+        return m
+    return None
+
+
 def _germany_sentences(text: str | None) -> list[str]:
     """The sentences of the text that say the job is open only to people living in Germany:
     a Germany-only phrase with no other country, wider region, travel or part-remote wording
     (`_PART_REMOTE`) from just before it to the end of its sentence. Earlier in the sentence is the company, not the hire ("A
     leading European consultancy is hiring …, working fully remotely from anywhere in
     Germany", Findr, 4162)."""
-    out = []
-    for s in re.split(r"(?<=[.!?])\s+|\n|[|•]", text or ""):
-        m = _GERMANY_ONLY.search(s)
-        near = s[max(0, m.start() - 30) :] if m else ""
-        if m and not _OTHER_PLACE.search(near) and not _PART_REMOTE.search(near):
-            out.append(s)
-    return out
+    return [s for s in re.split(r"(?<=[.!?])\s+|\n|[|•]", text or "") if _germany_only_match(s)]
 
 
 def _germany_title(title: str | None, need_remote: bool) -> bool:
