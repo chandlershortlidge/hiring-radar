@@ -1,0 +1,125 @@
+{
+  "base_commit": "8dac3bff785a210aa588bd6076adcfb1f908ed13",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 214,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T18:48:02Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `app/pay_text.py` `_UP_TO` (line 117), `_FLOOR` (lines 118\u2013139), `_units` (lines 1530\u20131556).",
+      "file": "app/pay_text.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Why:** `_FLOOR` only added `\\s*:?` to `minimum`/`min.`, leaving all other floor labels (`from`, `starting at`, `at least`, `ab`, `mindestens`, `vanaf`) without optional `:`. `_UP_TO` neither allows a trailing `:` nor includes `maximum`. Joined via the new 3-line or 2-line branches, these bypass floor rejection and ceiling (`min=None`) handling and are stored as fixed salaries.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Repro (`uv run python -c`):**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary\\nFrom:\\n\u20ac60,000\", [\"Berlin\"])` \u2192 `Pay(min=60000, max=60000, currency='EUR', period='year', ...)` (should be `None` \u2014 floor with no ceiling)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary\\nStarting at:\\n\u20ac60,000\", [\"Berlin\"])` \u2192 `Pay(min=60000, max=60000, ...)` (should be `None`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Gehalt\\nAb:\\n\u20ac60,000\", [\"Berlin\"])` \u2192 `Pay(min=60000, max=60000, ...)` (should be `None`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary\\nFrom: \u20ac60,000\", [\"Berlin\"])` \u2192 `Pay(min=60000, max=60000, ...)` (should be `None`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Compensation\\nUp to:\\n\u20ac120,000\", [\"Berlin\"])` \u2192 `Pay(min=120000, max=120000, ...)` (should be `min=None, max=120000`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Salary\\nMaximum:\\n\u20ac100,000\", [\"Berlin\"])` \u2192 `Pay(min=100000, max=100000, ...)` (should be `min=None, max=100000`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`read_pay(\"Gehalt\\nBis zu:\\n\u20ac100,000\", [\"Berlin\"])` \u2192 `Pay(min=100000, max=100000, ...)` (should be `min=None, max=100000`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix + test:** Allow optional `\\s*:?` on all bare floor words in `_FLOOR` and on `_UP_TO`, and add `maximum` to `_UP_TO`. Add tests for `From:`, `Starting at:`, `Ab:`, `Up to:`, `Maximum:`, `Bis zu:` both as 3-line sub-labels and inline under a pay heading.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1127-r1-reviewer-sent_back-184802",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1127,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
