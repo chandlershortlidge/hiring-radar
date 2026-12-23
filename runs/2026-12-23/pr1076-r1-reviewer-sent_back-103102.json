@@ -1,0 +1,75 @@
+{
+  "base_commit": "72bf1d3129324ecb35b24f8b051e494e62687f26",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 439,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T10:31:02Z",
+  "files": [
+    "app/check.py",
+    "tests/test_check.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** A job page with a `<header>` link bar (not wrapped in `<nav>`) containing `<a href=\"/locations\">Locations</a><a href=\"/careers\">Careers</a>` and `<main><h1>Senior AI Engineer</h1><span class=\"city\">Berlin</span><span class=\"remote\">/ Hybrid</span><p>...</p></main>`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `_heading_location` calls `_labelled_location(parser.body_tokens)` (`app/check.py:444`) **before** checking `_is_place_badge` on `heading_meta` (`app/check.py:446`). Because `<header>` is not skipped and `_LOCATION_LABEL_RE` matches bare `\"Locations\"` without a colon, `_labelled_location` pairs `\"Locations\"` with the next token `\"Careers\"` (which is not in `_META_LABELS`), sets `location_raw = \"Careers\"`, and never reaches the `\"Berlin / Hybrid\"` badge under `<h1>`. `check_url` then stops the job with `skipped_city` (`location 'Careers' is neither a tracked city nor EU-remote`). Even on a page without a badge, fabricating `location_raw = \"Careers\"` also breaks `assumed_city` (`app/check.py:1884`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** The page resolves `location_raw = \"Berlin / Hybrid\"` (`geo.active_place` \u2192 `\"Berlin\"`), and menu links like `<a href=\"/locations\">Locations</a><a href=\"/careers\">Careers</a>` never fabricate a location.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `_heading_location` (`app/check.py:428-457`), `_labelled_location` (`app/check.py:370-399`), `_SKIP_BODY_TAGS` (`app/check.py:347`).",
+      "file": "app/check.py",
+      "line": 428,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1076-r1-reviewer-sent_back-103102",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1076,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
