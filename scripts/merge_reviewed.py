@@ -364,28 +364,80 @@ def _node_start_line(node):
     return min([node.lineno, *(d.lineno for d in decorators)])
 
 
-def _is_def_or_import(node):
-    return isinstance(
-        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom)
-    )
+def _import_time_exprs(node):
+    """AST nodes inside top-level `node` that execute at module import time (HIR-1210).
+
+    For functions, excludes the body (which only runs when called) and bare-Name defaults
+    like `model=DEFAULT_MODEL`, while keeping decorators and non-Name default expressions
+    such as `_=TOOL.__setitem__(...)`. For classes, keeps decorators, bases, keywords, and
+    recursively the import-time statements of the class body."""
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return []
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        defaults = [
+            *node.args.defaults,
+            *(d for d in node.args.kw_defaults if d is not None),
+        ]
+        return [*node.decorator_list, *(d for d in defaults if not isinstance(d, ast.Name))]
+    if isinstance(node, ast.ClassDef):
+        exprs = [*node.decorator_list, *node.bases, *node.keywords]
+        for stmt in node.body:
+            exprs.extend(_import_time_exprs(stmt))
+        return exprs
+    return [node]
 
 
-def guarded_ranges(source, names=GUARDED_EXTRACTOR, follow_except=NOT_SENT_TO_THE_MODEL):
-    """(start, end) line ranges, 1-based inclusive, of guarded top-level statements in
-    `source` (HIR-610, HIR-1210).
+def _import_time_mutating_funcs(body, defs, guarded):
+    """Top-level functions reachable at import time that reference (directly or
+    transitively) any name in `guarded` (HIR-1210)."""
+    funcs = {
+        name: [n for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for name, nodes in defs.items()
+    }
+    funcs = {k: v for k, v in funcs.items() if v}
+    if not funcs:
+        return set()
+    reachable = set()
+    todo = []
+    for node in body:
+        for expr in _import_time_exprs(node):
+            for sub in ast.walk(expr):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+                    if sub.id in funcs and sub.id not in reachable:
+                        reachable.add(sub.id)
+                        todo.append(sub.id)
+    while todo:
+        cur = todo.pop()
+        for fn in funcs[cur]:
+            for sub in ast.walk(fn):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+                    if sub.id in funcs and sub.id not in reachable:
+                        reachable.add(sub.id)
+                        todo.append(sub.id)
+    touching = {
+        name
+        for name in reachable
+        if any(
+            isinstance(sub, ast.Name) and sub.id in guarded
+            for fn in funcs[name]
+            for sub in ast.walk(fn)
+        )
+    }
+    changed = True
+    while changed:
+        changed = False
+        for name in reachable - touching:
+            if any(
+                isinstance(sub, ast.Name) and sub.id in touching
+                for fn in funcs[name]
+                for sub in ast.walk(fn)
+            ):
+                touching.add(name)
+                changed = True
+    return touching
 
-    Includes:
-    - every top-level definition (`def`, `class`, plain assignment) named in `names`;
-    - when `follow_except` is not None, any other top-level definition transitively
-      referenced by a guarded definition (or by a top-level statement touching one) unless
-      named in `follow_except` — so a helper constant added to `extraction_input` is
-      guarded on subsequent edits too;
-    - every top-level import that binds a guarded name;
-    - every other top-level statement (`AugAssign`, subscript/attribute assignment, method
-      call, `Delete`, `if`/`for` block, etc.) that references a guarded name — catching
-      lines like `TOOL["description"] += "..."` added outside existing ranges.
-    """
-    body = ast.parse(source).body
+
+def _top_level_defs(body):
     defs = {}
     for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -395,7 +447,27 @@ def guarded_ranges(source, names=GUARDED_EXTRACTOR, follow_except=NOT_SENT_TO_TH
             for t in targets:
                 for n in _assigned_names(t):
                     defs.setdefault(n, []).append(node)
+    return defs
 
+
+def guarded_ranges(source, names=GUARDED_EXTRACTOR, follow_except=NOT_SENT_TO_THE_MODEL):
+    """(start, end) line ranges, 1-based inclusive, of guarded top-level statements in
+    `source` (HIR-610, HIR-1210).
+
+    Includes:
+    - every top-level definition (`def`, `class`, plain assignment) named in `names`;
+    - when `follow_except` is not None, any other top-level definition transitively
+      referenced by a guarded definition (or by an import-time statement touching one)
+      unless named in `follow_except` — so a helper constant added to `extraction_input`
+      is guarded on subsequent edits too;
+    - every top-level import that binds a guarded name;
+    - every import-time statement or expression — top-level statements (`AugAssign`,
+      subscript/attribute assignment, method calls, `Delete`, control flow), `class`
+      bodies, function decorators / non-Name default arguments, and top-level helper
+      functions called at import time — that references a guarded name.
+    """
+    body = ast.parse(source).body
+    defs = _top_level_defs(body)
     guarded = set(names)
     if follow_except is not None:
         excepted = set(follow_except)
@@ -413,27 +485,34 @@ def guarded_ranges(source, names=GUARDED_EXTRACTOR, follow_except=NOT_SENT_TO_TH
                         ):
                             guarded.add(sub.id)
                             changed = True
+            active = guarded | _import_time_mutating_funcs(body, defs, guarded)
             for node in body:
-                if _is_def_or_import(node):
-                    continue
-                referenced = {sub.id for sub in ast.walk(node) if isinstance(sub, ast.Name)}
-                if referenced & guarded:
+                exprs = _import_time_exprs(node)
+                referenced = {
+                    sub.id for expr in exprs for sub in ast.walk(expr) if isinstance(sub, ast.Name)
+                }
+                if referenced & active:
                     for name in referenced:
                         if name in defs and name not in guarded and name not in excepted:
                             guarded.add(name)
                             changed = True
 
+    active = guarded | _import_time_mutating_funcs(body, defs, guarded)
     ranges = []
     for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            if node.name in guarded:
+            if node.name in active or any(
+                isinstance(sub, ast.Name) and sub.id in active
+                for expr in _import_time_exprs(node)
+                for sub in ast.walk(expr)
+            ):
                 ranges.append((_node_start_line(node), node.end_lineno))
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             bound = {(a.asname or a.name).split(".")[0] for a in node.names}
             if bound & guarded:
                 ranges.append((node.lineno, node.end_lineno))
         else:
-            if any(isinstance(sub, ast.Name) and sub.id in guarded for sub in ast.walk(node)):
+            if any(isinstance(sub, ast.Name) and sub.id in active for sub in ast.walk(node)):
                 ranges.append((node.lineno, node.end_lineno))
     return ranges
 
@@ -458,13 +537,16 @@ def apply_patch(source, patch):
         if m:
             saw_hunk = True
             old_start = int(m.group(1))
-            target = old_start - 1 if old_start > 0 else 0
+            old_count = 1 if m.group(2) is None else int(m.group(2))
+            # Zero-context pure insertion `@@ -k,0 +... @@` inserts AFTER 1-based line k
+            # (0-based index k; index 0 when k == 0).
+            target = old_start if old_count == 0 else (old_start - 1 if old_start > 0 else 0)
             if target < old_idx or target > len(old_lines):
                 return None
             out.extend(old_lines[old_idx:target])
             old_idx = target
             continue
-        if not saw_hunk or line.startswith(("+++", "---")) or line.startswith("\\"):
+        if not saw_hunk or line.startswith("\\"):
             continue
         if line.startswith("-"):
             if old_idx >= len(old_lines):
@@ -493,9 +575,11 @@ def touches_guarded(patch, ranges):
     for line in (patch or "").splitlines():
         m = HUNK.match(line)
         if m:
-            old = int(m.group(1))
+            old_start = int(m.group(1))
+            old_count = 1 if m.group(2) is None else int(m.group(2))
+            old = old_start + 1 if old_count == 0 else old_start
             continue
-        if old is None or line.startswith(("+++", "---")):
+        if old is None:
             continue
         if line.startswith("-"):
             if any(s <= old <= e for s, e in ranges):

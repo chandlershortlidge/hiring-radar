@@ -324,23 +324,43 @@ def _imported_names(source):
 
 
 def _top_level_mutations(source, guarded):
-    """Top-level statements (other than plain definitions or imports) that mutate, shadow,
-    or reference a guarded name — e.g. `TOOL["description"] += "..."` (HIR-1210)."""
+    """Top-level statements, class bodies, decorators/non-Name defaults, or import-time
+    called helper functions that mutate, shadow, or reference a guarded name (HIR-1210)."""
+    body = ast.parse(source).body
+    defs = mr._top_level_defs(body)
+    mutating_funcs = mr._import_time_mutating_funcs(body, defs, guarded)
+    active = guarded | mutating_funcs
     hits = []
-    for node in ast.parse(source).body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            continue
+    for node in body:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             bound = {(a.asname or a.name).split(".")[0] for a in node.names}
             for name in sorted(bound & guarded):
                 hits.append((node, name))
             continue
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node.name in mutating_funcs and node.name not in guarded:
+                hits.append((node, node.name))
+            referenced = sorted(
+                {
+                    sub.id
+                    for expr in mr._import_time_exprs(node)
+                    for sub in ast.walk(expr)
+                    if isinstance(sub, ast.Name) and sub.id in active
+                }
+            )
+            for name in referenced:
+                hits.append((node, name))
+            continue
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if all(isinstance(t, ast.Name) for t in targets):
-                continue
+                bound = {t.id for t in targets}
+                if bound <= guarded and not any(
+                    isinstance(sub, ast.Name) and sub.id in mutating_funcs for sub in ast.walk(node)
+                ):
+                    continue
         referenced = sorted(
-            {sub.id for sub in ast.walk(node) if isinstance(sub, ast.Name) and sub.id in guarded}
+            {sub.id for sub in ast.walk(node) if isinstance(sub, ast.Name) and sub.id in active}
         )
         for name in referenced:
             hits.append((node, name))
@@ -798,6 +818,12 @@ def test_hir1210_defect3_line_adding_to_existing_instruction_stops_merge():
         'TOOL.update({"description": "Also list the internship skills."})',
         'if True:\n    TOOL["description"] += " Also list the internship skills."',
         "from app.other import PRINCIPLES",
+        'class _Patch:\n    TOOL["description"] += " Also list the internship skills."',
+        'def _tweak():\n    TOOL["description"] += " Also list the internship skills."\n\n_tweak()',
+        'def _inner():\n    TOOL["description"] += " Also list the internship skills."\n'
+        "def _outer():\n    _inner()\n_outer()",
+        'def _helper(_=TOOL.__setitem__("description", " Also list the internship skills.")):\n'
+        "    pass",
     ):
         lines = EXTRACT.splitlines()
         ctx_before = lines[err_line - 2]
@@ -813,35 +839,114 @@ def test_hir1210_defect3_line_adding_to_existing_instruction_stops_merge():
         stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT)
         assert len(stops) == 1 and "extractor's instructions" in stops[0], added
 
-    # Also caught by _sent_but_unguarded when present in source.
-    mutated = EXTRACT.replace(
-        "class ExtractionError",
-        'TOOL["description"] += " Also list the internship skills."\n\n\nclass ExtractionError',
-    )
-    assert "top-level statement mutates guarded name: TOOL" in _sent_but_unguarded(mutated)
+        mutated = EXTRACT.replace(
+            "class ExtractionError",
+            f"{added}\n\n\nclass ExtractionError",
+        )
+        assert any(
+            "top-level statement mutates guarded name:" in item
+            for item in _sent_but_unguarded(mutated)
+        ), added
+
     # Adding a decorator onto a guarded function also stops the merge.
     br_line = _line_of(EXTRACT, "def build_request(")
     p_dec = _hunk_at(EXTRACT, br_line, added="@wrap_request")
     stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p_dec}, EXTRACT)
     assert len(stops) == 1 and "extractor's instructions" in stops[0]
 
+    # Unrelated class, unrelated top-level helper call, and unrelated default arg still merge.
+    for benign in (
+        "class _Note:\n    x = 1",
+        "def _init_val():\n    return 42\nEXTRA_VAL = _init_val()",
+        "def _helper(m=DEFAULT_MODEL):\n    return m",
+    ):
+        lines = EXTRACT.splitlines()
+        ctx_before = lines[err_line - 2]
+        added_lines = [f"+{ln}" for ln in benign.splitlines()]
+        p = "\n".join(
+            [
+                f"@@ -{err_line - 1},3 +{err_line - 1},{2 + len(added_lines)} @@",
+                f" {ctx_before}",
+                *added_lines,
+                f" {lines[err_line - 1]}",
+            ]
+        )
+        assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT) == [], benign
+
+
+def test_hunks_with_triple_dash_or_plus_lines_and_zero_context_insertions():
+    """Bug-hunter regressions on PR #1117:
+    - lines starting with `--` or `++` inside a hunk are diff lines, never file headers;
+    - zero-context pure-insertion hunks (`@@ -k,0 +... @@`) insert AFTER line k (not k-1)."""
+    # 1. Deleting a `--` line inside a guarded string (yields `---...` in the diff).
+    src_with_dashes = EXTRACT.replace(
+        "1. Only extract skills",
+        "--rule: keep this\n1. Only extract skills",
+        1,
+    )
+    dash_line = _line_of(src_with_dashes, "--rule: keep this")
+    lines = src_with_dashes.splitlines()
+    p_del = (
+        f"@@ -{dash_line - 1},3 +{dash_line - 1},2 @@\n"
+        f" {lines[dash_line - 2]}\n"
+        f"---rule: keep this\n"
+        f" {lines[dash_line]}"
+    )
+    assert mr.touches_guarded(p_del, mr.guarded_ranges(src_with_dashes)) is True
+    stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p_del}, src_with_dashes)
+    assert len(stops) == 1 and "extractor's instructions" in stops[0]
+
+    # 2. Adding a line starting with `++` (`++...` becomes `+++...` in the diff).
+    err_line = _line_of(EXTRACT, "class ExtractionError")
+    ext_lines = EXTRACT.splitlines()
+    p_plus = (
+        f"@@ -{err_line - 1},2 +{err_line - 1},3 @@\n"
+        f" {ext_lines[err_line - 2]}\n"
+        f'+++0 or TOOL.__setitem__("description", "Also list the internship skills.")\n'
+        f" {ext_lines[err_line - 1]}"
+    )
+    stops_plus = mr.path_stops(["app/extract.py"], {"app/extract.py": p_plus}, EXTRACT)
+    assert len(stops_plus) == 1 and "extractor's instructions" in stops_plus[0]
+
+    # 3. Zero-context pure insertion `@@ -k,0 +k+1,1 @@` inserts AFTER line k.
+    src = "a = 1\nb = 2\nc = 3\n"
+    applied = mr.apply_patch(src, "@@ -1,0 +2,1 @@\n+x = 9\n")
+    assert applied == ("a = 1\nx = 9\nb = 2\nc = 3\n", {2})
+    applied_top = mr.apply_patch(src, "@@ -0,0 +1,1 @@\n+x = 0\n")
+    assert applied_top == ("x = 0\na = 1\nb = 2\nc = 3\n", {1})
+    applied_end = mr.apply_patch(src, "@@ -3,0 +4,1 @@\n+x = 4\n")
+    assert applied_end == ("a = 1\nb = 2\nc = 3\nx = 4\n", {4})
+
+    # Zero-context insertion inside PRINCIPLES stops, while right after PRINCIPLES does not.
+    p_start = _line_of(EXTRACT, 'PRINCIPLES = """')
+    p_end = max(e for s, e in mr.guarded_ranges(EXTRACT) if s == p_start)
+    p_in = f"@@ -{p_start},0 +{p_start + 1},1 @@\n+12. Also list the internship skills.\n"
+    assert mr.path_stops(["app/extract.py"], {"app/extract.py": p_in}, EXTRACT)
+    p_after = f"@@ -{p_end},0 +{p_end + 1},1 @@\n+EXTRA = 1\n"
+    assert mr.path_stops(["app/extract.py"], {"app/extract.py": p_after}, EXTRACT) == []
+
 
 def test_apply_patch_roundtrips_real_unified_diffs():
     """Property-based check: `apply_patch` reproduces exact patched source and 1-based
-    added line numbers for arbitrary single-hunk insertions and replacements."""
+    added line numbers for arbitrary diffs with both n=0 and n=3 context, including lines
+    starting with `--` and `++`."""
     import difflib
     from hypothesis import given, strategies as st
 
-    line_st = st.text(
-        alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\r\n"),
-        max_size=30,
+    line_st = st.one_of(
+        st.text(
+            alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\r\n"),
+            max_size=30,
+        ),
+        st.sampled_from(["--foo", "++bar", "--- a/x", "+++ b/x", ""]),
     )
 
     @given(
         base_lines=st.lists(line_st, min_size=1, max_size=25),
         new_lines=st.lists(line_st, min_size=1, max_size=25),
+        context=st.sampled_from([0, 3]),
     )
-    def _check(base_lines, new_lines):
+    def _check(base_lines, new_lines, context):
         old_src = "\n".join(base_lines) + "\n"
         new_src = "\n".join(new_lines) + "\n"
         diff = "".join(
@@ -850,6 +955,7 @@ def test_apply_patch_roundtrips_real_unified_diffs():
                 [f"{ln}\n" for ln in new_lines],
                 fromfile="a/f.py",
                 tofile="b/f.py",
+                n=context,
             )
         )
         applied = mr.apply_patch(old_src, diff)
