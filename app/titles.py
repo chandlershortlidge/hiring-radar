@@ -92,6 +92,9 @@ when a place before it goes ("Senior AI Engineer, Berlin (m/w/d)").
 HIR-929: a German or English hanging hyphen before a joining word ("Voll- oder Teilzeit",
 "Remote- oder Hybrid", "Front- und Backend") is not read as a separator, and working-hours or
 work-mode tails after "in" or a gender marker ("(m/w/d) in Voll- oder Teilzeit") go cleanly.
+HIR-930: currency-less salary tails ("– 90K + equity", "- Up to 120k"), square-bracket badges
+("[Remote]", "[Berlin]", leading "[Remote]"), "!" on board tags ("| Apply now!"), leading
+"Remote" before Data/Research/KI, and emojis (stripped before leading work modes).
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -124,6 +127,11 @@ _INVISIBLE = re.compile("[​‌‍⁠﻿­]")
 # HIR-1129: a private-use character (a web page's icon font) stands where a space was: job
 # 4477, "AI Engineer \ue089 Agentic Ad-Tech Startup".
 _ODD_SPACE = re.compile("[    　\ue000-\uf8ff]")
+# HIR-930: decorative emojis ("🚀 AI Engineer", "AI Engineer (f/m/d) 🚀").
+_EMOJI = re.compile(
+    r"[\U0001F000-\U0001FAFF\u2600-\u27BF\u231A-\u231B\u23E9-\u23F3\u23F8-\u23FA"
+    r"\u2B50\u2B55\uFE0F\u20E3]+"
+)
 
 # The gender marker German postings carry: m/w/d, w/m/d, m/f/d, m/f/x, d/f/m, …
 # "div" and "gn" (geschlechtsneutral) are spellings learn4good passes on too (HIR-592).
@@ -177,8 +185,27 @@ _OPENS_TAB = re.compile(
 _QUOTED = re.compile(r'^["“„]([^"“”„]+)["”“]$')
 
 # A "c", "ca." or "Est." before the figure means "about" and goes with it ("c£95K", HIR-702).
+# HIR-930: also a 2- or 3-digit "k" salary without a currency sign ("– 90K + equity",
+# "- Up to 120k", "– 80k-100k") when closed by a delimiter, "/yr", "+ <comp>" or a comp word,
+# excluding "401k" and technical specs ("4K Video", "100k+ users", "20k-50k GPU Cluster",
+# "128k/256k Context").
+_COMP_WORDS = (
+    r"(?:equity|bonus|ote|base|total|per|p\.?a\.?|yr|year|annum|gross|brutto|"
+    r"salary|comp|stock|rsus?|shares|commission|benefits|options|tc)"
+)
+_K_NUM = r"(?!401k\b)(?:[2-9]\d|[1-9]\d{2})(?:\.\d+)?k\b"
+_K_CLOSE = (
+    r"(?:\s*(?:[)\]|·,;]|$)"
+    r"|\s*/\s*(?:yr|year|annum|p\.?a\.?)\b"
+    r"|\s*\+\s*(?:[)\]|·,;]|$|" + _COMP_WORDS + r"\b)"
+    r"|\s+" + _COMP_WORDS + r"\b)"
+)
 _MONEY = re.compile(
-    r"(?:\bup\s+to\s+|\b(?:c|ca|circa|est|estimated)\.?\s?|~\s?)?(?:[$€£]\s?\d|\b\d[\d.,]*\s?k?\s?(?:€|(?:eur|usd|gbp|chf)\b)|\b(?:eur|usd|gbp|chf)\s?\d)",
+    r"(?:\bup\s+to\s+|\b(?:c|ca|circa|est|estimated)\.?\s?|~\s?)?"
+    r"(?:[$€£]\s?\d"
+    r"|\b\d[\d.,]*\s?k?\s?(?:€|(?:eur|usd|gbp|chf)\b)"
+    r"|\b(?:eur|usd|gbp|chf)\s?\d"
+    r"|\b" + _K_NUM + r"(?:\s*(?:[-–—/]|to)\s*" + _K_NUM + r")?(?=" + _K_CLOSE + r"))",
     re.I,
 )
 
@@ -552,7 +579,7 @@ _SLOGAN = re.compile(
 )
 # learn4good writes "(" as ";" (HIR-702): "Machine Learning Engineer; Clinical AI" is
 # "Machine Learning Engineer (Clinical AI)". Only one short last piece with no bracket in it.
-_SEMI_PAREN = re.compile(r"^([^;]+?)\s*;\s*([^;()]{1,40})$")
+_SEMI_PAREN = re.compile(r"^([^;]+?)\s*;\s*([^;()\[\]]{1,40})$")
 # "<Employer>: <title>" at the start (HIR-702); only when it is the stored employer.
 _COMPANY_PREFIX = re.compile(r"^([^:]{2,60}):\s+(.+)$")
 
@@ -576,6 +603,8 @@ _START_DATE = re.compile(
 )
 # A board's badge in square brackets: "[updated]" (job 1014).
 _BADGE = re.compile(r"\s*\[(?:updated|new|neu|reposted|urgent)\]\s*", re.I)
+# HIR-930: a leading square-bracket badge ("[Remote] AI Engineer", "[Berlin] AI Engineer").
+_LEAD_BRACKET = re.compile(r"^\[([^\[\]]+)\]\s*")
 # A closing "NEW" in capitals (jobs 2175, 1066) and "Exp." for "experience" (job 2767).
 _NEW_TAIL = re.compile(r"\s+NEW$")
 _EXP_TAIL = re.compile(r"\s+Exp\.$")
@@ -596,7 +625,9 @@ _LEAD_MODE = re.compile(
     r"(?=(?:senior|sr\.?|staff|principal|lead|junior|a/ai|ai|ml|nlp|"
     r"llm|backend|back-end|frontend|full[\s-]?stack|software|machine|python|genai|applied|"
     # HIR-998: "Remote Healthcare AI/ML Engineer" (job 4391)
-    r"enterprise\s+ai|healthcare\s+ai)\b)",
+    r"enterprise\s+ai|healthcare\s+ai|"
+    # HIR-930: "Remote Data Scientist", "Remote Research Scientist", "Remote KI-Entwickler"
+    r"data|research|ki)\b)",
     re.I,
 )
 # A slogan after ":" ("Spatial AI Engineer: From Vision Breakthroughs to Product", job 3748).
@@ -925,7 +956,7 @@ def _is_place_or_mode(piece: str) -> bool:
 
 
 def _is_junk(piece: str, keep_places: bool) -> bool:
-    piece = piece.strip(" ,;:/&+()[]")
+    piece = piece.strip(" ,;:/&+()[]!")
     if not piece:
         return True
     if _BOARD.search(piece) or _REQ_ID.match(piece) or _MONEY.search(piece):
@@ -1209,20 +1240,18 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             if _same_track(title, candidate):
                 title = candidate
                 continue
-        paren = re.search(r"\s*\(([^()]*)\)\s*$", title)
-        if (
-            paren
-            and paren.start() > 0
-            and not re.fullmatch(_GENDER, paren[1].strip(), re.I)
-            and _is_junk(paren[1], keep_places)
-            and not (
-                _slogan_or_list(paren[1]) and _names_ai_alone(title[: paren.start()], paren[1])
-            )
-        ):
-            candidate = title[: paren.start()].rstrip()
-            if _same_track(title, candidate):
-                title = candidate
-                continue
+        paren = re.search(r"\s*(?:\(([^()]*)\)|\[([^\[\]]*)\])\s*$", title)
+        if paren and paren.start() > 0:
+            inner = paren[1] if paren[1] is not None else paren[2]
+            if (
+                not re.fullmatch(_GENDER, inner.strip(), re.I)
+                and _is_junk(inner, keep_places)
+                and not (_slogan_or_list(inner) and _names_ai_alone(title[: paren.start()], inner))
+            ):
+                candidate = title[: paren.start()].rstrip()
+                if _same_track(title, candidate):
+                    title = candidate
+                    continue
         last = None
         for m in _SEPARATOR.finditer(title):
             if m.start() > 0:
@@ -1302,7 +1331,7 @@ def clean_title(
 
 
 def _clean_once(original: str, keep_places: bool, company: str | None = None) -> str:
-    t = original
+    t = " ".join(_EMOJI.sub(" ", original).split())
     label = _LABEL.match(t)
     if label:
         t = t[label.end() :]
@@ -1351,6 +1380,15 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     t = _HIRING.sub("", t)
     t = _IS_HIRING.sub("", t)
     t = _BADGE.sub(" ", t).strip()
+    lead_bracket = _LEAD_BRACKET.match(t)
+    if (
+        lead_bracket
+        and not re.fullmatch(_GENDER, lead_bracket[1].strip(), re.I)
+        and _is_junk(lead_bracket[1], keep_places)
+    ):
+        rest = t[lead_bracket.end() :].strip()
+        if len(rest) >= 3 and _same_track(t, rest):
+            t = rest
     t = _START_DATE.sub("", t)
     t = _MODE_CODE.sub(r"\1", t)
     if not keep_places:
@@ -1366,7 +1404,10 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     t = _drop_via_ats(t, company, keep_places)
     money = _MONEY.search(t)
     if money and money.start() > 0:
+        had_balanced_sq = t.count("[") == t.count("]")
         t = _drop_glued_company(t[: money.start()], company)
+        if had_balanced_sq and t.count("[") > t.count("]"):
+            t = t.rstrip(_EDGE) + "]"
     t = _strip_edges(t)
     t = _drop_hir1225(t, keep_places)
     t = _strip_tail(_drop_skill_pipes(t), keep_places, company)

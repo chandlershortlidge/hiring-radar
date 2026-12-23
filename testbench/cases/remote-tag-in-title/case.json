@@ -1,14 +1,10 @@
 {
-  "board": "greenhouse:fernwehmobility",
-  "company": "Fernweh Mobility",
+  "board": "greenhouse:wanderlustvans",
+  "company": "Wanderlust Vans",
   "title": "[Remote] AI Engineer",
   "location": "Austin, TX",
   "bug": "HIR-930",
-  "expected_to_fail": "HIR-930",
-  "wrong_today": [
-    "title"
-  ],
-  "visitor_sees": "An AI Engineer job at Fernweh Mobility in Austin. Its title is shown as \"AI Engineer\", without the leftover \"[Remote]\" tag.",
+  "visitor_sees": "An AI Engineer job at Wanderlust Vans in Austin. Its title is shown as \"AI Engineer\", without the leftover \"[Remote]\" tag.",
   "expect": {
     "listed": true,
     "title": "AI Engineer",
@@ -16,7 +12,7 @@
       "Austin"
     ],
     "track": "ai-engineer",
-    "company": "Fernweh Mobility",
+    "company": "Wanderlust Vans",
     "required": [
       "Python",
       "Computer Vision"

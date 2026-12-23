@@ -2726,3 +2726,125 @@ def test_hir929_repair_titles_cleans_stored_hanging_hyphen_tails(conn):
         5003: "KI-Entwickler (m/w/d)",
     }
     assert repair_titles(conn) == []
+
+
+# HIR-930: small leftovers (currency-less salary, [Remote]/[Berlin], remote möglich / in Teilzeit,
+# Apply now!, leading Remote before Data/Research/KI, emoji) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("AI Engineer – 90K + equity", "AI Engineer"),
+        ("AI Engineer - Up to 120k", "AI Engineer"),
+        ("AI Engineer – 80k-100k", "AI Engineer"),
+        ("AI Engineer [90K]", "AI Engineer"),
+        ("AI Engineer | Apply now!", "AI Engineer"),
+        ("AI Engineer | Hiring now!", "AI Engineer"),
+        ("AI Engineer (Apply now!)", "AI Engineer"),
+        ("[Apply now!] AI Engineer", "AI Engineer"),
+        ("🚀 AI Engineer", "AI Engineer"),
+        ("AI Engineer (f/m/d) 🚀", "AI Engineer (f/m/d)"),
+        ("🔥 Senior ML Engineer ✨", "Senior ML Engineer"),
+    ],
+)
+def test_hir930_non_place_leftovers_are_removed_even_when_keeping_places(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == want
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("AI Engineer [Remote]", "AI Engineer"),
+        ("[Remote] AI Engineer", "AI Engineer"),
+        ("AI Engineer [Berlin]", "AI Engineer"),
+        ("[Berlin] AI Engineer", "AI Engineer"),
+        ("AI Engineer [Remote] [Berlin]", "AI Engineer"),
+        ("[Remote] [Berlin] AI Engineer", "AI Engineer"),
+        ("Data Scientist (m/w/d) – remote möglich", "Data Scientist (m/w/d)"),
+        ("Data Scientist (m/w/d) in Teilzeit", "Data Scientist (m/w/d)"),
+        ("Remote Data Scientist", "Data Scientist"),
+        ("Remote Research Scientist", "Research Scientist"),
+        ("Remote KI-Entwickler", "KI-Entwickler"),
+    ],
+)
+def test_hir930_place_and_mode_leftovers_respect_keep_places(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == raw
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "want", "want_keep_places"),
+    [
+        ("🚀 Remote AI Engineer", "AI Engineer", "Remote AI Engineer"),
+        ("🚀 [Remote] AI Engineer", "AI Engineer", "[Remote] AI Engineer"),
+        ("AI Engineer [Remote, 90K]", "AI Engineer", "AI Engineer [Remote]"),
+        ("AI Engineer [Remote / 90K]", "AI Engineer", "AI Engineer [Remote]"),
+        ("AI Engineer [Remote: 90K]", "AI Engineer", "AI Engineer [Remote]"),
+        ("AI Engineer [Remote; 90K]", "AI Engineer", "AI Engineer [Remote]"),
+    ],
+)
+def test_hir930_leading_emoji_or_salary_in_brackets_strips_cleanly(raw, want, want_keep_places):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == want_keep_places
+    assert clean_title(want) == want
+    assert clean_title(want_keep_places, keep_places=True) == want_keep_places
+    assert family_of(want) == family_of(raw)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "AI Engineer [Far Cry]",
+        "[Far Cry] AI Engineer",
+        "AI Engineer [MLOps]",
+        "AI Engineer [m/w/d]",
+        "AI Engineer - 4K Video",
+        "AI Engineer - 4K",
+        "AI Engineer - 5G",
+        "10x AI Engineer",
+        "AI Engineer - 10x Scale",
+        "AI Engineer - K8s",
+        "AI Engineer - 128k Context",
+        "AI Engineer - 401k Platform",
+        "AI Engineer - 401k",
+        "AI Engineer (401k)",
+        "AI Engineer (100k+ users)",
+        "AI Engineer - 100k+ RPS",
+        "AI Engineer - 20k-50k GPU Cluster",
+        "AI Engineer - 128k/256k Context",
+        "Remote Sensing Engineer",
+        "Remote Sensing ML Engineer",
+        "Software Engineer [Build AI That Ships]",
+        "[Build AI That Ships] Software Engineer",
+        "🚀",
+    ],
+)
+def test_hir930_false_positive_guards_are_left_alone(title):
+    assert clean_title(title) == title
+    assert clean_title(title, keep_places=True) == title
+
+
+def test_hir930_stored_title_preserves_placement_for_brackets_and_leading_remote():
+    assert stored_title(None, "AI Engineer [Remote]", "Build models.") == "AI Engineer [Remote]"
+    assert stored_title(None, "[Remote] AI Engineer", "Build models.") == "[Remote] AI Engineer"
+    assert (
+        stored_title(None, "AI Engineer [Remote EU / 90K]", "Build AI models.")
+        == "AI Engineer [Remote EU]"
+    )
+    assert (
+        stored_title(None, "🚀 [Remote] Data Scientist", "Build models.")
+        == "[Remote] Data Scientist"
+    )
+    assert (
+        stored_title("Berlin", "AI Engineer [Berlin]", "Build models in Berlin.") == "AI Engineer"
+    )
+    assert (
+        stored_title("Berlin", "🚀 Remote Data Scientist", "Build models in Berlin.")
+        == "Data Scientist"
+    )
