@@ -113,14 +113,21 @@ DEGREE_FILTERS = {
 }
 LEGACY_VERSION = "legacy"  # jobs imported with the hackathon extractor's skills and no real JD text
 _NOT_LEGACY = "(j.extracted_version IS NULL OR j.extracted_version != 'legacy')"
-# Read by the current extractor's line, not a legacy import and not waiting to be read
-# (HIR-914): a job the model has not reached yet has no skills because nobody looked, so
-# in the chart's denominator it pulled every share down after each collection. The job
-# list still shows it, marked unread (HIR-484). `extracted_version` is in the job_filter
-# index, so this keeps the chart's queries off the job rows (HIR-712). The `+` keeps SQLite
-# off that column's own index: nearly every job has been read, so through it nearly every
-# row is fetched whole, posting text included (HIR-1013).
-_READ_NOT_LEGACY = "(+j.extracted_version IS NOT NULL AND j.extracted_version != 'legacy')"
+# Read by the current extractor's line, not a legacy import and not waiting for its first
+# reading (HIR-914, HIR-1082): a job the model has never read yet has no skills because
+# nobody looked, so in the chart's denominator it pulled every share down after each
+# collection. A job queued for a second reading after a repair (extracted_version cleared,
+# read_version still set) keeps its stored skills on the chart until the new reading lands.
+# The job list still shows unread jobs, marked unread (HIR-484). Both `extracted_version`
+# and `read_version` are in the job_filter index (migration 061), so this keeps the chart's
+# queries off the job rows (HIR-712). The `+` keeps SQLite off `extracted_version`'s own
+# index: nearly every job has been read, so through it nearly every row is fetched whole,
+# posting text included (HIR-1013).
+_READ_NOT_LEGACY = (
+    "((+j.extracted_version IS NOT NULL OR j.read_version IS NOT NULL)"
+    " AND j.extracted_version IS NOT 'legacy'"
+    " AND j.read_version IS NOT 'legacy')"
+)
 # Below this many characters the stored text is a fragment (a cut-off screenshot
 # transcript, a teaser), not a posting: extraction finds little or nothing, and counting
 # the job would only shrink every share on the chart. DECISIONS 2026-10-21.
