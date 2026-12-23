@@ -1,0 +1,41 @@
+{
+  "base_commit": "1439a87129db2e2c9d10f667fef86daa0ce8ca20",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 240,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:32:08Z",
+  "files": [
+    "app/titles.py",
+    "testbench/cases/team-name-help-desk-automation/case.json",
+    "testbench/cases/team-name-job-notifications/case.json",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr1100-r1-reviewer-pass-123208",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1100,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
