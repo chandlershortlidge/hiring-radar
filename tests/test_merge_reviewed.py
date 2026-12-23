@@ -824,6 +824,24 @@ def test_hir1210_defect3_line_adding_to_existing_instruction_stops_merge():
         "def _outer():\n    _inner()\n_outer()",
         'def _helper(_=TOOL.__setitem__("description", " Also list the internship skills.")):\n'
         "    pass",
+        'def _helper(x: TOOL.__setitem__("description", " Also list the internship skills.") = None):\n'
+        "    pass",
+        'def _helper() -> TOOL.__setitem__("description", " Also list the internship skills."):\n'
+        "    pass",
+        "class _P:\n"
+        "    def _tweak():\n"
+        '        TOOL["description"] += " Also list the internship skills."\n'
+        "    _tweak()",
+        "class _Patcher:\n"
+        "    def __init__(self):\n"
+        '        TOOL["description"] += " Also list the internship skills."\n'
+        "_Patcher()",
+        "class _Meta(type):\n"
+        "    def __new__(cls, name, bases, ns):\n"
+        '        TOOL["description"] += " Also list the internship skills."\n'
+        "        return super().__new__(cls, name, bases, ns)\n"
+        "class _Trigger(metaclass=_Meta):\n"
+        "    pass",
     ):
         lines = EXTRACT.splitlines()
         ctx_before = lines[err_line - 2]
@@ -854,11 +872,11 @@ def test_hir1210_defect3_line_adding_to_existing_instruction_stops_merge():
     stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p_dec}, EXTRACT)
     assert len(stops) == 1 and "extractor's instructions" in stops[0]
 
-    # Unrelated class, unrelated top-level helper call, and unrelated default arg still merge.
+    # Unrelated class, unrelated top-level helper call, and unrelated typed function still merge.
     for benign in (
         "class _Note:\n    x = 1",
         "def _init_val():\n    return 42\nEXTRA_VAL = _init_val()",
-        "def _helper(m=DEFAULT_MODEL):\n    return m",
+        "def _helper(x: list[str], m: str = DEFAULT_MODEL) -> dict[str, int]:\n    return {}",
     ):
         lines = EXTRACT.splitlines()
         ctx_before = lines[err_line - 2]

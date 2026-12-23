@@ -368,9 +368,10 @@ def _import_time_exprs(node):
     """AST nodes inside top-level `node` that execute at module import time (HIR-1210).
 
     For functions, excludes the body (which only runs when called) and bare-Name defaults
-    like `model=DEFAULT_MODEL`, while keeping decorators and non-Name default expressions
-    such as `_=TOOL.__setitem__(...)`. For classes, keeps decorators, bases, keywords, and
-    recursively the import-time statements of the class body."""
+    or annotations like `model: str = DEFAULT_MODEL`, while keeping decorators and non-Name
+    defaults or parameter/return annotations such as `x: TOOL.__setitem__(...)`. For
+    classes, returns `[node]` so any class whose body, methods, bases, or decorators
+    reference a guarded name is covered."""
     if isinstance(node, (ast.Import, ast.ImportFrom)):
         return []
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -378,12 +379,20 @@ def _import_time_exprs(node):
             *node.args.defaults,
             *(d for d in node.args.kw_defaults if d is not None),
         ]
-        return [*node.decorator_list, *(d for d in defaults if not isinstance(d, ast.Name))]
-    if isinstance(node, ast.ClassDef):
-        exprs = [*node.decorator_list, *node.bases, *node.keywords]
-        for stmt in node.body:
-            exprs.extend(_import_time_exprs(stmt))
-        return exprs
+        all_args = [
+            *node.args.posonlyargs,
+            *node.args.args,
+            *node.args.kwonlyargs,
+            *(a for a in (node.args.vararg, node.args.kwarg) if a is not None),
+        ]
+        annotations = [
+            *(a.annotation for a in all_args if a.annotation is not None),
+            *([] if node.returns is None else [node.returns]),
+        ]
+        return [
+            *node.decorator_list,
+            *(e for e in (*defaults, *annotations) if not isinstance(e, ast.Name)),
+        ]
     return [node]
 
 
