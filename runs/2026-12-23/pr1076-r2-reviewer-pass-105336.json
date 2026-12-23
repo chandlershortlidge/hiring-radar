@@ -1,0 +1,53 @@
+{
+  "base_commit": "72bf1d3129324ecb35b24f8b051e494e62687f26",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 512,
+  "duration_s": 1026,
+  "effort": null,
+  "ended_at": "2026-12-23T10:53:36Z",
+  "files": [
+    "app/check.py",
+    "tests/test_check.py"
+  ],
+  "findings": [],
+  "id": "pr1076-r2-reviewer-pass-105336",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "aece8f3fc607",
+  "pr": 1076,
+  "previous_findings": [
+    {
+      "claim": "Whole-body _labelled_location(parser.body_tokens) matches header/nav 'Locations' links before heading place badges and drops a valid Berlin job",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Section heading <h2>Locations</h2> or 'Location' label followed by prose fabricates a tracked city",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-23T10:36:30Z",
+  "tokens": null,
+  "verdict": "pass"
+}
