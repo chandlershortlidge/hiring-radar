@@ -77,9 +77,12 @@ def test_germany_only_remote_is_not_cancelled_by_a_not_elsewhere():
     "places",
     [
         "California, Texas, New York City",
+        "California, Texas, New York city",
+        "California, Texas, New York CITY",
         "New York City, California, Texas",
         "California, New York City, Texas",
         "California, Texas and New York City",
+        "California, Texas and New York city",
     ],
 )
 def test_new_york_city_in_a_list_of_states_is_the_city(places):

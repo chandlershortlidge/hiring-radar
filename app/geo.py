@@ -1402,7 +1402,11 @@ def own_location(
     # talents.vaia.com/companies/tekfortune-inc/san-jose/…, job 3302, a remote title).
     if any(_PATTERNS[c].search(listing_link_text(url)) for c in cities):
         return None
-    lines = [m.group(1).strip() for m in _LOCATION_LINE.finditer(text) if m.group(1).strip()]
+    lines = [
+        cleaned
+        for m in _LOCATION_LINE.finditer(text)
+        if (cleaned := _HQ_CLAUSE.sub("", m.group(1)).strip(" ,;|-–—"))
+    ]
     if search_town_link(url) and _PLACED_ELSEWHERE.search(text):
         if any(_PATTERNS[c].search(link_title(url)) for c in cities):
             return None  # the listing's own title, in its link, names the city
@@ -1520,6 +1524,19 @@ _PIN = re.compile(r"📍[ \t]*([^|\n]{1,40})(?=\||\n|$)")
 _STANDORT_LINE = re.compile(r"^[\s*•·-]*standort(?:\(e\))?\s*:[ \t]*([^\n]{1,200})$", re.I | re.M)
 
 
+# Head-office mention inside a Location / Standort / pin line (HIR-1078):
+# "📍 Remote (Europe), HQ in Berlin", "Standort: Remote (Europe), Firmensitz in Berlin",
+# "Location: Remote (Europe), HQ in Berlin". A head office is where the company sits, not
+# where a remote hire must work.
+_HQ_CLAUSE = re.compile(
+    r"(?:^|[,;|–—]|\s+-\s+|(?<=\())\s*"
+    r"(?:(?:our|the|company|global|european|eu|us|german|de)\s+)?"
+    r"(?:hq|headquarter(?:s|ed)?|head\s+office|hauptsitz|firmensitz)"
+    r"(?:\s+(?:in|at|near)|[:\s-])[^,;|–—()\n]*",
+    re.I,
+)
+
+
 def named_cities(title: str | None, text: str | None, url: str | None = None) -> list[str]:
     """The tracked cities a posting names as its own place outside the location field
     (HIR-647), in CITIES order: its "Location: …" line, the part of its title after the role,
@@ -1532,7 +1549,7 @@ def named_cities(title: str | None, text: str | None, url: str | None = None) ->
     found: list[str] = []
     for pat in (_LOCATION_LINE, _PIN, _STANDORT_LINE):
         for m in pat.finditer(text or ""):
-            found += _cities_in(m.group(1))
+            found += _cities_in(_HQ_CLAUSE.sub("", m.group(1)))
     for piece in _TITLE_TAIL.split(title or "")[1:]:
         found += _cities_in(piece)
     for m in _MUST_LIVE_IN.finditer(text or ""):
@@ -1588,13 +1605,16 @@ _WORK_PHRASE = re.compile(
     r"|\byou(?:['’]re|\s+are)\s+based\s+in\s+or\s+near\s+([^\n]{1,150})",
     re.I,
 )
+# HIR-1078: "If/Whether/When you're based in or near X, you can use our offices" is a
+# condition, not where the hire must live.
+_CONDITIONAL_BEFORE = re.compile(r"\b(?:if|whether|when)\s+$", re.I)
 _LIST_SPLIT = re.compile(r"\s*(?:[,;/|•]|\s(?:und|oder|or|and)\s)\s*", re.I)
 # "vertreten", "präsent", "present in": where the company is, not where this job is (Deutsche
 # InfraSoft, job 329: "Wir sind aktuell an den Standorten Berlin, …, Frankfurt … vertreten",
 # while the job itself is "am Standort Leipzig, Berlin, Magdeburg oder Neubrandenburg").
 _NOT_WORKPLACE = re.compile(
-    r"\b(?:offices?|büros?|niederlassung(?:en)?|hauptsitz|headquarter(?:s|ed)?|hq|gibt\s+es"
-    r"|vertreten|präsent|present\s+in)\b",
+    r"\b(?:offices?|büros?|niederlassung(?:en)?|hauptsitz|firmensitz|headquarter(?:s|ed)?|hq"
+    r"|gibt\s+es|vertreten|präsent|present\s+in)\b",
     re.I,
 )
 # A section about the company, not the role ("ABOUT MISTRAL", "Über uns", "Who we are"):
@@ -1758,6 +1778,8 @@ def work_cities(text: str | None) -> list[str]:
         if about:
             continue
         for p in _WORK_PHRASE.finditer(line):
+            if p.lastindex == 6 and _CONDITIONAL_BEFORE.search(line[: p.start()]):
+                continue
             clause = _clause(next(g for g in p.groups() if g is not None))
             if p.lastindex in (4, 5, 6):
                 clause = _leading_list(clause)
@@ -1773,7 +1795,7 @@ def work_cities(text: str | None) -> list[str]:
                     break
                 parts.append(nxt)
             for part in parts:
-                found += _cities_in(_clause(part))
+                found += _cities_in(_clause(_HQ_CLAUSE.sub("", part)))
             continue
         if not (i == footer_idx and len(non_empty) >= 4 and not _FOOTER_KEEP.search(line)):
             found += _list_line_cities(line)
@@ -2329,7 +2351,7 @@ def _available_elsewhere(cities: list[str], text: str | None) -> bool:
 
 _AND = r"(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)"
 _STATE_NEW_YORK = re.compile(
-    rf"(\b{_US_STATE}{_AND}{_US_STATE}{_AND})New\s+York\b(?!\s+City\b)"  # HIR-891: the city
+    rf"(\b{_US_STATE}{_AND}{_US_STATE}{_AND})New\s+York\b(?!\s+(?i:city)\b)"  # HIR-891/1078
     rf"|(\b{_US_STATE}{_AND})New\s+York(?={_AND}{_US_STATE}\b)"
     rf"|\bNew\s+York(?={_AND}{_US_STATE}{_AND}{_US_STATE}\b)"
 )
@@ -2486,6 +2508,18 @@ _GERMANY_REMOTE_STRONG = re.compile(
     r"|\bremote\b[^.\n]{0,20}?\b(?:innerhalb|deutschlandweit|bundesweit)\b"
     r"|\b(?:deutschlandweit|bundesweit)\b[^.\n]{0,20}?\bremote\b"
     r"|\b(?:100\s?%|fully|voll\w*|komplett\w*)\s+mobil\w*",
+    re.I,
+)
+
+# HIR-1078: Germany-wide remote / anywhere-in-Germany work wording that stands on its own
+# even without an English "remote" word ("100% mobiles Arbeiten innerhalb Deutschlands",
+# "Du kannst überall in Deutschland arbeiten", "anywhere in Germany"). Bare residency or
+# applicant clauses ("Wohnsitz in Deutschland", "applicants from Germany", "only hire in
+# Germany") and office-job perks ("mobiles Arbeiten innerhalb Deutschlands möglich") do not.
+_GERMANY_ANYWHERE_WORK = re.compile(
+    _GERMANY_REMOTE_STRONG.pattern
+    + r"|\büberall\s+in\s+(?:ganz\s+)?deutschland\b"
+    + r"|\banywhere\s+in\s+germany\b",
     re.I,
 )
 
@@ -2688,8 +2722,17 @@ def places_of(
     named = named_cities(title, text, url) if remote else []
     if not is_remote_eu(location_raw, title, text) or link_us(url):
         return named
-    # HIR-939: "remote" is then the board's word alone, beside a link to a job in Stuttgart.
-    if link_town_elsewhere(url) and not _REMOTE.search(f"{title or ''}\n{text or ''}"):
+    # HIR-939: "remote" is then the board's word alone, beside a link to a job in Stuttgart,
+    # unless the text itself says the job can be done remotely anywhere in Germany (HIR-1078).
+    if (
+        link_town_elsewhere(url)
+        and not _REMOTE.search(f"{title or ''}\n{text or ''}")
+        and not (
+            germany_only_remote(title, text)
+            and not required_office_time(text)
+            and any(_GERMANY_ANYWHERE_WORK.search(s) for s in _germany_sentences(text))
+        )
+    ):
         return named
     if germany_only_remote(title, text):
         return list(GERMAN_CITIES)  # HIR-498: not Remote (EU), and no city outside Germany
