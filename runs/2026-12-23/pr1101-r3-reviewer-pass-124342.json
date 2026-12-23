@@ -1,0 +1,53 @@
+{
+  "base_commit": "1439a87129db2e2c9d10f667fef86daa0ce8ca20",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 260,
+  "duration_s": 909,
+  "effort": null,
+  "ended_at": "2026-12-23T12:43:42Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py"
+  ],
+  "findings": [],
+  "id": "pr1101-r3-reviewer-pass-124342",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "e59e160b3b04",
+  "pr": 1101,
+  "previous_findings": [
+    {
+      "claim": "Remove the bare product nouns (tools?|platforms?|products?|apps?|applications?) from the negative lookahead in _calls_itself_a_recruiter and rely on the connectors and action participles to reject recruiting-software/tool descriptions.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Allow Please note / Note without a comma, include in respect of in _AGENCY_INTRO, and strip leading non-word punctuation after _AGENCY_INTRO.sub as well as before.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-23T12:28:33Z",
+  "tokens": null,
+  "verdict": "pass"
+}
