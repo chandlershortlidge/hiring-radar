@@ -1,0 +1,54 @@
+{
+  "base_commit": "0fe71fb3f311d9997800825296efb251fa7dc36c",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786"
+    ],
+    "used": []
+  },
+  "diff_loc": 375,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T11:10:06Z",
+  "files": [
+    "app/dedup.py",
+    "app/ingest.py",
+    "app/migrations/060_job_source_folded.sql",
+    "app/posting_check.py",
+    "app/queries.py",
+    "app/repair.py",
+    "scripts/fold_summary_copies_hir832.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_db.py",
+    "tests/test_dedup.py",
+    "tests/test_fold_summary_copies_hir832_script.py",
+    "tests/test_ingest.py",
+    "tests/test_merge_pairs_hir1132_script.py",
+    "tests/test_merge_pairs_hir1153_script.py",
+    "tests/test_merge_pairs_hir1215_script.py",
+    "tests/test_merge_pairs_hir1228_script.py",
+    "tests/test_merge_pairs_hir250_script.py",
+    "tests/test_posting_check.py",
+    "tests/test_repair.py",
+    "tests/test_run_cost.py"
+  ],
+  "findings": [],
+  "id": "pr1077-r3-reviewer-pass-111006",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1077,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
