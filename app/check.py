@@ -60,6 +60,7 @@ from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 
 from app import dedup, employer, ingest, scope
+from app.db import live_job_clause
 from app.geo import ACTIVE_CITIES, CITIES, city_of, place_of
 from app.html_text import VOID_ELEMENTS, attrs_hide, html_to_text, looks_like_markup
 from app.sources import Posting, fetch_text, registry
@@ -1648,7 +1649,7 @@ def _job_by_url(
     rows = conn.execute(
         "SELECT j.id, j.company, j.title, j.description_text FROM job_source s"
         " JOIN job j ON j.id = s.job_id"
-        " WHERE s.url IN (?, ?) AND j.duplicate_of IS NULL"
+        f" WHERE s.url IN (?, ?) AND {live_job_clause('j')}"
         " ORDER BY s.id",
         (u, alt),
     ).fetchall()

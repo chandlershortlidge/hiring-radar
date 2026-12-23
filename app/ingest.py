@@ -66,6 +66,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 from app import dedup, employer, scope, titles
+from app.db import live_job_clause
 from app.geo import active_place, place_of, places_of
 from app.html_text import clean_posting_text
 from app.sources import Posting, registry
@@ -1305,26 +1306,7 @@ def ingest_one(
             # before page-data reading, HIR-1182): match the existing sighting by (source, url)
             # when company and title agree, replace shorter text with the fuller description
             # (queueing re-extraction), and add no second job_source row.
-            u = p.url.strip()
-            alt = u.rstrip("/") if u.endswith("/") else u + "/"
-            ck, tk = dedup.company_key(p.company), dedup.title_key(title or "")
-            rows = conn.execute(
-                "SELECT s.id, s.job_id, j.company, j.title, j.description_text FROM job_source s"
-                " JOIN job j ON j.id = s.job_id"
-                " WHERE s.source = ? AND s.url IN (?, ?) AND j.duplicate_of IS NULL"
-                " ORDER BY s.id",
-                (p.source, u, alt),
-            ).fetchall()
-            row = next(
-                (
-                    r
-                    for r in rows
-                    if r["job_id"] != move_from
-                    and dedup.company_key(r["company"]) == ck
-                    and dedup.title_key(r["title"] or "") == tk
-                ),
-                None,
-            )
+            row = _sighting_by_url(conn, p.source, p.url, p.company, title, move_from)
             if row:
                 conn.execute(
                     "UPDATE job_source SET last_seen=?, board=coalesce(?, board) WHERE id=?",
@@ -1416,6 +1398,40 @@ def ingest_one(
             _insert_screenshot(conn, job_id, screenshot)
     jobs.add(job_id, p.company, title)
     return Stored(NEW, job_id)
+
+
+def _sighting_by_url(
+    conn: sqlite3.Connection,
+    source: str,
+    url: str,
+    company: str | None,
+    title: str | None,
+    move_from: int | None,
+) -> sqlite3.Row | None:
+    """Find an existing live-job sighting matching `(source, url)` (ignoring trailing slash)
+    whose company and title agree with the incoming posting (HIR-1182)."""
+    u = url.strip()
+    if not u:
+        return None
+    alt = u.rstrip("/") if u.endswith("/") else u + "/"
+    ck, tk = dedup.company_key(company), dedup.title_key(title or "")
+    rows = conn.execute(
+        "SELECT s.id, s.job_id, j.company, j.title, j.description_text FROM job_source s"
+        " JOIN job j ON j.id = s.job_id"
+        f" WHERE s.source = ? AND s.url IN (?, ?) AND {live_job_clause('j')}"
+        " ORDER BY s.id",
+        (source, u, alt),
+    ).fetchall()
+    return next(
+        (
+            r
+            for r in rows
+            if r["job_id"] != move_from
+            and dedup.company_key(r["company"]) == ck
+            and dedup.title_key(r["title"] or "") == tk
+        ),
+        None,
+    )
 
 
 def _put_sighting(
