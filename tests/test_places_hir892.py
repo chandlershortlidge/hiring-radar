@@ -422,3 +422,51 @@ def test_hir1122_job_text_separator_still_ends_germany_sentence():
     text = "Remote within Germany | EU work permit required"
     assert geo.germany_only_remote("AI Engineer", text)
     assert geo.places_of("Remote", "AI Engineer", text) == DE
+
+
+# --- HIR-1123: trips and time-limited stays abroad in the same sentence -------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "100% remote within Germany, with occasional travel to our Berlin office.",
+        "100% remote within Germany, with up to 30 days a year from abroad.",
+        "100% remote innerhalb Deutschlands, bis zu 20 Arbeitstage im Ausland.",
+        "100% remote within Germany, with occasional travel to Munich.",
+        "100% remote innerhalb Deutschlands, mit gelegentlichen Reisen ins Berliner Büro.",
+        "100% remote within Germany, with up to 4 weeks per year working from abroad.",
+        "100% remote within Germany, with up to 2 months per year abroad.",
+        "100% remote within Germany, with remote work abroad for up to 30 days a year.",
+        "100% remote within Germany (up to 30 working days/year abroad).",
+        "100% remote innerhalb Deutschlands, bis zu 30 Tage pro Jahr im EU-Ausland.",
+        "100% remote innerhalb Deutschlands, bis zu 20 Arbeitstagen im europäischen Ausland.",
+        "100% remote innerhalb Deutschlands, Workation im EU-Ausland (bis zu 30 Tage im Jahr).",
+        "100% remote within Germany, with up to 30 days a year from abroad, plus 30 days vacation.",
+    ],
+)
+def test_hir1123_trip_or_limited_stay_abroad_stays_germany_only(text):
+    assert geo.germany_only_remote("AI Engineer", text)
+    assert geo.places_of("Remote", "AI Engineer", text) == DE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fully remote. Reisebereitschaft innerhalb Deutschlands.",
+        "Remote, with travel within Germany.",
+        "100% remote within Germany, or from abroad.",
+        "100% remote within Germany, with travel across Europe.",
+        "Remote mit Reisebereitschaft innerhalb Deutschlands.",
+        "100% remote innerhalb Deutschlands oder aus dem Ausland.",
+        "100% remote innerhalb Deutschlands oder im EU-Ausland.",
+        "100% remote within Germany, 30 days of vacation, or from abroad.",
+        "100% remote within Germany, or from abroad (30 days vacation).",
+        "100% remote within Germany, 5 days a week from abroad.",
+        "100% remote within Germany, with up to 30 days a year from abroad, or based in Spain.",
+        "100% remote within Germany, with travel to Austria.",
+    ],
+)
+def test_hir1123_open_abroad_or_eu_travel_or_travel_only_stays_remote_eu(text):
+    assert not geo.germany_only_remote("AI Engineer", text)
+    assert geo.places_of("Remote", "AI Engineer", text) == [R]
