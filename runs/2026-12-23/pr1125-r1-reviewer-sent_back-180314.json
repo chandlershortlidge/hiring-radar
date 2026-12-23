@@ -1,0 +1,62 @@
+{
+  "base_commit": "86f822f4f185342bc63dad8d76cfee11557ad0c1",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 487,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T18:03:14Z",
+  "files": [
+    "app/job_facts.py",
+    "app/pay_text.py",
+    "tests/test_job_facts.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `app/pay_text.py` (`_known_places` / `_has_non_us_place`, lines 1813\u20131830).",
+      "file": "app/pay_text.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Why:** `_has_non_us_place(loc)` checks `any(\"United States\" not in _lineage(p) for p in _known_places(loc))`. `_PLACE_RE` maps `Cambridge` \u2192 UK, `Dublin` \u2192 Ireland, `Mexico` \u2192 Mexico (matching inside `New Mexico`), and `England` \u2192 UK (matching inside `New England`). Because `app/geo.py` explicitly maps `Cambridge, MA` and `Cambridge, Massachusetts` to the tracked US city `Boston` (`CITIES[\"Boston\"]`), this is a direct regression on valid US-only postings (both via `location_raw` and via `Location:` lines in the posting text).",
+      "file": "app/geo.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Repro:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1125-r1-reviewer-sent_back-180314",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1125,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
