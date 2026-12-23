@@ -1,0 +1,39 @@
+{
+  "base_commit": "2418a47adfd5bd819e8edbd7d4121f610bf69209",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": []
+  },
+  "diff_loc": 217,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T11:45:34Z",
+  "files": [
+    "app/titles.py",
+    "testbench/cases/remote-tag-in-title/case.json",
+    "testbench/cases/remote-tag-in-title/posting.txt",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr1087-r3-reviewer-pass-114534",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1087,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
