@@ -4,10 +4,6 @@
   "title": "Machine Learning Engineer - Job Notifications",
   "location": "Chicago, IL",
   "bug": "HIR-928",
-  "expected_to_fail": "HIR-928",
-  "wrong_today": [
-    "title"
-  ],
   "visitor_sees": "A Machine Learning Engineer job on the Job Notifications team at Lantern Works in Chicago. Its title keeps the team name: \"Machine Learning Engineer - Job Notifications\". \"Job No…\" is not a reference number here.",
   "expect": {
     "listed": true,

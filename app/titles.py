@@ -95,6 +95,11 @@ work-mode tails after "in" or a gender marker ("(m/w/d) in Voll- oder Teilzeit")
 HIR-930: currency-less salary tails ("– 90K + equity", "- Up to 120k"), square-bracket badges
 ("[Remote]", "[Berlin]", leading "[Remote]"), "!" on board tags ("| Apply now!"), leading
 "Remote" before Data/Research/KI, and emojis (stripped before leading work modes).
+HIR-928: team and product names are not cut as slogans ("Help Center AI", "Help Desk Automation",
+"Transform Language Models Team", "Our World in Data", "Empower Team, Machine Learning"), job
+reference numbers require a whole word after id/no/number ("Job Notifications" and "Job
+Normalization" stay), and a common domain word after "|" ("| Data" at Databricks) is not cut as
+a truncated employer name.
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -170,10 +175,11 @@ def _restore_lost_open(t: str) -> str:
 _ARBEITNOW = re.compile(r"\s+arbeitnow\b.*$", re.I)
 _LEADING_NUMBER = re.compile(r"^#\d+\s+")
 # A requisition id, and everything after it. The board's label row can glue a work mode to it
-# ("HybridJob ID: 5566", HIR-592): that mode goes with the id.
+# ("HybridJob ID: 5566", HIR-592): that mode goes with the id. HIR-928: require a whole word
+# after id/no/number so "Job Notifications" and "Job Normalization" stay.
 _JOB_ID = re.compile(
     r"\s*[-|·,]?\s*(?:\b(?:remote|hybrid|on-?site)(?=(?:job|req|ref))|\b)"
-    r"(?:job|req(?:uisition)?|ref(?:erence)?)\s*(?:id|no\.?|number|#)\s*[:#]?\s*\S+.*$",
+    r"(?:job|req(?:uisition)?|ref(?:erence)?)\s*(?:(?:id|no|number)\b\.?|#)\s*[:#]?\s*\S+.*$",
     re.I,
 )
 _TRAILING_ID = re.compile(r"\s+#?[A-Z]{0,4}-?\d{5,}$")
@@ -563,18 +569,36 @@ _AT_TAIL = re.compile(r"\s+at\s+((?:(?!\sat\s).)+)$")
 # A slogan after the title (HIR-702): "| Build AI That Ships", "— Power the Future of Travel",
 # "| jij bouwt de AI in onze toepassingen". A piece of three or more words that opens like a
 # sentence: a call to action, or a "you"/"we". A role's subtitle ("| NLP", "— Recommendations",
-# "- Design Systems") is shorter or opens with a noun, and stays.
+# "- Design Systems") is shorter or opens with a noun, and stays. HIR-928: team and product names
+# ("Help Center AI", "Help Desk Automation", "Transform Language Models Team", "Our World in Data",
+# "Empower Team, Machine Learning") are not slogans.
+_SLOGAN_TEAM_NOUN = (
+    r"\b(?:team|squad|group|org|organi[sz]ation|unit|pod|division|department|center|centre|desk)\b"
+)
+_SLOGAN_SENTENCE = (
+    r"\b(?:the|our|your|us|a|an|this|that|what|how|every|all|next|to|for|with|into|of|"
+    r"everyone|world|future|missions?|at\s+scale|real[\s-]world|millions|billions)\b"
+)
 _SLOGAN = re.compile(
-    r"^(?:build(?!\s+(?:systems?|tools?|tooling|infra\w*|release|&|and)\b)|power\s+(?:the|our|your)|"
-    r"shape|join|help|make|create|transform|redefine|reinvent|solve|empower|accelerate|"
-    r"revolutioni[sz]e|you|you'll|your|we|we're|our|jij|je|wij|du|wir|ihr|vous|nous|"
-    # HIR-742: "— Own What Ships"; HIR-1129: "— Protect Next-Gen Intelligence" (job 4479)
-    r"own|protect(?=\s+(?:the|our|your|next)\b))"
-    r"\b\S*\s+\S+\s+\S+"
+    r"^(?:"
+    r"(?:you|you'll|we|we're|jij|je|wij|du|wir|ihr|vous|nous)\b\S*\s+\S+\s+\S+"
+    r"|join\s+(?:us|our|the|a|an|this|one)\b\S*\s+\S+"
+    r"|(?:our|your)\s+(?:(?:mission|vision|next|future|career|role|impact|journey|opportunity)\b\s+\S+"
+    r"|\S+\s+(?:is|are|will|can|starts?|builds?|helps?|shapes?|powers?|makes?|creates?)\b)"
+    r"|(?!.*" + _SLOGAN_TEAM_NOUN + r")(?:"
+    r"build(?!\s+(?:systems?|tools?|tooling|infra\w*|release|&|and)\b)\s+\S+\s+\S+"
+    r"|power\s+(?:the|our|your)\b\S*\s+\S+"
+    # HIR-1129: "— Protect Next-Gen Intelligence" (job 4479)
+    r"|protect\s+(?:the|our|your|next)\b\S*\s+\S+"
+    # HIR-742: "— Own What Ships"; HIR-928: require a sentence-like word after the verb
+    r"|(?:shape|help|make|create|transform|redefine|reinvent|solve|empower|accelerate|"
+    r"revolutioni[sz]e|own)(?=.*" + _SLOGAN_SENTENCE + r")\b\S*\s+\S+\s+\S+"
+    r")"
     # "From Vision Breakthroughs to Product"
-    r"|^from\s+\S.*\s+to\s+\S+"
+    r"|from\s+\S.*\s+to\s+\S+"
     # HIR-1129: "— Models to Deployment" (jobs 4507, 4171)
-    r"|^models\s+to\s+(?:deployment|production)$",
+    r"|models\s+to\s+(?:deployment|production)$"
+    r")",
     re.I,
 )
 # learn4good writes "(" as ";" (HIR-702): "Machine Learning Engineer; Clinical AI" is
@@ -1465,12 +1489,69 @@ def _drop_bracket_skills(t: str) -> str:
     return t
 
 
+_DOMAIN_TAIL_WORDS = frozenset(
+    {
+        "agent",
+        "analytics",
+        "cloud",
+        "commerce",
+        "compute",
+        "core",
+        "credit",
+        "data",
+        "design",
+        "energy",
+        "finance",
+        "graph",
+        "growth",
+        "health",
+        "infra",
+        "legal",
+        "market",
+        "media",
+        "mobile",
+        "mobility",
+        "model",
+        "network",
+        "payments",
+        "platform",
+        "product",
+        "research",
+        "risk",
+        "robotics",
+        "safety",
+        "sales",
+        "scale",
+        "search",
+        "security",
+        "service",
+        "storage",
+        "support",
+        "systems",
+        "trade",
+        "trust",
+        "vision",
+        "voice",
+    }
+)
+
+
 def _drop_cut_employer(t: str, company: str | None) -> str:
     """ "… | Amp" for the stored "AmperaTech AI" (job 4464): a board cut the employer's name
-    off after "|". Three or more letters that start the name and stop inside its first word."""
+    off after "|". Three or more letters that start the name and stop inside its first word.
+    HIR-928: a real domain/team word ("| Data" at Databricks, "| Health" at HealthTap) or a
+    CamelCase word boundary is not a cut-off employer name."""
     m = re.search(r"\s*\|\s*(\w{3,})$", t)
     first = (company or "").split()[:1]
-    if m and m.start() > 0 and first and len(m[1]) < len(first[0]) and first[0].startswith(m[1]):
+    if (
+        m
+        and m.start() > 0
+        and first
+        and len(m[1]) < len(first[0])
+        and first[0].startswith(m[1])
+        and not first[0][len(m[1])].isupper()
+        and m[1].lower() not in _DOMAIN_TAIL_WORDS
+    ):
         return t[: m.start()]
     return t
 
