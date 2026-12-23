@@ -1,0 +1,44 @@
+{
+  "base_commit": "e3ed7eab9a235e0a2df39e4fec9b0c77fcb8becf",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786",
+      "HIR-236",
+      "HIR-233"
+    ],
+    "used": [
+      "HIR-786"
+    ]
+  },
+  "diff_loc": 474,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T11:51:24Z",
+  "files": [
+    "app/backfill_places.py",
+    "app/db.py",
+    "app/pipeline.py",
+    "app/queries.py",
+    "app/reread_cost.py",
+    "tests/test_live_job_rule.py"
+  ],
+  "findings": [],
+  "id": "pr1092-r1-reviewer-pass-115124",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1092,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
