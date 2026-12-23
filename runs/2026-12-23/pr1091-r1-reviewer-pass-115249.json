@@ -1,0 +1,47 @@
+{
+  "base_commit": "e3ed7eab9a235e0a2df39e4fec9b0c77fcb8becf",
+  "bug_memory": {
+    "loaded": [
+      "HIR-238",
+      "HIR-236",
+      "HIR-233"
+    ],
+    "used": []
+  },
+  "diff_loc": 223,
+  "duration_s": 884,
+  "effort": null,
+  "ended_at": "2026-12-23T11:52:49Z",
+  "files": [
+    "AGENTS.md",
+    "decisions/2026-11-27-hir-473-deploy-applies-the-caddyfile.md",
+    "deploy/README.md",
+    "deploy/install-caddyfile.sh",
+    "deploy/remote-deploy.sh",
+    "tests/test_deploy_install_caddyfile.py"
+  ],
+  "findings": [],
+  "id": "pr1091-r1-reviewer-pass-115249",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "6272f6d5e1b6",
+  "pr": 1091,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-23T11:38:05Z",
+  "tokens": null,
+  "verdict": "pass"
+}
