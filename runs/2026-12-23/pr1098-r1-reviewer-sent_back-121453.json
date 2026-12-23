@@ -1,0 +1,53 @@
+{
+  "base_commit": "033fe330dec68d72aaecca11d9249c23edeae9f4",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786"
+    ],
+    "used": []
+  },
+  "diff_loc": 173,
+  "duration_s": 490,
+  "effort": null,
+  "ended_at": "2026-12-23T12:14:53Z",
+  "files": [
+    "app/migrations/061_job_filter_read_version.sql",
+    "app/queries.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_queries.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Add migration 61 to the excluded migration tuple in test_a_database_without_the_retired_copies_column_is_reported_and_left_alone (lambda v: v not in (38, 41, 43, 57, 61)), update the comment on lines 395-396 to include 061 (HIR-1082), and verify with uv run pytest -q tests/test_reread_cost.py.",
+      "file": "tests/test_reread_cost.py",
+      "line": 397,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1098-r1-reviewer-sent_back-121453",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunter",
+    "paperwork_check"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "e3ed7eab9a23",
+  "pr": 1098,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-23T12:06:43Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
