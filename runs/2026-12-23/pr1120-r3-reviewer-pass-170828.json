@@ -1,0 +1,37 @@
+{
+  "base_commit": "45349ae851e37eb0521fc05cf17d97dc3fdc6452",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 927,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T17:08:28Z",
+  "files": [
+    "app/pay_text.py",
+    "testbench/cases/pay-for-lisbon-hub-on-berlin-job/case.json",
+    "testbench/cases/pay-for-manchester-office-on-london-job/case.json",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [],
+  "id": "pr1120-r3-reviewer-pass-170828",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1120,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
