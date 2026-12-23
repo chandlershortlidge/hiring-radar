@@ -323,17 +323,36 @@ _EQUITY_EXCLUSION = re.compile(
     r"\b(?:not\s+inclu(?:ding|sive\s+of)|exclud(?:es?|ing))\b[^,;.()\n]*"
     r"|\b(?:(?:does|do)\s+not\s+include|doesn['’]t\s+include|don['’]t\s+include)\b[^\n]*"
     r"|\bin\s+addition\s+to\b[^\n]*"
-    r"|\bpart\s+of\s+(?:(?:a|an|the|our|your)\s+)?total\s+(?:target\s+)?(?:cash\s+)?compensation\b[^\n]*"
-    r"|(?:,\s*|\s+)(?:\+|\bplus\b|\balong\s+with\b)\s+"
+    r"|\bpart\s+of\s+(?:(?:a|an|the|our|your)\s+)?total\s+(?:target\s+)?(?:cash\s+)?compensation\b[^\n]*",
+    re.I,
+)
+_EQUITY_ADDON = re.compile(
+    r"(?:,\s*|\s+)(?:\+|\bplus\b|\balong\s+with\b)\s+"
     r"(?:(?:a|an|our|the)\s+)?"
     r"(?:(?:comprehensive|competitive|full|generous|meaningful|attractive|additional)\s+)?"
     r"(?:benefits(?:\s+package)?|perks|bonus(?:es)?|equity|stock|options|rsus?|shares)\b[^\n]*",
     re.I,
 )
+_EQUITY_CLAUSE_BREAK = re.compile(r"[;)\n]|\.(?=\s|$)")
+_EQUITY_INCLUSION = re.compile(
+    r"(?<!\bnot\s)(?<!n['’]t\s)(?<!\bnever\s)"
+    r"\b(?:inclu(?:des?|ding|sive\s+of)|compris(?:es?|ing)|consist(?:s|ing)?\s+of"
+    r"|made\s+up\s+of|reflects?)\b",
+    re.I,
+)
+
+
+def _strip_equity_addon(m: re.Match[str]) -> str:
+    prefix = m.string[: m.start()]
+    breaks = list(_EQUITY_CLAUSE_BREAK.finditer(prefix))
+    clause = prefix[breaks[-1].end() :] if breaks else prefix
+    return m.group(0) if _EQUITY_INCLUSION.search(clause) else ""
 
 
 def _states_equity_total(words: str) -> bool:
-    return bool(_EQUITY_TOTAL.search(_EQUITY_EXCLUSION.sub("", words)))
+    cleaned = _EQUITY_EXCLUSION.sub("", words)
+    cleaned = _EQUITY_ADDON.sub(_strip_equity_addon, cleaned)
+    return bool(_EQUITY_TOTAL.search(cleaned))
 
 
 # "TC" (total compensation) right after a figure: "£750k+ TC" (HIR-940, job 2979).

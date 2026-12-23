@@ -2036,6 +2036,24 @@ def test_job_428_band_across_base_and_equity_is_total_pay():
             "Salary: $180,000 - $400,000 per year.\nThis range includes equity.",
             "Salary: $180,000 - $400,000 per year.",
         ),
+        (
+            "The salary range is $180,000 - $400,000 per year. This range includes base + equity.",
+            "The salary range is $180,000 - $400,000 per year.",
+        ),
+        (
+            "The salary range is $180,000 - $400,000 per year. "
+            "This range includes base + bonus and equity.",
+            "The salary range is $180,000 - $400,000 per year.",
+        ),
+        (
+            "The salary range is $180,000 - $400,000 per year. "
+            "This range includes base salary plus equity.",
+            "The salary range is $180,000 - $400,000 per year.",
+        ),
+        (
+            "The compensation band is $180,000 - $400,000 per year (including base + equity).",
+            "The compensation band is $180,000 - $400,000 per year (including base + equity).",
+        ),
     ],
 )
 def test_base_and_equity_band_is_total_pay_hir_1061(text, quote):
@@ -2178,6 +2196,25 @@ def test_job_597_multi_level_bands_stay_empty_by_rule():
             "including equity.",
             "Base salary: $180,000 - $220,000, along with a comprehensive benefits package "
             "including equity.",
+            False,
+        ),
+        # Negated inclusion with "+" add-on and bare "$X - $Y + equity" stay non-total
+        (
+            "The salary range is $180,000 - $220,000 per year. "
+            "This range does not include base + equity.",
+            "The salary range is $180,000 - $220,000 per year.",
+            True,
+        ),
+        (
+            "$180,000 - $220,000 + equity",
+            "$180,000 - $220,000 + equity",
+            False,
+        ),
+        (
+            "The base salary (including shift differential) is $180,000 - $220,000 "
+            "+ benefits including equity.",
+            "The base salary (including shift differential) is $180,000 - $220,000 "
+            "+ benefits including equity.",
             False,
         ),
     ],
