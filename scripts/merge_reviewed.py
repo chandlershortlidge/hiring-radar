@@ -202,6 +202,60 @@ GUARDED_EXTRACTOR = (
     "wants_summary_read",
     "build_summary_request",
 )
+# What the code that calls the model in app/extract.py may use without it being an
+# instruction (HIR-1075, HIR-1210): reading and checking the answer, the error types, the
+# result's shape, token caps and counts, and the version stamp itself. None of it is sent
+# to the model. Kept here so both `guarded_ranges` (transitive walk from GUARDED_EXTRACTOR)
+# and the completeness test share one list.
+NOT_SENT_TO_THE_MODEL = (
+    # the senders themselves: their calls to the model are checked by shape in tests
+    "_first_reading",
+    "finish_reading",
+    # the answer: pulled out of the response, checked against the posting, kept
+    "_tool_input",
+    "_usage",
+    "extraction_from_message",
+    "parse_skills",
+    "parse_summary_skills",
+    "parse_seniority",
+    "parse_german",
+    "parse_degree",
+    "parse_production",
+    "_names",
+    "_norm",
+    "_quoted",
+    "_settle_groups",
+    "_stronger",
+    "NEW_PREFIX",
+    "UNNAMED_REASON",
+    # the result's shape and its empty values
+    "Extraction",
+    "Mention",
+    "Proposed",
+    "Seniority",
+    "German",
+    "Degree",
+    "Production",
+    "NO_SENIORITY",
+    "NO_GERMAN",
+    "NO_DEGREE",
+    "NO_PRODUCTION",
+    # errors
+    "ExtractionError",
+    "EmptyExtractionError",
+    "CutOffError",
+    # how long the answer may be, and the stamp written on it
+    "MAX_TOKENS",
+    "LONG_MAX_TOKENS",
+    "extractor_version",
+)
+# Where the daily batch builds and submits requests to the model (HIR-1210): changes to
+# these functions can alter what reaches the model without touching app/extract.py.
+PIPELINE = "app/pipeline.py"
+GUARDED_PIPELINE = (
+    "_extract_pending_batch",
+    "default_batch_fn",
+)
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # GitHub computes mergeability lazily; right after a check finishes it can say "unknown"
 # for a few seconds. Ask again rather than read that as "no".
@@ -292,21 +346,235 @@ def destructive_sql(path, patch):
     return findings
 
 
-def guarded_ranges(source):
-    """(start, end) line ranges, 1-based inclusive, of the extractor's instructions in its
-    source: the top-level definitions named in GUARDED_EXTRACTOR."""
-    ranges = []
-    for node in ast.parse(source).body:
+def _assigned_names(target):
+    """Plain variable names bound directly by an assignment target (including unpacking)."""
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, (ast.Tuple, ast.List)):
+        out = []
+        for elt in target.elts:
+            out.extend(_assigned_names(elt))
+        return out
+    return []
+
+
+def _node_start_line(node):
+    """First line of a top-level statement, including any decorators."""
+    decorators = getattr(node, "decorator_list", ())
+    return min([node.lineno, *(d.lineno for d in decorators)])
+
+
+def _import_time_exprs(node):
+    """AST nodes inside top-level `node` that execute at module import time (HIR-1210).
+
+    For functions, excludes the body (which only runs when called) and bare-Name defaults
+    or annotations like `model: str = DEFAULT_MODEL`, while keeping decorators and non-Name
+    defaults or parameter/return annotations such as `x: TOOL.__setitem__(...)`. For
+    classes, returns `[node]` so any class whose body, methods, bases, or decorators
+    reference a guarded name is covered."""
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return []
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        defaults = [
+            *node.args.defaults,
+            *(d for d in node.args.kw_defaults if d is not None),
+        ]
+        all_args = [
+            *node.args.posonlyargs,
+            *node.args.args,
+            *node.args.kwonlyargs,
+            *(a for a in (node.args.vararg, node.args.kwarg) if a is not None),
+        ]
+        annotations = [
+            *(a.annotation for a in all_args if a.annotation is not None),
+            *([] if node.returns is None else [node.returns]),
+        ]
+        return [
+            *node.decorator_list,
+            *(e for e in (*defaults, *annotations) if not isinstance(e, ast.Name)),
+        ]
+    return [node]
+
+
+def _import_time_mutating_funcs(body, defs, guarded):
+    """Top-level functions reachable at import time that reference (directly or
+    transitively) any name in `guarded` (HIR-1210)."""
+    funcs = {
+        name: [n for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for name, nodes in defs.items()
+    }
+    funcs = {k: v for k, v in funcs.items() if v}
+    if not funcs:
+        return set()
+    reachable = set()
+    todo = []
+    for node in body:
+        for expr in _import_time_exprs(node):
+            for sub in ast.walk(expr):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+                    if sub.id in funcs and sub.id not in reachable:
+                        reachable.add(sub.id)
+                        todo.append(sub.id)
+    while todo:
+        cur = todo.pop()
+        for fn in funcs[cur]:
+            for sub in ast.walk(fn):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+                    if sub.id in funcs and sub.id not in reachable:
+                        reachable.add(sub.id)
+                        todo.append(sub.id)
+    touching = {
+        name
+        for name in reachable
+        if any(
+            isinstance(sub, ast.Name) and sub.id in guarded
+            for fn in funcs[name]
+            for sub in ast.walk(fn)
+        )
+    }
+    changed = True
+    while changed:
+        changed = False
+        for name in reachable - touching:
+            if any(
+                isinstance(sub, ast.Name) and sub.id in touching
+                for fn in funcs[name]
+                for sub in ast.walk(fn)
+            ):
+                touching.add(name)
+                changed = True
+    return touching
+
+
+def _top_level_defs(body):
+    defs = {}
+    for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names = [node.name]
+            defs.setdefault(node.name, []).append(node)
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            names = [t.id for t in targets if isinstance(t, ast.Name)]
+            for t in targets:
+                for n in _assigned_names(t):
+                    defs.setdefault(n, []).append(node)
+    return defs
+
+
+def guarded_ranges(source, names=GUARDED_EXTRACTOR, follow_except=NOT_SENT_TO_THE_MODEL):
+    """(start, end) line ranges, 1-based inclusive, of guarded top-level statements in
+    `source` (HIR-610, HIR-1210).
+
+    Includes:
+    - every top-level definition (`def`, `class`, plain assignment) named in `names`;
+    - when `follow_except` is not None, any other top-level definition transitively
+      referenced by a guarded definition (or by an import-time statement touching one)
+      unless named in `follow_except` — so a helper constant added to `extraction_input`
+      is guarded on subsequent edits too;
+    - every top-level import that binds a guarded name;
+    - every import-time statement or expression — top-level statements (`AugAssign`,
+      subscript/attribute assignment, method calls, `Delete`, control flow), `class`
+      bodies, function decorators / non-Name default arguments, and top-level helper
+      functions called at import time — that references a guarded name.
+    """
+    body = ast.parse(source).body
+    defs = _top_level_defs(body)
+    guarded = set(names)
+    if follow_except is not None:
+        excepted = set(follow_except)
+        changed = True
+        while changed:
+            changed = False
+            for g in list(guarded):
+                for node in defs.get(g, ()):
+                    for sub in ast.walk(node):
+                        if (
+                            isinstance(sub, ast.Name)
+                            and sub.id in defs
+                            and sub.id not in guarded
+                            and sub.id not in excepted
+                        ):
+                            guarded.add(sub.id)
+                            changed = True
+            active = guarded | _import_time_mutating_funcs(body, defs, guarded)
+            for node in body:
+                exprs = _import_time_exprs(node)
+                referenced = {
+                    sub.id for expr in exprs for sub in ast.walk(expr) if isinstance(sub, ast.Name)
+                }
+                if referenced & active:
+                    for name in referenced:
+                        if name in defs and name not in guarded and name not in excepted:
+                            guarded.add(name)
+                            changed = True
+
+    active = guarded | _import_time_mutating_funcs(body, defs, guarded)
+    ranges = []
+    for node in body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node.name in active or any(
+                isinstance(sub, ast.Name) and sub.id in active
+                for expr in _import_time_exprs(node)
+                for sub in ast.walk(expr)
+            ):
+                ranges.append((_node_start_line(node), node.end_lineno))
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            bound = {(a.asname or a.name).split(".")[0] for a in node.names}
+            if bound & guarded:
+                ranges.append((node.lineno, node.end_lineno))
         else:
-            continue
-        if any(n in GUARDED_EXTRACTOR for n in names):
-            ranges.append((node.lineno, node.end_lineno))
+            if any(isinstance(sub, ast.Name) and sub.id in active for sub in ast.walk(node)):
+                ranges.append((node.lineno, node.end_lineno))
     return ranges
+
+
+def apply_patch(source, patch):
+    """Apply unified diff `patch` to `source`. Returns `(new_source, added_linenos)` where
+    `added_linenos` is the set of 1-based line numbers in `new_source` added by `+` lines,
+    or `None` when the patch cannot be applied cleanly."""
+    if patch is None or source is None:
+        return None
+    trailing = "\n" if source.endswith("\n") else ""
+    old_lines = source[:-1].split("\n") if trailing else (source.split("\n") if source else [])
+    patch_lines = (
+        patch[:-1].split("\n") if patch.endswith("\n") else (patch.split("\n") if patch else [])
+    )
+    out = []
+    added = set()
+    old_idx = 0
+    saw_hunk = False
+    for line in patch_lines:
+        m = HUNK.match(line)
+        if m:
+            saw_hunk = True
+            old_start = int(m.group(1))
+            old_count = 1 if m.group(2) is None else int(m.group(2))
+            # Zero-context pure insertion `@@ -k,0 +... @@` inserts AFTER 1-based line k
+            # (0-based index k; index 0 when k == 0).
+            target = old_start if old_count == 0 else (old_start - 1 if old_start > 0 else 0)
+            if target < old_idx or target > len(old_lines):
+                return None
+            out.extend(old_lines[old_idx:target])
+            old_idx = target
+            continue
+        if not saw_hunk or line.startswith("\\"):
+            continue
+        if line.startswith("-"):
+            if old_idx >= len(old_lines):
+                return None
+            old_idx += 1
+        elif line.startswith("+"):
+            out.append(line[1:])
+            added.add(len(out))
+        elif line.startswith(" ") or line == "":
+            if old_idx >= len(old_lines):
+                return None
+            out.append(old_lines[old_idx])
+            old_idx += 1
+        else:
+            return None
+    if not saw_hunk:
+        return (source, set()) if not patch.strip() else None
+    out.extend(old_lines[old_idx:])
+    return "\n".join(out) + trailing, added
 
 
 def touches_guarded(patch, ranges):
@@ -316,9 +584,11 @@ def touches_guarded(patch, ranges):
     for line in (patch or "").splitlines():
         m = HUNK.match(line)
         if m:
-            old = int(m.group(1))
+            old_start = int(m.group(1))
+            old_count = 1 if m.group(2) is None else int(m.group(2))
+            old = old_start + 1 if old_count == 0 else old_start
             continue
-        if old is None or line.startswith(("+++", "---")):
+        if old is None:
             continue
         if line.startswith("-"):
             if any(s <= old <= e for s, e in ranges):
@@ -335,15 +605,46 @@ def touches_guarded(patch, ranges):
     return False
 
 
-def path_stops(files, patches=None, extract_source=None):
+def _guarded_file_status(patch, base_source, names, follow_except):
+    """Return 'touched', 'unreadable', or None for a guarded Python file's diff.
+
+    Checks both the merge base's guarded ranges (deletions and mid-range insertions) and
+    the patched file's guarded ranges (new top-level statements that mutate, shadow, or
+    redefine a guarded name, HIR-1210). Fails closed ('unreadable') when the patch or
+    source is missing, cannot be applied, or does not parse as Python.
+    """
+    if patch is None or base_source is None:
+        return "unreadable"
+    try:
+        old_ranges = guarded_ranges(base_source, names=names, follow_except=follow_except)
+    except SyntaxError:
+        return "unreadable"
+    if touches_guarded(patch, old_ranges):
+        return "touched"
+    applied = apply_patch(base_source, patch)
+    if applied is None:
+        return "unreadable"
+    new_source, added_linenos = applied
+    try:
+        new_ranges = guarded_ranges(new_source, names=names, follow_except=follow_except)
+    except SyntaxError:
+        return "unreadable"
+    if any(s <= n <= e for n in added_linenos for s, e in new_ranges):
+        return "touched"
+    return None
+
+
+def path_stops(files, patches=None, extract_source=None, pipeline_source=None):
     """The plain-words reasons this PR is Chandler's merge, whatever its labels; [] when
     it is not (HIR-610). `files` is the changed-file list; `patches` maps a file to its
-    diff as GitHub sends it (None for a file too large to send); `extract_source` is the
-    merge base's copy of app/extract.py, needed only when that file is in the list.
+    diff as GitHub sends it (None for a file too large to send); `extract_source` and
+    `pipeline_source` are the merge base's copies of app/extract.py and app/pipeline.py,
+    needed only when those files are in the list.
 
     Stop 1 reads every file's added lines for destructive SQL on a jobs table. Stop 2 is a
-    path list, plus the extractor's instructions read hunk by hunk: a diff the script
-    cannot read (no patch, no source) stops, because in doubt it is his.
+    path list, plus the extractor's instructions and the daily batch builder read hunk by
+    hunk against both the merge base and the patched file: a diff the script cannot read
+    (no patch, no source, unparseable) stops, because in doubt it is his.
     """
     patches = patches or {}
     names = sorted({f.strip() for f in files if f.strip()})
@@ -363,17 +664,30 @@ def path_stops(files, patches=None, extract_source=None):
             "stop lines, or the Goldens): " + ", ".join(score)
         )
     if EXTRACTOR in names:
-        patch = patches.get(EXTRACTOR)
-        if patch is None or extract_source is None:
+        status = _guarded_file_status(
+            patches.get(EXTRACTOR), extract_source, GUARDED_EXTRACTOR, NOT_SENT_TO_THE_MODEL
+        )
+        if status == "unreadable":
             stops.append(
                 "it changes the extractor and the diff could not be read against its instructions, "
                 "so it is treated as changing them"
             )
-        elif touches_guarded(patch, guarded_ranges(extract_source)):
+        elif status == "touched":
             stops.append(
                 "it changes the extractor's instructions (its principles, prompt, tool schema, model, "
                 "or the question asked of a short job-board summary)"
             )
+    if PIPELINE in names:
+        status = _guarded_file_status(
+            patches.get(PIPELINE), pipeline_source, GUARDED_PIPELINE, None
+        )
+        if status == "unreadable":
+            stops.append(
+                "it changes the batch pipeline and the diff could not be read against its batch "
+                "builder, so it is treated as changing what is sent to the model"
+            )
+        elif status == "touched":
+            stops.append("it changes how the daily batch builds or submits requests to the model")
     return stops
 
 
@@ -658,9 +972,10 @@ def _base_source(pr, path):
 
 
 def _stops(repo, pr, names, patches):
-    """`path_stops` for this PR, with the extractor's base source fetched only when needed."""
-    source = _base_source(pr, EXTRACTOR) if EXTRACTOR in names else None
-    return path_stops(names, patches, source)
+    """`path_stops` for this PR, with guarded files' base sources fetched only when needed."""
+    extract_source = _base_source(pr, EXTRACTOR) if EXTRACTOR in names else None
+    pipeline_source = _base_source(pr, PIPELINE) if PIPELINE in names else None
+    return path_stops(names, patches, extract_source, pipeline_source)
 
 
 def _mark_stopped(repo, n, labels, stops):

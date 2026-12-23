@@ -368,3 +368,40 @@ def test_an_edit_inside_the_instructions_stops_when_read_against_its_own_copy():
     files = [{"filename": "app/extract.py", "patch": patch}]
     found, _ = run(files=files, extract_source=started)
     assert any("Chandler's yes" in p for p in found)
+
+
+def test_the_pipeline_is_read_as_it_was_where_the_pull_request_started(monkeypatch):
+    """HIR-1210: paperwork_check reads app/pipeline.py at the merge base when touched."""
+    files = [{"filename": "app/pipeline.py", "patch": "@@ -1 +1 @@\n-a\n+b"}]
+    _, raw = _main_with(monkeypatch, files)
+    assert raw == [f"repos/o/r/contents/app/pipeline.py?ref={'m' * 40}"]
+
+
+def test_pipeline_batch_builder_stops_and_unrelated_pipeline_edit_passes():
+    """HIR-1210: paperwork_check stops edits to the daily batch builder and passes
+    unrelated edits in app/pipeline.py."""
+    started = pc.ROOT.joinpath("app/pipeline.py").read_text()
+    lines = started.splitlines()
+    batch_line = next(
+        i for i, ln in enumerate(lines, 1) if '"params": build_request(tax, sent, model)' in ln
+    )
+    batch_patch = (
+        f"@@ -{batch_line},1 +{batch_line},1 @@\n"
+        f"-{lines[batch_line - 1]}\n"
+        f"+{lines[batch_line - 1].replace('sent', '"extra " + sent')}"
+    )
+    found, _ = run(
+        files=[{"filename": "app/pipeline.py", "patch": batch_patch}],
+        pipeline_source=started,
+    )
+    assert any("Chandler's yes" in p and "daily batch" in p for p in found)
+
+    ok_line = next(i for i, ln in enumerate(lines, 1) if "def progress_line(" in ln) + 1
+    ok_patch = (
+        f"@@ -{ok_line},1 +{ok_line},1 @@\n-{lines[ok_line - 1]}\n+{lines[ok_line - 1]}  # ok"
+    )
+    found_ok, _ = run(
+        files=[{"filename": "app/pipeline.py", "patch": ok_patch}],
+        pipeline_source=started,
+    )
+    assert found_ok == []

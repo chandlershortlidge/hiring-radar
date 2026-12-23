@@ -227,6 +227,7 @@ def problems(
     *,
     ticket_error: str | None = None,
     extract_source: str | None = None,
+    pipeline_source: str | None = None,
 ) -> tuple[list[str], list[str]]:
     """(problems, notes) for one pull request. A problem fails the check and says the fix;
     a note is printed only.
@@ -234,9 +235,10 @@ def problems(
     `pr` is GitHub's pull request (`head.ref`, `body`, `mergeable`, `mergeable_state`);
     `commits` GitHub's commit list; `files` its file list with patches; `ticket` the Linear
     issue (`labels.nodes[].name`, `description`) or None when it could not be read, with
-    `ticket_error` saying why; `extract_source` the extractor as it was where the pull
-    request started (the merge base: the copy its diff's line numbers count from), needed
-    only when the change touches it. None then stops, as unreadable (HIR-1201).
+    `ticket_error` saying why; `extract_source` and `pipeline_source` the merge base's
+    copies of app/extract.py and app/pipeline.py (the copies GitHub's per-file diffs count
+    their line numbers from), needed only when the change touches them. None then stops,
+    as unreadable (HIR-1201, HIR-1210).
     """
     merger = _load("merge_reviewed")
     out: list[str] = []
@@ -295,7 +297,7 @@ def problems(
             )
         names = [f.get("filename", "") for f in files]
         patches = {f.get("filename", ""): f.get("patch") for f in files}
-        stops = merger.path_stops(names, patches, extract_source)
+        stops = merger.path_stops(names, patches, extract_source, pipeline_source)
         if stops and not merger.approval(ticket):
             out.append(
                 "This change needs Chandler's yes on the ticket before it can merge: "
@@ -406,8 +408,19 @@ def main(argv: list[str] | None = None) -> int:
     ticket, why = _ticket(merger.ticket_of(pr))
     names = {f.get("filename") for f in files}
     source = _base_source(a.repo, pr, merger.EXTRACTOR) if merger.EXTRACTOR in names else None
+    pipeline_source = (
+        _base_source(a.repo, pr, merger.PIPELINE) if merger.PIPELINE in names else None
+    )
 
-    found, notes = problems(pr, commits, files, ticket, ticket_error=why, extract_source=source)
+    found, notes = problems(
+        pr,
+        commits,
+        files,
+        ticket,
+        ticket_error=why,
+        extract_source=source,
+        pipeline_source=pipeline_source,
+    )
     text = report(found, notes)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
