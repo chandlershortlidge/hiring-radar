@@ -2848,3 +2848,128 @@ def test_hir930_stored_title_preserves_placement_for_brackets_and_leading_remote
         stored_title("Berlin", "🚀 Remote Data Scientist", "Build models in Berlin.")
         == "Data Scientist"
     )
+
+
+# --- HIR-928: real team names are not cut as slogans, job numbers or cut-off employers ------
+
+
+@pytest.mark.parametrize(
+    ("title", "company"),
+    [
+        # Team/product names previously cut by _SLOGAN
+        ("Research Engineer – Help Center AI", "Meridian Desk"),
+        ("AI Research Engineer – Help Center AI", "Meridian Desk"),
+        ("Research Engineer - Help Desk Automation", "Meridian Desk"),
+        ("Machine Learning Engineer — Transform Language Models Team", None),
+        ("Data Scientist - Our World in Data", None),
+        ("Engineer - Empower Team, Machine Learning", None),
+        # Team/feature names previously cut by _JOB_ID (missing word boundary after id/no/number)
+        ("Machine Learning Engineer - Job Notifications", "Lantern Works"),
+        ("Senior AI Engineer - Job Normalization", None),
+        ("AI Engineer - Job Identity", None),
+        ("AI Engineer - Job Numbering", None),
+        # Second look 2026-12-18: real domain/team word after "|" that prefixes the employer
+        ("AI Engineer | Data", "Databricks"),
+        ("Senior Machine Learning Engineer | Data", "Datadog"),
+        ("AI Engineer | Health", "HealthTap"),
+    ],
+)
+def test_hir928_team_names_and_job_words_stay(title, company):
+    for keep_places in (False, True):
+        assert clean_title(title, keep_places=keep_places, company=company) == title
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        # Real slogans still cut
+        ("AI Engineer — Join Our Mission", "AI Engineer"),
+        ("AI Engineer - Shape the Future of AI", "AI Engineer"),
+        ("Backend Engineer | Join Our Growing Team", "Backend Engineer"),
+        ("AI Engineer — Help Us Build the Future", "AI Engineer"),
+        ("AI Engineer — Transform the Way People Work", "AI Engineer"),
+        ("AI Engineer — Empower Developers to Ship Faster", "AI Engineer"),
+        ("AI Engineer - Your Next Role in AI", "AI Engineer"),
+        # Real job numbers still cut
+        ("AI Engineer - Job ID: 12345", "AI Engineer"),
+        ("AI Engineer - Job No. 456", "AI Engineer"),
+        ("AI Engineer - Job No 456", "AI Engineer"),
+        ("AI Engineer - Job #789", "AI Engineer"),
+        ("AI Engineer - Req Number 9876", "AI Engineer"),
+    ],
+)
+def test_hir928_real_slogans_and_job_numbers_still_go(raw, want):
+    for keep_places in (False, True):
+        assert clean_title(raw, keep_places=keep_places) == want
+    assert clean_title(want) == want
+
+
+def test_hir928_two_help_team_roles_at_one_employer_do_not_merge(conn):
+    jd_center = "Build retrieval and ranking models for the Help Center AI team in Python."
+    jd_desk = "Automate ticket triage and agent workflows for Help Desk Automation in Python."
+    first = ingest_one(
+        conn,
+        Posting(
+            "greenhouse",
+            "hc-1",
+            "https://x/hc-1",
+            "Meridian Desk",
+            "Research Engineer – Help Center AI",
+            "San Francisco, CA",
+            jd_center,
+        ),
+        when="2026-12-23T00:00:00Z",
+    )
+    second = ingest_one(
+        conn,
+        Posting(
+            "greenhouse",
+            "hd-2",
+            "https://x/hd-2",
+            "Meridian Desk",
+            "Research Engineer - Help Desk Automation",
+            "San Francisco, CA",
+            jd_desk,
+        ),
+        when="2026-12-23T00:00:00Z",
+    )
+    assert first.job_id != second.job_id
+    rows = conn.execute("SELECT title FROM job ORDER BY id").fetchall()
+    assert [r["title"] for r in rows] == [
+        "Research Engineer – Help Center AI",
+        "Research Engineer - Help Desk Automation",
+    ]
+
+
+def test_hir928_pipe_team_name_does_not_merge_into_plain_role(conn):
+    jd_data = "Build data pipelines and lakehouse ML features in Python and Spark."
+    jd_plain = "Build production agent evaluation harnesses in Python and TypeScript."
+    first = ingest_one(
+        conn,
+        Posting(
+            "greenhouse",
+            "db-1",
+            "https://x/db-1",
+            "Databricks",
+            "AI Engineer | Data",
+            "San Francisco, CA",
+            jd_data,
+        ),
+        when="2026-12-23T00:00:00Z",
+    )
+    second = ingest_one(
+        conn,
+        Posting(
+            "greenhouse",
+            "db-2",
+            "https://x/db-2",
+            "Databricks",
+            "AI Engineer",
+            "San Francisco, CA",
+            jd_plain,
+        ),
+        when="2026-12-23T00:00:00Z",
+    )
+    assert first.job_id != second.job_id
+    rows = conn.execute("SELECT title FROM job ORDER BY id").fetchall()
+    assert [r["title"] for r in rows] == ["AI Engineer | Data", "AI Engineer"]
