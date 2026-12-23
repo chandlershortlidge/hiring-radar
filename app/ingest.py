@@ -1330,7 +1330,9 @@ def ingest_one(
             stored_title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()[
                 "title"
             ]
-            _put_sighting(conn, moving, job_id, p, found_via, when, stored_title)
+            _put_sighting(
+                conn, moving, job_id, p, found_via, when, stored_title, folded=match.retired
+            )
             conn.execute(
                 "UPDATE job SET last_seen=max(last_seen, ?), first_seen=min(first_seen, ?) WHERE id=?",
                 (when, when, job_id),
@@ -1373,10 +1375,14 @@ def _put_sighting(
     found_via: str | None,
     when: str,
     job_title: str | None,
+    *,
+    folded: bool = False,
 ) -> None:
     """Store this sighting of `p` on job `job_id`; `moving` is the id of its existing row
     when a repair moves it there (`ingest_one`'s move_from), which keeps that row's
-    first_seen. The link mismatch is judged against the job's title (HIR-527)."""
+    first_seen. The link mismatch is judged against the job's title (HIR-527). When
+    `folded` is True (matched via a retired copy's text, HIR-1111), a newly inserted row
+    is marked `folded = 1` so it never outranks the kept job's own link."""
     mismatch = int(link_mismatch(p.url, job_title))
     if moving is not None:
         conn.execute(
@@ -1386,7 +1392,7 @@ def _put_sighting(
         return
     conn.execute(
         "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
-        " posted_at, link_mismatch, board) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        " posted_at, link_mismatch, board, folded) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (
             job_id,
             p.source,
@@ -1398,6 +1404,7 @@ def _put_sighting(
             p.posted_at,
             mismatch,
             p.board,
+            int(folded),
         ),
     )
 

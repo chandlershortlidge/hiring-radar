@@ -651,6 +651,7 @@ class Match:
     similarity: float  # the plain Jaccard, reported as measured — so a match found on the
     # containment path, or on an exact title_key match, can carry a
     # value far below THRESHOLD (even near 0). Informational.
+    retired: bool = False  # True when matched via a retired copy's text (HIR-1111).
 
 
 def find_match(
@@ -703,6 +704,6 @@ def find_match(
         elif not is_repost_elsewhere(title, description_text, c.title, c.description_text):
             continue
         s = similarity(description_text, c.description_text)
-        if best is None or s > best.similarity:
-            best = Match(c.job_id, s)
+        if best is None or (s, not c.retired) > (best.similarity, not best.retired):
+            best = Match(c.job_id, s, retired=c.retired)
     return best
