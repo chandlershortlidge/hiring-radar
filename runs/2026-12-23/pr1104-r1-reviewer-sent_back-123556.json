@@ -1,0 +1,75 @@
+{
+  "base_commit": "49cb3c60fa9b5f4f7080e6cd81d583e0eab0008c",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 95,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:35:56Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_places_hir892.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `\"100% remote within Germany, or from abroad (30 days paid vacation).\"` (also `\"100% remote within Germany, or from abroad (30 days annual leave).\"`, `\"100% remote within Germany, or from abroad (30 Tage bezahlter Urlaub).\"`, `\"100% remote within Germany, or from abroad (30 days/year vacation).\"`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `geo.germany_only_remote(\"AI Engineer\", text)` returns `True` and `geo.places_of(\"Remote\", \"AI Engineer\", text)` returns `[\"Berlin\", \"Hamburg\", \"Frankfurt\", \"Munich\"]`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** `False` and `[\"Remote (EU)\"]` \u2014 open-ended `or from abroad` followed by a parenthetical vacation-days benefit is not a time-limited stay abroad (regression from `main`, contradicting the PR body).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/geo.py:2553-2565` (`_ABROAD_PERK`, second alternation). Its trailing negative lookahead `(?!\\s*(?:of\\s+)?(?:vacation|holiday\\w*|urlaub\\w*|pto|leave)\\b)` only skips an optional `of `, so common modifiers (`paid`, `annual`, `bezahlter`, `/year`) defeat it and `_ABROAD_PERK.sub(\" \", after)` strips `abroad`.",
+      "file": "app/geo.py",
+      "line": 2553,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1104-r1-reviewer-sent_back-123556",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1104,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
