@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from app import dedup, employer, geo, scope
+from app import dedup, employer, geo, scope, titles
 from app.db import connect_readonly
 from app.extract import _norm, extraction_input
 from app.ingest import BLOCKED_SITES, in_scope_title, stored_family
@@ -100,6 +100,33 @@ def family_drift(conn):
             "SELECT id, title, company, family FROM job WHERE family IS NOT NULL"
         ).fetchall()
         if stored_family(conn, r["id"], r["title"] or "", r["company"]) != r["family"]
+    )
+
+
+def employer_drift(conn):
+    """Live jobs whose stored company differs from what today's employer rule gives (HIR-795)."""
+    return sorted(c["id"] for c in employer.renames(conn))
+
+
+def title_drift(conn):
+    """Live jobs whose stored title differs from what today's title rule gives (HIR-795)."""
+    retired = retired_ids(conn)
+    links: dict[int, list[str]] = defaultdict(list)
+    for s in conn.execute(
+        "SELECT job_id, url FROM job_source WHERE url IS NOT NULL ORDER BY id"
+    ).fetchall():
+        links[s["job_id"]].append(s["url"])
+    return sorted(
+        r["id"]
+        for r in conn.execute(
+            "SELECT id, title, location_raw, description_text, company FROM job"
+            " WHERE title IS NOT NULL ORDER BY id"
+        ).fetchall()
+        if r["id"] not in retired
+        and titles.stored_title(
+            r["location_raw"], r["title"], r["description_text"], r["company"], links.get(r["id"])
+        )
+        != r["title"]
     )
 
 
@@ -786,6 +813,24 @@ RULES: tuple[Rule, ...] = (
         MONITOR,
         "saved jobs",
         saved_and_archived,
+    ),
+    Rule(
+        "employer-today",
+        "A job's stored employer is the one today's employer rule gives it.",
+        "After an employer rule changes, older jobs keep the recruiter's name or an old spelling beside new ones, and duplicates the tidy names would have revealed stay hidden (HIR-795).",
+        "HIR-539, HIR-703, HIR-795; app/employer.py",
+        PROPERTY,
+        "jobs",
+        employer_drift,
+    ),
+    Rule(
+        "title-today",
+        "A job's stored title is the one today's title rule gives it.",
+        "After a title rule changes, older jobs keep board junk around the title beside clean new ones, and duplicates the tidy titles would have revealed stay hidden (HIR-795).",
+        "HIR-540, HIR-795; app/titles.py",
+        PROPERTY,
+        "jobs",
+        title_drift,
     ),
 )
 

@@ -5,8 +5,10 @@ Every rule has a way to break it below (`BREAK`); a rule added without one fails
 `test_every_rule_has_a_breaking_case`, so a check that can never fire cannot slip in.
 """
 
+import importlib.util
 import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -265,6 +267,11 @@ BREAK = {
     ),
     "saved-job-live": _saved_copy,
     "saved-or-archived": _saved_and_archived,
+    "employer-today": _upd(
+        "UPDATE job SET company='Loomans & Matz AG',"
+        " description_text='On behalf of KPMG we are hiring.' WHERE id=?"
+    ),
+    "title-today": _upd("UPDATE job SET title='AI Engineer (m/w/d) - Berlin' WHERE id=?"),
 }
 
 
@@ -502,3 +509,118 @@ def test_a_recruiters_jobs_with_one_title_are_not_duplicates(conn):
 def test_one_employers_jobs_with_one_title_are_still_duplicates(conn):
     j = _same_title_twice(conn, "Omega Labs")
     assert j in invariants.duplicate_postings(conn)
+
+
+def _load_fix_employer_names():
+    path = Path(__file__).resolve().parent.parent / "scripts" / "fix_employer_names.py"
+    spec = importlib.util.spec_from_file_location("fix_employer_names_for_invariants", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_employer_drift_lists_only_recruiter_named_job(tmp_path):
+    """HIR-795: a recruiter-named job where today's rule gives the employer is listed;
+    a clean job is not."""
+    c = db.connect(tmp_path / "employer.db")
+    db.migrate(c)
+    recruiter = add(c, company="Acme", title="AI Engineer")
+    clean = add(c, company="Beta", title="ML Engineer")
+    raw(
+        c,
+        "UPDATE job SET company='Loomans & Matz AG',"
+        " description_text='On behalf of KPMG we are hiring.' WHERE id=?",
+        (recruiter,),
+    )
+    assert invariants.employer_drift(c) == [recruiter]
+    assert clean not in invariants.employer_drift(c)
+    row = next(r for r in invariants.run(c) if r["key"] == "employer-today")
+    assert row["broken"] == 1 and row["examples"] == [recruiter]
+
+
+def test_title_drift_lists_only_untidied_title(tmp_path):
+    """HIR-795: a job with board junk in its title is listed; a clean job is not."""
+    c = db.connect(tmp_path / "title.db")
+    db.migrate(c)
+    untidied = add(c, company="Acme", title="AI Engineer")
+    clean = add(c, company="Beta", title="ML Engineer")
+    raw(c, "UPDATE job SET title='AI Engineer (m/w/d) - Berlin' WHERE id=?", (untidied,))
+    assert invariants.title_drift(c) == [untidied]
+    assert clean not in invariants.title_drift(c)
+    row = next(r for r in invariants.run(c) if r["key"] == "title-today")
+    assert row["broken"] == 1 and row["examples"] == [untidied]
+
+
+def test_retired_copies_are_left_out_of_employer_and_title_drift(tmp_path):
+    """HIR-795: a retired duplicate copy with an old employer name and an untidied title
+    is excluded from both checks (direct and via invariants.run)."""
+    c = db.connect(tmp_path / "retired.db")
+    db.migrate(c)
+    kept = add(c, company="Acme", title="AI Engineer")
+    retired = add(c, company="Beta", title="ML Engineer")
+    raw(
+        c,
+        "UPDATE job SET company='Loomans & Matz AG',"
+        " title='AI Engineer (m/w/d) - Berlin',"
+        " description_text='On behalf of KPMG we are hiring.',"
+        " duplicate_of=? WHERE id=?",
+        (kept, retired),
+    )
+    assert invariants.employer_drift(c) == []
+    assert invariants.title_drift(c) == []
+    by_key = {r["key"]: r for r in invariants.run(c)}
+    assert by_key["employer-today"]["broken"] == 0
+    assert by_key["title-today"]["broken"] == 0
+
+
+def test_employer_repair_and_employer_drift_return_same_job_ids(tmp_path):
+    """HIR-795: scripts/fix_employer_names.py and employer_drift share the same helper
+    and report the exact same job ids on the same database."""
+    fix = _load_fix_employer_names()
+    c = db.connect(tmp_path / "same.db")
+    db.migrate(c)
+    recruiter = add(c, company="Acme", title="AI Engineer")
+    raw(
+        c,
+        "UPDATE job SET company='SportsTechJobs',"
+        " description_text='Flo Health is looking for an AI Engineer.' WHERE id=?",
+        (recruiter,),
+    )
+    via_job = add(c, company="Beta", title="ML Engineer")
+    raw(
+        c,
+        "UPDATE job SET company='Primetime',"
+        " description_text='We are hiring for a fast-growing scale-up.' WHERE id=?",
+        (via_job,),
+    )
+    slug = add(c, company="Gamma", title="Data Scientist")
+    raw(c, "UPDATE job SET company='020 Cisco Systems, Inc.' WHERE id=?", (slug,))
+    clean = add(c, company="Delta Labs", title="Research Engineer")
+    retired = add(c, company="Epsilon", title="Applied Scientist")
+    raw(
+        c,
+        "UPDATE job SET company='Loomans & Matz AG',"
+        " description_text='On behalf of KPMG we are hiring.',"
+        " duplicate_of=? WHERE id=?",
+        (clean, retired),
+    )
+
+    repair_ids = sorted(item["id"] for item in fix.renames(c))
+    check_ids = invariants.employer_drift(c)
+    run_row = next(r for r in invariants.run(c) if r["key"] == "employer-today")
+
+    assert repair_ids == sorted([recruiter, via_job, slug])
+    assert check_ids == repair_ids
+    assert run_row["examples"] == repair_ids and run_row["broken"] == len(repair_ids)
+
+
+def test_readable_list_of_data_rules_includes_every_rule():
+    """HIR-795: docs/invariants.md lists every rule in invariants.RULES, including
+    employer-today and title-today."""
+    doc = (Path(__file__).resolve().parent.parent / "docs" / "invariants.md").read_text(
+        encoding="utf-8"
+    )
+    keys = {r.key for r in invariants.RULES}
+    assert {"employer-today", "title-today"} <= keys
+    for r in invariants.RULES:
+        assert f"`{r.key}`" in doc
