@@ -3429,3 +3429,105 @@ def test_hir_1232_direct_employers_ending_like_staffing_firms_keep_their_names(n
 def test_hir_1232_listed_staffing_firms_are_never_read_as_the_employer(named):
     text = f"{named} is seeking an AI Engineer to build LLM products in Python."
     assert employer.employer_of("Jobot", text) == "via Jobot"
+
+
+# HIR-1173: six recruiter-vs-employer wordings (750-1, 750-3, 750-4, 750-5, 875-1, 905-3).
+@pytest.mark.parametrize(
+    "company, text",
+    [
+        # 750-4: direct employer describing clients with other hiring verbs.
+        (
+            "Acme",
+            "We're working with several enterprise clients and need to recruit an AI Engineer.",
+        ),
+        (
+            "Acme",
+            "We're working with several enterprise clients and would like to hire an AI Engineer.",
+        ),
+        (
+            "Acme",
+            "We're working with several enterprise clients and are excited to be looking for "
+            "an AI Engineer.",
+        ),
+        # 750-5: another firm named as the employment agency in Acme's legal sentence.
+        (
+            "Acme",
+            "Reed, on behalf of Acme, is acting as an employment agency in relation to this "
+            "vacancy.",
+        ),
+        (
+            "Acme",
+            "Acme's partner Reed is acting as an employment agency in relation to this vacancy.",
+        ),
+        (
+            "Acme",
+            "Acme confirms that Reed is acting as an employment agency in relation to this "
+            "vacancy.",
+        ),
+        (
+            "Acme",
+            "Acme works with a partner that acts as an employment agency in relation to this "
+            "vacancy.",
+        ),
+        # 875-1: "Acme works with a …" followed by Acme's own hire.
+        (
+            "Acme",
+            "Acme works with a wide range of companies and is seeking an AI Engineer to join "
+            "our team.",
+        ),
+        (
+            "Acme",
+            "Acme works with a Fortune 500 company and we are looking for an AI Engineer.",
+        ),
+        # 905-3: direct employer building recruiting software or tools.
+        ("Acme", "At Acme, we specialize in software that automates recruiting."),
+        ("Acme", "At Acme, we specialize in tools to improve recruiting."),
+        ("Acme", "At Acme, we specialize in software used in recruiting."),
+        ("Acme", "At Acme, we specialize in platforms automating recruiting."),
+    ],
+)
+def test_hir_1173_direct_employers_keep_their_names(company, text):
+    assert employer.employer_of(company, text) == company
+
+
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        # 750-1: recruiter hiring "to join their team" / "on their behalf" even with "and are looking for".
+        (
+            "Fuel Talent",
+            "We're working with a Series B startup and are looking for a Senior AI Engineer "
+            "to join their team.",
+            "via Fuel Talent",
+        ),
+        (
+            "Fuel Talent",
+            "We're working with a Series B startup and are looking for a Senior AI Engineer "
+            "on their behalf.",
+            "via Fuel Talent",
+        ),
+        # 750-3: UK agency calling itself one in a sentence with a "that" relative clause.
+        (
+            "Morgan Hunt",
+            "Morgan Hunt is a recruitment business that specialises in tech and acts as an "
+            "Employment Agency in relation to permanent vacancies.",
+            "via Morgan Hunt",
+        ),
+        # 875-1 boundary: Sorcer (4541) stays marked via.
+        (
+            "Sorcer",
+            "Sorcer works with a profitable, growing applied AI company in London seeking a "
+            "Senior AI Engineer to own its AI layer.",
+            "via Sorcer",
+        ),
+        # 905-3 boundary: real recruiters specializing in recruiting stay marked via.
+        ("Enigma", "At Enigma, we specialize in Generative AI recruitment.", "via Enigma"),
+        (
+            "Enigma",
+            "At Enigma, we specialize in software engineering recruitment.",
+            "via Enigma",
+        ),
+    ],
+)
+def test_hir_1173_recruiters_are_marked_via(company, text, want):
+    assert employer.employer_of(company, text) == want
