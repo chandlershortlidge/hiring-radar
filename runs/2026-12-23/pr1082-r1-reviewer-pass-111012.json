@@ -1,0 +1,46 @@
+{
+  "base_commit": "58f406546c419e8b22600593f4b4f7234f95ce31",
+  "bug_memory": {
+    "loaded": [
+      "HIR-293"
+    ],
+    "used": []
+  },
+  "diff_loc": 215,
+  "duration_s": 506,
+  "effort": null,
+  "ended_at": "2026-12-23T11:10:12Z",
+  "files": [
+    ".github/actions/robot-visitor/action.yml",
+    ".github/workflows/site-watch.yml",
+    "scripts/site_watch_ticket.py",
+    "tests/test_site_watch_cut_off.py",
+    "tests/test_site_watch_ticket.py"
+  ],
+  "findings": [],
+  "id": "pr1082-r1-reviewer-pass-111012",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check",
+    "agents_md"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "72bf1d312932",
+  "pr": 1082,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-23T11:01:46Z",
+  "tokens": null,
+  "verdict": "pass"
+}
