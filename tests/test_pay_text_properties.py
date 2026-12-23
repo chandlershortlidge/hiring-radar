@@ -483,3 +483,47 @@ def test_small_figures_and_extra_pay_labels_give_nothing_924(small_month, small_
     assert read_pay(f"Salary: €{small_month} per month", ["Berlin"]) is None
     assert read_pay(f"Pay: €{small_hour} per hour", ["Berlin"]) is None
     assert read_pay(f"{label}: €{extra:,} per month", ["Berlin"]) is None
+
+
+# HIR-925: pay stated for another city (known or unknown) never fits Berlin or London, and
+# for Remote (EU) a "rest of Europe" / remote line beats an office city's line.
+@given(
+    st.sampled_from(("Lisbon", "Warsaw", "Coimbra", "Timbuktu", "Bielefeld")),
+    st.sampled_from(
+        (
+            "Salary for our {city} hub: €{lo:,} – €{hi:,}.",
+            "Salary ({city} office): €{lo:,} – €{hi:,}.",
+            "Salary in {city}: €{lo:,} – €{hi:,}.",
+            "For candidates based in {city}, salary is €{lo:,} – €{hi:,}.",
+            "Salary ({city}): €{lo:,} – €{hi:,}.",
+        )
+    ),
+    st.integers(30_000, 80_000),
+    st.integers(5_000, 30_000),
+)
+def test_another_city_known_or_unknown_never_fits_berlin_925(city, template, lo, spread):
+    line = template.format(city=city, lo=lo, hi=lo + spread)
+    assert read_pay(line, ["Berlin"]) is None, line
+
+
+@given(
+    st.sampled_from(("Berlin", "Munich", "Hamburg", "Amsterdam", "Paris", "Lisbon")),
+    st.sampled_from(("rest of Europe", "Europe", "Remote", "Remote EU")),
+    st.integers(60_000, 90_000),
+    st.integers(35_000, 55_000),
+)
+def test_remote_eu_picks_remote_or_europe_over_office_city_925(
+    office, remote_label, hi_base, lo_base
+):
+    text = (
+        f"Salary ({office}): €{hi_base:,} – €{hi_base + 15_000:,}.\n"
+        f"Salary ({remote_label}): €{lo_base:,} – €{lo_base + 10_000:,}."
+    )
+    pay = read_pay(text, ["Remote (EU)"])
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == (
+        lo_base,
+        lo_base + 10_000,
+        "EUR",
+        "year",
+    )

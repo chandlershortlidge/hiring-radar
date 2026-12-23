@@ -4,10 +4,6 @@
   "title": "Data Scientist",
   "location": "London, UK",
   "bug": "HIR-925",
-  "expected_to_fail": "HIR-925",
-  "wrong_today": [
-    "salary"
-  ],
   "visitor_sees": "A Data Scientist job at Oberbaum Analytics in London. The posting states pay only for the Manchester office, so this London job shows no salary.",
   "expect": {
     "listed": true,

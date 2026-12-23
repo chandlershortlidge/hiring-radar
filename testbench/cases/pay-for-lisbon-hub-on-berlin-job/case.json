@@ -4,10 +4,6 @@
   "title": "AI Engineer",
   "location": "Berlin, Germany",
   "bug": "HIR-925",
-  "expected_to_fail": "HIR-925",
-  "wrong_today": [
-    "salary"
-  ],
   "visitor_sees": "An AI Engineer job at Weissensee AI in Berlin. The posting states pay only for the company's Lisbon hub, so this Berlin job shows no salary.",
   "expect": {
     "listed": true,

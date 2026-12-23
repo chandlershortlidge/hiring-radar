@@ -422,16 +422,51 @@ _PARENT = {
     ),  # fmt: skip
     # the job places (geo.CITIES) and the other cities pay lines name
     "Berlin": "Germany", "Hamburg": "Germany", "Frankfurt": "Germany", "Munich": "Germany",
-    "Amsterdam": "Netherlands", "London": "United Kingdom",
+    "Cologne": "Germany", "Stuttgart": "Germany", "Dusseldorf": "Germany", "Leipzig": "Germany",
+    "Dresden": "Germany", "Hannover": "Germany", "Nuremberg": "Germany", "Bremen": "Germany",
+    "Dortmund": "Germany", "Bonn": "Germany", "Karlsruhe": "Germany", "Mannheim": "Germany",
+    "Aachen": "Germany", "Freiburg": "Germany", "Heidelberg": "Germany",
+    "Amsterdam": "Netherlands", "Rotterdam": "Netherlands", "Utrecht": "Netherlands",
+    "Eindhoven": "Netherlands", "The Hague": "Netherlands", "Delft": "Netherlands",
+    "Groningen": "Netherlands", "Maastricht": "Netherlands",
+    "London": "United Kingdom", "Manchester": "United Kingdom", "Edinburgh": "United Kingdom",
+    "Bristol": "United Kingdom", "Birmingham": "United Kingdom", "Leeds": "United Kingdom",
+    "Glasgow": "United Kingdom", "Belfast": "United Kingdom", "Cambridge": "United Kingdom",
+    "Oxford": "United Kingdom", "Liverpool": "United Kingdom", "Sheffield": "United Kingdom",
+    "Newcastle": "United Kingdom", "Cardiff": "United Kingdom", "Brighton": "United Kingdom",
+    "Lisbon": "Portugal", "Porto": "Portugal",
+    "Warsaw": "Poland", "Krakow": "Poland", "Wroclaw": "Poland", "Gdansk": "Poland",
+    "Poznan": "Poland",
     "San Francisco": "California", "San Jose": "California", "Los Angeles": "California",
     "San Diego": "California", "New York": "New York State", "Jersey City": "New Jersey",
     "Austin": "Texas", "Dallas": "Texas", "Houston": "Texas", "Boston": "Massachusetts",
     "Seattle": "Washington", "Chicago": "Illinois", "Las Vegas": "Nevada",
     "Rockville": "Maryland", "Denver": "Colorado", "Atlanta": "Georgia", "Miami": "Florida",
     "Portland": "Oregon", "Philadelphia": "Pennsylvania", "Pittsburgh": "Pennsylvania",
-    "Washington, D.C.": "District of Columbia", "Madrid": "Spain", "Barcelona": "Spain",
-    "Paris": "France", "Dublin": "Ireland", "Zurich": "Switzerland", "Toronto": "Canada",
-    "Vancouver": "Canada", "Remote (EU)": "EU",
+    "Washington, D.C.": "District of Columbia",
+    "Madrid": "Spain", "Barcelona": "Spain", "Valencia": "Spain", "Seville": "Spain",
+    "Malaga": "Spain", "Bilbao": "Spain",
+    "Paris": "France", "Lyon": "France", "Toulouse": "France", "Marseille": "France",
+    "Bordeaux": "France", "Nantes": "France", "Lille": "France", "Strasbourg": "France",
+    "Milan": "Italy", "Rome": "Italy", "Turin": "Italy", "Bologna": "Italy",
+    "Florence": "Italy", "Naples": "Italy",
+    "Dublin": "Ireland", "Vienna": "Austria", "Graz": "Austria",
+    "Prague": "Czechia", "Brno": "Czechia", "Budapest": "Hungary",
+    "Bucharest": "Romania", "Cluj": "Romania", "Sofia": "Bulgaria",
+    "Brussels": "Belgium", "Antwerp": "Belgium", "Ghent": "Belgium",
+    "Stockholm": "Sweden", "Gothenburg": "Sweden", "Malmo": "Sweden",
+    "Copenhagen": "Denmark", "Helsinki": "Finland", "Tallinn": "Estonia",
+    "Riga": "Latvia", "Vilnius": "Lithuania", "Athens": "Greece",
+    "Bratislava": "Slovakia", "Ljubljana": "Slovenia", "Zagreb": "Croatia",
+    "Zurich": "Switzerland", "Geneva": "Switzerland", "Basel": "Switzerland",
+    "Bern": "Switzerland", "Lausanne": "Switzerland",
+    "Oslo": "Norway",
+    "Toronto": "Canada", "Vancouver": "Canada", "Montreal": "Canada",
+    "Ottawa": "Canada", "Calgary": "Canada",
+    "Sydney": "Australia", "Melbourne": "Australia",
+    "Bangalore": "India", "Hyderabad": "India", "Mumbai": "India", "Pune": "India",
+    "Tel Aviv": "Israel", "Tokyo": "Japan",
+    "Remote (EU)": "EU",
 }  # fmt: skip
 _STATE_CODES = {
     "CA": "California", "NY": "New York State", "TX": "Texas", "MA": "Massachusetts",
@@ -449,9 +484,36 @@ _ALIASES = {
     "Switzerland": r"Switzerland|Schweiz|Suisse",
     "Austria": r"Austria|Österreich",
     "Czechia": r"Czechia|Czech Republic",
-    "EU": r"Europe|European Union|(?-i:EU|EEA|EMEA)(?![A-Za-z])",
+    "EU": r"Europe(?:an(?:\s+Union)?)?|(?-i:EU|EEA|EMEA)(?![A-Za-z])",
     "Munich": r"Munich|München|Muenchen",
+    "Cologne": r"Cologne|Köln|Koeln",
+    "Dusseldorf": r"D[uü]sseldorf|Duesseldorf",
+    "Hannover": r"Hannover|Hanover",
+    "Nuremberg": r"Nuremberg|Nürnberg|Nuernberg",
+    "The Hague": r"The Hague|Den Haag",
+    "Lisbon": r"Lisbon|Lisboa",
+    "Warsaw": r"Warsaw|Warszawa",
+    "Krakow": r"Krak[oó]w|Cracow",
+    "Wroclaw": r"Wroc[lł]aw",
+    "Gdansk": r"Gda[nń]sk",
+    "Poznan": r"Pozna[nń]",
+    "Malaga": r"M[aá]laga",
+    "Seville": r"Seville|Sevilla",
+    "Milan": r"Milan|Milano",
+    "Rome": r"Rome|Roma",
+    "Turin": r"Turin|Torino",
+    "Vienna": r"Vienna|Wien",
+    "Prague": r"Prague|Praha",
+    "Cluj": r"Cluj(?:-Napoca)?",
+    "Brussels": r"Brussels|Bruxelles|Brussel",
+    "Antwerp": r"Antwerp|Antwerpen",
+    "Gothenburg": r"Gothenburg|G[oö]teborg",
+    "Malmo": r"Malm[oö]",
+    "Copenhagen": r"Copenhagen|K[oø]benhavn",
     "Zurich": r"Zurich|Zürich",
+    "Geneva": r"Geneva|Gen[eè]ve|Genf",
+    "Montreal": r"Montr[eé]al",
+    "Bangalore": r"Bangalore|Bengaluru",
     "New York": r"New York City|NYC|Manhattan|Brooklyn",
     "New York State": r"New York",
     "San Francisco": r"San Francisco|Bay Area",
@@ -469,6 +531,378 @@ _PLACE_RE = [
 ]  # fmt: skip
 _STATE_CODE_RE = re.compile(r"(?:,\s*|-)(" + "|".join(_STATE_CODES) + r")(?![A-Za-z$])")
 
+# Unknown cities/places named in a pay sentence (HIR-925): even a city not on _PARENT
+# ("Salary for our Coimbra hub", "Salary (Brno office)", "Salary in Sheffield", "based in
+# Poznan or Katowice", "Salary (Coimbra)") is recognised as a place so its pay does not
+# silently count as "no place named" and fit every job.
+_PLACE_WORD = r"[A-ZÀ-Þ][a-zà-ÿ]+(?:[-'][A-ZÀ-Þa-zà-ÿ][a-zà-ÿ]+)*"
+_CAND_PLACE = rf"(?:St\.?\s+)?{_PLACE_WORD}(?:\s+{_PLACE_WORD})?"
+_PLACE_COORD = r"\s*(?:/|\b(?:or|and|&|oder|und)\b)\s*"
+_LOC_NOUN_AFTER = re.compile(
+    rf"(?<![A-Za-zÀ-ÿ])(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)"
+    r"\s+(?i:offices?|hubs?|locations?|sites?|branch(?:es)?|campus(?:es)?|hq|headquarters"
+    r"|b(?:ü|ue)ros?|standorte?|niederlassung(?:en)?|kantoor|vestiging)\b"
+)
+_LOC_NOUN_BEFORE = re.compile(
+    r"\b(?i:standort|b(?:ü|ue)ro|office|hub|location|site|branch|campus|kantoor|vestiging)"
+    rf"\s+(?:(?i:in|at)\s+)?(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)(?!['’]s\b)"
+)
+_PREP_PLACE = re.compile(
+    r"\b(?i:(?:based|located|performed|working|living|residing|hired|employed|situated)\s+in"
+    rf"|in|across|within)\s+(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)(?!['’]s\b)"
+)
+_PAREN_PLACE = re.compile(
+    r"\b(?i:salary|salaries|pay|compensation|gehalt|verg(?:ü|ue)tung|salaris|range|band)"
+    rf"\s*\(\s*(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)\s*\)"
+)
+_PAREN_AT_END = re.compile(
+    rf"\(\s*(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)\s*\)\s*[.!?:;]*$"
+)
+_REMOTE_LINE = re.compile(r"\bremote(?:ly)?\b", re.I)
+# Words that appear capitalised in these frames without naming a city or region (office types,
+# departments, months, languages, currencies, pay terms, German nouns after "in").
+_NON_PLACE_WORDS = frozenset(
+    {
+        "home",
+        "head",
+        "main",
+        "central",
+        "modern",
+        "new",
+        "hybrid",
+        "remote",
+        "local",
+        "regional",
+        "global",
+        "international",
+        "national",
+        "corporate",
+        "company",
+        "primary",
+        "shared",
+        "open",
+        "flexible",
+        "virtual",
+        "digital",
+        "physical",
+        "onsite",
+        "on-site",
+        "our",
+        "the",
+        "this",
+        "that",
+        "your",
+        "their",
+        "its",
+        "any",
+        "each",
+        "every",
+        "all",
+        "other",
+        "another",
+        "multiple",
+        "various",
+        "select",
+        "selected",
+        "major",
+        "key",
+        "core",
+        "work",
+        "job",
+        "role",
+        "position",
+        "team",
+        "staff",
+        "office",
+        "offices",
+        "hub",
+        "hubs",
+        "site",
+        "sites",
+        "branch",
+        "branches",
+        "campus",
+        "location",
+        "locations",
+        "area",
+        "tech",
+        "technology",
+        "data",
+        "engineering",
+        "engineer",
+        "product",
+        "research",
+        "innovation",
+        "software",
+        "design",
+        "delivery",
+        "cloud",
+        "science",
+        "finance",
+        "healthcare",
+        "production",
+        "sales",
+        "marketing",
+        "operations",
+        "security",
+        "consulting",
+        "banking",
+        "insurance",
+        "retail",
+        "automotive",
+        "telecom",
+        "energy",
+        "media",
+        "gaming",
+        "robotics",
+        "defence",
+        "defense",
+        "aerospace",
+        "analytics",
+        "platform",
+        "infrastructure",
+        "machine",
+        "learning",
+        "deep",
+        "artificial",
+        "intelligence",
+        "computer",
+        "vision",
+        "natural",
+        "language",
+        "processing",
+        "generative",
+        "backend",
+        "frontend",
+        "fullstack",
+        "development",
+        "computing",
+        "business",
+        "quantitative",
+        "embedded",
+        "distributed",
+        "systems",
+        "applied",
+        "fintech",
+        "medtech",
+        "edtech",
+        "healthtech",
+        "biotech",
+        "deeptech",
+        "salary",
+        "salaries",
+        "pay",
+        "compensation",
+        "wage",
+        "wages",
+        "base",
+        "gross",
+        "brutto",
+        "net",
+        "netto",
+        "annual",
+        "yearly",
+        "monthly",
+        "hourly",
+        "full-time",
+        "part-time",
+        "full",
+        "part",
+        "estimated",
+        "approximate",
+        "minimum",
+        "maximum",
+        "negotiable",
+        "competitive",
+        "commensurate",
+        "depending",
+        "experience",
+        "senior",
+        "junior",
+        "mid",
+        "lead",
+        "principal",
+        "intern",
+        "trainee",
+        "contractor",
+        "permanent",
+        "fixed",
+        "bonus",
+        "equity",
+        "stock",
+        "benefits",
+        "package",
+        "total",
+        "cash",
+        "target",
+        "range",
+        "band",
+        "level",
+        "grade",
+        "tier",
+        "starting",
+        "expected",
+        "typical",
+        "average",
+        "actual",
+        "current",
+        "euro",
+        "euros",
+        "dollar",
+        "dollars",
+        "pound",
+        "pounds",
+        "sterling",
+        "franc",
+        "francs",
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        "spring",
+        "summer",
+        "fall",
+        "autumn",
+        "winter",
+        "english",
+        "german",
+        "dutch",
+        "french",
+        "spanish",
+        "italian",
+        "portuguese",
+        "polish",
+        "python",
+        "java",
+        "rust",
+        "typescript",
+        "javascript",
+        "linux",
+        "kubernetes",
+        "docker",
+        "react",
+        "ruby",
+        "scala",
+        "kotlin",
+        "swift",
+        "golang",
+        "addition",
+        "kind",
+        "line",
+        "advance",
+        "person",
+        "house",
+        "general",
+        "practice",
+        "compliance",
+        "accordance",
+        "mind",
+        "charge",
+        "touch",
+        "place",
+        "time",
+        "terms",
+        "case",
+        "fact",
+        "order",
+        "return",
+        "exchange",
+        "support",
+        "collaboration",
+        "partnership",
+        "series",
+        "vollzeit",
+        "teilzeit",
+        "höhe",
+        "hoehe",
+        "anlehnung",
+        "festanstellung",
+        "kooperation",
+        "zusammenarbeit",
+        "absprache",
+        "verbindung",
+        "kombination",
+        "form",
+        "bezug",
+        "prozent",
+        "aktien",
+        "raten",
+        "präsenz",
+        "praesenz",
+        "zukunft",
+        "echtzeit",
+        "produktion",
+        "entwicklung",
+        "forschung",
+        "beratung",
+        "bar",
+        "entgeltgruppe",
+        "tarifgruppe",
+        "gehaltsstufe",
+        "gehaltsstufen",
+        "monatsgehältern",
+        "monatsgehaeltern",
+        "unbefristet",
+        "befristet",
+        "gehalt",
+        "vergütung",
+        "verguetung",
+        "salaris",
+        "jahr",
+        "monat",
+        "stunde",
+        "year",
+        "month",
+        "hour",
+        "week",
+        "day",
+        "for",
+        "with",
+        "from",
+        "and",
+        "the",
+        "is",
+        "are",
+    }
+)
+_CAMEL_CASE = re.compile(r"[a-zà-ÿ][A-ZÀ-Þ]")
+
+
+def _clean_place_candidate(raw: str) -> str | None:
+    """Return a canonical unknown-place key if `raw` looks like a city or region name not
+    already in _PLACE_RE, else None."""
+    words = raw.split()
+    while words and words[-1].lower() in _NON_PLACE_WORDS:
+        words.pop()
+    if not words or words[0].lower() in _NON_PLACE_WORDS:
+        return None
+    if any(_CAMEL_CASE.search(w) for w in words):
+        return None
+    cand = " ".join(words)
+    if len(cand) < 3 or any(rx.search(cand) for _, rx in _PLACE_RE) or _STATE_CODE_RE.search(cand):
+        return None
+    if cand.lower() in _NON_PLACE_WORDS or all(w.lower() in _NON_PLACE_WORDS for w in words):
+        return None
+    return f"unknown:{cand.lower()}"
+
+
+def _unknown_places(sentence: str) -> set[str]:
+    out = set()
+    for rx in (_LOC_NOUN_AFTER, _LOC_NOUN_BEFORE, _PREP_PLACE, _PAREN_PLACE, _PAREN_AT_END):
+        for m in rx.finditer(sentence):
+            for part in re.split(_PLACE_COORD, m.group("list")):
+                if key := _clean_place_candidate(part.strip()):
+                    out.add(key)
+    return out
+
 
 def _lineage(place: str) -> set[str]:
     out = set()
@@ -479,9 +913,11 @@ def _lineage(place: str) -> set[str]:
 
 
 def named_places(sentence: str) -> set[str]:
-    """The places a sentence names, by the names above."""
+    """The places a sentence names, by the known-place list above plus unknown city phrases
+    (_unknown_places, HIR-925)."""
     found = {name for name, rx in _PLACE_RE if rx.search(sentence)}
     found |= {_STATE_CODES[m.group(1)] for m in _STATE_CODE_RE.finditer(sentence)}
+    found |= _unknown_places(sentence)
     return found
 
 
@@ -1277,7 +1713,7 @@ def read_pay(text: str, places=None) -> Pay | None:
     place gives None; with no places given, any sentence that names a place does."""
     if not isinstance(text, str) or not text:
         return None
-    stated = []  # (reading, quote, places the sentence names), in posting order
+    stated = []  # (reading, quote, places the sentence names, is_remote), in posting order
     repeats = set()  # readings of figures that name no pay ("- • €45K – €58K", job 279)
     for sentence, quoted, pay_named in _units(text):
         r = _read_sentence(sentence, places, pay_named)
@@ -1291,14 +1727,14 @@ def read_pay(text: str, places=None) -> Pay | None:
             continue
         reading, span = r
         quote = _quote(sentence, *span) if sentence == quoted else quoted
-        stated.append((reading, quote, named_places(quoted)))
+        stated.append((reading, quote, named_places(quoted), bool(_REMOTE_LINE.search(quoted))))
     if not stated:
         return None if repeats else _read_unsigned(text, places)
     if len({x[0] for x in stated}) > 1:
-        stated = _most_specific(stated)
+        stated = _most_specific(stated, places)
         if stated is None:
             return None
-    reading, quote, _ = stated[0]
+    reading, quote, _, _ = stated[0]
     if repeats - {reading}:
         return None  # figures with no pay word that are not the salary: money of some other kind
     if states_total_pay(text, quote):
@@ -1309,19 +1745,36 @@ def read_pay(text: str, places=None) -> Pay | None:
     return Pay(lo, hi, currency, period, quote)
 
 
-def _most_specific(stated: list) -> list | None:
+def _most_specific(stated: list, places=None) -> list | None:
     """Of several different salaries, the one tied to the narrowest place, or None. Every
     sentence here already fits the job's places (_read_sentence), so a posting that gives
     "The U.S. pay range is $139,000 - $257,550" and "In California, the pay range is
     $177,900 - $257,550" for a San Jose job means the California range (HIR-771 follow-up,
     Adobe 1575, 2605, 2786). One salary wins when every sentence stating another one names
     no place, or only places that hold one of the winner's places (a country around its
-    state). Anything else (two cities, two ranges with no place) is two salaries: None."""
-    for reading, _, named in stated:
+    state). For a Remote (EU)-only job, a "rest of Europe" / EU or remote line wins over
+    an office city's line, and an office city's line never beats another city or a remote
+    line (HIR-925). Anything else (two cities, two ranges with no place) is two salaries:
+    None."""
+    if places and set(places) == {"Remote (EU)"}:
+        for reading, _, named, is_remote in stated:
+            if not ("EU" in named or (is_remote and not named)):
+                continue
+            if all(
+                r == reading or (bool(n) and "EU" not in n and not (rem and not n))
+                for r, _, n, rem in stated
+            ):
+                return [x for x in stated if x[0] == reading]
+        return None
+    for reading, _, named, _ in stated:
         if not named:
             continue
+        if places and not all(
+            any(n in _lineage("EU" if p == "Remote (EU)" else p) for n in named) for p in places
+        ):
+            continue
         around = set().union(*(_lineage(p) for p in named)) - named
-        if all(r == reading or not n or n <= around for r, _, n in stated):
+        if all(r == reading or not n or n <= around for r, _, n, _ in stated):
             return [x for x in stated if x[0] == reading]
     return None
 
