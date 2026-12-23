@@ -420,11 +420,12 @@ _THE_JOB = r"(?:(?!(?:to|for|that|which|of|how|with|by|in)\b)[\w/&+-]+,?\s+){0,7
 # "We're working with several enterprise clients and need to recruit an AI Engineer" is the
 # employer speaking of its customers.
 _NOT_OUR_HIRE = (
-    r"(?:(?!(?i:\band\s+(?:(?:we|I)(?:['’](?:re|m|d|ll|ve)\b"
-    r"|\s+(?:(?:also|now|currently|actively)\s+)*(?:are|am|need|want|would|hope|plan|aim|wish)\b)"
-    r"|(?:(?:also|now|currently|actively)\s+)*"
-    r"(?:(?:are|am)\b|(?:needs?|wants?|would\s+like|hopes?|plans?|aims?|wish(?:es)?)\s+to\b"
-    r"|(?:looking|seeking|hiring)\b))))[^.\n])"
+    r"(?:(?!(?i:\band\s+(?:(?:(?:we|I)(?:['’](?:re|m|d|ll|ve)|\s+(?:are|am))?|are|am)\s+)?"
+    r"(?:(?:also|now|currently|actively)\s+)*"
+    r"(?:(?:(?:excited|pleased|thrilled|proud|happy|delighted|eager|keen|ready)\s+to\s+be\s+)?"
+    r"(?:looking|seeking|hiring|recruiting)\b"
+    r"|(?:needs?|wants?|(?:would\s+)?like|hopes?|plans?|aims?|wish(?:es)?)\s+to\s+"
+    r"(?:hire|recruit|find|appoint|identify|bring\s+on|look\s+for)\b)))[^.\n])"
 )
 # A hire for the poster's own team: "an AI Engineer to join us", "to join our team" (HIR-893).
 _JOINS_US = r"(?![^.\n]{0,80}?(?i:\bto\s+join\s+(?:us|our)\b))"
@@ -614,10 +615,20 @@ _SAYS_IT_IS_THE_AGENCY = re.compile(
 # Where a sentence ends: a line break, or a stop before a capital ("Ltd. is acting" goes on).
 _SENTENCE_END = re.compile(r"\n|[.!?]\s+(?=[A-Z])")
 # Who says it is any agency, or none: "any agency that acts as", "No third party is acting as".
-# A relative clause ("that specialises in tech and acts as") still belongs to the main subject
-# when "and" brings it back to the main clause (HIR-1173).
-_NO_ONE_AGENCY = re.compile(
-    r"(?i:\b(?:no|any|not|never|nor|neither|third)\b|\b(?:that|which|who|whose)\b(?!.*\band\b))"
+_NO_ONE_AGENCY = re.compile(r"(?i:\b(?:no|any|not|never|nor|neither|third)\b)")
+# A leading introductory phrase before the agency's name ("For this role, Morgan Hunt is acting",
+# "For the purposes of the Conduct Regulations 2003, Morgan Hunt …", HIR-1173).
+_AGENCY_INTRO = re.compile(
+    r"^(?i:(?:for|in\s+relation\s+to|under|pursuant\s+to|regarding|please\s+note|note)\b[^,\n]{0,80},\s*)"
+)
+# A relative/complement word inside the clause before "acts as" / "is acting as": only allowed
+# when the subject defines itself with "is a … that/which … and" ("Morgan Hunt is a recruitment
+# business that specialises in tech and acts as"), never when the subject governs another firm
+# ("Acme works with a partner that … and acts as", "Acme confirms that Reed … and is acting as").
+_AGENCY_RELATIVE = re.compile(r"(?i:\b(?:that|which|who|whose)\b)")
+_SELF_RELATIVE = re.compile(
+    r"(?i:\bis\s+an?\s+(?:(?!\b(?:that|which|who|whose)\b).){1,120}?\b(?:that|which)\b"
+    r"(?:(?!\b(?:that|which|who|whose)\b).){1,120}?\band\s*$)"
 )
 # Marks and symbols around a recruiter's name: "®", "™", and an emoji ("Code Compass 🧭",
 # HIR-780).
@@ -1149,11 +1160,14 @@ def _calls_itself_a_recruiter(name: str, text: str | None) -> bool:
             rf"(?<!\w){re.escape(short)}(?i:\s+is\s+an?\s+(?:[\w-]+\s+){{0,6}}?"
             r"(?:recruitment|recruiting|staffing)\s+(?:firm|agency|specialist|consultancy|partner)\b"
             # Not "we specialize in software for / that automates / used in recruiting" or
-            # "tools to improve recruiting": a product word or clause connector names what
-            # the company sells to recruiters, not what it does (HIR-1081, HIR-1173).
+            # "tools to improve recruiting": a product word, action participle, or clause
+            # connector names what the company sells to recruiters, not what it does
+            # (HIR-1081, HIR-1173). "software recruitment" and "software sales recruitment"
+            # stay recruiters.
             r"|,?\s+we\s+speciali[sz]e\s+in\s+"
-            r"(?:(?!(?:for|to|in|that|which|tools?|platforms?|products?|apps?|applications?)\b"
-            r"|software\b(?!\s+(?:engineer|develop)))[\w-]+\s+){0,5}?"
+            r"(?:(?!(?:for|to|in|that|which|tools?|platforms?|products?|apps?|applications?"
+            r"|automating|powering|improving|streamlining|supporting|enabling|simplifying"
+            r"|moderni[sz]ing|transforming|used|built|designed|made)\b)[\w-]+\s+){0,5}?"
             r"(?:recruitment|recruiting|staffing)"
             r"(?=\s*(?:[.,;\n]|$)|\s+(?:for|across|within)\b))",
             text or "",
@@ -1177,10 +1191,18 @@ def _calls_itself_the_agency(name: str, text: str | None) -> bool:
         before = _SENTENCE_END.split(before)[-1]
         clause = before.rsplit(":", 1)[-1].lstrip()
         clause = re.sub(r"^[^\w]+", "", clause)
+        clause = _AGENCY_INTRO.sub("", clause)
         if _NO_ONE_AGENCY.search(clause):
             continue
-        if first and re.match(rf"{re.escape(first)}(?!['’]s\b)(?:$|[\W_])", clause, re.IGNORECASE):
-            return True
+        if not first:
+            continue
+        m_subj = re.match(rf"{re.escape(first)}(?!['’]s\b)(?:$|[\W_])", clause, re.IGNORECASE)
+        if not m_subj:
+            continue
+        rest = clause[m_subj.end() :]
+        if _AGENCY_RELATIVE.search(rest) and not _SELF_RELATIVE.search(rest):
+            continue
+        return True
     return False
 
 

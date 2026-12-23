@@ -3469,6 +3469,16 @@ def test_hir_1232_listed_staffing_firms_are_never_read_as_the_employer(named):
             "Acme works with a partner that acts as an employment agency in relation to this "
             "vacancy.",
         ),
+        (
+            "Acme",
+            "Acme works with a partner that specialises in tech and acts as an employment agency "
+            "in relation to this vacancy.",
+        ),
+        (
+            "Acme",
+            "Acme confirms that Reed is our partner and is acting as an employment agency in "
+            "relation to this vacancy.",
+        ),
         # 875-1: "Acme works with a …" followed by Acme's own hire.
         (
             "Acme",
@@ -3484,6 +3494,7 @@ def test_hir_1232_listed_staffing_firms_are_never_read_as_the_employer(named):
         ("Acme", "At Acme, we specialize in tools to improve recruiting."),
         ("Acme", "At Acme, we specialize in software used in recruiting."),
         ("Acme", "At Acme, we specialize in platforms automating recruiting."),
+        ("Acme", "At Acme, we specialize in software automating recruiting."),
     ],
 )
 def test_hir_1173_direct_employers_keep_their_names(company, text):
@@ -3506,11 +3517,42 @@ def test_hir_1173_direct_employers_keep_their_names(company, text):
             "on their behalf.",
             "via Fuel Talent",
         ),
-        # 750-3: UK agency calling itself one in a sentence with a "that" relative clause.
+        # 750-4 boundary: "and are" describing the client rather than the poster's own hire.
+        (
+            "Fuel Talent",
+            "We're working with several leading AI companies that have raised $50M and are "
+            "scaling rapidly, looking for a Senior AI Engineer.",
+            "via Fuel Talent",
+        ),
+        (
+            "Fuel Talent",
+            "We're working with a fast-growing company that raised $20M and are scaling fast, "
+            "looking for a Senior AI Engineer.",
+            "via Fuel Talent",
+        ),
+        # 750-3 & 750-5 boundaries: UK agency with relative "that" or leading intro phrase.
         (
             "Morgan Hunt",
             "Morgan Hunt is a recruitment business that specialises in tech and acts as an "
             "Employment Agency in relation to permanent vacancies.",
+            "via Morgan Hunt",
+        ),
+        (
+            "Morgan Hunt",
+            "For this role, Morgan Hunt is acting as an Employment Agency in relation to this "
+            "vacancy.",
+            "via Morgan Hunt",
+        ),
+        (
+            "Oscar Technology",
+            "For permanent roles, Oscar Associates (UK) Limited is acting as an Employment "
+            "Agency in relation to this vacancy.",
+            "via Oscar Technology",
+        ),
+        (
+            "Morgan Hunt",
+            "For the purposes of the Conduct Regulations 2003, Morgan Hunt is acting as an "
+            "Employment Agency in relation to this vacancy.",
             "via Morgan Hunt",
         ),
         # 875-1 boundary: Sorcer (4541) stays marked via.
@@ -3522,6 +3564,9 @@ def test_hir_1173_direct_employers_keep_their_names(company, text):
         ),
         # 905-3 boundary: real recruiters specializing in recruiting stay marked via.
         ("Enigma", "At Enigma, we specialize in Generative AI recruitment.", "via Enigma"),
+        ("Enigma", "At Enigma, we specialize in software recruitment.", "via Enigma"),
+        ("Enigma", "At Enigma, we specialize in enterprise software recruitment.", "via Enigma"),
+        ("Enigma", "At Enigma, we specialize in software sales recruitment.", "via Enigma"),
         (
             "Enigma",
             "At Enigma, we specialize in software engineering recruitment.",
