@@ -94,6 +94,11 @@ HIR-1131: "an einem unserer deutschen Standorte in …" and Amazon's "USA, NY, N
 pay lines list the cities of the job; "a Remote full-time role" is a remote job; and a role
 "available in Carlsbad, California; Lafayette, Indiana; …" is there, not in the board's city.
 
+HIR-655: a city list in the title after the role ("… - Hybrid, Berlin/Frankfurt"), a multi-city
+run in a StepStone link ("…-Berlin-Dresden-…-Frankfurt-Hamburg-…-Muenchen-u-a-…"), and a
+"Location: EU\\n(Remote)" or "Remote-First … work from anywhere in the EU" posting beside a city
+all add their places; a bare city-only footer at the end of a posting is ignored.
+
 A city a job board gave that the posting itself never names (`unnamed_cities`, HIR-700) is
 taken off by the JSearch adapter before this module sees the location; `places_of` itself
 still trusts a location that comes from the employer's own board.
@@ -1712,18 +1717,35 @@ def pay_line_cities(text: str | None) -> list[str]:
     return [c for c in CITIES if c in found]
 
 
+# A bare city-only footer at the end of a posting ("Berlin | Hamburg | München", HIR-655)
+# is the company's office bar, not this job's places, unless it opens with "In " or names a
+# work mode / choice ("Hybrid", "Remote", "oder", "or"). Also handles a trailing copyright /
+# imprint line right below the office bar.
+_FOOTER_KEEP = re.compile(r"^\s*[\s*•·-]*in\b|\b(?:hybrid|remote|oder|or)\b", re.I)
+_COPYRIGHT_LINE = re.compile(
+    r"^\s*(?:©|\(c\)|copyright\b|impressum\b|imprint\b"
+    r"|all\s+rights\s+reserved\b|alle\s+rechte\s+vorbehalten\b)",
+    re.I,
+)
+
+
 def work_cities(text: str | None) -> list[str]:
     """The tracked cities a posting's text lists as where the hire may work (HIR-652), in
     CITIES order: a "Standorte:" / "Location:" line (with the place lines right under it),
     "am Standort X oder Y", "für unser Team in X, Y oder remote", "based in one of several
     offices including X, Y or Z" (HIR-820), "you're based in or near X or Y" (HIR-939), or a line that is only a
     list of two or more of our cities. [] when none does. Never a city the text names only
-    as one of the company's offices, and nothing inside a section about the company
-    ("About us", "Über uns", "Who we are"), which runs to the next heading."""
+    as one of the company's offices, nothing inside a section about the company
+    ("About us", "Über uns", "Who we are"), which runs to the next heading, and never a bare
+    city-only footer at the very end of a multi-line posting (HIR-655)."""
     if not text:
         return []
     found: list[str] = []
     lines = text.splitlines()
+    non_empty = [idx for idx, ln in enumerate(lines) if ln.strip()]
+    footer_idx = non_empty[-1] if non_empty else -1
+    if len(non_empty) >= 2 and _COPYRIGHT_LINE.match(lines[footer_idx]):
+        footer_idx = non_empty[-2]
     about = False
     for i, line in enumerate(lines):
         label = _WORK_LABEL.match(line)
@@ -1753,7 +1775,164 @@ def work_cities(text: str | None) -> list[str]:
             for part in parts:
                 found += _cities_in(_clause(part))
             continue
-        found += _list_line_cities(line)
+        if not (i == footer_idx and len(non_empty) >= 4 and not _FOOTER_KEEP.search(line)):
+            found += _list_line_cities(line)
+    return [c for c in CITIES if c in found]
+
+
+# Qualifiers allowed in a title-tail place list (HIR-655: "… - Hybrid, Berlin/Frankfurt",
+# job 1118). Every item in the split piece must be made only of tracked/known cities and
+# these qualifiers so company names ("London & Partners", "New York & Company") and prose
+# clauses ("Supporting our London, Berlin and Munich teams") reject the whole piece.
+_TITLE_CITY_QUALIFIERS = frozenset(
+    """
+    am main city area metro de germany deutschland uk us usa nl ca ny tx wa ma il
+    hybrid remote remotely onsite on site office flexible fully full time part
+    location standort in at or oder and und 100
+    """.split()
+)
+_TITLE_LIST_SPLIT = re.compile(r"\s*(?:[,;/|&•]|\s+(?:or|and|oder|und)\s+)\s*", re.I)
+
+
+def title_work_cities(title: str | None) -> list[str]:
+    """Tracked cities listed in the part of a title after the role (HIR-655), in CITIES order.
+
+    Reads tail pieces after `_TITLE_TAIL` ("… - Hybrid, Berlin/Frankfurt", "… (Berlin / Munich)")
+    and keeps cities from a piece only when every item in that piece contains no words beyond
+    city names and place/work-mode qualifiers (`_TITLE_CITY_QUALIFIERS`), so "… - Boston
+    Dynamics", "… - London & Partners", or "… - Supporting our London, Berlin and Munich teams"
+    adds nothing."""
+    if not title:
+        return []
+    found: list[str] = []
+    for piece in _TITLE_TAIL.split(title)[1:]:
+        cleaned = piece.strip(" ()[].,;:")
+        if not cleaned:
+            continue
+        piece_cities: list[str] = []
+        valid_piece = True
+        for item in _TITLE_LIST_SPLIT.split(cleaned):
+            item = item.strip(" ()[].,;:")
+            if not item:
+                continue
+            cities = _cities_in(item)
+            rest = item
+            for city in cities:
+                rest = _PATTERNS[city].sub(" ", rest)
+            leftover = [
+                w
+                for w in re.findall(r"[a-zäöüß0-9]+", rest.lower())
+                if w not in _TITLE_CITY_QUALIFIERS and w not in _STEPSTONE_OTHER_CITIES
+            ]
+            if leftover:
+                valid_piece = False
+                break
+            piece_cities.extend(cities)
+        if valid_piece and piece_cities:
+            found.extend(piece_cities)
+    return [c for c in CITIES if c in found]
+
+
+# StepStone job listing URLs encode the listing's own work locations between the title and the
+# employer name (HIR-655: PTA, job 204, "…-Berlin-Dresden-Duesseldorf-Frankfurt-Hamburg-…-
+# Muenchen-u-a-PTA-GmbH--14670162-inline.html"). Only a contiguous run of 2+ German/European
+# cities counts, and US cities / city-prefixed employer names ("Berlin-Chemie-AG",
+# "Hamburg-Sued", "Frankfurt-School-of-Finance", "Munich-Re") are excluded.
+_STEPSTONE_SLUG = re.compile(
+    r"^https?://(?:www\.)?stepstone\.(?:de|at)/stellenangebote--([^?#]+?)--\d+(?:-inline)?\.html(?:[?#]|$)",
+    re.I,
+)
+_STEPSTONE_TRACKED: dict[str, str] = {
+    "berlin": "Berlin",
+    "hamburg": "Hamburg",
+    "frankfurt": "Frankfurt",
+    "muenchen": "Munich",
+    "münchen": "Munich",
+    "munich": "Munich",
+    "london": "London",
+    "amsterdam": "Amsterdam",
+}
+_STEPSTONE_OTHER_CITIES = frozenset(
+    """
+    aachen augsburg basel bern bielefeld bochum bonn braunschweig bremen chemnitz cologne
+    darmstadt dortmund dresden duesseldorf düsseldorf duisburg erfurt erlangen essen freiburg
+    goettingen göttingen graz halle hannover heidelberg heilbronn ingolstadt jena karlsruhe
+    kassel kiel koblenz koeln köln konstanz leipzig leverkusen linz ludwigshafen luebeck
+    lübeck magdeburg mainz mannheim muenster münster nuernberg nürnberg nuremberg offenbach
+    oldenburg osnabrueck osnabrück passau pforzheim potsdam regensburg reutlingen rostock
+    saarbruecken saarbrücken salzburg stuttgart trier ulm vienna walldorf wien wiesbaden
+    wolfsburg wuerzburg würzburg wuppertal zuerich zürich zurich
+    """.split()
+)
+# Employer/institution/legal tokens that, immediately following a city token in a StepStone
+# slug, mark a city-prefixed employer name ("Berlin-Chemie-AG", "Hamburg-Sued",
+# "Frankfurt-School-of-Finance", "Munich-Re") rather than a work location.
+_STEPSTONE_EMPLOYER_NEXT = frozenset(
+    """
+    academy ag airlines airport allgemeine bank brands capital chemie clinic college
+    commercial consulting corp digital energy ev flughafen gmbh group health hospital inc
+    institut institute kg labs ltd media messe nord ohg ost partners pharma re rundschau
+    school se solutions sparkasse stadtwerke sud sued süd systems technologies ug
+    universitaet universität university ventures verkehrsbetriebe verlag wasserbetriebe
+    west zeitung
+    """.split()
+)
+
+
+def stepstone_link_cities(url: str | None) -> list[str]:
+    """Tracked cities from a multi-city run in a StepStone `.de`/`.at` listing URL (HIR-655),
+    in CITIES order. Requires a contiguous run of at least two distinct cities in the URL slug
+    so single-city listings and employer names ("Boston-Consulting-Group", "Munich-Re",
+    "Berlin-Chemie-AG", "Hamburg-Sued", "Frankfurt-School-of-Finance", "Bank-of-Berlin")
+    never add a city."""
+    m = _STEPSTONE_SLUG.match(url or "")
+    if not m:
+        return []
+    tokens = [t.lower() for t in urllib.parse.unquote(m.group(1)).split("-") if t]
+    found: list[str] = []
+    run_cities: list[str] = []
+    run_tracked: list[str] = []
+
+    def _flush() -> None:
+        if len(set(run_cities)) >= 2:
+            found.extend(run_tracked)
+        run_cities.clear()
+        run_tracked.clear()
+
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if tok in _STEPSTONE_TRACKED:
+            if nxt in _STEPSTONE_EMPLOYER_NEXT:
+                _flush()
+                i += 2
+                continue
+            city = _STEPSTONE_TRACKED[tok]
+            run_cities.append(city)
+            run_tracked.append(city)
+            # "Frankfurt-am-Main" is one city token.
+            if tok == "frankfurt" and tokens[i + 1 : i + 3] == ["am", "main"]:
+                i += 3
+                continue
+            i += 1
+            continue
+        if tok in _STEPSTONE_OTHER_CITIES:
+            if nxt in _STEPSTONE_EMPLOYER_NEXT:
+                _flush()
+                i += 2
+                continue
+            run_cities.append(tok)
+            i += 1
+            continue
+        if run_cities and tok == "u" and nxt == "a":
+            # "...-Muenchen-u-a-..." ("und andere") ends the city run cleanly.
+            _flush()
+            i += 2
+            continue
+        _flush()
+        i += 1
+    _flush()
     return [c for c in CITIES if c in found]
 
 
@@ -1856,13 +2035,52 @@ def _non_eu_limit_alone(sentence: str) -> bool:
     return any(not _EU_WIDE.search(sentence[lm.end() :]) for lm in _NON_EU_LIMIT.finditer(sentence))
 
 
+# A "Location: EU\n(Remote)" or "Location: Europe (Remote)" block (HIR-655: Makersite, job
+# 1753, "Location: EU\n\n(Remote)"). Requires an EU-wide region (not Germany alone, which is
+# HIR-498's GERMAN_CITIES) and either a same-line remote marker (never negated: "Remote: No",
+# "Remote: Nein", "Remote not available", "Non-remote") or a standalone "(Remote)" / "Remote"
+# / "Remote: Yes" line right below it.
+_REMOTE_NEGATED_AFTER = (
+    r"(?!\s*(?::\s*(?:no|nein|false|none|not|nicht|unavailable)\b"
+    r"|(?:work\s+)?(?:is\s+)?(?:not|nicht)\b"
+    r"|unavailable\b))"
+)
+_LOCATION_EU_REMOTE = re.compile(
+    r"^[\s*•·-]*(?:job\s+|work\s+)?location\s*:[ \t]*"
+    r"(?:(?:the\s+)?(?:Europe|European\s+Union|(?-i:EU|EEA|EMEA))"
+    r"(?:(?:[ \t]*[,/–—-][ \t]*|[ \t]+)\(?[ \t]*(?:fully\s+|100\s?%\s+)?(?<!non-)remote\b"
+    + _REMOTE_NEGATED_AFTER
+    + r"|[ \t\u00a0]*\n[\s\u00a0]*(?:\([ \t]*(?:fully\s+|100\s?%\s+)?(?<!non-)remote"
+    r"(?:\s*[-–—,/]\s*(?:eu|eea|emea|europe))?[ \t]*\)"
+    r"|(?:fully\s+|100\s?%\s+)?(?<!non-)remote(?:\s*:\s*yes)?)[ \t\u00a0]*$)"
+    r"|\(?[ \t]*(?:fully\s+|100\s?%\s+)?(?<!non-)remote\b" + _REMOTE_NEGATED_AFTER + r"[ \t)*,/-]*"
+    r"(?:(?:in|within|across)\s+)?(?:the\s+)?(?:Europe|European\s+Union|(?-i:EU|EEA|EMEA))(?!\w))",
+    re.I | re.M,
+)
+
+# "Remote-First Flexibility – Work from anywhere in the EU" (HIR-655: Makersite, job 1753).
+# Counts only in the same paragraph as an explicit full/remote-first phrase (not "work from
+# anywhere" itself, which would self-trigger on a workation perk) and not when followed by a
+# days-per-year limit (`_TIME_PER_YEAR`, HIR-1076) or set office time.
+_REMOTE_FIRST_OR_FULL = re.compile(
+    r"\b(?:fully\s+remote|100\s?%\s*remote|remote[- ]first|remote[- ]only|fully\s+distributed)\b",
+    re.I,
+)
+_WORK_ANYWHERE_EU = re.compile(
+    r"\bwork(?:ing)?\s+(?:remotely\s+)?from\s+anywhere\s+(?:with)?in\s+(?:the\s+)?"
+    r"(?:Europe|European\s+Union|(?-i:EU|EEA))(?!\w)",
+    re.I,
+)
+
+
 def remote_open_to_europe(text: str | None) -> bool:
     """Does one paragraph of the posting say the job is fully remote and open to people
     living in Europe (HIR-779), or one sentence that the role is remote across Europe, with no
-    set office time (HIR-1000)? A posting stored under a city then counts as Remote (EU) too.
-    The sentence is not one when it limits the remote work to days a year, or the hire to
-    one country outside the EU, in that sentence ("but you must be based in the UK") or in a
-    residence sentence of its own that names no EU-wide region (HIR-1076, as HIR-589)."""
+    set office time (HIR-1000), or a "Location: EU\\n(Remote)" / "Remote-First … work from
+    anywhere in the EU" statement (HIR-655)? A posting stored under a city then counts as
+    Remote (EU) too. The sentence is not one when it limits the remote work to days a year, or
+    the hire to one country outside the EU, in that sentence ("but you must be based in the UK")
+    or in a residence sentence of its own that names no EU-wide region (HIR-1076, as HIR-589)."""
     text = text or ""
     for m in _ROLE_REMOTE_IN_EUROPE.finditer(text):
         sentence = _sentence_around(text, m)
@@ -1872,10 +2090,33 @@ def remote_open_to_europe(text: str | None) -> bool:
             continue
         if not required_office_time(text):
             return True
-    return any(
-        _STRONG_REMOTE_TEXT.search(para) and _LIVING_IN_EUROPE.search(para)
-        for para in (text or "").split("\n")
+    blocked = bool(
+        required_office_time(text)
+        or _ONSITE_ONLY.search(text)
+        or _ONSITE_LOCATION.search(text)
+        or primary_work_site(text)
+        or _NOT_REMOTE.search(text)
+        or _non_eu_residence_alone(text)
+        or _germany_sentences(text)
     )
+    if not blocked:
+        for m in _LOCATION_EU_REMOTE.finditer(text):
+            sentence = _sentence_around(text, m)
+            if _TIME_PER_YEAR.search(sentence) or _non_eu_limit_alone(sentence):
+                continue
+            return True
+    for para in text.split("\n"):
+        if _STRONG_REMOTE_TEXT.search(para) and _LIVING_IN_EUROPE.search(para):
+            return True
+        if blocked or not _REMOTE_FIRST_OR_FULL.search(para):
+            continue
+        for m in _WORK_ANYWHERE_EU.finditer(para):
+            if _TIME_PER_YEAR.match(para, m.end()) or _non_eu_limit_alone(
+                _sentence_around(para, m)
+            ):
+                continue
+            return True
+    return False
 
 
 # A hybrid job offered with relocation to one place (HIR-805: Celonis's "a relocation
@@ -2432,7 +2673,12 @@ def places_of(
         # in Germany is listed under every German city, and nowhere else.
         if set(cities) <= set(GERMAN_CITIES) and germany_only_remote(title, text, strong=True):
             return list(GERMAN_CITIES)
-        extra = work_cities(text) + pay_line_cities(text)
+        extra = (
+            work_cities(text)
+            + pay_line_cities(text)
+            + title_work_cities(title)
+            + stepstone_link_cities(url)
+        )
         found = [c for c in CITIES if c in cities or c in extra] if extra else cities
         # HIR-779: "fully remote … candidates based in the UK or Europe" beside a city.
         return found + [REMOTE_EU] if remote_open_to_europe(text) else found

@@ -794,3 +794,216 @@ def test_places_of_stops_when_a_city_cannot_be_cut_out(monkeypatch):
     text = "Fully remote, work from anywhere in the world. Our product team sits in Munich."
     monkeypatch.setattr(geo, "_without_cities", lambda location_raw, gone: location_raw)
     assert geo.places_of("Berlin, Munich", "AI Engineer", text) == ["Munich"]
+
+
+# --- HIR-655: title city lists, StepStone link city lists, city + Remote (EU), footers ---
+
+PTA_204_URL = (
+    "https://www.stepstone.de/stellenangebote--Software-Engineer-AI-driven-Development-"
+    "Agentic-Coding-m-w-d-Berlin-Dresden-Duesseldorf-Frankfurt-Hamburg-Karlsruhe-Kassel-"
+    "Koeln-Mannheim-Muenchen-u-a-PTA-GmbH--14670162-inline.html"
+)
+DIDA_1118_STEPSTONE = (
+    "https://www.stepstone.de/stellenangebote--Solutions-Engineer-Machine-Learning-all-"
+    "genders-Hybrid-Berlin-Frankfurt-10827-Berlin-dida-Datenschmiede-GmbH--14768775-inline.html"
+)
+DIDA_1118_INDEED = "https://de.indeed.com/viewjob?jk=8203ee52bc83e894"
+
+
+def test_hir655_204_stepstone_multi_city_link_adds_tracked_cities():
+    places = geo.places_of(
+        "Berlin     •  über Stepstone",
+        "Software Engineer AI-driven Development / Agentic Coding (m/w/d)",
+        "Als IT-Beratung gestalten wir kundenorientierte IT-Lösungen.",
+        PTA_204_URL,
+    )
+    assert places == ["Berlin", "Hamburg", "Frankfurt", "Munich"]
+    assert geo.stepstone_link_cities(
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Frankfurt-am-Main-Muenchen-"
+        "Siemens-AG--14999999-inline.html"
+    ) == ["Frankfurt", "Munich"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        # Single-city StepStone listing
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Berlin-ai-coustics-UG--14924047-inline.html",
+        # US city in employer name on StepStone .de
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Berlin-Boston-Consulting-Group--14999999-inline.html",
+        # Known employer-name collision ("Munich Re")
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Berlin-Munich-Re--14999999-inline.html",
+        # City-prefixed German employer names right after a single-city listing
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Hamburg-Berlin-Chemie-AG--14999999-inline.html",
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Berlin-Hamburg-Sued--14999999-inline.html",
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Berlin-Frankfurt-School-of-Finance--14999999-inline.html",
+        # City in employer name separated by non-city words
+        "https://www.stepstone.de/stellenangebote--AI-Engineer-Hamburg-Bank-of-Berlin--14999999-inline.html",
+        # Non-StepStone boards
+        "https://www.arbeitnow.com/jobs/companies/acme/ai-engineer-berlin-frankfurt-12345",
+        "https://www.xing.com/jobs/berlin-frankfurt-ai-engineer-12345",
+    ],
+)
+def test_hir655_stepstone_link_cities_ignores_single_city_and_employer_names(url):
+    assert geo.stepstone_link_cities(url) == []
+    assert geo.places_of("Berlin", "AI Engineer", "Work in Berlin.", url) == ["Berlin"]
+
+
+def test_hir655_1118_title_city_list_adds_frankfurt_and_respects_stored_title():
+    from app import titles
+
+    raw_title = "Solutions Engineer Machine Learning (all genders) - Hybrid, Berlin/Frankfurt"
+    text = "Standort: Schönes Büro mit gutem Kaffee in Berlin-Kreuzberg nahe Moritzplatz."
+    # Title tail alone adds Frankfurt even on a non-StepStone link.
+    assert geo.places_of("Berlin     •  über Stepstone", raw_title, text, DIDA_1118_INDEED) == [
+        "Berlin",
+        "Frankfurt",
+    ]
+    # Cleaned title still gets Berlin + Frankfurt via the StepStone link.
+    cleaned = "Solutions Engineer Machine Learning (all genders)"
+    assert geo.places_of("Berlin     •  über Stepstone", cleaned, text, DIDA_1118_STEPSTONE) == [
+        "Berlin",
+        "Frankfurt",
+    ]
+    # stored_title strips the tail when the StepStone link preserves both places,
+    # and keeps it when stripping would lose Frankfurt.
+    assert (
+        titles.stored_title(
+            "Berlin     •  über Stepstone",
+            raw_title,
+            text,
+            "dida Datenschmiede GmbH",
+            [DIDA_1118_STEPSTONE],
+        )
+        == cleaned
+    )
+    assert (
+        titles.stored_title(
+            "Berlin     •  über Stepstone",
+            raw_title,
+            text,
+            "dida Datenschmiede GmbH",
+            [DIDA_1118_INDEED],
+        )
+        == raw_title
+    )
+    # Single city already in location still strips cleanly.
+    assert titles.stored_title("Berlin", "AI Engineer - Hybrid, Berlin", text) == "AI Engineer"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "ML Engineer - Boston Dynamics",
+        "AI Engineer (New York Times)",
+        "Boston Dynamics ML Engineer",
+        "AI Engineer - London Bridge Project",
+        "AI Engineer - Relocation to San Francisco",
+        "AI Engineer - London & Partners",
+        "AI Engineer - New York & Company",
+        "AI Engineer - Supporting our London, Berlin and Munich teams",
+    ],
+)
+def test_hir655_title_work_cities_rejects_company_and_project_names(title):
+    assert geo.title_work_cities(title) == []
+    assert geo.places_of("Berlin", title, "Work in Berlin.") == ["Berlin"]
+
+
+def test_hir655_1753_makersite_location_eu_remote_and_remote_first_anywhere_in_eu():
+    # Split "Location: EU\n\n(Remote)" header beside a Berlin location.
+    header_only = (
+        "Senior Data Scientist - Research (m/f/x)\n\nLocation: EU\n\n(Remote)\n\nOffice in Berlin."
+    )
+    assert geo.places_of(
+        "Berlin (remote)", "Senior Data Scientist - Research (m/f/x)", header_only
+    ) == [
+        "Berlin",
+        REMOTE_EU,
+    ]
+    # "Remote-First … Work from anywhere in the EU" paragraph beside a Berlin location.
+    body_only = (
+        "Remote-First Flexibility – Work from anywhere in the EU, with the option to "
+        "collaborate in person at our offices in Stuttgart, Berlin (role dependent)."
+    )
+    assert geo.places_of(
+        "Berlin (remote)", "Senior Data Scientist - Research (m/f/x)", body_only
+    ) == [
+        "Berlin",
+        REMOTE_EU,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("location", "text"),
+    [
+        # Germany-only is not EU-wide (HIR-498).
+        ("Berlin (remote)", "Location: Germany\n\n(Remote)\n\nOffice in Berlin."),
+        # Days-per-year workation perk (HIR-1076).
+        (
+            "Berlin (remote)",
+            "Remote-First mindset – Work from anywhere in the EU for up to 30 days a year. Office in Berlin.",
+        ),
+        # No strong remote phrase in the paragraph.
+        ("Berlin (remote)", "Workation benefit: Work from anywhere in the EU. Office in Berlin."),
+        # Required office attendance overrides EU-remote.
+        ("Berlin (remote)", "Location: EU\n\n(Remote)\n2 days per week in the office in Berlin."),
+        # Non-EU residence restriction overrides EU-remote.
+        (
+            "Berlin (remote)",
+            "Location: EU\n\n(Remote)\nCandidates must be based in the UK. Office in Berlin.",
+        ),
+        # Explicit not-remote / fully on-site overrides remote-first + anywhere in EU.
+        (
+            "Berlin",
+            "We are a remote-first company where eligible teams work from anywhere in the EU.\nThis role is not remote.",
+        ),
+        (
+            "Berlin",
+            "We are a remote-first company where eligible teams work from anywhere in the EU.\nThis is a fully on-site position in Berlin.",
+        ),
+        # Negated or prose remote lines after "Location: EMEA/Europe\n".
+        ("Berlin", "Location: EMEA\nRemote: No\nOffice in Berlin."),
+        (
+            "Berlin",
+            "Location: Europe\n\nRemote work is not offered for this role. Office in Berlin.",
+        ),
+        # Explicit Germany residence requirement overrides "Location: EU\n(Remote)".
+        ("Berlin", "Location: EU\n(Remote)\nCandidates must reside in Germany. Office in Berlin."),
+        # Same-line non-EU restrictions on Location: EU/Europe/EMEA (Remote).
+        ("London", "Location: Remote - Europe (UK-only)\nOffice in London."),
+        (
+            "Berlin",
+            "Location: EMEA (Remote) — candidates must be based in the UK.\nOffice in Berlin.",
+        ),
+        # Explicit on-site location line overrides remote-first company paragraph.
+        (
+            "Berlin",
+            "Location: On-site\n\nAbout us: We are a remote-first company where eligible teams work from anywhere in the EU.",
+        ),
+        # Same-line negated remote wording beyond "Remote: No".
+        ("Berlin", "Location: Europe - Remote not available\nOffice in Berlin."),
+        ("Berlin", "Location: Europe - Remote: Nein\nOffice in Berlin."),
+        ("Berlin", "Location: Non-remote, Europe\nOffice in Berlin."),
+    ],
+)
+def test_hir655_city_plus_remote_eu_negative_guards(location, text):
+    assert REMOTE_EU not in geo.places_of(location, "AI Engineer", text)
+
+
+def test_hir655_bare_multi_city_footer_adds_no_cities():
+    text = (
+        "Senior AI Engineer\n\n"
+        "We build LLM pipelines in Berlin.\n\n"
+        "Requirements:\n"
+        "- Python and PyTorch\n\n"
+        "Berlin | Hamburg | München"
+    )
+    assert geo.work_cities(text) == []
+    assert geo.places_of("Berlin", "Senior AI Engineer", text) == ["Berlin"]
+    # Trailing copyright / imprint line below the bare city footer is also skipped.
+    with_copyright = text + "\n© 2026 Acme GmbH"
+    assert geo.work_cities(with_copyright) == []
+    assert geo.places_of("Berlin", "Senior AI Engineer", with_copyright) == ["Berlin"]
+    # A labelled footer still counts.
+    labelled = text.replace("Berlin | Hamburg | München", "Standorte: Berlin | Hamburg | München")
+    assert geo.work_cities(labelled) == ["Berlin", "Hamburg", "Munich"]
