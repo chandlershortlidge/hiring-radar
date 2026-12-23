@@ -121,6 +121,18 @@ def _personio_tenant(url: str) -> str | None:
 # which holds only the title, the locations and the site menu (HIR-330) — see
 # `_next_payload_html`.
 _BOLT_HOST_RE = re.compile(r"(?:^|\.)bolt\.eu$", re.I)
+# Only individual Bolt position pages (bolt.eu/<lang>/careers/positions/<id>/) carry a job
+# description in Next.js data; the listing page (/careers/positions/) or other bolt.eu pages
+# carry only site chrome or error templates (HIR-1182).
+_BOLT_POSITION_PATH_RE = re.compile(
+    r"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?careers/positions/[^/]+/?$", re.I
+)
+_MIN_PAGE_DATA_TEXT = 200  # characters; shorter than a real posting (matches add.MIN_ADD_TEXT)
+_NEXT_ERROR_SNIPPET_RE = re.compile(
+    r"(?:^\s*sorry,?\s+something\s+went\s+wrong\b"
+    r"|\bsorry,?\s+something\s+went\s+wrong\b.{0,120}\b(?:verif(?:y|ied)|request|try again)\b)",
+    re.I | re.S,
+)
 # The two ways a Next.js page embeds its data: one JSON script (`__NEXT_DATA__`), or
 # JavaScript string chunks pushed onto `self.__next_f`, each a JSON string literal.
 _NEXT_DATA_RE = re.compile(
@@ -133,6 +145,13 @@ _JSON_STRING_RE = re.compile(r'"(?:[^"\\]|\\.)*"', re.S)
 # A long string in those chunks may instead travel as a text row, `<id>:T<hex length>,`
 # followed by that many bytes of raw text (React's streaming format).
 _TEXT_ROW_RE = re.compile(r"(?:^|\n)[0-9a-f]+:T(?P<n>[0-9a-f]+),")
+
+
+def _is_bolt_position_url(url: str) -> bool:
+    """True for an individual Bolt careers position URL, not a listing or other bolt.eu page."""
+    u = urllib.parse.urlsplit(url.strip())
+    return bool(_BOLT_HOST_RE.search(u.hostname or "") and _BOLT_POSITION_PATH_RE.match(u.path))
+
 
 # Workable job links: https://apply.workable.com/<account>/j/<shortcode>/ or
 # https://apply.workable.com/<account>/jobs/view/<shortcode> (optional /apply).
@@ -968,12 +987,103 @@ def _next_payload_html(markup: str) -> str | None:
         except ValueError:
             continue
     # One candidate is one block of the page, not the page: no whole-page floor (HIR-1181).
+    # Drop short menu blocks and Bolt's error/verification template so a page without a job
+    # description falls back to the visible page text instead of storing an error banner (HIR-1182).
     texts = [
-        html_to_text(c, keep_if_all_hidden=False)
+        t
         for c in candidates
-        if isinstance(c, str) and looks_like_markup(c)
+        if isinstance(c, str)
+        and looks_like_markup(c)
+        and len(t := html_to_text(c, keep_if_all_hidden=False)) >= _MIN_PAGE_DATA_TEXT
+        and not _NEXT_ERROR_SNIPPET_RE.search(t)
     ]
     return max(texts, key=len, default=None) or None
+
+
+_BOLT_LOCATION_INLINE_RE = re.compile(
+    r"^[ \t]*locations?[ \t]*(?:/|:)[ \t]*(?P<v>\S[^\n]*)$", re.I | re.M
+)
+_BOLT_STOP_LABELS = _META_LABELS | frozenset(
+    {
+        "apply",
+        "apply now",
+        "share",
+        "about",
+        "about the role",
+        "overview",
+        "work mode",
+        "office",
+        "benefits",
+        "requirements",
+        "responsibilities",
+    }
+)
+
+
+def _looks_like_bolt_place(text: str) -> bool:
+    """True when `text` looks like a Bolt location value ('Tallinn, Estonia', 'Berlin, Germany',
+    'Berlin', 'Berlin · Tallinn · Bucharest'), not a nav link ('Careers') or prose sentence."""
+    if not text or len(text) > _MAX_LOCATION_LINE or text.endswith("."):
+        return False
+    low = text.rstrip(":").lower()
+    if low in _BOLT_STOP_LABELS or _LOCATION_LABEL_RE.match(text):
+        return False
+    if text.isupper() and len(text) > 3 and "," not in text:
+        return False
+    if len(text.split()) > 10:
+        return False
+    return place_of(text) is not None or "," in text or "·" in text
+
+
+def _bolt_location(parser: "_PageParser") -> str | None:
+    """Extract location(s) from a Bolt careers position page (HIR-1182).
+
+    Real Bolt pages show locations as 'LOCATIONS / Tallinn, Estonia', as a 'LOCATIONS'
+    label followed by one or more short city/country tokens, or as a short multi-city line
+    under <h1> ('Berlin · Tallinn · Bucharest'). Reads from `parser.body_tokens` (which
+    already skips nav/footer/form/hidden elements). Returns the raw location string
+    ('; '-joined when multiple) or None; whether it names a tracked city is `app.geo`'s call."""
+    tokens = parser.body_tokens
+    for tok in tokens:
+        if not tok:
+            continue
+        m = _BOLT_LOCATION_INLINE_RE.match(tok)
+        if m:
+            val = " ".join(m["v"].split())
+            if _looks_like_bolt_place(val):
+                return val
+    for i, tok in enumerate(tokens):
+        if not tok or not _LOCATION_LABEL_RE.match(tok):
+            continue
+        places: list[str] = []
+        j = i + 1
+        # Allow a single structural break right after a heading/block label (e.g. <h3>LOCATIONS</h3>).
+        if j < len(tokens) and tokens[j] is None:
+            j += 1
+        while j < len(tokens):
+            nxt = tokens[j]
+            if nxt is None:
+                if places:
+                    break
+                j += 1
+                continue
+            if not _looks_like_bolt_place(nxt):
+                break
+            places.append(nxt)
+            j += 1
+        if places:
+            return "; ".join(dict.fromkeys(places))
+    for meta in parser.heading_meta:
+        for tok in meta:
+            if (
+                len(tok) <= _MAX_LOCATION_LINE
+                and not tok.endswith(".")
+                and place_of(tok) is not None
+                and ("·" in tok or "," in tok or "/" in tok or _is_place_badge(tok))
+                and len(tok.split()) <= 10
+            ):
+                return tok.lstrip("/·•| ").strip()
+    return None
 
 
 def posting_from_html(
@@ -999,9 +1109,11 @@ def posting_from_html(
     is still the page text. A Personio tenant that does serve JSON-LD keeps its JSON-LD
     location and gains the payload offices it left out (`_with_personio_offices`).
 
-    A Bolt careers page carries its description only in its embedded Next.js data
-    (`_next_payload_html`, HIR-330); `how` is then 'page-data'. The visible text there is
-    the title, the locations and the site menu, so it still gives the location line.
+    A Bolt careers position page (`bolt.eu/<lang>/careers/positions/<id>/`) carries its
+    description only in its embedded Next.js data (`_next_payload_html`, HIR-330, HIR-1182);
+    `how` is then 'page-data'. Non-position Bolt pages and pages whose embedded data holds
+    only an error template fall back to the page text. The visible page's `LOCATIONS` block
+    or heading city list gives the location (`_bolt_location`).
 
     Any other page without JSON-LD gives a location only when its text states one on a
     labelled line (`location_from_text`), and its title loses a "Stellendetails" /
@@ -1059,7 +1171,8 @@ def posting_from_html(
     text, how = body_text, "page-text"
     if len(p.meta_description) > len(text):
         text, how = p.meta_description, "meta-description"
-    if _BOLT_HOST_RE.search(urllib.parse.urlparse(url).hostname or ""):
+    bolt = _is_bolt_position_url(url)
+    if bolt:
         payload_text = _next_payload_html(markup)
         if payload_text:
             text, how = payload_text, "page-data"
@@ -1072,6 +1185,10 @@ def posting_from_html(
         page_location = location_from_text(body_text)
         if page_location and notes is not None:
             notes.append(f"location read from the page's location line: {page_location!r}")
+    if not (location or page_location) and bolt:
+        page_location = _bolt_location(p)
+        if page_location and notes is not None:
+            notes.append(f"location read from the page's location field: {page_location!r}")
     page_title = _JOB_DETAILS_SUFFIX_RE.sub("", p.title.strip())
     if not (company or page_company):
         page_company, rule = company_from_page(url, p)
@@ -1494,7 +1611,7 @@ def board_not_added(ref: AtsRef | None, feeds: list[dict]) -> tuple[str, str] | 
 class CheckResult:
     url: str
     verdict: str  # 'found' | 'not_found'
-    how: str  # 'ats id' | 'text 0.93' | ''
+    how: str  # 'ats id' | 'text 0.93' | 'url' | ''
     job_id: int | None = None
     job_title: str | None = None
     sources: list[str] = field(default_factory=list)
@@ -1505,12 +1622,43 @@ class CheckResult:
         None  # (source, token) when the miss is "board not in feeds.json"
     )
     miss: Diagnosis | None = None  # what a not-found check worked out; `diagnosis` is its sentence
+    can_refresh: bool = False  # True when a URL match has fuller text on the page than stored
 
     def line(self) -> str:
         if self.verdict == "found":
             via = ", ".join(self.sources) or "?"
             return f"found: job {self.job_id} {self.job_title!r} ({self.how}; via {via})"
         return f"not found: {self.diagnosis}"
+
+
+def _job_by_url(
+    conn: sqlite3.Connection,
+    url: str,
+    company: str | None = None,
+    title: str | None = None,
+) -> sqlite3.Row | None:
+    """Find an active (non-retired) job already stored with this URL (ignoring a trailing
+    slash difference) whose company and title agree with the posting when known (HIR-1182)."""
+    u = url.strip()
+    if not u:
+        return None
+    alt = u.rstrip("/") if u.endswith("/") else u + "/"
+    ck = dedup.company_key(company)
+    tk = dedup.title_key(title or "")
+    rows = conn.execute(
+        "SELECT j.id, j.company, j.title, j.description_text FROM job_source s"
+        " JOIN job j ON j.id = s.job_id"
+        " WHERE s.url IN (?, ?) AND j.duplicate_of IS NULL"
+        " ORDER BY s.id",
+        (u, alt),
+    ).fetchall()
+    for r in rows:
+        if ck and dedup.company_key(r["company"]) != ck:
+            continue
+        if tk and dedup.title_key(r["title"] or "") != tk:
+            continue
+        return r
+    return None
 
 
 def _fetch_board_posting(ref: AtsRef, fetch_board) -> Posting | None:
@@ -1636,6 +1784,11 @@ def check_url(
         m = best_text_match(conn, tenant, posting.description_text, url=posting.url or url)
     if m:
         return _found(conn, result, m.job_id, f"text {m.score:.2f}")
+    # 3b. Same URL already stored (e.g. a Bolt job stored earlier with menu text before
+    # page-data reading, so containment against the new full description is low, HIR-1182).
+    if row := _job_by_url(conn, url, posting.company, posting.title):
+        result.can_refresh = len(posting.description_text) > len(row["description_text"] or "")
+        return _found(conn, result, row["id"], "url")
     if not dedup.company_key(posting.company):
         result.notes.append("company unknown — pass --company to enable the text match")
 
