@@ -60,8 +60,8 @@ from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 
 from app import dedup, employer, ingest, scope
-from app.geo import ACTIVE_CITIES, city_of, place_of
-from app.html_text import html_to_text, looks_like_markup
+from app.geo import ACTIVE_CITIES, CITIES, city_of, place_of
+from app.html_text import VOID_ELEMENTS, attrs_hide, html_to_text, looks_like_markup
 from app.sources import Posting, fetch_text, registry
 
 CONTAINMENT_THRESHOLD = 0.7  # share of a stored JD's 3-word shingles that must appear on the page
@@ -241,6 +241,239 @@ def location_from_text(text: str) -> str | None:
     return None
 
 
+# HIR-1220: Company job pages without JSON-LD often put a site slogan in <title> and the real
+# job title in <h1>, with the city either in a labelled HTML field (<span>Location</span>
+# <span>Berlin</span>) or in a short place/work-mode badge right under the <h1> ("Berlin / Hybrid").
+_MAX_HEADING_TITLE = 160
+_MAX_HEADING_META = 12
+_LOCATION_LABEL_RE = re.compile(r"^(?:location|standort|arbeitsort|einsatzort)s?\s*:?$", re.I)
+_META_LABELS = frozenset(
+    {
+        "type",
+        "team",
+        "department",
+        "category",
+        "employment",
+        "contract",
+        "salary",
+        "posted",
+        "apply",
+        "role",
+        "level",
+        "seniority",
+        "abteilung",
+        "bereich",
+        "anstellungsart",
+        "vertragsart",
+        "eintrittsdatum",
+    }
+)
+_WORK_MODE_WORDS = frozenset(
+    {
+        "hybrid",
+        "remote",
+        "on-site",
+        "onsite",
+        "in-office",
+        "office",
+        "homeoffice",
+        "wfh",
+        "flexible",
+        "mobil",
+        "mobile",
+    }
+)
+_PLACE_BADGE_WORDS = _WORK_MODE_WORDS | frozenset(
+    {
+        "full-time",
+        "fulltime",
+        "part-time",
+        "parttime",
+        "vollzeit",
+        "teilzeit",
+        "permanent",
+        "festanstellung",
+        "feste",
+        "anstellung",
+        "germany",
+        "deutschland",
+        "de",
+        "uk",
+        "united",
+        "kingdom",
+        "england",
+        "netherlands",
+        "nl",
+        "usa",
+        "us",
+        "ca",
+        "california",
+        "ny",
+        "tx",
+        "texas",
+        "ma",
+        "massachusetts",
+        "wa",
+        "washington",
+        "il",
+        "illinois",
+        "eu",
+        "europe",
+        "emea",
+        "dach",
+        "hq",
+        "headquarters",
+        "or",
+        "oder",
+        "and",
+        "und",
+        "&",
+    }
+)
+_CITY_ALIAS_RE = re.compile(
+    r"\b(?:"
+    + "|".join(
+        re.escape(alias)
+        for alias in sorted(
+            (a for aliases in CITIES.values() for a in aliases),
+            key=len,
+            reverse=True,
+        )
+    )
+    + r")\b",
+    re.I,
+)
+_PLACE_SPLIT_RE = re.compile(r"[\s,/|·•()–—📍]+")
+_SKIP_BODY_TAGS = frozenset({"head", "script", "style", "noscript", "svg", "nav", "footer", "form"})
+_HEADING_BREAK_TAGS = frozenset({"h2", "h3", "h4", "h5", "h6"})
+_BREAK_META_TAGS = _HEADING_BREAK_TAGS | frozenset({"input", "select", "textarea"})
+_BREAK_TOKEN_TAGS = _HEADING_BREAK_TAGS | frozenset({"a", "header"})
+
+
+def _is_place_tokens(text: str) -> bool:
+    """True when every word in `text` outside recognized city names is a place/work-mode word."""
+    remainder = _CITY_ALIAS_RE.sub(" ", text)
+    tokens = [t.strip("-").lower() for t in _PLACE_SPLIT_RE.split(remainder)]
+    return all(t in _PLACE_BADGE_WORDS for t in tokens if t)
+
+
+def _is_place_badge(text: str) -> bool:
+    """True when `text` is a short place/work-mode badge (e.g. 'Berlin', 'Berlin / Hybrid',
+    'San Francisco, CA'), not a prose sentence that happens to mention a city."""
+    if not text or len(text) > _MAX_LOCATION_LINE or city_of(text) is None:
+        return False
+    return _is_place_tokens(text)
+
+
+def _is_place_value(text: str) -> bool:
+    """True when `text` is a short place or remote-region value (e.g. 'Berlin', 'Remote (EU)'),
+    not a prose sentence or nav link paired with a bare 'Location'/'Locations' label."""
+    if not text or len(text) > _MAX_LOCATION_LINE or place_of(text) is None:
+        return False
+    return _is_place_tokens(text)
+
+
+def _is_work_mode_suffix(text: str) -> bool:
+    """True for a standalone work-mode tail like '/ Hybrid' or '/ Remote' after a city span."""
+    if not text.startswith("/"):
+        return False
+    tokens = [t.strip("-").lower() for t in _PLACE_SPLIT_RE.split(text)]
+    words = [t for t in tokens if t]
+    return bool(words) and all(w in _WORK_MODE_WORDS for w in words)
+
+
+def _labelled_location(tokens: list[str | None]) -> str | None:
+    """First labelled location value in a sequence of visible HTML text tokens, or None.
+
+    Handles both inline 'Location: Berlin' and split-element pairs like
+    <span>Location</span><span>Berlin</span> (Freshflow) or <dt>Standort</dt><dd>Berlin</dd>.
+    Rejects nav labels and prose sentences via `_is_place_value`."""
+    for i, tok in enumerate(tokens):
+        if tok is None:
+            continue
+        m = _LOCATION_LINE_RE.match(tok)
+        if m:
+            value = " ".join(m["v"].split())
+            if _is_place_value(value):
+                return value
+        if _LOCATION_LABEL_RE.match(tok) and i + 1 < len(tokens):
+            val = tokens[i + 1]
+            if (
+                val
+                and not _LOCATION_LABEL_RE.match(val)
+                and val.rstrip(":").lower() not in _META_LABELS
+                and _is_place_value(val)
+            ):
+                if (
+                    i + 2 < len(tokens)
+                    and tokens[i + 2]
+                    and _is_work_mode_suffix(tokens[i + 2])
+                    and len(val) + 1 + len(tokens[i + 2]) <= _MAX_LOCATION_LINE
+                ):
+                    return f"{val} {tokens[i + 2]}"
+                return val
+    return None
+
+
+def _title_from_headings(page_title: str, headings: list[str]) -> tuple[str, int | None]:
+    """Pick a job-like <h1> over <title> when <title> is a generic site headline or carries
+    a redundant company tail that the <h1> omits (HIR-1220).
+
+    Returns (chosen_title, heading_index). Generic headings like 'Careers' or 'Join us'
+    never overwrite <title> because they fail `ingest.in_scope_title`."""
+    if not ingest.in_scope_title(page_title):
+        for i, h in enumerate(headings):
+            if len(h) <= _MAX_HEADING_TITLE and ingest.in_scope_title(h):
+                return h, i
+        return page_title, None
+    head, tail = split_title_tail(page_title)
+    if tail:
+        for i, h in enumerate(headings):
+            if (
+                len(h) <= _MAX_HEADING_TITLE
+                and h.casefold() == head.casefold()
+                and ingest.in_scope_title(h)
+            ):
+                return h, i
+    for i, h in enumerate(headings):
+        if h.casefold() == page_title.casefold():
+            return page_title, i
+    return page_title, None
+
+
+def _heading_location(
+    parser: "_PageParser", heading_idx: int | None
+) -> tuple[str | None, str | None]:
+    """Extract a location from labelled HTML fields or short place badges right under <h1>,
+    falling back to labelled HTML fields in the main body only if the heading area has none.
+
+    Returns (location, source_label) where source_label is 'location field' or 'heading',
+    or (None, None) when nothing usable is found."""
+    meta_order: list[list[str]] = []
+    if heading_idx is not None and 0 <= heading_idx < len(parser.heading_meta):
+        meta_order.append(parser.heading_meta[heading_idx])
+    for i, meta in enumerate(parser.heading_meta):
+        if i != heading_idx:
+            meta_order.append(meta)
+    for meta in meta_order:
+        if loc := _labelled_location(list(meta)):
+            return loc, "location field"
+    for meta in meta_order:
+        for i, tok in enumerate(meta):
+            if _is_place_badge(tok):
+                clean = tok.lstrip("/·•| ").strip()
+                if (
+                    i + 1 < len(meta)
+                    and _is_work_mode_suffix(meta[i + 1])
+                    and len(clean) + 1 + len(meta[i + 1]) <= _MAX_LOCATION_LINE
+                ):
+                    return f"{clean} {meta[i + 1]}", "heading"
+                return clean, "heading"
+    if loc := _labelled_location(parser.body_tokens):
+        return loc, "location field"
+    return None, None
+
+
 def split_title_tail(title: str) -> tuple[str, str | None]:
     """ "Senior AI Engineer | Acme" → ("Senior AI Engineer", "Acme"), on the LAST separator
     so "AI Engineer - NLP | Acme" keeps its subtitle. (title, None) when there is none."""
@@ -349,7 +582,8 @@ def token_from_embed(markup: str) -> str | None:
 
 class _PageParser(HTMLParser):
     """Collect <title>, the longest meta/og description, the declared site name
-    (og:site_name / application-name), and every <script type="application/ld+json"> body."""
+    (og:site_name / application-name), every <script type="application/ld+json"> body,
+    and visible <h1> headings with their immediately following short metadata tokens."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -358,7 +592,14 @@ class _PageParser(HTMLParser):
         self.site_name = ""
         self.application_name = ""
         self.ld_json: list[str] = []
+        self.headings: list[str] = []
+        self.heading_meta: list[list[str]] = []
+        self.body_tokens: list[str | None] = []
         self._in: str | None = None
+        self._skip_stack: list[tuple[str, int]] = []
+        self._in_h1 = False
+        self._h1_buf: list[str] = []
+        self._collecting_meta = False
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -379,14 +620,76 @@ class _PageParser(HTMLParser):
             self._in = "ld"
             self.ld_json.append("")
 
+        if tag in VOID_ELEMENTS:
+            if not self._skip_stack and tag in _BREAK_META_TAGS:
+                self._collecting_meta = False
+                self.body_tokens.append(None)
+            return
+        if self._skip_stack:
+            top_tag, depth = self._skip_stack[-1]
+            if tag == top_tag:
+                self._skip_stack[-1] = (top_tag, depth + 1)
+            return
+        if tag in _SKIP_BODY_TAGS or attrs_hide(attrs):
+            self._skip_stack.append((tag, 1))
+            if tag in ("nav", "footer", "form"):
+                self._collecting_meta = False
+                self.body_tokens.append(None)
+            return
+        if tag == "h1" and not self._in_h1:
+            self._in_h1 = True
+            self._h1_buf = []
+            self._collecting_meta = False
+            self.body_tokens.append(None)
+        elif tag in _BREAK_META_TAGS:
+            self._collecting_meta = False
+            self.body_tokens.append(None)
+        elif tag in _BREAK_TOKEN_TAGS:
+            self.body_tokens.append(None)
+
     def handle_endtag(self, tag):
-        self._in = None
+        if (tag == "title" and self._in == "title") or (tag == "script" and self._in == "ld"):
+            self._in = None
+        if tag in ("body", "html"):
+            self._skip_stack.clear()
+        elif self._skip_stack:
+            top_tag, depth = self._skip_stack[-1]
+            if tag == top_tag:
+                if depth > 1:
+                    self._skip_stack[-1] = (top_tag, depth - 1)
+                else:
+                    self._skip_stack.pop()
+            return
+        if tag == "h1" and self._in_h1:
+            self._in_h1 = False
+            heading = " ".join(_INVISIBLE_RE.sub(" ", "".join(self._h1_buf)).split())
+            self._h1_buf = []
+            if heading:
+                self.headings.append(heading)
+                self.heading_meta.append([])
+                self._collecting_meta = True
+        elif tag in _BREAK_TOKEN_TAGS:
+            self.body_tokens.append(None)
 
     def handle_data(self, data):
         if self._in == "title":
             self.title += data
         elif self._in == "ld":
             self.ld_json[-1] += data
+        if self._skip_stack:
+            return
+        if self._in_h1:
+            self._h1_buf.append(data)
+            return
+        s = " ".join(_INVISIBLE_RE.sub(" ", data).split())
+        if not s:
+            return
+        self.body_tokens.append(s)
+        if self._collecting_meta:
+            if len(s) > _MAX_LOCATION_LINE or len(self.heading_meta[-1]) >= _MAX_HEADING_META:
+                self._collecting_meta = False
+            else:
+                self.heading_meta[-1].append(s)
 
 
 def _job_postings(obj) -> list[dict]:
@@ -779,6 +1082,15 @@ def posting_from_html(
                 page_company = _strip_career_slogan(page_company)
             if notes is not None:
                 notes.append(f"company read from the page's {rule}: {page_company!r}")
+    resolved_title, heading_idx = _title_from_headings(page_title, p.headings)
+    if not title and resolved_title != page_title:
+        page_title = resolved_title
+        if notes is not None:
+            notes.append(f"title read from the page's heading: {page_title!r}")
+    if not (location or page_location):
+        page_location, loc_source = _heading_location(p, heading_idx)
+        if page_location and notes is not None:
+            notes.append(f"location read from the page's {loc_source}: {page_location!r}")
     return Posting(
         source="url",
         source_job_id="",
