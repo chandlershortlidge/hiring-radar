@@ -695,13 +695,16 @@ def cmd_discover_boards(args):
     except brave.MissingKey as e:
         sys.exit(str(e))
     config = json.loads(discover.CONFIG_PATH.read_text())
-    r = discover.run(
-        config,
-        json.loads(FEEDS_PATH.read_text()),
-        json.loads(discover.REJECTED_PATH.read_text()),
-        lambda q: brave.fetch(q, key, config.get("count", 20)),
-        city=args.launch,
-    )
+    try:
+        r = discover.run(
+            config,
+            json.loads(FEEDS_PATH.read_text()),
+            json.loads(discover.REJECTED_PATH.read_text()),
+            lambda q: brave.fetch(q, key, config.get("count", 20)),
+            city=args.launch,
+        )
+    except ValueError as e:
+        sys.exit(str(e))
     for line in discover.report_lines(r):
         print(line)
     if not args.launch:

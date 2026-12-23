@@ -63,18 +63,17 @@ def fetch_board(source, token):
 
 
 def test_shipped_config_searches_for_every_active_city():
-    """Switching a city on means discover-boards looks for its boards too (HIR-12, HIR-132).
+    """Switching a place on means discover-boards looks for its boards too (HIR-12, HIR-132, HIR-1190).
 
-    Reads ACTIVE_CITIES rather than a list of its own, so turning a city on without giving
-    it a search query fails here instead of silently finding no boards for it.
+    Reads ACTIVE_CITIES rather than a list of its own, so turning a place on (including
+    Remote (EU)) without giving it a search query fails here instead of silently finding no
+    boards for it.
     """
-    import json
+    from app.geo import ACTIVE_CITIES
 
-    from app.geo import ACTIVE_CITIES, REMOTE_EU
-
-    queries = json.loads(discover.CONFIG_PATH.read_text())["queries"]
-    for city in (c for c in ACTIVE_CITIES if c != REMOTE_EU):
-        assert any(city in q for q in queries), city
+    config = json.loads(discover.CONFIG_PATH.read_text())
+    for city in ACTIVE_CITIES:
+        assert discover.city_queries(config, city), city
 
 
 def test_search_queries_cross_board_addresses_and_queries():
@@ -487,9 +486,65 @@ def test_a_city_is_named_only_as_a_whole_word():
 
 
 def test_every_launchable_city_has_its_own_queries_in_the_settings_file():
-    """Each city's launch finds its queries by name, and only its own few."""
-    from app.geo import ACTIVE_CITIES, REMOTE_EU
+    """Every collected place (including Remote (EU)) finds its queries, and only its own few."""
+    from app.geo import ACTIVE_CITIES
 
     config = json.loads(discover.CONFIG_PATH.read_text())
-    for city in (c for c in ACTIVE_CITIES if c != REMOTE_EU):
+    for city in ACTIVE_CITIES:
         assert 1 <= len(discover.city_queries(config, city)) <= 2, city
+
+
+def test_a_launch_with_no_matching_queries_stops_with_a_message(monkeypatch):
+    """HIR-1190: a missing or misspelled place stops instead of running 0 searches silently."""
+    seen = []
+    with pytest.raises(ValueError, match="Atlantis"):
+        discover.search_queries(TWO_CITIES, "Atlantis")
+    with pytest.raises(ValueError, match="Atlantis"):
+        discover.run(
+            TWO_CITIES,
+            FEEDS_DOC,
+            REJECTED_DOC,
+            lambda q: seen.append(q) or [],
+            fetch_board=fetch_board,
+            city="Atlantis",
+        )
+    assert seen == []
+
+    monkeypatch.setattr(brave, "api_key", lambda: "k")
+    monkeypatch.setattr(
+        brave, "fetch", lambda *a, **k: (_ for _ in ()).throw(AssertionError("searched"))
+    )
+    with pytest.raises(SystemExit) as e:
+        cli.main(["discover-boards", "--launch", "Atlantis", "--dry-run"])
+    assert "Atlantis" in str(e.value)
+
+
+def test_remote_eu_launch_matches_eu_remote_queries_only():
+    """HIR-1190: Remote (EU) matches EU-remote queries, not US-remote or city queries."""
+    from app.geo import REMOTE_EU
+
+    mixed = {
+        "queries": [
+            '"AI engineer" Berlin',
+            '"AI engineer" remote US',
+            '"AI engineer" remote Europe',
+            '"machine learning" remote EMEA',
+        ]
+    }
+    assert discover.city_queries(mixed, REMOTE_EU) == [
+        '"AI engineer" remote Europe',
+        '"machine learning" remote EMEA',
+    ]
+    assert discover.city_queries({"queries": ['"AI engineer" Berlin']}, REMOTE_EU) == []
+
+    config = json.loads(discover.CONFIG_PATH.read_text())
+    seen = []
+    r = discover.run(
+        config,
+        FEEDS_DOC,
+        REJECTED_DOC,
+        lambda q: seen.append(q) or [],
+        fetch_board=fetch_board,
+        city=REMOTE_EU,
+    )
+    assert len(seen) == 10 and len(r.queries) == 10
