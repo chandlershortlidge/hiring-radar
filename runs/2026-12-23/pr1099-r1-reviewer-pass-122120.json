@@ -1,0 +1,40 @@
+{
+  "base_commit": "033fe330dec68d72aaecca11d9249c23edeae9f4",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 76,
+  "duration_s": 864,
+  "effort": null,
+  "ended_at": "2026-12-23T12:21:20Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_places_hir892.py"
+  ],
+  "findings": [],
+  "id": "pr1099-r1-reviewer-pass-122120",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "e3ed7eab9a23",
+  "pr": 1099,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-23T12:06:56Z",
+  "tokens": null,
+  "verdict": "pass"
+}
