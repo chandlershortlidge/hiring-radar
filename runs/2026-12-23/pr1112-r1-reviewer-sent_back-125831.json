@@ -1,0 +1,94 @@
+{
+  "base_commit": "4039dcae2c24024399af77b4830f2cfdaba0af32",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 120,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:58:31Z",
+  "files": [
+    "AGENTS.md",
+    "app/__main__.py",
+    "app/discover.py",
+    "config/discover.json",
+    "tests/test_discover.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `city=\"\"` or `city=\" \"` passed to `discover.search_queries(config, city)`, `discover.run(..., city=city)`, or `python -m app discover-boards --launch \"\" --dry-run` / `--launch \" \" --dry-run`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`city=\"\"`: `names_city` runs `re.search(r\"(?<!\\w)(?!\\w)\", query, re.IGNORECASE)`, which matches at any non-word boundary (such as the leading `\"` of every query in `config/discover.json`). `search_queries(config, \"\")` returns all **150** search queries instead of raising `ValueError`. Via CLI (`--launch \"\" --dry-run`), `discover.run` executes all 150 Brave searches and then `if not args.launch: return` exits 0 silently.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`city=\" \"`: `re.search(r\"(?<!\\w)\\ (?!\\w)\", query, re.IGNORECASE)` matches the space between two quoted phrases (e.g. `\"AI engineer\" \"San Francisco\"`). `search_queries(config, \" \")` returns **40** search queries (8 multi-word city queries \u00d7 5 sites) instead of raising `ValueError`. Via CLI (`--launch \" \" --dry-run`), `discover.run` executes 40 Brave searches before `args.launch not in ACTIVE_CITIES` exits.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** Empty or whitespace-only `city` must match no queries, so `search_queries` raises `ValueError` and `discover-boards --launch \"\"` / `--launch \" \"` exits immediately with an error and 0 Brave searches.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/discover.py` in `names_city` (lines 65\u201377).",
+      "file": "app/discover.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1112-r1-reviewer-sent_back-125831",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1112,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
