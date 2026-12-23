@@ -1,0 +1,72 @@
+{
+  "base_commit": "0fe71fb3f311d9997800825296efb251fa7dc36c",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786"
+    ],
+    "used": [
+      "HIR-786"
+    ]
+  },
+  "diff_loc": 372,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T10:53:51Z",
+  "files": [
+    "app/dedup.py",
+    "app/ingest.py",
+    "app/migrations/060_job_source_folded.sql",
+    "app/posting_check.py",
+    "app/queries.py",
+    "app/repair.py",
+    "scripts/fold_summary_copies_hir832.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_db.py",
+    "tests/test_dedup.py",
+    "tests/test_fold_summary_copies_hir832_script.py",
+    "tests/test_ingest.py",
+    "tests/test_merge_pairs_hir1132_script.py",
+    "tests/test_merge_pairs_hir1153_script.py",
+    "tests/test_merge_pairs_hir1215_script.py",
+    "tests/test_merge_pairs_hir1228_script.py",
+    "tests/test_merge_pairs_hir250_script.py",
+    "tests/test_posting_check.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`tests/test_run_cost.py:365` (`test_migration_059_preserves_existing_rows_index_and_triggers_and_allows_facts`) failed with `assert [59, 60] == [59]` because this PR adds migration `060_job_source_folded.sql`.",
+      "file": "tests/test_run_cost.py",
+      "line": 365,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** Update `tests/test_run_cost.py` line 365 to check that migration 59 was applied without forbidding later migrations (for example, `assert 59 in db.migrate(c)` or `applied = db.migrate(c); assert applied[0] == 59`), re-run `uv run pytest -q tests/test_run_cost.py`, push, and wait for **Python tests** to pass.",
+      "file": "tests/test_run_cost.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1077-r2-reviewer-sent_back-105351",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1077,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
