@@ -2284,3 +2284,262 @@ def test_exclusions_addons_and_total_comp_wrappers_are_not_equity_total_hir_1061
 def test_excluding_another_item_does_not_mask_equity_total_hir_1061(text, quote):
     assert states_total_pay(text, quote)
     assert read_pay(text, ["San Francisco"]) is None
+
+
+# --- HIR-925: other cities (known or not) and Remote (EU) vs office-city pay --------------
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        # Ticket examples (known European / UK cities)
+        ("Salary for our Lisbon hub: €40,000 – €55,000.", ["Berlin"]),
+        ("Salary (Manchester office): £50,000 – £60,000.", ["London"]),
+        ("Salary in Edinburgh is £50,000 – £60,000 per year.", ["London"]),
+        ("For candidates based in Warsaw or Lisbon, salary is €40,000 – €55,000.", ["Berlin"]),
+        # Unknown cities not in _PARENT, across syntactic frames
+        ("Salary for our Coimbra hub: €40,000 – €55,000.", ["Berlin"]),
+        ("Salary (Exeter office): £45,000 – £55,000.", ["London"]),
+        ("Salary in Timbuktu: €40,000 – €55,000.", ["Berlin"]),
+        ("For candidates based in Coimbra or Braga, salary is €40,000 – €55,000.", ["Berlin"]),
+        ("Salary (Coimbra): €40,000 – €55,000.", ["Berlin"]),
+        ("Salary: €40,000 – €55,000 (Coimbra).", ["Berlin"]),
+        ("Gehalt am Standort Bielefeld: 55.000 - 70.000 €.", ["Berlin"]),
+        ("Salary in Milton Keynes is £50,000 – £60,000.", ["London"]),
+        # Remote (EU) with two office-city lines gives nothing (does not pick Berlin)
+        (
+            "Salary (Berlin): €80,000 – €100,000.\nSalary (Lisbon): €40,000 – €55,000.",
+            ["Remote (EU)"],
+        ),
+        (
+            "Salary for our Berlin hub: €80,000 – €100,000.\n"
+            "Salary for our Coimbra hub: €40,000 – €55,000.",
+            ["Remote (EU)"],
+        ),
+        # Hybrid Berlin + Remote (EU) with conflicting Berlin vs rest-of-Europe lines gives nothing
+        (
+            "Salary (Berlin): €80,000 – €100,000.\nSalary (rest of Europe): €65,000 – €80,000.",
+            ["Berlin", "Remote (EU)"],
+        ),
+    ],
+)
+def test_pay_for_another_city_known_or_unknown_is_refused_hir_925(text, places):
+    assert read_pay(text, places) is None
+
+
+@pytest.mark.parametrize(
+    "text, expected_range",
+    [
+        (
+            "Salary (Berlin): €80,000 – €100,000.\nSalary (rest of Europe): €65,000 – €80,000.",
+            (65000, 80000),
+        ),
+        (
+            "Salary (Berlin office): €80,000 – €100,000.\nSalary (Remote): €65,000 – €80,000.",
+            (65000, 80000),
+        ),
+        (
+            "Salary (Berlin): €80,000 – €100,000.\n"
+            "Salary (Lisbon): €40,000 – €55,000.\n"
+            "Salary (rest of Europe): €65,000 – €80,000.",
+            (65000, 80000),
+        ),
+        (
+            "Salary (Berlin): €80,000 – €100,000.\nSalary (Remote, Europe): €65,000 – €80,000.",
+            (65000, 80000),
+        ),
+    ],
+)
+def test_remote_eu_prefers_rest_of_europe_or_remote_line_over_office_city_hir_925(
+    text, expected_range
+):
+    pay = read_pay(text, ["Remote (EU)"])
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == (*expected_range, "EUR", "year")
+
+
+@pytest.mark.parametrize(
+    "text, places, expected",
+    [
+        ("Salary for our Berlin hub: €80,000 – €100,000.", ["Berlin"], (80000, 100000, "EUR")),
+        ("Salary (Berlin): €80,000 – €100,000.", ["Berlin"], (80000, 100000, "EUR")),
+        (
+            "Salary (Berlin): €80,000 – €100,000.\nSalary (rest of Europe): €65,000 – €80,000.",
+            ["Berlin"],
+            (80000, 100000, "EUR"),
+        ),
+        (
+            "In Berlin, Acme offers a base salary of €80,000 – €100,000.",
+            ["Berlin"],
+            (80000, 100000, "EUR"),
+        ),
+        (
+            "Salary in Central London is £80,000 – £100,000.",
+            ["London"],
+            (80000, 100000, "GBP"),
+        ),
+        (
+            "Strong engineer in Machine Learning with a salary of €80,000 – €100,000.",
+            ["Berlin"],
+            (80000, 100000, "EUR"),
+        ),
+        (
+            "Gehalt: 70.000 – 90.000 € in Vollzeit.",
+            ["Berlin"],
+            (70000, 90000, "EUR"),
+        ),
+        (
+            "Salary for our Engineering hub: €80,000 – €100,000.",
+            ["Berlin"],
+            (80000, 100000, "EUR"),
+        ),
+    ],
+)
+def test_own_city_and_non_place_capitalised_words_still_store_hir_925(text, places, expected):
+    pay = read_pay(text, places)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == (*expected, "year")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary in Łódź: €40,000 – €55,000.",
+        "Salary for our Łódź hub: €40,000 – €55,000.",
+        "Salary in Košice: €40,000 – €55,000.",
+        "Salary in České Budějovice: €40,000 – €55,000.",
+        "Salary in Šiauliai: €40,000 – €55,000.",
+        "Salary (Žilina office): €40,000 – €55,000.",
+        "Salary in Iași: €40,000 – €55,000.",
+    ],
+)
+def test_non_latin1_european_cities_are_refused_on_berlin_hir_925(text):
+    assert read_pay(text, ["Berlin"]) is None, text
+
+
+@pytest.mark.parametrize(
+    "text, places, expected",
+    [
+        (
+            "Gehalt: 80.000 € - 100.000 € in Europa.",
+            ["Remote (EU)"],
+            (80000, 100000, "EUR"),
+        ),
+        (
+            "Gehalt (Berlin): 80.000 € – 100.000 €.\nGehalt (Europa): 65.000 € – 80.000 €.",
+            ["Remote (EU)"],
+            (65000, 80000, "EUR"),
+        ),
+        (
+            "Gehalt in der Europäischen Union: 70.000 € – 90.000 €.",
+            ["Remote (EU)"],
+            (70000, 90000, "EUR"),
+        ),
+        ("Salary: €80,000 – €100,000 (Annually).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Salary: €80,000 – €100,000 (Pro Rata).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Salary: €80,000 – €100,000 (Annualized).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Salary: €80,000 – €100,000 (Mid-Level).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Gehalt: 80.000 – 100.000 € (Jahresbrutto).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Gehalt: 80.000 – 100.000 € (Bruttojahresgehalt).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Gehalt: 80.000 – 100.000 € (Verhandlungsbasis).", ["Berlin"], (80000, 100000, "EUR")),
+        (
+            "Gehalt: 70.000 – 90.000 € in Abhängigkeit von deiner Erfahrung.",
+            ["Berlin"],
+            (70000, 90000, "EUR"),
+        ),
+        (
+            "Join our team in Payments — salary €90,000 - €110,000.",
+            ["Berlin"],
+            (90000, 110000, "EUR"),
+        ),
+        (
+            "Role working across Payments and Logistics, salary €90,000 - €110,000.",
+            ["Berlin"],
+            (90000, 110000, "EUR"),
+        ),
+        (
+            "Join our team in Fulfilment — salary €90,000 - €110,000.",
+            ["Berlin"],
+            (90000, 110000, "EUR"),
+        ),
+    ],
+)
+def test_europa_and_pay_qualifiers_and_domain_phrases_store_hir_925(text, places, expected):
+    pay = read_pay(text, places)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == (*expected, "year")
+
+
+@pytest.mark.parametrize(
+    "text, places, expected",
+    [
+        ("Salary: £80,000 – £100,000 (Per Annum).", ["London"], (80000, 100000, "GBP", "year")),
+        ("Salary: £80,000 – £100,000 (Per Year).", ["London"], (80000, 100000, "GBP", "year")),
+        ("Salary: €5,000 – €6,500 (Per Month).", ["Berlin"], (5000, 6500, "EUR", "month")),
+        ("Pay: $60 – $80 (Per Hour).", ["San Francisco"], (60, 80, "USD", "hour")),
+        ("Salaris: €5.000 – €6.500 (Bruto).", ["Amsterdam"], (5000, 6500, "EUR", "month")),
+        ("Salaris: €5.000 – €6.500 (Fulltime).", ["Amsterdam"], (5000, 6500, "EUR", "month")),
+        (
+            "Salary: $150,000 – $180,000 (Exempt).",
+            ["San Francisco"],
+            (150000, 180000, "USD", "year"),
+        ),
+        (
+            "Salary: $150,000 – $180,000 (Non-Exempt).",
+            ["San Francisco"],
+            (150000, 180000, "USD", "year"),
+        ),
+        (
+            "Salary: $150,000 – $180,000 (Salaried).",
+            ["San Francisco"],
+            (150000, 180000, "USD", "year"),
+        ),
+        ("Salary: £80,000 – £100,000 (Indicative).", ["London"], (80000, 100000, "GBP", "year")),
+        (
+            "Gehalt: 80.000 – 100.000 € (Verhandlungssache).",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+        (
+            "Gehalt: 80.000 – 100.000 € in Abstimmung mit dir.",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+        (
+            "Gehalt: 80.000 – 100.000 € in Absprache mit dem Team.",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+        (
+            "Gehalt: 80.000 – 100.000 € in Vereinbarung.",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+        (
+            "Salary for our New office: €80,000 – €100,000.",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+        (
+            "Salary: €80,000 – €100,000 (New Role).",
+            ["Berlin"],
+            (80000, 100000, "EUR", "year"),
+        ),
+    ],
+)
+def test_round2_pay_qualifiers_and_new_non_places_store_hir_925(text, places, expected):
+    pay = read_pay(text, places)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary in New Orleans: $110,000 - $130,000.",
+        "Salary (New Haven office): $110,000 - $130,000.",
+        "Salary for our New Delhi hub: $40,000 - $55,000.",
+    ],
+)
+def test_new_prefixed_other_cities_are_refused_hir_925(text):
+    assert read_pay(text, ["San Francisco"]) is None, text
