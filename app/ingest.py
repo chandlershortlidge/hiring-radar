@@ -1134,7 +1134,7 @@ def _candidates(
     # kept job. A copy whose kept job was itself retired is left out.
     rows = conn.execute(
         "SELECT coalesce(r.duplicate_of, r.id) AS id, r.company, r.title, r.description_text,"
-        " r.duplicate_of IS NOT NULL AS retired"
+        " r.duplicate_of IS NOT NULL AS retired, r.freelance"
         " FROM job r LEFT JOIN job k ON k.id = r.duplicate_of WHERE r.company IS NOT NULL"
         " AND (r.duplicate_of IS NULL OR k.duplicate_of IS NULL AND k.id IS NOT NULL)"
         " AND r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id",
@@ -1149,6 +1149,7 @@ def _candidates(
             r["title"],
             clean_posting_text(r["description_text"]),
             retired=bool(r["retired"]),
+            freelance=bool(r["freelance"]),
         )
         for r in rows
         if dedup.company_key(r["company"]) == ck or dedup.titles_agree(title, r["title"] or "")
@@ -1157,9 +1158,16 @@ def _candidates(
     # summary: the board lists it again under a new id or title, and the rewritten summary
     # shares too little with the full text to be recognized by it.
     out += [
-        dedup.Candidate(r["id"], r["company"], r["title"], clean_posting_text(r["summary"]))
+        dedup.Candidate(
+            r["id"],
+            r["company"],
+            r["title"],
+            clean_posting_text(r["summary"]),
+            freelance=bool(r["freelance"]),
+        )
         for r in conn.execute(
-            "SELECT j.id, j.company, j.title, f.summary FROM full_text f JOIN job j ON j.id = f.job_id"
+            "SELECT j.id, j.company, j.title, j.freelance, f.summary"
+            " FROM full_text f JOIN job j ON j.id = f.job_id"
             " WHERE f.undone_at IS NULL AND j.company IS NOT NULL AND j.duplicate_of IS NULL"
             " AND f.job_id IN (SELECT value FROM json_each(?)) ORDER BY j.id",
             (ids,),
@@ -1270,6 +1278,7 @@ def ingest_one(
     # The title as stored, without the board's junk around it (HIR-540). After the screen
     # and the place, which read the title as the feed sent it; `stored_title` never changes
     # where a job is placed, so a later re-read of the stored row agrees with this one.
+    freelance = titles.is_freelance_title(p.title)
     title = titles.stored_title(p.location_raw, p.title, p.description_text, p.company, [p.url])
 
     moving: int | None = None  # the sighting row a repair moves (move_from)
@@ -1302,14 +1311,18 @@ def ingest_one(
         if same_title_only:
             key = dedup.title_key(title or "")
             candidates = [c for c in candidates if dedup.title_key(c.title or "") == key]
-        match = dedup.find_match(p.company, title, p.description_text, candidates)
+        match = dedup.find_match(
+            p.company, title, p.description_text, candidates, freelance=freelance
+        )
         # HIR-718: the employer lists this and the matched job side by side under different
         # titles, so they are two roles, however alike their text (Databricks' "Sr. Forward
         # Deployed Engineer (FDE) - Healthcare" in Boston and "… - Emerging Enterprise &
         # DNB" in London; Cohere's "ML Ops" and "GPU Infrastructure"). Try the next best.
         while match and _listed_beside(conn, match.job_id, p, title, fetched_ids):
             candidates = [c for c in candidates if c.job_id != match.job_id]
-            match = dedup.find_match(p.company, title, p.description_text, candidates)
+            match = dedup.find_match(
+                p.company, title, p.description_text, candidates, freelance=freelance
+            )
         if match:
             job_id = match.job_id
             other_ids = {
@@ -1344,8 +1357,9 @@ def ingest_one(
             return Stored(MERGED, job_id)
 
         cur = conn.execute(
-            "INSERT INTO job (company, title, title_key, city, location_raw, description_text, family, first_seen, last_seen)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO job (company, title, title_key, city, location_raw, description_text,"
+            " family, freelance, first_seen, last_seen)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
                 p.company,
                 title,
@@ -1354,6 +1368,7 @@ def ingest_one(
                 p.location_raw,
                 p.description_text,
                 family_of(title, p.company, [p.url]),
+                int(freelance),
                 when,
                 when,
             ),

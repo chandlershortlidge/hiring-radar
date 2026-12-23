@@ -150,15 +150,20 @@ def duplicate_postings(conn):
     """Every job but the oldest in each group sharing dedup's company and title keys:
     dedup's exact-title path (HIR-108) would have merged them. Not under a name that posts
     for many employers (`employer.posts_for_many`, HIR-817): there the same title is not the
-    same job, and dedup keeps them apart on purpose (HIR-977)."""
-    groups: dict[tuple[str, str], list[int]] = defaultdict(list)
+    same job, and dedup keeps them apart on purpose (HIR-977). A freelance job and a
+    permanent job with the same cleaned title are also kept apart on purpose (HIR-1079)."""
+    groups: dict[tuple[str, str, bool], list[int]] = defaultdict(list)
     retired = retired_ids(conn)
-    for r in conn.execute("SELECT id, company, title FROM job ORDER BY id"):
+    has_freelance = any(r[1] == "freelance" for r in conn.execute("PRAGMA table_info(job)"))
+    cols = (
+        "id, company, title, freelance" if has_freelance else "id, company, title, 0 AS freelance"
+    )
+    for r in conn.execute(f"SELECT {cols} FROM job ORDER BY id"):
         if r["id"] in retired:  # left out before grouping, so the job it went into is not listed
             continue
         ck, tk = dedup.company_key(r["company"]), dedup.title_key(r["title"] or "")
         if ck and tk and not employer.posts_for_many(r["company"]):
-            groups[(ck, tk)].append(r["id"])
+            groups[(ck, tk, bool(r["freelance"]))].append(r["id"])
     return sorted(i for ids in groups.values() for i in ids[1:])
 
 

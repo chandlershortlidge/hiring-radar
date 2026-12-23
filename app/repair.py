@@ -244,18 +244,25 @@ def _resolve(
 
 
 def _merge_if_duplicate(
-    conn: sqlite3.Connection, job_id: int, company: str, title: str, text: str
+    conn: sqlite3.Connection,
+    job_id: int,
+    company: str,
+    title: str,
+    text: str,
+    freelance: bool = False,
 ) -> tuple[int | None, int | None]:
     """(merged_into, absorbed) after folding this job with its duplicate, if it has one."""
     cands = [
-        dedup.Candidate(r["id"], r["company"], r["title"], r["description_text"])
+        dedup.Candidate(
+            r["id"], r["company"], r["title"], r["description_text"], freelance=bool(r["freelance"])
+        )
         for r in conn.execute(
-            "SELECT id, company, title, description_text FROM job"
+            "SELECT id, company, title, description_text, freelance FROM job"
             " WHERE id != ? AND company IS NOT NULL AND duplicate_of IS NULL",
             (job_id,),
         )
     ]
-    m = dedup.find_match(company, title, text, cands)
+    m = dedup.find_match(company, title, text, cands, freelance=freelance)
     if m is None:
         return None, None
     rows = conn.execute(
@@ -270,7 +277,7 @@ def repair_companies(conn: sqlite3.Connection, fetch_page=fetch_text) -> list[Re
     """Repair every blank-company job. Writes but never commits; the caller commits
     (--apply) or rolls back (the default dry run shows the same lines either way)."""
     rows = conn.execute(
-        "SELECT id, company, title, description_text FROM job"
+        "SELECT id, company, title, description_text, freelance FROM job"
         " WHERE company IS NULL OR trim(company) = ''"
     ).fetchall()
     out: list[RepairLine] = []
@@ -297,7 +304,7 @@ def repair_companies(conn: sqlite3.Connection, fetch_page=fetch_text) -> list[Re
         params.append(r["id"])
         conn.execute(f"UPDATE job SET {sets} WHERE id=?", params)
         merged_into, absorbed = _merge_if_duplicate(
-            conn, r["id"], company, title, r["description_text"]
+            conn, r["id"], company, title, r["description_text"], freelance=bool(r["freelance"])
         )
         out.append(RepairLine(r["id"], r["company"], company, rule, merged_into, absorbed, note))
     return out
@@ -353,7 +360,7 @@ def merge_open_duplicates(
     nothing is folded into it either."""
     oc, params = open_clause(now)
     rows = conn.execute(
-        f"SELECT j.id, j.company, j.title, j.description_text FROM job j"
+        f"SELECT j.id, j.company, j.title, j.description_text, j.freelance FROM job j"
         f" WHERE {oc} AND j.company IS NOT NULL ORDER BY j.first_seen, j.id",
         params,
     ).fetchall()
@@ -365,9 +372,12 @@ def merge_open_duplicates(
             continue
         label = f"{r['company']} · {r['title']}"
         text = clean_posting_text(r["description_text"] or "")
-        m = dedup.find_match(r["company"], r["title"] or "", text, kept)
+        freelance = bool(r["freelance"])
+        m = dedup.find_match(r["company"], r["title"] or "", text, kept, freelance=freelance)
         if m is None:
-            kept.append(dedup.Candidate(r["id"], r["company"], r["title"] or "", text))
+            kept.append(
+                dedup.Candidate(r["id"], r["company"], r["title"] or "", text, freelance=freelance)
+            )
             labels[r["id"]] = label
             continue
         merge_jobs(conn, m.job_id, r["id"], retire=True)
@@ -406,11 +416,12 @@ def repair_titles(conn: sqlite3.Connection) -> list[TitleLine]:
         if new == r["title"]:
             continue
         conn.execute(
-            "UPDATE job SET title=?, title_key=?, family=? WHERE id=?",
+            "UPDATE job SET title=?, title_key=?, family=?, freelance=max(freelance, ?) WHERE id=?",
             (
                 new,
                 dedup.title_key(new),
                 ingest.stored_family(conn, r["id"], new, r["company"]),
+                int(titles.is_freelance_title(r["title"])),
                 r["id"],
             ),
         )

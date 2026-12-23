@@ -1252,3 +1252,22 @@ def test_hir991_aleph_alpha_feed_entry_and_ingest_separation(tmp_path):
     second2 = ingest.ingest_one(conn2, non_senior_posting)
     assert first2.kind == "new" and second2.kind == "new"
     assert first2.job_id != second2.job_id
+
+
+def test_hir1079_freelance_vs_permanent_does_not_merge_on_title_alone():
+    text_perm = "Permanent role building search and ranking systems in Python and PyTorch."
+    text_free = "Short-term contract creating customer support agents and RAG workflows."
+    cand_perm = dedup.Candidate(1, "Acme", "AI Engineer", text_perm, freelance=False)
+    cand_free = dedup.Candidate(2, "Acme", "AI Engineer", text_free, freelance=True)
+
+    # Different contract + unrelated text: no match in either direction.
+    assert dedup.find_match("Acme", "AI Engineer", text_free, [cand_perm], freelance=True) is None
+    assert dedup.find_match("Acme", "AI Engineer", text_perm, [cand_free], freelance=False) is None
+
+    # Same contract (both freelance): exact-title match still applies.
+    m = dedup.find_match("Acme", "AI Engineer", text_perm, [cand_free], freelance=True)
+    assert m is not None and m.job_id == 2
+
+    # Different contract + identical text: still merges on text similarity.
+    m_same = dedup.find_match("Acme", "AI Engineer", text_perm, [cand_perm], freelance=True)
+    assert m_same is not None and m_same.job_id == 1

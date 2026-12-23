@@ -2973,3 +2973,194 @@ def test_hir928_pipe_team_name_does_not_merge_into_plain_role(conn):
     assert first.job_id != second.job_id
     rows = conn.execute("SELECT title FROM job ORDER BY id").fetchall()
     assert [r["title"] for r in rows] == ["AI Engineer | Data", "AI Engineer"]
+
+
+# --- HIR-1079: specialisms in skill lists, freelance vs permanent, German spaced hours ------
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        (
+            "Machine Learning Engineer | NLP | LLMs | Python | PyTorch",
+            "Machine Learning Engineer | NLP | LLMs",
+        ),
+        (
+            "Machine Learning Engineer | Computer Vision | Python | PyTorch | CUDA",
+            "Machine Learning Engineer | Computer Vision",
+        ),
+        (
+            "Machine Learning Engineer | MLOps | Python | PyTorch | Docker",
+            "Machine Learning Engineer | MLOps",
+        ),
+        (
+            "Machine Learning Engineer | Reinforcement Learning | Robotics | Python | PyTorch",
+            "Machine Learning Engineer | Reinforcement Learning | Robotics",
+        ),
+        (
+            "Machine Learning Engineer | Speech | Python | PyTorch | CUDA",
+            "Machine Learning Engineer | Speech",
+        ),
+        (  # 4413: no specialism in the pipe list, so the whole list still goes
+            "Machine Learning Engineer | Python | Pytorch | Distributed Training | Optimisation | GPU",
+            "Machine Learning Engineer",
+        ),
+    ],
+)
+def test_hir1079_pipe_skill_list_keeps_specialisms(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == want
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+def test_hir1079_pipe_specialisms_stay_two_jobs(conn):
+    jd_nlp = "Build NLP and LLM fine-tuning pipelines in Python and PyTorch for document search."
+    jd_cv = "Build real-time computer vision perception models in Python, PyTorch and CUDA."
+    first = ingest_one(
+        conn,
+        Posting(
+            "greenhouse",
+            "sp-1",
+            "https://x/sp-1",
+            "Enigma",
+            "Machine Learning Engineer | NLP | LLMs | Python | PyTorch",
+            "Berlin",
+            jd_nlp,
+        ),
+        when="2026-12-23T00:00:00Z",
+    )
+    second = ingest_one(
+        conn,
+        Posting(
+            "greenhouse",
+            "sp-2",
+            "https://x/sp-2",
+            "Enigma",
+            "Machine Learning Engineer | Computer Vision | Python | PyTorch | CUDA",
+            "Berlin",
+            jd_cv,
+        ),
+        when="2026-12-23T00:00:00Z",
+    )
+    assert first.job_id != second.job_id
+    rows = conn.execute("SELECT title FROM job ORDER BY id").fetchall()
+    assert [r["title"] for r in rows] == [
+        "Machine Learning Engineer | NLP | LLMs",
+        "Machine Learning Engineer | Computer Vision",
+    ]
+
+
+def test_hir1079_bracket_specialisms_stay_and_do_not_merge_into_plain_role(conn):
+    special = (
+        "Machine Learning Engineer (Computer Vision, NLP, Deep Learning & Reinforcement Learning)"
+    )
+    assert clean_title(special) == special
+    first = ingest_one(
+        conn,
+        Posting(
+            "greenhouse",
+            "br-1",
+            "https://x/br-1",
+            "Acme",
+            special,
+            "Berlin",
+            "Research and build multimodal computer vision and reinforcement learning systems.",
+        ),
+        when="2026-12-23T00:00:00Z",
+    )
+    second = ingest_one(
+        conn,
+        Posting(
+            "greenhouse",
+            "br-2",
+            "https://x/br-2",
+            "Acme",
+            "Machine Learning Engineer",
+            "Berlin",
+            "Own feature stores, batch scoring pipelines and model serving infrastructure.",
+        ),
+        when="2026-12-23T00:00:00Z",
+    )
+    assert first.job_id != second.job_id
+    rows = conn.execute("SELECT title FROM job ORDER BY id").fetchall()
+    assert [r["title"] for r in rows] == [special, "Machine Learning Engineer"]
+
+
+@pytest.mark.parametrize(
+    ("freelance_title", "permanent_first"),
+    [
+        ("AI Engineer (Freelance)", True),
+        ("AI Engineer (Freelance)", False),
+        ("AI Engineer - Freelance", True),
+        ("AI Engineer - Freelance - Freelance", True),
+    ],
+)
+def test_hir1079_freelance_and_permanent_stay_two_jobs_with_clean_titles(
+    conn, freelance_title, permanent_first
+):
+    from app import invariants
+    from app.repair import merge_open_duplicates
+
+    perm_jd = (
+        "Permanent AI engineering role building search and ranking systems in production "
+        "with Python, PyTorch and distributed indexing across our European engineering hubs."
+    )
+    free_jd = (
+        "Six-month contract engagement designing conversational agents and retrieval pipelines "
+        "for enterprise banking clients, billed daily with flexible remote collaboration."
+    )
+    perm = Posting("url", "", "https://x/perm", "Acme", "AI Engineer", "Berlin", perm_jd)
+    free = Posting("url", "", "https://x/free", "Acme", freelance_title, "Berlin", free_jd)
+    pair = (perm, free) if permanent_first else (free, perm)
+    first = ingest_one(conn, pair[0], when="2026-12-23T00:00:00Z")
+    second = ingest_one(conn, pair[1], when="2026-12-23T00:00:00Z")
+
+    assert first.job_id != second.job_id
+    rows = conn.execute("SELECT title, freelance FROM job ORDER BY id").fetchall()
+    assert [r["title"] for r in rows] == ["AI Engineer", "AI Engineer"]
+    assert sorted(r["freelance"] for r in rows) == [0, 1]
+    assert invariants.duplicate_postings(conn) == []
+    assert merge_open_duplicates(conn, now="2026-12-23T12:00:00Z") == []
+
+
+def test_hir1079_two_freelance_postings_or_identical_text_still_merge(conn):
+    jd_a = "Six-month contract building retrieval pipelines for enterprise customers in Berlin."
+    jd_b = "Short summary of the freelance engagement."
+    first = ingest_one(
+        conn,
+        Posting("url", "", "https://x/f1", "Acme", "AI Engineer (Freelance)", "Berlin", jd_a),
+        when="2026-12-23T00:00:00Z",
+    )
+    second = ingest_one(
+        conn,
+        Posting("url", "", "https://x/f2", "Acme", "AI Engineer - Freelance", "Berlin", jd_b),
+        when="2026-12-23T00:00:00Z",
+    )
+    assert second.job_id == first.job_id
+    # Same posting text arriving without "(Freelance)" still merges on text similarity.
+    third = ingest_one(
+        conn,
+        Posting("url", "", "https://x/f3", "Acme", "AI Engineer", "Berlin", jd_a),
+        when="2026-12-23T00:00:00Z",
+    )
+    assert third.job_id == first.job_id
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "AI Engineer – Vollzeit (40h)",
+        "AI Engineer (40 h)",
+        "AI Engineer (40 Std)",
+        "AI Engineer (40 Std.)",
+        "AI Engineer (40 Stunden)",
+        "AI Engineer (40h/Woche)",
+        "AI Engineer (40 Std./Woche)",
+        "AI Engineer (40 Stunden/Woche)",
+    ],
+)
+def test_hir1079_german_spaced_hours_are_removed(raw):
+    assert clean_title(raw) == "AI Engineer"
+    assert clean_title(raw, keep_places=True) == raw
+    assert clean_title("AI Engineer") == "AI Engineer"
