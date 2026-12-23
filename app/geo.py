@@ -1405,7 +1405,7 @@ def own_location(
     lines = [
         cleaned
         for m in _LOCATION_LINE.finditer(text)
-        if (cleaned := _HQ_CLAUSE.sub("", m.group(1)).strip())
+        if (cleaned := _HQ_CLAUSE.sub("", m.group(1)).strip(" ,;|-–—"))
     ]
     if search_town_link(url) and _PLACED_ELSEWHERE.search(text):
         if any(_PATTERNS[c].search(link_title(url)) for c in cities):
@@ -1529,10 +1529,10 @@ _STANDORT_LINE = re.compile(r"^[\s*•·-]*standort(?:\(e\))?\s*:[ \t]*([^\n]{1,
 # "Location: Remote (Europe), HQ in Berlin". A head office is where the company sits, not
 # where a remote hire must work.
 _HQ_CLAUSE = re.compile(
-    r"(?:^|[,;|–—(]|\s+-\s+)\s*"
+    r"(?:^|[,;|–—]|\s+-\s+|(?<=\())\s*"
     r"(?:(?:our|the|company|global|european|eu|us|german|de)\s+)?"
     r"(?:hq|headquarter(?:s|ed)?|head\s+office|hauptsitz|firmensitz)"
-    r"(?:\s+(?:in|at|near)|[:\s-])[^;|–—)\n]*",
+    r"(?:\s+(?:in|at|near)|[:\s-])[^,;|–—()\n]*",
     re.I,
 )
 
@@ -2511,6 +2511,18 @@ _GERMANY_REMOTE_STRONG = re.compile(
     re.I,
 )
 
+# HIR-1078: Germany-wide remote / anywhere-in-Germany work wording that stands on its own
+# even without an English "remote" word ("100% mobiles Arbeiten innerhalb Deutschlands",
+# "Du kannst überall in Deutschland arbeiten", "anywhere in Germany"). Bare residency or
+# applicant clauses ("Wohnsitz in Deutschland", "applicants from Germany", "only hire in
+# Germany") and office-job perks ("mobiles Arbeiten innerhalb Deutschlands möglich") do not.
+_GERMANY_ANYWHERE_WORK = re.compile(
+    _GERMANY_REMOTE_STRONG.pattern
+    + r"|\büberall\s+in\s+(?:ganz\s+)?deutschland\b"
+    + r"|\banywhere\s+in\s+germany\b",
+    re.I,
+)
+
 # Part-remote wording beside the Germany phrase: a share under 100 % or a hybrid job ("Berlin,
 # Munich, or Frankfurt (Hybrid / Up to 80% Remote within Germany)", Xcede, 2136) keeps the job in
 # its own cities. "Dresden (hybrid) oder remote deutschlandweit" (accompio, 714) offers full
@@ -2711,11 +2723,15 @@ def places_of(
     if not is_remote_eu(location_raw, title, text) or link_us(url):
         return named
     # HIR-939: "remote" is then the board's word alone, beside a link to a job in Stuttgart,
-    # unless the text itself says the job can be done anywhere in Germany (HIR-1078).
+    # unless the text itself says the job can be done remotely anywhere in Germany (HIR-1078).
     if (
         link_town_elsewhere(url)
         and not _REMOTE.search(f"{title or ''}\n{text or ''}")
-        and not (germany_only_remote(title, text) and _germany_sentences(text))
+        and not (
+            germany_only_remote(title, text)
+            and not required_office_time(text)
+            and any(_GERMANY_ANYWHERE_WORK.search(s) for s in _germany_sentences(text))
+        )
     ):
         return named
     if germany_only_remote(title, text):

@@ -168,6 +168,34 @@ def test_a_new_sighting_of_each_job_is_placed_as_its_posting_says(posting, locat
             ROCKSTAR[2],
             [],
         ),
+        (
+            "Remote (Germany)",
+            "AI Engineer",
+            "Dein Wohnsitz muss in Deutschland liegen. Unser Büro ist in Stuttgart.",
+            ROCKSTAR[2],
+            [],
+        ),
+        (
+            "Remote (Germany)",
+            "AI Engineer",
+            "We welcome applicants from Germany. Office in Stuttgart.",
+            ROCKSTAR[2],
+            [],
+        ),
+        (
+            "Remote (Germany)",
+            "AI Engineer",
+            "We only hire in Germany. Work at our Stuttgart site.",
+            ROCKSTAR[2],
+            [],
+        ),
+        (
+            "Remote (Germany)",
+            "AI Engineer",
+            "Wir bieten mobiles Arbeiten innerhalb Deutschlands möglich. Büro in Stuttgart.",
+            ROCKSTAR[2],
+            [],
+        ),
         # HIR-1078 wording 2: conditional "if/whether/when you're based in or near X" adds no city.
         (
             "London",
@@ -209,6 +237,13 @@ def test_a_new_sighting_of_each_job_is_placed_as_its_posting_says(posting, locat
         (
             "Remote (Europe)",
             "AI Engineer",
+            "📍 Remote (Europe), HQ in Berlin, Germany",
+            None,
+            [R],
+        ),
+        (
+            "Remote (Europe)",
+            "AI Engineer",
             "Standort: Remote (Europe), Firmensitz in Berlin",
             None,
             [R],
@@ -240,6 +275,34 @@ def test_a_new_sighting_of_each_job_is_placed_as_its_posting_says(posting, locat
             "Location: Remote (Europe), HQ in Berlin",
             None,
             [R],
+        ),
+        (
+            "London",
+            "AI Engineer",
+            "Location: HQ in Berlin, Remote (Europe)",
+            None,
+            [R],
+        ),
+        (
+            "London",
+            "AI Engineer",
+            "Location: HQ in Berlin (Remote)",
+            None,
+            [R],
+        ),
+        (
+            "Remote",
+            "AI Engineer",
+            "Location: HQ in Berlin, Munich",
+            None,
+            ["Munich"],
+        ),
+        (
+            "Remote",
+            "AI Engineer",
+            "Standort: Firmensitz Berlin, Hamburg, München",
+            None,
+            ["Hamburg", "Munich"],
         ),
         (
             "Remote",
