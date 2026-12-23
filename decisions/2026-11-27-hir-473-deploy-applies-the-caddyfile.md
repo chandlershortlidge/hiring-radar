@@ -26,8 +26,8 @@ password; the deploy now does the same steps every time.
 - A change of address is two merges: add the new name next to the old one, then, after that
   deploy, remove or redirect the old one, so the uptime check (which reads one address) stays
   green across each.
-- A rollback to a commit from before this change leaves the config as the newer commit set it
-  (the same limit HIR-310 has for the units).
+- A rollback to a commit from before 4 Dec (`cdf4a4ac`) leaves the config as the newer commit
+  set it (the same limit HIR-310 has for the units).
 
 **Undo.** Remove the `→ web server config` and `→ web server check` steps from
 `deploy/remote-deploy.sh`; on the server, `bash deploy/install-caddyfile.sh --restore` puts

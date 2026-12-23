@@ -624,8 +624,9 @@ bench, never in the robot visitor.
   the VM's software side, re-runnable), the five systemd units and the `Caddyfile` as
   verbatim copies of what is in the VM's `/etc` (the Caddyfile's password hash is a
   placeholder), `backup.sh`, `remote-deploy.sh` (what the GitHub deploy job runs on the
-  VM) and the bucket's lifecycle rule. Editing a unit or the Caddyfile here changes
-  nothing by itself — a deploy does not apply them; `provision.sh` does.
+  VM) and the bucket's lifecycle rule. Every deploy applies both the units (`install-units.sh`,
+  HIR-310) and the Caddyfile (`install-caddyfile.sh`, HIR-473), as well as the journald
+  log-retention file; `provision.sh` installs them on a fresh VM.
 - `tests/` — pytest.
 
 Three layout rules:

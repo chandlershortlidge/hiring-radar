@@ -353,8 +353,9 @@ before it serves a request (`app/api.py` → `_migrate_at_start`, HIR-757), so t
 what migrates. Requests no longer migrate. A migration that fails stops the server from
 starting, and step 3's smoke check against `/api/stats` is what catches that.
 
-**A deploy installs the unit files and touches nothing else in `/etc`, and never the
-database.** Just before the restart, `install-units.sh` makes the units in
+**In `/etc`, a deploy installs the unit files, the Caddyfile and the log-retention file
+(`/etc/systemd/journald.conf.d/hiring-radar-retention.conf`), and never touches
+`/etc/hiring-radar.env` or the database.** Just before the restart, `install-units.sh` makes the units in
 `/etc/systemd/system` match the commit being deployed and logs one line per file:
 
 ```
@@ -418,12 +419,13 @@ goes back first).
 
 After an install, once the app answers, the deploy asks Caddy itself on the VM
 (`→ web server check`): `/admin` must answer 401 and `/mcp` must answer with anything but
-401. If not, the saved copy goes back and the deploy is red.
+401. If the deploy fails before that check (for example, the app does not start) or the
+check fails, the saved copy goes back and the deploy is red.
 
 Undo by hand, on the VM: `sudo bash /opt/hiring-radar/app/deploy/install-caddyfile.sh --restore`
 (the same as `sudo cp /etc/caddy/Caddyfile.before-deploy /etc/caddy/Caddyfile && sudo systemctl reload caddy`).
 
-Two limits. A rollback to a commit from before HIR-473 leaves the config as the newer commit
+Two limits. A rollback to a commit from before 4 Dec (`cdf4a4ac`) leaves the config as the newer commit
 set it. And a change of address is two merges, not one: first add the new name next to the
 old one, then, after that deploy, remove or redirect the old one, so the uptime check (which
 reads one address) stays green across each.

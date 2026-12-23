@@ -7,9 +7,21 @@
 # Usage: sudo bash deploy/remote-deploy.sh /tmp/web-dist.tgz
 set -euo pipefail
 
-APP=/opt/hiring-radar/app
+APP=${APP:-/opt/hiring-radar/app}
 DIST_TARBALL=${1:?usage: remote-deploy.sh <web-dist.tgz>}
 as_app() { sudo -u hiring-radar -H "$@"; }
+
+caddy_installed=no
+caddy_checked=no
+caddy_log=""
+cleanup_on_exit() {
+  rm -f "$caddy_log"
+  if [ "$caddy_installed" = yes ] && [ "$caddy_checked" != yes ]; then
+    echo "   ! deploy stopped before the new web server config was checked; putting the previous one back" >&2
+    bash "$APP/deploy/install-caddyfile.sh" --restore || true
+  fi
+}
+trap cleanup_on_exit EXIT
 
 echo "→ backup before deploy"
 systemctl start hiring-radar-backup.service
@@ -35,18 +47,19 @@ bash "$APP/deploy/install-units.sh"
 # it is installed; the server's previous copy is kept as the undo. Reloading is graceful:
 # no request is dropped. Before the restart, so this deploy's own restart already waits for
 # the app instead of answering 502 (Sentry, 4 Dec). A failure here stops the deploy with the
-# old config and the old API still running.
+# old config and the old API still running; if a later step fails before the web server
+# check passes, the EXIT trap puts the previous config back so an unchecked config is never
+# left live (HIR-1092).
 echo "→ web server config"
 caddy_log=$(mktemp)
 bash "$APP/deploy/install-caddyfile.sh" | tee "$caddy_log"
-caddy_installed=no
 if grep -q '^installed  Caddyfile' "$caddy_log"; then caddy_installed=yes; fi
 rm -f "$caddy_log"
 
 # The privacy notice promises the server's logs (which hold visitors' addresses) are gone
 # after 14 days (HIR-476). Installed only when it differs; then old files are removed now.
 echo "→ log retention"
-JOURNALD_CONF=/etc/systemd/journald.conf.d/hiring-radar-retention.conf
+JOURNALD_CONF=${JOURNALD_CONF:-/etc/systemd/journald.conf.d/hiring-radar-retention.conf}
 if cmp -s "$APP/deploy/journald-retention.conf" "$JOURNALD_CONF"; then
   echo "   unchanged"
 else
@@ -93,9 +106,11 @@ if [ "$caddy_installed" = yes ]; then
   echo "   /admin answers $admin (want 401), /mcp answers $mcp (want anything but 401)"
   if [ "$admin" != 401 ] || [ "$mcp" = 401 ] || [ "$mcp" = 000 ]; then
     echo "   ! the new web server config breaks the password or the MCP server; putting the previous one back" >&2
+    caddy_checked=yes
     bash "$APP/deploy/install-caddyfile.sh" --restore
     exit 1
   fi
+  caddy_checked=yes
 fi
 
 echo "✓ deployed $(as_app git -C "$APP" rev-parse --short HEAD)"
