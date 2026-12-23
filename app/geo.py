@@ -2533,7 +2533,37 @@ _OTHER_REGION = re.compile(
     + _TITLE_NON_EU_COUNTRY.pattern,
     re.I,
 )
-_OTHER_PLACE = re.compile(_OTHER_REGION.pattern + r"|\b(?:travel\w*|reise\w*)\b", re.I)
+_TRAVEL_WORD = re.compile(r"\b(?:travel\w*|reise\w*|dienstreise\w*)\b", re.I)
+
+# HIR-1123: a time-limited stay abroad (workation) in the same sentence as a Germany-only
+# remote rule ("with up to 30 days a year from abroad", "bis zu 20 Arbeitstage im Ausland",
+# "Workation im EU-Ausland (bis zu 30 Tage)") is a perk of a Germany-based job, not an
+# open-ended remote-abroad offer ("or from abroad"). Requires a limit in days, weeks or months
+# beside "abroad" / "(EU-)Ausland" with no clause break, "or"/"oder", recurring weekly/monthly
+# cadence, or vacation wording between them.
+_STAY_DURATION = (
+    r"(?<!\bafter\s)(?<!\bnach\s)(?<!\bfirst\s)(?<!\bersten\s)"
+    r"\b(?:\d+(?:\s*[-–—]\s*\d+)?|a\s+few|several|einige|ein\s+paar"
+    r"|one|two|three|four|five|six|einen?|zwei|drei|vier|fünf|sechs)\s+"
+    r"(?:(?:work(?:ing)?|business)\s+days?|workdays?|days?|weeks?|months?"
+    r"|(?:arbeits|werk|kalender)?tage?n?|wochen?|monate?n?)\b"
+    r"(?!\s*(?:/|a|per|each|every|pro|im|je)\s*(?:week|woche|month|monat)\w*\b)"
+)
+_ABROAD_WORD = r"\b(?:abroad|(?:eu[- ]?)?ausland)\b"
+_NOT_VACATION_OR_BREAK = r"(?!\b(?:or|oder|vacation|holiday\w*|urlaub\w*|pto|leave)\b)[^,.;\n]"
+_ABROAD_PERK = re.compile(
+    _STAY_DURATION
+    + r"(?:"
+    + _NOT_VACATION_OR_BREAK
+    + r"){0,35}?"
+    + _ABROAD_WORD
+    + r"|"
+    + _ABROAD_WORD
+    + r"(?:\s*\(?\s*(?:for|of|für|von)?\s*(?:up\s+to|at\s+most|a\s+maximum\s+of|max\.?|bis\s+zu|maximal)?\s*)"
+    + _STAY_DURATION
+    + r"(?![^,.;)\n]{0,30}\b(?:vacation|holiday\w*|urlaub\w*|pto|leave|paid\s+time\s+off)\b)",
+    re.I,
+)
 
 # A Germany-only phrase that is itself about remote work, strong enough to make a job filed
 # under a German city a remote one ("Hamburg or remote within Germany", "100 % remote
@@ -2582,21 +2612,28 @@ _COUNTRY_PIECE_FILLER = frozenset(
 def _germany_only_match(sentence: str) -> re.Match[str] | None:
     """First `_GERMANY_ONLY` match in `sentence` that is a real Germany-only rule:
     skips negated hiring phrases, Germany pay-range disclosures with no hiring phrase or
-    trailing "only" (HIR-1116), and matches beside another place, travel, or part-remote."""
+    trailing "only" (HIR-1116), travel words before or inside the match (HIR-1123), and
+    matches beside another place (other than a time-limited stay abroad) or part-remote."""
     for m in _GERMANY_ONLY.finditer(sentence):
         before = sentence[: m.start()]
         if m.group("hiring_people") and _NEGATED_BEFORE.search(before):
             continue
+        after = sentence[m.end() :]
         if m.group("person"):
-            after = sentence[m.end() :]
             if (
                 _PAY_SENTENCE.search(sentence)
                 and not _HIRING_BEFORE_PERSON.search(before)
                 and not re.match(r"\s+only\b", after, re.I)
             ):
                 continue
+        before_near = sentence[max(0, m.start() - 30) : m.end()]
         near = sentence[max(0, m.start() - 30) :]
-        if _OTHER_PLACE.search(near) or _PART_REMOTE.search(near):
+        if (
+            _TRAVEL_WORD.search(before_near)
+            or _OTHER_REGION.search(before_near)
+            or _OTHER_REGION.search(_ABROAD_PERK.sub(" ", after))
+            or _PART_REMOTE.search(near)
+        ):
             continue
         return m
     return None
@@ -2604,7 +2641,8 @@ def _germany_only_match(sentence: str) -> re.Match[str] | None:
 
 def _germany_sentences(text: str | None) -> list[str]:
     """The sentences of the text that say the job is open only to people living in Germany:
-    a Germany-only phrase with no other country, wider region, travel or part-remote wording
+    a Germany-only phrase with no travel wording before/inside it, no other country or wider
+    region (other than a time-limited stay abroad, HIR-1123), and no part-remote wording
     (`_PART_REMOTE`) from just before it to the end of its sentence. Earlier in the sentence is the company, not the hire ("A
     leading European consultancy is hiring …, working fully remotely from anywhere in
     Germany", Findr, 4162)."""
