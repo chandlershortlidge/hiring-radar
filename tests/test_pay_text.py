@@ -2399,3 +2399,72 @@ def test_own_city_and_non_place_capitalised_words_still_store_hir_925(text, plac
     pay = read_pay(text, places)
     assert pay is not None, text
     assert (pay.min, pay.max, pay.currency, pay.period) == (*expected, "year")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary in Łódź: €40,000 – €55,000.",
+        "Salary for our Łódź hub: €40,000 – €55,000.",
+        "Salary in Košice: €40,000 – €55,000.",
+        "Salary in České Budějovice: €40,000 – €55,000.",
+        "Salary in Šiauliai: €40,000 – €55,000.",
+        "Salary (Žilina office): €40,000 – €55,000.",
+        "Salary in Iași: €40,000 – €55,000.",
+    ],
+)
+def test_non_latin1_european_cities_are_refused_on_berlin_hir_925(text):
+    assert read_pay(text, ["Berlin"]) is None, text
+
+
+@pytest.mark.parametrize(
+    "text, places, expected",
+    [
+        (
+            "Gehalt: 80.000 € - 100.000 € in Europa.",
+            ["Remote (EU)"],
+            (80000, 100000, "EUR"),
+        ),
+        (
+            "Gehalt (Berlin): 80.000 € – 100.000 €.\nGehalt (Europa): 65.000 € – 80.000 €.",
+            ["Remote (EU)"],
+            (65000, 80000, "EUR"),
+        ),
+        (
+            "Gehalt in der Europäischen Union: 70.000 € – 90.000 €.",
+            ["Remote (EU)"],
+            (70000, 90000, "EUR"),
+        ),
+        ("Salary: €80,000 – €100,000 (Annually).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Salary: €80,000 – €100,000 (Pro Rata).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Salary: €80,000 – €100,000 (Annualized).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Salary: €80,000 – €100,000 (Mid-Level).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Gehalt: 80.000 – 100.000 € (Jahresbrutto).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Gehalt: 80.000 – 100.000 € (Bruttojahresgehalt).", ["Berlin"], (80000, 100000, "EUR")),
+        ("Gehalt: 80.000 – 100.000 € (Verhandlungsbasis).", ["Berlin"], (80000, 100000, "EUR")),
+        (
+            "Gehalt: 70.000 – 90.000 € in Abhängigkeit von deiner Erfahrung.",
+            ["Berlin"],
+            (70000, 90000, "EUR"),
+        ),
+        (
+            "Join our team in Payments — salary €90,000 - €110,000.",
+            ["Berlin"],
+            (90000, 110000, "EUR"),
+        ),
+        (
+            "Role working across Payments and Logistics, salary €90,000 - €110,000.",
+            ["Berlin"],
+            (90000, 110000, "EUR"),
+        ),
+        (
+            "Join our team in Fulfilment — salary €90,000 - €110,000.",
+            ["Berlin"],
+            (90000, 110000, "EUR"),
+        ),
+    ],
+)
+def test_europa_and_pay_qualifiers_and_domain_phrases_store_hir_925(text, places, expected):
+    pay = read_pay(text, places)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == (*expected, "year")

@@ -484,7 +484,7 @@ _ALIASES = {
     "Switzerland": r"Switzerland|Schweiz|Suisse",
     "Austria": r"Austria|Österreich",
     "Czechia": r"Czechia|Czech Republic",
-    "EU": r"Europe(?:an(?:\s+Union)?)?|(?-i:EU|EEA|EMEA)(?![A-Za-z])",
+    "EU": r"Europe(?:an(?:\s+Union)?)?|Europa|Europäische[n]?\s+Union|(?-i:EU|EEA|EMEA)(?![A-Za-z])",
     "Munich": r"Munich|München|Muenchen",
     "Cologne": r"Cologne|Köln|Koeln",
     "Dusseldorf": r"D[uü]sseldorf|Duesseldorf",
@@ -533,13 +533,22 @@ _STATE_CODE_RE = re.compile(r"(?:,\s*|-)(" + "|".join(_STATE_CODES) + r")(?![A-Z
 
 # Unknown cities/places named in a pay sentence (HIR-925): even a city not on _PARENT
 # ("Salary for our Coimbra hub", "Salary (Brno office)", "Salary in Sheffield", "based in
-# Poznan or Katowice", "Salary (Coimbra)") is recognised as a place so its pay does not
-# silently count as "no place named" and fit every job.
-_PLACE_WORD = r"[A-ZÀ-Þ][a-zà-ÿ]+(?:[-'][A-ZÀ-Þa-zà-ÿ][a-zà-ÿ]+)*"
+# Poznan or Katowice", "Salary (Coimbra)", "Salary in Łódź") is recognised as a place so its
+# pay does not silently count as "no place named" and fit every job. Latin Extended-A/B and
+# Latin Extended Additional letters are included so Polish, Czech, Slovak, Baltic, Romanian
+# and other European city names match.
+_LATIN_UPPER = "".join(
+    chr(c) for r in (range(0x0041, 0x0250), range(0x1E00, 0x1F00)) for c in r if chr(c).isupper()
+)
+_LATIN_LOWER = "".join(
+    chr(c) for r in (range(0x0041, 0x0250), range(0x1E00, 0x1F00)) for c in r if chr(c).islower()
+)
+_LATIN_ALPHA = _LATIN_UPPER + _LATIN_LOWER
+_PLACE_WORD = rf"[{_LATIN_UPPER}][{_LATIN_LOWER}]+(?:[-'][{_LATIN_ALPHA}][{_LATIN_LOWER}]+)*"
 _CAND_PLACE = rf"(?:St\.?\s+)?{_PLACE_WORD}(?:\s+{_PLACE_WORD})?"
 _PLACE_COORD = r"\s*(?:/|\b(?:or|and|&|oder|und)\b)\s*"
 _LOC_NOUN_AFTER = re.compile(
-    rf"(?<![A-Za-zÀ-ÿ])(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)"
+    rf"(?<![{_LATIN_ALPHA}])(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)"
     r"\s+(?i:offices?|hubs?|locations?|sites?|branch(?:es)?|campus(?:es)?|hq|headquarters"
     r"|b(?:ü|ue)ros?|standorte?|niederlassung(?:en)?|kantoor|vestiging)\b"
 )
@@ -547,9 +556,27 @@ _LOC_NOUN_BEFORE = re.compile(
     r"\b(?i:standort|b(?:ü|ue)ro|office|hub|location|site|branch|campus|kantoor|vestiging)"
     rf"\s+(?:(?i:in|at)\s+)?(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)(?!['’]s\b)"
 )
-_PREP_PLACE = re.compile(
-    r"\b(?i:(?:based|located|performed|working|living|residing|hired|employed|situated)\s+in"
-    rf"|in|across|within)\s+(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)(?!['’]s\b)"
+_STRONG_PREP_PLACE = re.compile(
+    r"\b(?i:(?:based|located|performed|working|living|residing|hired|employed|situated)\s+in)"
+    rf"\s+(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)(?!['’]s\b)"
+)
+_BARE_IN_PLACE = re.compile(
+    rf"\b(?i:in)\s+(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)(?!['’]s\b)"
+)
+_ACROSS_WITHIN_PLACE = re.compile(
+    rf"\b(?i:across|within)\s+(?P<list>{_CAND_PLACE}(?:{_PLACE_COORD}{_CAND_PLACE})*)(?!['’]s\b)"
+)
+_NON_LOC_IN_HEAD = re.compile(
+    r"\b(?:teams?|experience|background|focus(?:ing|ed)?|expertise|domain|invest(?:ed|ing)?"
+    r"|leaders?|leading|specialis(?:t|ts|ing|ed)|specializ(?:ing|ed)|skills?|career"
+    r"|interest(?:ed)?|passion|degree|masters?|bachelors?|phd|fluent|proficient|strong|proven"
+    r"|pioneering|innovating)\s*$",
+    re.I,
+)
+_LOC_ACROSS_HEAD = re.compile(
+    r"(?:^|[,;:(\-–—]|\b(?:salary|salaries|pay|compensation|range|band|role|position|job"
+    r"|candidates?|employees?|filled|based|located|performed|gehalt|verg(?:ü|ue)tung|salaris))\s*$",
+    re.I,
 )
 _PAREN_PLACE = re.compile(
     r"\b(?i:salary|salaries|pay|compensation|gehalt|verg(?:ü|ue)tung|salaris|range|band)"
@@ -859,6 +886,73 @@ _NON_PLACE_WORDS = frozenset(
         "jahr",
         "monat",
         "stunde",
+        "abhängigkeit",
+        "abhaengigkeit",
+        "erfahrung",
+        "qualifikation",
+        "qualifikationen",
+        "vereinbarung",
+        "verhandlungsbasis",
+        "verhandelbar",
+        "richtwert",
+        "pro",
+        "rata",
+        "annually",
+        "annualized",
+        "annualised",
+        "prorated",
+        "biweekly",
+        "quarterly",
+        "weekly",
+        "daily",
+        "payments",
+        "logistics",
+        "supply",
+        "chain",
+        "commerce",
+        "ecommerce",
+        "e-commerce",
+        "marketplace",
+        "checkout",
+        "billing",
+        "growth",
+        "trust",
+        "safety",
+        "search",
+        "ads",
+        "advertising",
+        "messaging",
+        "streaming",
+        "voice",
+        "video",
+        "audio",
+        "speech",
+        "fraud",
+        "risk",
+        "credit",
+        "trading",
+        "wealth",
+        "crypto",
+        "blockchain",
+        "climate",
+        "mobility",
+        "travel",
+        "hospitality",
+        "education",
+        "health",
+        "wellness",
+        "legal",
+        "privacy",
+        "governance",
+        "identity",
+        "access",
+        "observability",
+        "monitoring",
+        "storage",
+        "compute",
+        "networking",
+        "database",
+        "databases",
         "year",
         "month",
         "hour",
@@ -873,7 +967,12 @@ _NON_PLACE_WORDS = frozenset(
         "are",
     }
 )
-_CAMEL_CASE = re.compile(r"[a-zà-ÿ][A-ZÀ-Þ]")
+_CAMEL_CASE = re.compile(rf"[{_LATIN_LOWER}][{_LATIN_UPPER}]")
+_PAY_OR_LEVEL_WORD = re.compile(
+    r"(?:gehalt|brutto|netto|lohn|verg(?:ü|ue)tung|salaris|verhandlungsbasis|-level|level"
+    r"|annually|annuali[sz]ed|monthly|hourly|weekly|biweekly|quarterly|prorated)$",
+    re.I,
+)
 
 
 def _clean_place_candidate(raw: str) -> str | None:
@@ -884,7 +983,7 @@ def _clean_place_candidate(raw: str) -> str | None:
         words.pop()
     if not words or words[0].lower() in _NON_PLACE_WORDS:
         return None
-    if any(_CAMEL_CASE.search(w) for w in words):
+    if any(_CAMEL_CASE.search(w) or _PAY_OR_LEVEL_WORD.search(w) for w in words):
         return None
     cand = " ".join(words)
     if len(cand) < 3 or any(rx.search(cand) for _, rx in _PLACE_RE) or _STATE_CODE_RE.search(cand):
@@ -896,11 +995,29 @@ def _clean_place_candidate(raw: str) -> str | None:
 
 def _unknown_places(sentence: str) -> set[str]:
     out = set()
-    for rx in (_LOC_NOUN_AFTER, _LOC_NOUN_BEFORE, _PREP_PLACE, _PAREN_PLACE, _PAREN_AT_END):
+    for rx in (
+        _LOC_NOUN_AFTER,
+        _LOC_NOUN_BEFORE,
+        _STRONG_PREP_PLACE,
+        _PAREN_PLACE,
+        _PAREN_AT_END,
+    ):
         for m in rx.finditer(sentence):
             for part in re.split(_PLACE_COORD, m.group("list")):
                 if key := _clean_place_candidate(part.strip()):
                     out.add(key)
+    for m in _BARE_IN_PLACE.finditer(sentence):
+        if _NON_LOC_IN_HEAD.search(sentence[: m.start()]):
+            continue
+        for part in re.split(_PLACE_COORD, m.group("list")):
+            if key := _clean_place_candidate(part.strip()):
+                out.add(key)
+    for m in _ACROSS_WITHIN_PLACE.finditer(sentence):
+        if not _LOC_ACROSS_HEAD.search(sentence[: m.start()]):
+            continue
+        for part in re.split(_PLACE_COORD, m.group("list")):
+            if key := _clean_place_candidate(part.strip()):
+                out.add(key)
     return out
 
 
