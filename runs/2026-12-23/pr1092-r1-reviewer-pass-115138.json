@@ -1,0 +1,50 @@
+{
+  "base_commit": "e3ed7eab9a235e0a2df39e4fec9b0c77fcb8becf",
+  "bug_memory": {
+    "loaded": [
+      "HIR-786",
+      "HIR-236",
+      "HIR-233"
+    ],
+    "used": [
+      "HIR-786"
+    ]
+  },
+  "diff_loc": 474,
+  "duration_s": 493,
+  "effort": null,
+  "ended_at": "2026-12-23T11:51:38Z",
+  "files": [
+    "app/backfill_places.py",
+    "app/db.py",
+    "app/pipeline.py",
+    "app/queries.py",
+    "app/reread_cost.py",
+    "tests/test_live_job_rule.py"
+  ],
+  "findings": [],
+  "id": "pr1092-r1-reviewer-pass-115138",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "6272f6d5e1b6",
+  "pr": 1092,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-23T11:43:25Z",
+  "tokens": null,
+  "verdict": "pass"
+}
