@@ -173,9 +173,35 @@ MERGE_WAIT_S = 5 * 60
 MERGE_POLL_S = 20
 
 
-def watch_pr(fetch, sleep=time.sleep, limit=MERGE_WAIT_S, poll=MERGE_POLL_S):
+COMPARE_MAX_FILES = 300
+
+
+def needs_redo_on_main(pr_files, compare):
+    """True when main moved past the undo PR's commit and changed a file the undo touches
+    (or GitHub's compare file list may be cut short). With GitHub's up-to-date rule off,
+    GitHub reports such an undo PR as 'clean' rather than 'behind', so the undo job checks
+    file overlap itself and redoes the revert on the new main (HIR-1209)."""
+    if not compare or compare.get("ahead_by", 0) <= 0:
+        return False
+    listed = compare.get("files")
+    if listed is None or len(listed) >= COMPARE_MAX_FILES:
+        return True
+    main_files = set()
+    for f in listed:
+        main_files.add(f["filename"])
+        if f.get("previous_filename"):
+            main_files.add(f["previous_filename"])
+    return bool(set(pr_files) & main_files)
+
+
+def watch_pr(fetch, sleep=time.sleep, limit=MERGE_WAIT_S, poll=MERGE_POLL_S, needs_redo=None):
     """After the merger was started: 'merged', or the PR's mergeable_state once it settles
-    ('behind' = main moved; 'blocked' = a check or rule says no), or 'unknown' at the limit."""
+    ('behind' = main moved and this undo must be redone; 'blocked' = a check or rule says no),
+    or 'unknown' at the limit.
+
+    With GitHub's up-to-date rule off, GitHub reports a behind undo PR as 'clean' rather than
+    'behind' (HIR-1209). When `needs_redo(pr)` returns True (main changed a file the undo
+    touches), this returns 'behind' so the caller redoes the revert on the new main."""
     waited = 0
     while True:
         pr = fetch()
@@ -183,6 +209,8 @@ def watch_pr(fetch, sleep=time.sleep, limit=MERGE_WAIT_S, poll=MERGE_POLL_S):
             return "merged"
         state = pr.get("mergeable_state")
         if state == "behind":
+            return "behind"
+        if needs_redo is not None and needs_redo(pr):
             return "behind"
         if waited >= limit:
             return state or "unknown"
@@ -300,7 +328,19 @@ def main(argv=None):
             f"pr={num}",
         )
         print(f"required checks finished; merger started for #{num} (attempt {attempt})")
-        outcome = watch_pr(lambda: json.loads(_gh("api", f"repos/{args.repo}/pulls/{num}")))
+
+        def _needs_redo(pr_data):
+            head = (pr_data.get("head") or {}).get("sha")
+            if not head:
+                return False
+            base = (pr_data.get("base") or {}).get("ref", "main")
+            cmp_data = json.loads(_gh("api", f"repos/{args.repo}/compare/{head}...{base}"))
+            return needs_redo_on_main(files, cmp_data)
+
+        outcome = watch_pr(
+            lambda: json.loads(_gh("api", f"repos/{args.repo}/pulls/{num}")),
+            needs_redo=_needs_redo,
+        )
         if outcome == "merged":
             print(f"#{num} merged: the undo of #{n} is on main and deploys now")
             return 0

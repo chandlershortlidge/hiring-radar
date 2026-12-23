@@ -971,23 +971,38 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
             approved_by=approved_by,
             stale_pass_ok=stale_pass_ok,
         )[0]
+        labels = {lbl["name"] for lbl in pr.get("labels", [])}
+        clean_undo_only = is_clean_undo(pr, clean) and PASSED not in labels
         if (pr.get("mergeable_state") == "behind" or shares) and would_merge:
             why = "shares a file with main" if shares else "is behind main"
-            print(f"PR #{n} {why}; it joins the line of reviewed PRs (HIR-1032).")
-            if nested and joins is not None:
-                joins.append(n)
+            if clean_undo_only:
+                print(
+                    f"PR #{n} is a clean undo that {why}; not updating its branch "
+                    "(merging main into it would add a second commit; undo_merge.py redoes "
+                    "the revert on main, HIR-1209)."
+                )
+            else:
+                print(f"PR #{n} {why}; it joins the line of reviewed PRs (HIR-1032).")
+                if nested and joins is not None:
+                    joins.append(n)
         else:
             print(f"PR #{n} not merged: {reason}.")
         if nested:
             return False
         # A reviewed PR that did not merge may move the line: it may be the one that was in
         # flight and has now failed, or a behind PR that can go next (HIR-1032). It is in
-        # the line itself only when nothing but being behind keeps it from merging (an undo
-        # PR has no `review-passed` label, so it is named here). A PR nobody reviewed moves
-        # nothing, which keeps the API calls to the PRs that matter.
-        labels = {lbl["name"] for lbl in pr.get("labels", [])}
-        if would_merge or PASSED in labels:
-            _advance_line(repo, frozen, extra=n if would_merge else None, strict=strict)
+        # the line itself only when nothing but being behind keeps it from merging — except
+        # an unreviewed clean undo PR, which must never have main merged into it (that adds
+        # a second commit so `is_clean_undo` returns False and it stalls until reviewed;
+        # undo_merge.py redoes the revert cleanly on main instead, HIR-1209). A PR nobody
+        # reviewed moves nothing, which keeps the API calls to the PRs that matter.
+        if (would_merge and not clean_undo_only) or PASSED in labels:
+            _advance_line(
+                repo,
+                frozen,
+                extra=n if (would_merge and not clean_undo_only) else None,
+                strict=strict,
+            )
         return False
 
     sha = pr["head"]["sha"]
@@ -1193,12 +1208,13 @@ def _advance_line(
         if moved > 0 and shares:
             behind.append(pr)
             continue
+        latest = _required_latest(repo, pr["head"]["sha"], req)
+        if any(status != "completed" for status, _ in latest.values()):
+            if in_flight is None:
+                in_flight = m
+            continue
         if moved > 0:
             ready.append(m)
-            continue
-        latest = _required_latest(repo, pr["head"]["sha"], req)
-        if in_flight is None and any(status != "completed" for status, _ in latest.values()):
-            in_flight = m
     if nudge:
         joins = []
         for m in ready:
@@ -1215,9 +1231,7 @@ def _advance_line(
         if joins:
             behind = sorted(behind + [prs[m] for m in joins], key=lambda p: p["number"])
     if in_flight is not None:
-        print(
-            f"PR #{in_flight} is in flight (checks running, level with main); the line waits for it."
-        )
+        print(f"PR #{in_flight} is in flight (checks running); the line waits for it.")
         return None
     for i, pr in enumerate(behind):
         m, head = pr["number"], pr["head"]["sha"]

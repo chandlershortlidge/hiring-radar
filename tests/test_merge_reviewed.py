@@ -2120,3 +2120,150 @@ def test_advance_line_skips_unreviewed_non_draft_bug_memory_pr_and_advances_revi
     assert mr._advance_line("o/r", strict=False) == 12
     assert updated == [12]
     assert file_calls == [10, 12]  # PR #12 files fetched once and reused for shares_a_file
+
+
+# --- HIR-1209: three faults in the new merge order when GitHub's up-to-date rule is off ---
+
+
+def test_clean_undo_sharing_a_file_with_main_is_never_branch_updated(monkeypatch, capsys):
+    # Defect 1 (898-1): with the up-to-date rule off, a clean undo PR whose file collides
+    # with main must NOT have main merged into it (that adds a 2nd commit, making
+    # is_clean_undo return False and stalling the undo until reviewed). undo_merge.py
+    # redoes the revert cleanly as a 1-commit branch on current main instead.
+    strict_off(monkeypatch, 1, {"app/ingest.py"})
+    updated = []
+    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: updated.append(n) or True)
+    monkeypatch.setattr(mr, "_clean_revert", lambda repo, p: True)
+    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo, **kw: [])
+    gh = FakeGh([{**undo_pr(), "number": 20}])
+    monkeypatch.setattr(mr, "_gh", gh)
+
+    assert mr.is_clean_undo(undo_pr(commits=1), True) is True
+    assert mr.is_clean_undo(undo_pr(commits=2), True) is False
+    assert mr.run("o/r", 20, sleep=lambda s: None) is False
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+    assert updated == []
+    assert "not updating its branch" in capsys.readouterr().out
+
+    # Same with strict=True and mergeable_state="behind": never merge main into a clean undo.
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: True)
+    gh_strict = FakeGh([{**undo_pr(mergeable_state="behind"), "number": 20}])
+    monkeypatch.setattr(mr, "_gh", gh_strict)
+    assert mr.run("o/r", 20, sleep=lambda s: None) is False
+    assert updated == []
+
+    # A reviewed undo PR (`review-passed`) does not rely on is_clean_undo and may be updated.
+    strict_off(monkeypatch, 1, {"app/ingest.py"})
+    reviewed_undo = {
+        **undo_pr(labels=("undo", "review-passed")),
+        "number": 21,
+        "base": {"ref": "main"},
+    }
+    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo, **kw: [reviewed_undo])
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    monkeypatch.setattr(
+        mr, "_required_latest", lambda repo, sha, req: {r: ("completed", "success") for r in req}
+    )
+    gh_rev = FakeGh([reviewed_undo])
+    monkeypatch.setattr(mr, "_gh", gh_rev)
+    assert mr.run("o/r", 21, sleep=lambda s: None) is False
+    assert updated == [21]
+
+
+def test_behind_but_running_pr_holds_the_line_after_unrelated_merges(monkeypatch):
+    # Defect 2 (898-2): with the rule off, #8 is running checks while #9 and #10 share a
+    # file with main. Unrelated merges leave #8 behind (moved > 0, shares == False), yet
+    # #8 is still in flight and must hold the line so only one waiting PR is re-checked
+    # at a time.
+    state = {"running": {8}, "moved_8": 0}
+    updated = line(monkeypatch, prs=[8, 9, 10])
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+
+    def moved_on_main(repo, p):
+        if p["number"] == 8:
+            return state["moved_8"], {"web/other.ts"}
+        return 2, {"app/ingest.py"}
+
+    def required_latest(repo, sha, req):
+        n = int(sha[3:])
+        if n in state["running"]:
+            return {"Python tests": ("in_progress", ""), "Rules gate": ("completed", "success")}
+        return {r: ("completed", "success") for r in req}
+
+    nudged = []
+    monkeypatch.setattr(mr, "_moved_on_main", moved_on_main)
+    monkeypatch.setattr(mr, "_required_latest", required_latest)
+    monkeypatch.setattr(mr, "run", lambda repo, n, **k: nudged.append(n) or False)
+
+    # Round 1: #8 running and level with main -> nothing updated.
+    assert mr._advance_line("o/r", strict=False, nudge=True) is None
+    assert updated == [] and nudged == []
+
+    # Round 2: after an unrelated merge, #8 is behind by 1 (no shared file) and still running.
+    state["moved_8"] = 1
+    assert mr._advance_line("o/r", strict=False, nudge=True) is None
+    assert updated == [] and nudged == []
+
+    # Round 3: after a second unrelated merge, #8 is behind by 2 and still running.
+    state["moved_8"] = 2
+    assert mr._advance_line("o/r", strict=False, nudge=True) is None
+    assert updated == [] and nudged == []
+
+    # Once #8 finishes, #8 is nudged and #9 (only #9, not #10) is brought up to date.
+    state["running"].clear()
+    assert mr._advance_line("o/r", strict=False, nudge=True) == 9
+    assert nudged == [8]
+    assert updated == [9]
+
+
+def test_merge_reviewed_workflow_serializes_all_prs_in_one_job_concurrency_group():
+    # Defect 3 (898-3): merge-reviewed.yml must serialize all merge jobs repo-wide (on the
+    # job, not workflow-level so skipped events never evict a queued merge run) with
+    # cancel-in-progress: false so two same-file PRs finishing within seconds never overlap.
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text())
+    assert "concurrency" not in wf
+    conc = wf["jobs"]["merge"]["concurrency"]
+    assert conc["group"] == "merge-reviewed"
+    assert "${{" not in conc["group"]
+    assert conc["cancel-in-progress"] is False
+
+
+def test_serialized_same_file_prs_never_both_merge_without_a_combined_check(monkeypatch):
+    # Defect 3 (898-3): when #1 and #2 both change `f` and finish seconds apart, serialized
+    # merge runs merge #1, update #2, and when #2's queued run executes it sees #1's commit
+    # on main touching `f` and refuses to merge without a combined check.
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: False)
+    merged = []
+    updated = line(monkeypatch, prs=[1, 2])
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (["app/ingest.py"], {}))
+
+    def moved_on_main(repo, p):
+        if merged and p["number"] not in merged:
+            return len(merged), {"app/ingest.py"}
+        return 0, set()
+
+    monkeypatch.setattr(mr, "_moved_on_main", moved_on_main)
+
+    class Gh(FakeGh):
+        def __call__(self, *args):
+            if args[:2] == ("pr", "merge"):
+                merged.append(int(args[2]))
+            return super().__call__(*args)
+
+    gh = Gh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(
+        mr, "_pr", lambda repo, n, sleep: {**pr(), "number": n, "head": {"sha": f"sha{n}"}}
+    )
+
+    # Job 1 runs for PR #1: merges #1 and queues #2 for branch update.
+    assert mr.run("o/r", 1, sleep=lambda s: None) is True
+    assert merged == [1]
+    assert updated == [2]
+
+    # Job 2 (queued behind Job 1 by the repo-wide concurrency group) runs for PR #2:
+    # sees #1's merge on main touching app/ingest.py and does not merge #2.
+    assert mr.run("o/r", 2, sleep=lambda s: None) is False
+    assert merged == [1]

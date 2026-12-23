@@ -155,3 +155,75 @@ def test_watch_pr_reports_merged_behind_or_the_settled_state():
 def test_undo_job_redoes_the_revert_when_main_moved():
     script = (ROOT / "scripts" / "undo_merge.py").read_text()
     assert "fell behind main" in script and "ATTEMPTS = 3" in script
+
+
+def test_needs_redo_on_main_detects_shared_files_renames_and_truncated_lists():
+    # HIR-1209 (898-1): with GitHub's up-to-date rule off, an undo PR sharing a file with
+    # main reports mergeable_state='clean' rather than 'behind'; compare detects the overlap.
+    assert (
+        um.needs_redo_on_main(CODE, {"ahead_by": 0, "files": [{"filename": "app/ingest.py"}]})
+        is False
+    )
+    assert (
+        um.needs_redo_on_main(CODE, {"ahead_by": 2, "files": [{"filename": "web/src/App.jsx"}]})
+        is False
+    )
+    assert (
+        um.needs_redo_on_main(CODE, {"ahead_by": 2, "files": [{"filename": "app/ingest.py"}]})
+        is True
+    )
+    assert (
+        um.needs_redo_on_main(
+            CODE,
+            {
+                "ahead_by": 2,
+                "files": [{"filename": "app/new.py", "previous_filename": "app/ingest.py"}],
+            },
+        )
+        is True
+    )
+    assert um.needs_redo_on_main(CODE, {"ahead_by": 2, "files": None}) is True
+    assert (
+        um.needs_redo_on_main(
+            CODE,
+            {
+                "ahead_by": 2,
+                "files": [{"filename": f"f{i}.py"} for i in range(um.COMPARE_MAX_FILES)],
+            },
+        )
+        is True
+    )
+
+
+def test_watch_pr_returns_behind_when_rule_off_and_main_changed_same_file():
+    # HIR-1209 (898-1): mergeable_state is 'clean' with the rule off, so needs_redo signals
+    # watch_pr to return 'behind' immediately and redo the revert on the new main.
+    slept = []
+    assert (
+        um.watch_pr(
+            lambda: {"merged": False, "mergeable_state": "clean", "head": {"sha": "abc"}},
+            sleep=slept.append,
+            needs_redo=lambda p: True,
+        )
+        == "behind"
+    )
+    assert slept == []
+
+    # When main changed an unrelated file (needs_redo=False), watch_pr keeps waiting until merged.
+    states = iter(
+        [
+            {"merged": False, "mergeable_state": "clean", "head": {"sha": "abc"}},
+            {"merged": True, "mergeable_state": "clean", "head": {"sha": "abc"}},
+        ]
+    )
+    checked = []
+    assert (
+        um.watch_pr(
+            lambda: next(states),
+            sleep=slept.append,
+            needs_redo=lambda p: checked.append(p["head"]["sha"]) or False,
+        )
+        == "merged"
+    )
+    assert checked == ["abc"]
+    assert slept == [um.MERGE_POLL_S]
