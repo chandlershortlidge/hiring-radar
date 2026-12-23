@@ -1,0 +1,87 @@
+{
+  "base_commit": "18281669811f669b8439ee5c1e66c8958936f5fd",
+  "bug_memory": {
+    "loaded": [
+      "HIR-615",
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643"
+    ]
+  },
+  "diff_loc": 434,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-23T12:50:12Z",
+  "files": [
+    "app/dedup.py",
+    "app/ingest.py",
+    "app/invariants.py",
+    "app/migrations/062_job_freelance.sql",
+    "app/repair.py",
+    "app/titles.py",
+    "tests/test_dedup.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** Running the migration immutability guard against the PR branch (`uv run pytest -q tests/test_migration_immutability.py`).",
+      "file": "tests/test_migration_immutability.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `test_no_committed_migration_was_edited_disappeared_or_went_unrecorded` fails with:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** Every migration file under `app/migrations/` has its SHA-256 fingerprint recorded in `tests/fixtures/migration_sha256.json` so CI passes and future edits to `062_job_freelance.sql` are caught.",
+      "file": "tests/fixtures/migration_sha256.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/migrations/062_job_freelance.sql`, `tests/fixtures/migration_sha256.json`.",
+      "file": "app/migrations/062_job_freelance.sql",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1108-r1-reviewer-sent_back-125012",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1108,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
