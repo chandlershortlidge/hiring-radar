@@ -28,6 +28,17 @@ MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 LOCK_WAIT_S = 60  # how long a write waits for another process's write (see `connect`)
 _NAME = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")
 
+# A job retired as a copy of another (HIR-591, migration 038) stays in `job` with
+# `duplicate_of` pointing to the kept job so nothing is deleted, but counts nowhere.
+# One shared rule for every reader (HIR-678).
+LIVE_JOB = "duplicate_of IS NULL"
+
+
+def live_job_clause(alias: str = "j") -> str:
+    """SQL fragment true when the job row is live (not retired as a copy of another).
+    Pass `alias=""` for an unaliased `FROM job` query."""
+    return f"{alias}.{LIVE_JOB}" if alias else LIVE_JOB
+
 
 def connect(
     path: str | Path, same_thread: bool = True, *, setup_wal: bool = True

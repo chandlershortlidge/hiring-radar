@@ -61,6 +61,7 @@ import time
 from dataclasses import dataclass, field
 
 from app import langsmith_live, scope, seniority, targeted_reread
+from app.db import LIVE_JOB, live_job_clause
 from app.extract import (
     DEFAULT_MODEL,
     LONG_MAX_TOKENS,
@@ -235,11 +236,13 @@ def _pending_clause(
     """WHERE fragment (over alias j) selecting the jobs that need an extraction at `version`.
 
     The one definition of the queue's membership, so a count of it and the queue itself can
-    never disagree (HIR-221). Jobs held back by a read-later setting (`held_clause`) are
-    left out unless `include_held`, which only a caller naming its jobs passes (HIR-396)."""
+    never disagree (HIR-221). Retired duplicate copies are never queued (HIR-678). Jobs held
+    back by a read-later setting (`held_clause`) are left out unless `include_held`, which
+    only a caller naming its jobs passes (HIR-396)."""
     open_sql, open_params = reread_window_clause(now or now_iso())
     sql = (
-        f"(j.extracted_version IS NULL OR (j.extracted_version != ? AND {open_sql}))"
+        f"{live_job_clause()}"
+        f" AND (j.extracted_version IS NULL OR (j.extracted_version != ? AND {open_sql}))"
         " AND j.extracted_version IS NOT 'legacy'"
     )
     params = [version, *open_params]
@@ -479,7 +482,8 @@ def closed_reread_skips(
     open_sql, open_params = reread_window_clause(now or now_iso())
     sql = (
         "SELECT count(*) FROM job j"
-        " WHERE j.extracted_version IS NOT NULL AND j.extracted_version != ?"
+        f" WHERE {live_job_clause()}"
+        " AND j.extracted_version IS NOT NULL AND j.extracted_version != ?"
         f" AND j.extracted_version != 'legacy' AND NOT {open_sql}"
     )
     params: list = [version, *open_params]
@@ -848,7 +852,8 @@ def resume_open_batches(
         rows = (
             conn.execute(
                 "SELECT id, title, description_text, extracted_version FROM job"
-                f" WHERE id IN ({','.join('?' * len(job_ids))}) AND extracted_version IS NOT ?",
+                f" WHERE {LIVE_JOB} AND id IN ({','.join('?' * len(job_ids))})"
+                " AND extracted_version IS NOT ?",
                 [*job_ids, version],
             ).fetchall()
             if job_ids
