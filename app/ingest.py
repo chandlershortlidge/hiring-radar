@@ -66,6 +66,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 from app import dedup, employer, scope, titles
+from app.db import live_job_clause
 from app.geo import active_place, place_of, places_of
 from app.html_text import clean_posting_text
 from app.sources import Posting, registry
@@ -907,10 +908,13 @@ class Stored:
 
     `kind` is one of the twelve constants above. `job_id` is the job the posting ended up
     on, and is None only for the eight skipped kinds, where no job was touched.
+    `refreshed` is True when re-ingesting an existing URL sighting replaced shorter stored
+    text with a fuller description and queued the job for re-extraction (HIR-1182).
     """
 
     kind: str
     job_id: int | None = None
+    refreshed: bool = False
 
     @property
     def is_new(self) -> bool:
@@ -1297,6 +1301,35 @@ def ingest_one(
             # followed like any other; before dedup, so nothing about it is written.
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
+        elif p.url:
+            # Re-adding a link stored earlier (e.g. a Bolt page whose menu text was stored
+            # before page-data reading, HIR-1182): match the existing sighting by (source, url)
+            # when company and title agree, replace shorter text with the fuller description
+            # (queueing re-extraction), and add no second job_source row.
+            row = _sighting_by_url(conn, p.source, p.url, p.company, title, move_from)
+            if row:
+                conn.execute(
+                    "UPDATE job_source SET last_seen=?, board=coalesce(?, board) WHERE id=?",
+                    (when, p.board, row["id"]),
+                )
+                conn.execute(
+                    "UPDATE job SET last_seen=max(last_seen, ?) WHERE id=?",
+                    (when, row["job_id"]),
+                )
+                refreshed = False
+                if len(p.description_text) > len(row["description_text"] or ""):
+                    conn.execute(
+                        "UPDATE job SET description_text=?, extracted_version=NULL,"
+                        " blank_extractions=0 WHERE id=?",
+                        (p.description_text, row["job_id"]),
+                    )
+                    conn.execute(
+                        "UPDATE job_facts SET facts_version=? WHERE job_id=?",
+                        ("text-replaced", row["job_id"]),
+                    )
+                    refreshed = True
+                _add_places(conn, row["job_id"], p)
+                return Stored(STILL_LISTED, row["job_id"], refreshed=refreshed)
 
         candidates = [c for c in _candidates(conn, p.company, title, jobs) if c.job_id != move_from]
         if same_title_only:
@@ -1367,6 +1400,40 @@ def ingest_one(
     return Stored(NEW, job_id)
 
 
+def _sighting_by_url(
+    conn: sqlite3.Connection,
+    source: str,
+    url: str,
+    company: str | None,
+    title: str | None,
+    move_from: int | None,
+) -> sqlite3.Row | None:
+    """Find an existing live-job sighting matching `(source, url)` (ignoring trailing slash)
+    whose company and title agree with the incoming posting (HIR-1182)."""
+    u = url.strip()
+    if not u:
+        return None
+    alt = u.rstrip("/") if u.endswith("/") else u + "/"
+    ck, tk = dedup.company_key(company), dedup.title_key(title or "")
+    rows = conn.execute(
+        "SELECT s.id, s.job_id, j.company, j.title, j.description_text FROM job_source s"
+        " JOIN job j ON j.id = s.job_id"
+        f" WHERE s.source = ? AND s.url IN (?, ?) AND {live_job_clause('j')}"
+        " ORDER BY s.id",
+        (source, u, alt),
+    ).fetchall()
+    return next(
+        (
+            r
+            for r in rows
+            if r["job_id"] != move_from
+            and dedup.company_key(r["company"]) == ck
+            and dedup.title_key(r["title"] or "") == tk
+        ),
+        None,
+    )
+
+
 def _put_sighting(
     conn: sqlite3.Connection,
     moving: int | None,
@@ -1390,6 +1457,20 @@ def _put_sighting(
             (job_id, when, mismatch, moving),
         )
         return
+    if not p.source_job_id and p.url:
+        u = p.url.strip()
+        alt = u.rstrip("/") if u.endswith("/") else u + "/"
+        existing = conn.execute(
+            "SELECT id FROM job_source WHERE job_id=? AND source=? AND source_job_id IS NULL"
+            " AND url IN (?, ?) ORDER BY id LIMIT 1",
+            (job_id, p.source, u, alt),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE job_source SET last_seen=?, board=coalesce(?, board) WHERE id=?",
+                (when, p.board, existing["id"]),
+            )
+            return
     conn.execute(
         "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
         " posted_at, link_mismatch, board, folded) VALUES (?,?,?,?,?,?,?,?,?,?,?)",

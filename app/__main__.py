@@ -616,7 +616,7 @@ def check_one(conn, url, feeds, args):
         return
     res = add.add_by_hand(conn, r.posting, args.found_via, require_city=d.require_city)
     print(f"add: {res.line()}")
-    if res.is_new and not args.no_extract:
+    if (res.is_new or res.refreshed) and not args.no_extract:
         run_extraction(
             conn, job_ids=[res.job_id], run_kind=langsmith_live.ADD, cost_kind=run_cost.ADD
         )

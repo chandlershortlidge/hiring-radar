@@ -2168,6 +2168,196 @@ def test_bolt_link_is_added_with_its_description_and_skills(conn):
     assert_bolt_description(stored)
 
 
+# --- HIR-1182: Bolt re-add refresh, non-job error fallback, and real-page city extraction ---
+
+BOLT_ERROR_HTML = (
+    "<p>Sorry, something went wrong. To ensure your request is verified, please try again "
+    "in a few moments or refresh the page. If the problem persists, contact Bolt support "
+    "with the reference code below so our team can help you complete your request safely "
+    "and continue browsing open positions at Bolt.</p>"
+)
+
+
+def _bolt_real_page(location_block: str, scripts: str = "") -> str:
+    return (
+        "<html><head><title>Senior Data Scientist, Delivery Consumer Discovery | Bolt</title>"
+        "</head><body>"
+        '<header><a href="/en/">Bolt</a><a href="/en/locations">Locations</a>'
+        '<a href="/en/careers">Careers</a></header>'
+        "<nav>Rides Food Grocery Scooters Business Careers</nav>"
+        "<main>"
+        "<h1>Senior Data Scientist, Delivery Consumer Discovery</h1>"
+        f"{location_block}"
+        "<div>DEPARTMENT</div><div>Data</div>"
+        "</main>"
+        f"<footer>Bolt · Careers · Privacy · Cookie settings</footer>{scripts}</body></html>"
+    )
+
+
+def test_readding_bolt_link_replaces_menu_text_and_adds_no_second_link(conn):
+    """HIR-1182 done-when #1: re-adding a Bolt link stored earlier with menu text finds the
+    existing job by URL, replaces the menu text with the full description (queueing a re-read),
+    and adds no second job_source row."""
+    from app import add
+
+    old_menu_text = (
+        "Rides Food Grocery Scooters Business Careers\n"
+        "Senior Data Scientist, Delivery Consumer Discovery\n"
+        "LOCATIONS\nBerlin, Germany\nDEPARTMENT\nData\n"
+        "Bolt · Careers · Privacy · Cookie settings"
+    )
+    first = ingest_one(
+        conn,
+        Posting(
+            "url",
+            "",
+            BOLT_URL,
+            "Bolt",
+            "Senior Data Scientist, Delivery Consumer Discovery",
+            "Berlin",
+            old_menu_text,
+        ),
+        when="2026-11-01T10:00:00Z",
+    )
+    assert first.is_new
+    conn.execute(
+        "UPDATE job SET extracted_version = 'v1', blank_extractions = 1 WHERE id = ?",
+        (first.job_id,),
+    )
+    conn.execute(
+        "INSERT INTO job_facts (job_id, facts_version, model, read_at)"
+        " VALUES (?, 'f1', 'test-model', '2026-11-01T10:00:00Z')",
+        (first.job_id,),
+    )
+    conn.commit()
+
+    page = _bolt_real_page(
+        "<div>LOCATIONS</div><div>Berlin, Germany</div>", next_f(bolt_rsc_props())
+    )
+    r = check_url(conn, BOLT_URL, FEEDS, fetch_page=lambda u: page, fetch_board=no_fetch)
+    assert r.verdict == "found" and r.how == "url" and r.job_id == first.job_id
+    assert r.can_refresh is True
+    decision = add.decide(r)
+    assert decision.action == add.STORE and decision.require_city is True
+
+    res = add.add_by_hand(
+        conn, r.posting, "company_site", when="2026-11-05T10:00:00Z", require_city=True
+    )
+    assert res.kind == "still_listed" and res.job_id == first.job_id and res.refreshed is True
+
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 1
+    assert conn.execute("SELECT count(*) FROM job_source").fetchone()[0] == 1
+    row = conn.execute(
+        "SELECT description_text, extracted_version, blank_extractions FROM job WHERE id = ?",
+        (first.job_id,),
+    ).fetchone()
+    assert_bolt_description(row["description_text"])
+    assert row["extracted_version"] is None and row["blank_extractions"] == 0
+    facts = conn.execute(
+        "SELECT facts_version FROM job_facts WHERE job_id = ?", (first.job_id,)
+    ).fetchone()
+    assert facts["facts_version"] == "text-replaced"
+
+    # Re-checking after refresh sees the job as already up-to-date and skips adding.
+    r2 = check_url(conn, BOLT_URL, FEEDS, fetch_page=lambda u: page, fetch_board=no_fetch)
+    assert r2.verdict == "found" and r2.job_id == first.job_id and r2.can_refresh is False
+    assert add.decide(r2).action == add.EXISTS
+
+
+def test_bolt_listing_page_does_not_return_error_snippet_as_page_data():
+    """HIR-1182 done-when #2: bolt.eu/en/careers/positions/ (not a position URL) must not
+    return Next.js's 'Sorry, something went wrong' error template as page-data."""
+    listing_url = "https://bolt.eu/en/careers/positions/"
+    err_row = '0:["$","div",null,' + json.dumps({"err": {"__html": BOLT_ERROR_HTML}}) + "]\n"
+    markup = (
+        "<html><head><title>Open positions | Bolt</title></head><body>"
+        "<main><h1>Open positions</h1><p>Explore engineering and data roles across Europe.</p>"
+        f"</main>{next_f(err_row)}</body></html>"
+    )
+    p, how = posting_from_html(listing_url, markup)
+    assert how == "page-text"
+    assert "Sorry, something went wrong" not in p.description_text
+    assert "Open positions" in p.description_text
+
+
+def test_bolt_position_page_with_only_error_snippet_falls_back_to_page_text():
+    """HIR-1182 done-when #2: even on a position URL, a Next.js 'Sorry, something went wrong'
+    verification error block must not be returned as page-data."""
+    err_row = '0:["$","div",null,' + json.dumps({"err": {"__html": BOLT_ERROR_HTML}}) + "]\n"
+    p, how = posting_from_html(BOLT_URL, bolt_page(next_f(err_row)))
+    assert how == "page-text"
+    assert "Sorry, something went wrong" not in p.description_text
+
+
+def test_bolt_position_page_with_only_short_menu_html_falls_back_to_page_text():
+    """HIR-1182 done-when #2: a Bolt page whose Next.js data holds only short menu links
+    must fall back to page-text instead of storing a tiny menu snippet."""
+    menu_row = '0:["$","div",null,' + json.dumps({"menu": {"__html": BOLT_MENU_LINKS}}) + "]\n"
+    p, how = posting_from_html(BOLT_URL, bolt_page(next_f(menu_row)))
+    assert how == "page-text"
+
+
+@pytest.mark.parametrize(
+    ("location_block", "expected_raw", "expected_city"),
+    [
+        ("<p>LOCATIONS / Tallinn, Estonia</p>", "Tallinn, Estonia", None),
+        ("<p>LOCATIONS / Berlin, Germany</p>", "Berlin, Germany", "Berlin"),
+        ("<div>LOCATIONS</div><div>Tallinn, Estonia</div>", "Tallinn, Estonia", None),
+        ("<div>LOCATIONS</div><div>Berlin, Germany</div>", "Berlin, Germany", "Berlin"),
+        (
+            "<div>LOCATIONS</div><div>Tallinn, Estonia</div><div>Berlin, Germany</div>",
+            "Tallinn, Estonia; Berlin, Germany",
+            "Berlin",
+        ),
+        ("<h3>LOCATIONS</h3><p>Kyiv, Ukraine</p>", "Kyiv, Ukraine", None),
+    ],
+    ids=[
+        "inline-tallinn",
+        "inline-berlin",
+        "block-tallinn",
+        "block-berlin",
+        "multi-office",
+        "heading-kyiv",
+    ],
+)
+def test_bolt_location_read_from_real_page_markup(location_block, expected_raw, expected_city):
+    """HIR-1182 done-when #3: Bolt job pages show 'LOCATIONS / City, Country' or a
+    LOCATIONS label block; location_raw must be read (and tracked cities mapped)."""
+    markup = _bolt_real_page(location_block, next_f(bolt_rsc_props()))
+    p, how = posting_from_html(BOLT_URL, markup)
+    assert how == "page-data"
+    assert p.location_raw == expected_raw
+    assert geo.active_place(p.location_raw, p.title, p.description_text) == expected_city
+
+
+def test_bolt_berlin_job_ingests_without_explicit_location_flag(conn):
+    """HIR-1182 done-when #3: checking and adding a Berlin Bolt job without --location
+    reads Berlin from the page and stores the job instead of refusing with skipped_city."""
+    from app import add
+
+    markup = _bolt_real_page(
+        "<div>LOCATIONS</div><div>Berlin, Germany</div>", next_f(bolt_rsc_props())
+    )
+    r = check_url(conn, BOLT_URL, FEEDS, fetch_page=lambda u: markup, fetch_board=no_fetch)
+    assert r.verdict == "not_found"
+    assert r.posting is not None
+    assert r.posting.company == "Bolt"
+    assert r.posting.location_raw == "Berlin, Germany"
+    assert r.miss is not None and r.miss.stops == ()
+    decision = add.decide(r)
+    assert decision.action == add.STORE and decision.require_city is True
+    stored = add.add_by_hand(conn, r.posting, "company_site", require_city=decision.require_city)
+    assert stored.is_new
+    row = conn.execute(
+        "SELECT company, city, location_raw FROM job WHERE id = ?", (stored.job_id,)
+    ).fetchone()
+    assert (row["company"], row["city"], row["location_raw"]) == (
+        "Bolt",
+        "Berlin",
+        "Berlin, Germany",
+    )
+
+
 # --- hidden text and the whole-page floor (HIR-1181 review) -----------------------------
 
 GEM_META = (
