@@ -1,0 +1,31 @@
+{
+  "base_commit": "2664ce000a673c0411ced2105ee75e3c24bf6971",
+  "bug_memory": null,
+  "diff_loc": 300,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T20:29:20Z",
+  "files": [
+    "app/seniority.py",
+    "tests/test_seniority.py"
+  ],
+  "findings": [],
+  "id": "pr1146-r1-reviewer-pass-202920",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1146,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
