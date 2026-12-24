@@ -1481,7 +1481,7 @@ def list_jobs(
     ).fetchall()
     return {
         "total": total,
-        "jobs": _list_rows(conn, rows, now, include_incubating, active_cities=filters.cities),
+        "jobs": _list_rows(conn, rows, now, include_incubating, filters.cities),
         "limit": limit,
         "offset": offset,
     }
