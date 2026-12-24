@@ -637,7 +637,10 @@ _ONSITE_LOCATION = re.compile(
 # office optional ("you can work from our Berlin office 2 days a week", "bis zu") is not a
 # requirement.
 _OFFICE_WORD = r"(?:büro|office|zentrale|präsenz|hq|headquarters|on[- ]?site|vor\s+ort|raum\s+\w+)"
-_DAYS_DE = r"(?:\d|eine?n?|zwei|drei|vier|fünf)(?:\s*(?:-|bis|oder)\s*(?:\d|zwei|drei|vier|fünf))?\s+tage?n?\b"
+_DAYS_DE = (
+    r"(?:[1-9]|eine?n?|zwei|drei|vier|fünf)"
+    r"(?:\s*(?:-|bis|oder)\s*(?:[1-9]|zwei|drei|vier|fünf))?\s+tage?n?\b"
+)
 _OFFICE_SHARE = re.compile(
     r"\b(?:mindest-?\s?präsenz|präsenzpflicht|anwesenheitspflicht|präsenztage?)\b"
     r"|\bminimum\s+(?:office\s+)?(?:presence|attendance)\b"
@@ -672,22 +675,49 @@ _OFFICE_SHARE = re.compile(
 # What makes office time a choice rather than a rule, in the sentence that names it.
 _OFFICE_OPTIONAL = re.compile(
     r"\b(?:optional\w*|option|if\s+you\s+(?:want|like|prefer|wish)|you\s+(?:can|may|could)"
-    r"|welcome\s+to|up\s+to|bis\s+zu|kann|kannst|können|möglich\w*|freiwillig\w*|travel\w*|reise\w*"
-    r"|no\s+(?:required|mandatory)"
-    r"|(?:do|does)\s+not\s+(?:require|have)|(?:don|doesn)['’]t\s+(?:require|have)"
-    r"|not\s+required\s*:|(?:office\s+days?|attendance|presence)\s+(?:is|are)\s+not\s+required)\b"
+    r"|welcome\s+to|up\s+to|bis\s+zu|kann|kannst|können|möglich\w*|freiwillig\w*|travel\w*|reise\w*)\b"
     r"|\bhome[- ]?office\b",
     re.I,
 )
-_OFFICE_OPTIONAL_AFTER = re.compile(
-    r"^\s*(?:\(|[-–—:]\s*)?(?:(?:is|are)\s+)?(?:only\s+)?"
-    r"(?:optional\w*|if\s+you\s+(?:want|like|prefer|wish))\b",
+# HIR-443: negations count only immediately before the office-days match so an unrelated
+# "we do not require a degree" or "we do not have a relocation budget" earlier in the
+# sentence never hides a real office-days requirement.
+_OFFICE_NEGATED_BEFORE = re.compile(
+    r"(?:"
+    r"\bno\s+(?:required|mandatory)\s+"
+    r"(?:office\s+days?|in[- ]office\s+days?|on[- ]?site\s+days?|attendance|presence)"
+    r"\s*(?:[-–—:]\s*)?"
+    r"|\bnot\s+required\s*:\s*"
+    r"|\b(?:do|does)\s+not\s+(?:require|have)\s+(?:any\s+|mandatory\s+|required\s+)?"
+    r"|\b(?:don|doesn)['’]t\s+(?:require|have)\s+(?:any\s+|mandatory\s+|required\s+)?"
+    r"|\b(?:office\s+days?|attendance|presence)\s+(?:is|are)\s+not\s+required\s*(?:[-–—:]\s*)?"
+    r")$",
     re.I,
 )
-# HIR-443: "0-2 office days a week", "0 to 2 office days", "0–2 Tage/Woche" start at zero
-# and must never match their upper bound alone.
-_ZERO_RANGE_BEFORE = re.compile(r"(?<!\d)0\s*(?:-|–|—|to|or|bis|oder)\s*$", re.I)
-_ZERO_RANGE_INSIDE = re.compile(r"(?<!\d)0\s*(?:-|–|—|to|or|bis|oder)\s*\d", re.I)
+# HIR-443: trailing qualifiers only when they clearly qualify the office-time phrase itself
+# (not unrelated optional perks like "(optional lunch provided)" or "(optionally 4 days ...)").
+_OFFICE_OPTIONAL_AFTER = re.compile(
+    r"^\s*(?:\(|[,:\-–—]\s*)?"
+    r"(?:"
+    r"(?:(?:is|are)\s+)?(?:only\s+|completely\s+|totally\s+|entirely\s+|strictly\s+)?"
+    r"(?:optional|not\s+required|not\s+mandatory)"
+    r"(?:\s+(?:only|for|if|when)\b|\s*(?:[).,;!\n]|$))"
+    r"|(?:only\s+)?if\s+you\s+(?:want|like|prefer|wish)(?=\s*(?:[).,;!\n]|$))"
+    r")",
+    re.I,
+)
+# HIR-443: "0-2 office days a week", "zero to two office days", "0 and 2", "null bis zwei"
+# start at zero and must never match their upper bound alone.
+_ZERO_RANGE_SEP = r"(?:\s*(?:-to-|-|–|—|to|or|and|bis|oder|und)\s*)"
+_ZERO_RANGE_UPPER = r"(?:\d+|two|three|four|five|zwei|drei|vier|fünf)"
+_ZERO_RANGE_BEFORE = re.compile(
+    r"(?<!\w)(?:0|zero|null)" + _ZERO_RANGE_SEP + r"(?:" + _ZERO_RANGE_UPPER + r")?$",
+    re.I,
+)
+_ZERO_RANGE_INSIDE = re.compile(
+    r"(?<!\w)(?:0|zero|null)" + _ZERO_RANGE_SEP + _ZERO_RANGE_UPPER + r"\b",
+    re.I,
+)
 
 
 def _office_time_match(text: str | None) -> re.Match[str] | None:
@@ -698,7 +728,7 @@ def _office_time_match(text: str | None) -> re.Match[str] | None:
         ends = [i for i in (text.find(".", m.end()), text.find("\n", m.end())) if i != -1]
         # Only what sits before the requirement can make it optional ("50% remote, 50%
         # office" names home work beside the office share, which is the hybrid itself), plus
-        # explicit trailing optional qualifiers like "(optional)" or "— only if you want".
+        # explicit trailing qualifiers like "(optional)" or "are not required".
         before = text[start : m.start()]
         inside = m.group(0)
         after = text[m.end() : min(ends) if ends else len(text)]
@@ -707,6 +737,7 @@ def _office_time_match(text: str | None) -> re.Match[str] | None:
         if (
             _OFFICE_OPTIONAL.search(before)
             or _OFFICE_OPTIONAL.search(inside)
+            or _OFFICE_NEGATED_BEFORE.search(before)
             or _OFFICE_OPTIONAL_AFTER.match(after)
         ):
             continue
@@ -2155,16 +2186,17 @@ def remote_open_to_europe(text: str | None) -> bool:
     the hire to one country outside the EU, in that sentence ("but you must be based in the UK")
     or in a residence sentence of its own that names no EU-wide region (HIR-1076, as HIR-589)."""
     text = text or ""
+    office_required = required_office_time(text)
     for m in _ROLE_REMOTE_IN_EUROPE.finditer(text):
         sentence = _sentence_around(text, m)
         if _TIME_PER_YEAR.match(text, m.end()) or _non_eu_limit_alone(sentence):
             continue
         if _non_eu_residence_alone(text):
             continue
-        if not required_office_time(text):
+        if not office_required:
             return True
     blocked = bool(
-        required_office_time(text)
+        office_required
         or _ONSITE_ONLY.search(text)
         or _ONSITE_LOCATION.search(text)
         or primary_work_site(text)
@@ -2180,7 +2212,7 @@ def remote_open_to_europe(text: str | None) -> bool:
             return True
     for para in text.split("\n"):
         if (
-            not required_office_time(text)
+            not office_required
             and _STRONG_REMOTE_TEXT.search(para)
             and _LIVING_IN_EUROPE.search(para)
         ):

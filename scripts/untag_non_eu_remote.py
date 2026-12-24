@@ -40,6 +40,10 @@ when its stored location names no city; a job taken out for another reason gets 
 as well). Each sighting's link is read: the one on JobLeads' US site, else the first.
 JobLeads' European sites name the town of the search, not of the job, so they are not read.
 
+HIR-443: stored jobs whose posting text requires weekly office attendance
+(`geo.required_office_time`) lose `Remote (EU)` from any board (why `OFFICE_DAYS`), including
+multi-city / hybrid jobs merged from two sightings.
+
 Does NOT delete a job, touch its skills, or call a model. A job left with no place is out
 of every city and out of the remote view, but still counts when no place is chosen, as a
 hand-added job with no place does; taking it out altogether means deleting it, which is
@@ -78,6 +82,7 @@ from app.sources import arbeitnow  # noqa: E402
 
 TITLE, LOCATION, TEXT, BOARD, OFFICE, HAND = "title", "location", "text", "board", "office", "hand"
 LINK, NAMED = "link", "named"  # HIR-647
+OFFICE_DAYS = "required office days (HIR-443)"
 
 
 def _city_order(place: str) -> int:
@@ -85,7 +90,7 @@ def _city_order(place: str) -> int:
 
 
 def candidates(conn: sqlite3.Connection) -> list[dict]:
-    """Pure read. Each dict carries `why` (TITLE, LOCATION, TEXT, BOARD or OFFICE), `fix`
+    """Pure read. Each dict carries `why` (TITLE, LOCATION, TEXT, BOARD, OFFICE or OFFICE_DAYS), `fix`
     (False for a "look" row this script leaves alone), `add` (the tracked city an OFFICE
     row moves to, else None) and `city_after` (what `job.city` becomes)."""
     rows = conn.execute(
@@ -121,6 +126,8 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
             why = TITLE
         elif geo.text_ties_to_non_eu(r["title"], r["description_text"]):
             why = TEXT
+        elif geo.required_office_time(r["description_text"]):
+            why = OFFICE_DAYS  # HIR-443: required office attendance from any board
         elif on_non_eu_board:
             why = BOARD  # every sighting is on arbeitnow's UK or Swiss site (HIR-534)
         elif geo.link_us(link):
