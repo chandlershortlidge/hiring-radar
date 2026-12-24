@@ -160,27 +160,30 @@ export function AccountPage({ account, onBack, onSignIn }) {
               <dt>Signed in with</dt><dd>{(user.methods || []).map((m) => METHOD_NAMES[m] || m).join(", ") || "—"}</dd>
             </dl>
 
-            <h2>Your data</h2>
-            {refused
-              ? <p>Your saved jobs are kept in your account, so they are the same on every device you sign in on. Your profile could not be added to your account, so it is only in this browser.</p>
-              : <p>Your profile and saved jobs are kept in your account, so they are the same on every device you sign in on.</p>}
-            <p><a className="btn" href="/api/me/export" download>Download my data</a></p>
+            {refused ? (
+              <>
+                <p>Your profile could not be added to your account, so it is only in this browser.</p>
+                <p className="acct-warn">Your profile is only in this browser, so signing out, here or on all devices, deletes it.</p>
+              </>
+            ) : (
+              <p className="dim">Your profile and saved jobs stay in your account across devices.</p>
+            )}
 
-            <h2>Sign out</h2>
-            {refused
-              ? <p className="acct-warn">Signs you out on this device. Your saved jobs stay in your account and leave this browser. Your profile is only in this browser, so signing out, here or on all devices, deletes it.</p>
-              : <p>Signs you out on this device. Your profile and saved jobs stay in your account and leave this browser.</p>}
-            <p><button type="button" className="btn" disabled={busy} onClick={run(account.signOut, "Signing out did not work. Try again.")}>Sign out</button></p>
-            <p>Lost a phone, or signed in on a computer that isn't yours? Sign out on every device at once, this one included.</p>
-            <p><button type="button" className="btn" disabled={busy} onClick={run(account.signOutEverywhere, "Signing out on all devices did not work. Try again.", EVERYWHERE_ENDED)}>Sign out on all devices</button></p>
+            <div className="acct-actions">
+              <a className="btn" href="/api/me/export" download>Download my data</a>
+              <button type="button" className="btn" disabled={busy} onClick={run(account.signOut, "Signing out did not work. Try again.")}>Sign out</button>
+              <button type="button" className="btn" disabled={busy} onClick={run(account.signOutEverywhere, "Signing out on all devices did not work. Try again.", EVERYWHERE_ENDED)}>Sign out on all devices</button>
+            </div>
 
-            <h2>Delete my account</h2>
-            <p>Deletes your account, your profile and your saved jobs at once, and signs you out on every device. This cannot be undone.</p>
-            <label htmlFor="acct-confirm">Type DELETE to confirm</label>
-            <div className="acct-delete">
-              <input id="acct-confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" spellCheck={false} />
-              <button type="button" className="btn danger" disabled={busy || confirm !== "DELETE"}
-                onClick={run(account.deleteAccount, "Your account could not be deleted. Try again.")}>Delete my account</button>
+            <div className="acct-section">
+              <h2>Delete my account</h2>
+              <p className="dim">Permanently deletes your account, profile, and saved jobs. This cannot be undone.</p>
+              <label htmlFor="acct-confirm">Type DELETE to confirm</label>
+              <div className="acct-delete">
+                <input id="acct-confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" spellCheck={false} />
+                <button type="button" className="btn danger" disabled={busy || confirm !== "DELETE"}
+                  onClick={run(account.deleteAccount, "Your account could not be deleted. Try again.")}>Delete my account</button>
+              </div>
             </div>
           </>}
         {error && <p className="signin-error" role="alert">{error}</p>}

@@ -152,4 +152,17 @@ describe("the line under the chart", () => {
     expect(source).toContain("+ `${famLabel}${senLabel}.`");
     expect(source).toContain("note={chartNote}");
   });
+
+  it("renders a bar-chart skeleton while loading and tucks caveats into an info tooltip (HIR-1294)", () => {
+    const loadingHtml = renderToStaticMarkup(<ChartStatus failed={false} onRetry={() => {}} />);
+    expect(loadingHtml).toContain('class="chart-skel"');
+    expect(loadingHtml).toContain('class="sr">Loading the chart…</span>');
+    expect(loadingHtml.match(/class="chart-skel-row"/g).length).toBeGreaterThanOrEqual(6);
+
+    const html = renderToStaticMarkup(
+      <SkillChart data={data} selected={[]} onSelect={() => {}} note={note} caveat="Leaves out short postings." />,
+    );
+    expect(html).toContain('class="info-tip"');
+    expect(html).toContain('aria-label="Leaves out short postings."');
+  });
 });

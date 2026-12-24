@@ -226,9 +226,12 @@ describe("an opened row whose detail request failed", () => {
     expect(html).toContain(">Try again</button>");
     expect(html).not.toContain("Loading…");
   });
-  it("still shows Loading… while the request is in flight", () => {
+  it("still shows Loading… with a layout-matching skeleton while the request is in flight", () => {
     const html = renderToStaticMarkup(<Detail job={j} d={null} failed={false} profile={me} taxonomy={{}} cov={null} />);
     expect(html).toContain("Loading…");
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('class="facts"');
+    expect(html).toContain('class="skel"');
     expect(html).not.toContain("Try again");
   });
 });
@@ -248,5 +251,10 @@ describe("the job search box on a phone", () => {
   it("leaves the desktop row as it was", () => {
     expect(desktop).toMatch(/\.list-tools\s*\{\s*display:\s*flex;\s*align-items:\s*center;\s*gap:\s*10px;\s*\}/);
     expect(desktop).not.toMatch(/\.list-tools[^{]*\{[^}]*flex-wrap/);
+  });
+  it("uses background tint without a left stripe on .row.open and a full border on .field.ask (HIR-1294)", () => {
+    expect(desktop).toMatch(/\.row\.open\s*\{\s*background:\s*var\(--selected\);\s*\}/);
+    expect(desktop).not.toMatch(/\.field\.ask\s*\{[^}]*border-left:/);
+    expect(desktop).toMatch(/\.field\.ask\s*\{[^}]*border:\s*1px solid var\(--line-strong\)/);
   });
 });

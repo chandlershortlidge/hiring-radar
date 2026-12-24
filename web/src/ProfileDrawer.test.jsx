@@ -42,7 +42,7 @@ const type = (id, value) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
 });
-const labels = () => [...box.querySelectorAll(".drawer-body .field > label, .drawer-body .field > .label")].map((l) => l.textContent);
+const labels = () => [...box.querySelectorAll(".drawer-body .field label, .drawer-body .field .label")].map((l) => l.textContent);
 const mine = () => [...box.querySelectorAll(".skillbox .chips.mine .chip.have")].map((c) => c.textContent);
 const uploadCv = async (text) => {
   cvText = text;
@@ -76,24 +76,23 @@ describe("the line under the drawer's title says where the profile is kept", () 
 });
 
 describe("the empty profile drawer", () => {
-  it("opens on the CV upload, then 'or add manually' and the six fields in order, in Chandler's words", () => {
+  it("opens on the CV upload, then 'or add manually' and the six plain-labelled fields in order", () => {
     open();
     expect(box.querySelector(".drawer-head p").textContent).toBe("Saved in this browser.");
     const body = box.querySelector(".drawer-body");
     expect(body.firstElementChild.className).toBe("cv-box");
     expect(body.firstElementChild.querySelector("button").textContent).toBe("Upload your CV");
     expect(body.firstElementChild.querySelector("p").textContent)
-      .toBe("Automatically add your skills, languages, degree and experience. Saved in this browser only.");
+      .toBe("Reads your skills, languages, and degree locally.");
     expect(body.children[1].textContent).toBe("or add manually");
-    expect(labels()).toEqual(["1 · Target role", "2 · Seniority", "3 · Your skills", "4 · Languages", "5 · Degree",
-      "6 · Shipped to production?"]);
+    expect(labels()).toEqual(["Target role", "Seniority", "Your skills", "Languages", "Degree",
+      "Shipped to production?"]);
     expect(box.querySelector("#role option:checked").textContent).toBe("Choose a role");
     expect(box.querySelector("#deg option:checked").textContent).toBe("Level");
     expect(box.querySelector("#dfield").placeholder).toBe("Field");
     expect(box.querySelector("#prod option:checked").textContent).toBe("Choose");
     expect(box.querySelector(".skillbox .placeholder").textContent).toBe("Python, SQL, etc.");
-    expect(body.textContent).toContain("Any level you'd apply for.");
-    expect(body.textContent).toContain("Filled: in your profile. Outlined: often asked in your role; tap to add.");
+    expect(body.textContent).toContain("Pick one or more");
   });
 
   it("has no professional-German question and no single seniority dropdown", () => {
@@ -155,7 +154,7 @@ describe("the skills box", () => {
     expect(box.textContent).not.toMatch(/and \d+ more/i);
     const chips = box.querySelector(".skillbox .chips.mine");
     expect(chips.lastElementChild.textContent).toBe("+ Choose more");
-    expect(labels()[2]).toBe("3 · Skills");
+    expect(labels()[2]).toBe("Skills");
   });
 
   // HIR-616: the robot visitor waits for a count before it clicks the first search result,
@@ -186,17 +185,18 @@ describe("the skills box", () => {
 });
 
 describe("the drawer after a CV is read", () => {
-  it("shrinks the CV box to one line, marks the CV's skills, and colours only role and seniority", async () => {
+  it("shrinks the CV box to one line, counts the CV's skills in the header, and marks only role and seniority", async () => {
     open();
     await uploadCv("Built pipelines in Python and SQL for five years.");
     const cv = box.querySelector(".cv-box.done");
     expect(cv.textContent).toBe("CV read · 2 skills. Check them below. · Replace CV");
     expect(cv.querySelector("button").textContent).toBe("Replace CV");
-    expect(labels()[2]).toBe("3 · Skills · 2 added from your CV");
-    expect(mine()).toEqual(["✓Pythonfrom CV", "✓SQLfrom CV"]);
+    expect(labels()[2]).toBe("Skills");
+    expect(box.querySelectorAll(".field")[2].querySelector(".field-note").textContent).toBe("2 from CV");
+    expect(mine()).toEqual(["✓Python", "✓SQL"]);
     const asked = [...box.querySelectorAll(".field.ask")];
-    expect(asked.map((f) => f.querySelector("label, .label").textContent)).toEqual(["1 · Target role", "2 · Seniority"]);
-    expect(asked[0].textContent).toContain("We couldn't figure it out. Please add it below.");
+    expect(asked.map((f) => f.querySelector("label, .label").textContent)).toEqual(["Target role", "Seniority"]);
+    expect(asked[0].querySelector(".field-note").textContent).toBe("Required");
     choose("role", "AI engineer");
     click(button("Senior"));
     expect(box.querySelectorAll(".field.ask")).toHaveLength(0);

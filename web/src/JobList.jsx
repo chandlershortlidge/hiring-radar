@@ -626,6 +626,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // A failed load has no count (HIR-870): the empty page left behind would read "0 jobs"
   // above "Couldn't load the jobs", a false fact about the city.
   const countText = loading ? "Loading jobs…" : failed ? "Jobs" : line.count;
+  const headingNode = loading
+    ? <><span className="skel skel-inline" style={{ width: 96, height: 15 }} aria-hidden="true" /><span className="sr">Loading jobs…</span></>
+    : countText;
   // "13 jobs [Best match] based on your filters" (Chandler's wording, HIR-741), only while a
   // filter is on: the query row's menus, a chip, the posting text or a selected skill.
   const anyFilter = filtered || allChips.length > 0 || filters.skillIds.length > 0;
@@ -691,7 +694,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     {cityHead.tools ? createPortal(tools, cityHead.tools) : tools}
     <div className="jobs-head city">
       <div className="l">
-        <h2 id="jobs-title">{pinned ? pinTitle : countText}</h2>
+        <h2 id="jobs-title">{pinned ? pinTitle : headingNode}</h2>
         <label htmlFor="sort" className="sr">Sort</label>
         {sortSelect}
         {!pinned && anyFilter && <span className="based-on">based on your filters</span>}
@@ -706,7 +709,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       {cityHead ? cityTop : (
       <div className="jobs-head">
         <div className="l">
-          <h2 id="jobs-title">{pinned ? pinTitle : <>{countText} <span>· {scope}</span></>}</h2>
+          <h2 id="jobs-title">{pinned ? pinTitle : <>{headingNode} <span>· {scope}</span></>}</h2>
           {savedButton}
           {archivedButton}
           {savedOn && savedNote}
@@ -724,6 +727,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       <div ref={body} className={`jobs-body${openId ? " has-open" : ""}`}>
         <div className="list">
           <div className="rows">
+            {!pinned && loading && <JobListSkeleton />}
             {sectioned ? sections.map((x) => {
               const shownHere = x.jobs.filter((j) => rowIds.has(j.id));
               if (x.key !== "older" && !shownHere.length) return null;
@@ -779,7 +783,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>
         </div>
-        <JobPane job={phone && !openId ? null : shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
+        <JobPane job={phone && !openId ? null : shownJob} listLoading={!pinned && loading && !shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
           saved={shownJob ? savedIds.includes(shownJob.id) : false} onSave={() => shownJob && toggleSaved(shownJob.id)}
           archived={paneArchived} onArchive={shownJob ? () => paneArchive(shownJob) : null}
           onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} activeCities={filters.cities} />
@@ -965,7 +969,77 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
 // the pane on "Loading…" for good: the failure is kept so the pane can say so and offer a
 // retry that asks the server again (HIR-851). `onBack` is the phone's way back to the
 // list; null on a wide screen.
-export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, getView, onBack, refreshKey, activeCities = [] }) {
+// Single shape-matching skeletons (HIR-1294): reserve the list and detail footprint while
+// loading so filter switches never collapse and jump surrounding content.
+const ROW_SKELS = [78, 66, 84, 72, 62, 76];
+function JobListSkeleton() {
+  return (
+    <div className="list-skel" role="status" aria-busy="true">
+      <span className="sr">Loading jobs…</span>
+      {ROW_SKELS.map((w, i) => (
+        <div key={i} className="row-skel" aria-hidden="true">
+          <span className="skel" style={{ height: 15, width: `${w}%` }} />
+          <div className="row-skel-meta">
+            <span className="skel" style={{ height: 12, width: "44%" }} />
+            <span className="skel" style={{ height: 12, width: 52 }} />
+          </div>
+          <span className="skel" style={{ height: 12, width: "90%" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DetailBodySkeleton() {
+  return (
+    <>
+      <span className="sr" role="status">Loading…</span>
+      <div className="facts" aria-hidden="true">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="fact">
+            <span className="skel" style={{ height: 10, width: "52%" }} />
+            <span className="skel" style={{ height: 15, width: "74%", marginTop: 6 }} />
+          </div>
+        ))}
+      </div>
+      <div className="detail-skel-lines" aria-hidden="true">
+        <span className="skel" style={{ height: 14, width: "96%" }} />
+        <span className="skel" style={{ height: 14, width: "84%" }} />
+      </div>
+      <div className="sec skills" aria-hidden="true">
+        <span className="skel" style={{ height: 11, width: 68 }} />
+        <div className="chips">
+          {[76, 62, 84, 92, 68].map((w, i) => (
+            <span key={i} className="skel" style={{ height: 30, width: w, borderRadius: 15 }} />
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function DetailSkeleton() {
+  return (
+    <div className="detail" aria-busy="true">
+      <div className="pane-head" aria-hidden="true">
+        <div className="match-box">
+          <span className="skel skel-round" style={{ width: 96, height: 96 }} />
+        </div>
+        <div className="pane-title" style={{ gap: 8 }}>
+          <span className="skel" style={{ height: 12, width: "42%" }} />
+          <span className="skel" style={{ height: 24, width: "78%" }} />
+          <div className="pane-acts" style={{ marginTop: 4 }}>
+            <span className="skel" style={{ height: 40, width: 92, borderRadius: 6 }} />
+            <span className="skel" style={{ height: 40, width: 76, borderRadius: 6 }} />
+          </div>
+        </div>
+      </div>
+      <DetailBodySkeleton />
+    </div>
+  );
+}
+
+export function JobPane({ job, listLoading = false, profile, taxonomy, demand, onOpenPage, saved, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, getView, onBack, refreshKey, activeCities = [] }) {
   const [d, setD] = useState(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);     // "Try again" bumps it, so the request is sent again
@@ -985,9 +1059,10 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
       {onBack && <button type="button" className="btn ghost pane-back" onClick={onBack}>← Back to the list</button>}
       {/* Keyed on the job, so a newly opened job starts with its description, its extra
           nice-to-haves and any skill quote closed (HIR-628). */}
-      {job && <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setAttempt((n) => n + 1)} profile={profile} taxonomy={taxonomy}
+      {job ? <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setAttempt((n) => n + 1)} profile={profile} taxonomy={taxonomy}
         cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} archived={archived} onArchive={onArchive}
-        onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} flag={flag} activeCities={activeCities} />}
+        onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} flag={flag} activeCities={activeCities} />
+        : listLoading ? <DetailSkeleton /> : null}
     </aside>
   );
 }
@@ -1047,7 +1122,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       </div>
     );
   }
-  if (!d) return <div className="detail">{head}<span className="dim">Loading…</span></div>;
+  if (!d) return <div className="detail" aria-busy="true">{head}<DetailBodySkeleton /></div>;
   if (notRead(d)) {
     return (
       <div className="detail">{head}
