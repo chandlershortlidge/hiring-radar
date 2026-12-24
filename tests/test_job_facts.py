@@ -1010,8 +1010,10 @@ def test_hir_912_removed_fallback_city_is_not_readded_from_job_city(conn):
         "You will design, build, and evaluate production ML pipelines." + _HIR_912_BODY
     )
     job = add(conn, "hir912_removed", text=text, city="San Francisco")
-    conn.execute("DELETE FROM job_place WHERE job_id = ? AND place = ?", (job, "San Francisco"))
-    conn.execute("INSERT INTO job_place (job_id, place) VALUES (?, ?)", (job, "New York"))
+    conn.execute(
+        "UPDATE job_place SET place = ? WHERE job_id = ? AND place = ?",
+        ("New York", job, "San Francisco"),
+    )
 
     sent = []
 
