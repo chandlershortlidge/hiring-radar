@@ -176,12 +176,13 @@ describe("gates", () => {
     }
   });
 
-  // HIR-960: the typed entry is read by the CV reader's rule, so a beginner or a "no" is
-  // not a German speaker, and the same words in a CV give the same answer.
-  const NOT_SPOKEN = ["German (A1)", "German (A2)", "Basic German", "learning German", "No German", "German: none", "Deutsch (Grundkenntnisse)"];
-  const SPOKEN = ["Deutsch", "German (C1)", "German (Muttersprache)", "Swiss German"];
+  // HIR-1143: levels next to a language name are ignored; only explicit negations
+  // ("No German", "keine Deutschkenntnisse", "German: none") leave it out, and the same
+  // words in a CV give the same answer.
+  const NOT_SPOKEN = ["No German", "German: none", "kein Deutsch", "keine Deutschkenntnisse", "German (no)", "German (not spoken)", "German (not at all)"];
+  const SPOKEN = ["Deutsch", "German", "German (A1)", "German (A2)", "Basic German", "learning German", "German (C1)", "German (not very fluent)", "Deutsch (Grundkenntnisse)", "Deutsch Muttersprache", "Swiss German"];
 
-  it("does not count a beginner's or a 'no' German as speaking it (HIR-960)", () => {
+  it("ignores levels on typed entries and still skips explicit negations (HIR-1143)", () => {
     for (const typed of NOT_SPOKEN) {
       expect(speaksGerman(me({ languages: ["English", typed] }))).toBe(false);
       expect(gates(me({ languages: ["English", typed] }), job({ german: "required" }))).toEqual(["german"]);
@@ -191,7 +192,7 @@ describe("gates", () => {
     }
   });
 
-  it("gives a typed entry the same answer as the same words in a CV (HIR-960)", () => {
+  it("gives a typed entry the same answer as the same words in a CV (HIR-1143)", () => {
     for (const words of [...NOT_SPOKEN, ...SPOKEN]) {
       const fromCv = findLanguages(`LANGUAGES\nEnglish (C2)\n${words}\n`).includes("German");
       expect(speaksGerman(me({ languages: [words] })), words).toBe(fromCv);

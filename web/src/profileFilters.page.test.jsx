@@ -53,13 +53,14 @@ afterEach(() => { if (host?.isConnected) unmount(); vi.unstubAllGlobals(); vi.re
 describe("the Berlin page with a Junior + Mid, English-only profile", () => {
   beforeEach(() => mount("/berlin"));
 
-  it("asks for the profile's levels and hides German-required jobs", () => {
+  it("asks for the profile's levels and keeps German-required jobs shown (HIR-1143)", () => {
     const p = lastJobs();
     expect(p.getAll("seniority")).toEqual(["junior", "mid", "unstated"]);
-    expect(p.get("german")).toBe("not_required");
+    expect(p.get("german")).toBe("any");
     expect(p.get("degree")).toBe("any");
     expect(chip("Seniority").textContent).toBe("Junior + Mid▾");
-    expect(chip("Language").textContent).toBe("English▾");
+    expect(chip("Language").textContent).toBe("Any language▾");
+    expect(chip("Language").className).toBe("qchip");
   });
 
   it("reads 'N of M jobs' in the query row and a plain filtered count under the tabs", () => {
@@ -89,14 +90,24 @@ describe("the Berlin page with a Junior + Mid, English-only profile", () => {
     expect(lastJobs().getAll("seniority")).toEqual(["junior", "mid", "unstated"]);
   });
 
-  it("shows the German-required jobs once German is added to the profile", async () => {
+  it("never changes the German filter when languages on the profile change (HIR-1143)", async () => {
+    await click(chip("Language"));
+    await click(option("Hide jobs that require German"));
+    expect(lastJobs().get("german")).toBe("not_required");
     act(() => {
       localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...juniorMid, languages: ["English", "German"] }));
       window.dispatchEvent(new StorageEvent("storage", { key: PROFILE_KEY }));
     });
     await settle();
-    expect(lastJobs().get("german")).toBe("any");
-    expect(chip("Language").textContent).toBe("English, German▾");
+    expect(lastJobs().get("german")).toBe("not_required");
+    expect(chip("Language").textContent).toBe("No German required▾");
+    act(() => {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...juniorMid, languages: ["English"] }));
+      window.dispatchEvent(new StorageEvent("storage", { key: PROFILE_KEY }));
+    });
+    await settle();
+    expect(lastJobs().get("german")).toBe("not_required");
+    expect(chip("Language").textContent).toBe("No German required▾");
   });
 
   it("'show all' clears the menus for the visit and leaves the profile as it was", async () => {
@@ -126,9 +137,8 @@ describe("the home page with a profile", () => {
   });
 });
 
-// HIR-790, from the persona walk-throughs of 13 Dec: adding a profile undid filters the
-// visitor had set by hand. A profile saved during the visit now moves only the menus the
-// visitor left alone, and the query row says when it moved one.
+// HIR-790 & HIR-1143: adding a profile moves untouched seniority menus and says so, while
+// the German filter is strictly the visitor's own switch and never moved by a profile or CV.
 describe("a profile added after the visitor set filters by hand", () => {
   const saveProfile = async (p) => {
     act(() => {
@@ -140,16 +150,24 @@ describe("a profile added after the visitor set filters by hand", () => {
   const note = () => host.querySelector(".qset");
   beforeEach(async () => { localStorage.clear(); asked = []; await mount("/berlin"); });
 
-  it("keeps 'No German required' on when the CV says German (A2) (Kofi)", async () => {
+  it("lists German from German (A2) and keeps 'No German required' on when set by hand (Kofi)", async () => {
     await click(chip("Language"));
     await click(option("Hide jobs that require German"));
     expect(lastJobs().get("german")).toBe("not_required");
     const { languages } = readCvProfile("Kofi Mensah\nLanguages\nEnglish (C1), German (A2)");
-    expect(languages).toEqual(["English"]);
+    expect(languages).toEqual(["English", "German"]);
     await saveProfile({ ...juniorMid, seniority: [], languages });
     expect(lastJobs().get("german")).toBe("not_required");
-    // Now also what the profile sets, so the chip names the profile's languages.
-    expect(chip("Language").textContent).toBe("English▾");
+    expect(chip("Language").textContent).toBe("No German required▾");
+  });
+
+  it("shows German-required jobs when a CV says German (A2) and the visitor left the switch alone", async () => {
+    const { languages } = readCvProfile("Kofi Mensah\nLanguages\nEnglish (C1), German (A2)");
+    expect(languages).toEqual(["English", "German"]);
+    await saveProfile({ ...juniorMid, seniority: [], languages });
+    expect(lastJobs().get("german")).toBe("any");
+    expect(chip("Language").textContent).toBe("Any language▾");
+    expect(note()).toBeNull();
   });
 
   it("keeps 'No German required' on even with German in the profile, and Arjun's CV adds no German", async () => {
@@ -176,11 +194,11 @@ describe("a profile added after the visitor set filters by hand", () => {
     expect(note()).toBeNull();
   });
 
-  it("sets untouched filters from the profile and says so until the visitor changes one", async () => {
+  it("sets untouched seniority from the profile without touching German, and clears the note on change", async () => {
     expect(note()).toBeNull();
     await saveProfile(juniorMid);
     expect(lastJobs().getAll("seniority")).toEqual(["junior", "mid", "unstated"]);
-    expect(lastJobs().get("german")).toBe("not_required");
+    expect(lastJobs().get("german")).toBe("any");
     expect(note().textContent).toBe("Filters set from your profile");
     await click(chip("Seniority"));
     await click(option("Senior"));

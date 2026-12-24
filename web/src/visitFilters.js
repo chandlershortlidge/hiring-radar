@@ -11,7 +11,6 @@
 // touch city, job family, the selected skills, the company/title search or "Required
 // only", which are not menus of the query row.
 import { DEGREE_FILTERS, GERMAN_FILTERS, PRODUCTION_FILTERS, SENIORITIES, SENIORITY_UNSTATED, cap } from "./format.js";
-import { speaksGerman } from "./profile.js";
 
 // The filters the query row's menus set.
 export const MENU_KEYS = ["seniorities", "german", "degree", "production", "window", "text"];
@@ -23,10 +22,9 @@ export const menusOf = (f) => Object.fromEntries(MENU_KEYS.map((k) => [k, f[k]])
 
 // The menus' values a profile sets, over `defaults` (App's DEFAULT). Seniority: the
 // profile's levels, plus the jobs that name no level, which a level never rules out
-// (profile.js `fails`). Language: German on the profile shows the jobs that require it,
-// otherwise they are hidden; the reader recognises no other required language yet.
-// Degree, production experience, time window and the posting text never come from the
-// profile. No profile: the defaults, every job.
+// (profile.js `fails`). German, degree, production experience, time window and the posting
+// text never come from the profile: the German filter is the visitor's own switch (HIR-1143).
+// No profile: the defaults, every job.
 export function profileFilters(profile, defaults) {
   const base = menusOf(defaults);
   if (!profile) return base;
@@ -34,7 +32,6 @@ export function profileFilters(profile, defaults) {
   return {
     ...base,
     seniorities: levels.length ? [...levels, SENIORITY_UNSTATED] : [],
-    german: speaksGerman(profile) ? "any" : "not_required",
   };
 }
 
@@ -44,12 +41,12 @@ export const sameMenus = (a, b) => MENU_KEYS.every((k) => (k === "seniorities" ?
 // Which menus follow a profile that changed from `before` to `after` (both from
 // profileFilters), and to what (HIR-790). A menu still on the old profile's value follows
 // the new one; a menu the visitor set by hand stays as they set it, so adding a profile
-// never turns "No German required" back off or widens "Junior". Returns the patch to
-// apply: only the menus that move, empty when none does.
+// never widens "Junior". The German filter never follows the profile (HIR-1143). Returns
+// the patch to apply: only the menus that move, empty when none does.
 export function followProfile(current, before, after) {
   const same = (k, a, b) => (k === "seniorities" ? sameList(a, b) : a === b);
   return Object.fromEntries(MENU_KEYS
-    .filter((k) => same(k, current[k], before[k]) && !same(k, after[k], before[k]))
+    .filter((k) => k !== "german" && same(k, current[k], before[k]) && !same(k, after[k], before[k]))
     .map((k) => [k, after[k]]));
 }
 
@@ -99,11 +96,8 @@ export function toggleLevel(on = [], level) {
 // What each German choice reads where no label sits beside it (the list's chips).
 export const germanLabel = (key) => (key === "any" ? "Any German" : `German: ${GERMAN_FILTERS[key].toLowerCase()}`);
 
-// Language: the profile's languages while the menu is as the profile set it ("English,
-// German"); otherwise what the menu does.
-export function languageLabel(german, profile, fromProfile) {
-  const langs = (profile?.languages || []).filter(Boolean);
-  if (fromProfile && langs.length) return langs.join(", ");
+// Language: what the switch does. A profile never sets the German filter (HIR-1143).
+export function languageLabel(german) {
   if (german === "any") return "Any language";
   if (german === "not_required") return "No German required";
   return germanLabel(german);

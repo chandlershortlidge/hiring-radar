@@ -116,8 +116,7 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
   const state = (fromProfile, changed) => (fromProfile ? "mine" : changed ? "on" : "");
   const senMine = Boolean(profile) && mine.seniorities.length > 0 && sameList(filters.seniorities, mine.seniorities);
   const senState = state(senMine, filters.seniorities.length > 0);
-  const deMine = Boolean(profile) && filters.german === mine.german;
-  const deState = state(deMine && (profile.languages || []).length > 0, filters.german !== defaults.german);
+  const deState = filters.german !== defaults.german ? "on" : "";
   const more = moreOn(filters, defaults);
   const levels = [...SENIORITIES, SENIORITY_UNSTATED];
 
@@ -134,7 +133,7 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
         <p className="qnote">Each number is the jobs at that level alone.</p>
       </Menu>
       <span className="qsep" aria-hidden="true">·</span>
-      <Menu name="Language" label={languageLabel(filters.german, profile, deMine)} state={deState} footer={footer} closeOnPick>
+      <Menu name="Language" label={languageLabel(filters.german)} state={deState} footer={footer} closeOnPick>
         <Option on={filters.german === "any"} n={opt.german?.any} onPick={() => set({ german: "any" })}>Show jobs that require German</Option>
         <Option on={filters.german === "not_required"} n={opt.german?.not_required} onPick={() => set({ german: "not_required" })}>Hide jobs that require German</Option>
         <p className="qnote">German is the only language we read as required today; others hide nothing.</p>

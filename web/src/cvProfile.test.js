@@ -18,7 +18,7 @@ Interests
 Climbing`,
 
   // German, a Sprachkenntnisse section with levels after a dash, Master's above Bachelor's.
-  // French at "Grundkenntnisse" (basics) is a beginner's level and is left out (HIR-790).
+  // Levels are ignored (HIR-1143), so French at "Grundkenntnisse" is still listed.
   germanSection: `Lebenslauf — Max Mustermann
 Berufserfahrung
 Data Scientist, Muster AG, Hamburg, 2017 – heute
@@ -86,7 +86,7 @@ Skills: Docker, Kubernetes, SQL`,
 describe("readCvProfile on sample CVs", () => {
   const cases = [
     ["englishTwoDegrees", ["English", "German", "Spanish"], "master", "Computer Science"],
-    ["germanSection", ["German", "English"], "master", "Wirtschaftsinformatik"],
+    ["germanSection", ["German", "English", "French"], "master", "Wirtschaftsinformatik"],
     ["inlineNoSection", ["English", "German"], "bachelor", "Journalism"],
     ["linkedinOneLine", ["English", "German"], "bachelor", "Journalism"],
     ["phdInProgress", ["English", "German"], "master", "Physics"],
@@ -136,28 +136,34 @@ describe("findLanguages", () => {
     for (const [de, en] of Object.entries(german)) expect(findLanguages(`Sprachen: ${de}`)).toEqual([en]);
   });
 
-  // HIR-790: the persona walk-throughs of 13 Dec. Arjun's CV says "No German" and the
-  // reader listed German; Kofi's says "German (A2)" and A2 counted as speaking it. Either
-  // put German on the profile, which turned "No German required" back off.
+  // HIR-1143: the reader keeps language names only. Levels written beside a name are ignored;
+  // explicit negations ("No German", "keine Deutschkenntnisse") still add nothing.
   it("does not add a language the CV says is not spoken (Arjun)", () => {
     expect(findLanguages("Languages: English (fluent), Hindi (native), No German")).toEqual(["English", "Hindi"]);
     expect(findLanguages("Languages\nEnglish – fluent\nGerman: none")).toEqual(["English"]);
     expect(findLanguages("Sprachen: Englisch (fließend), kein Deutsch")).toEqual(["English"]);
+    expect(findLanguages("Sprachen: Englisch (fließend), keine Deutschkenntnisse")).toEqual(["English"]);
     expect(findLanguages("Languages: English (C2). No knowledge of German.")).toEqual(["English"]);
+    expect(findLanguages("Languages: English (native), German (no)")).toEqual(["English"]);
+    expect(findLanguages("Languages: English (native), German: not spoken")).toEqual(["English"]);
+    expect(findLanguages("Languages: English (native), German (not at all)")).toEqual(["English"]);
   });
 
-  it("does not add a language at a beginner's level: A1, A2, basic (Kofi)", () => {
-    expect(findLanguages("Languages\nEnglish (C1)\nGerman (A2)")).toEqual(["English"]);
-    expect(findLanguages("Languages: English (native), German A1")).toEqual(["English"]);
-    expect(findLanguages("Native English speaker, basic German")).toEqual(["English"]);
-    expect(findLanguages("Sprachkenntnisse Englisch – verhandlungssicher Deutsch – Grundkenntnisse")).toEqual(["English"]);
-    expect(findLanguages("Languages: English (native), German (learning, A2)")).toEqual(["English"]);
-  });
-
-  it("still adds a language at B1 or above, and reads a beginner word as the next language's", () => {
+  it("keeps language names regardless of level written beside them (HIR-1143)", () => {
+    expect(findLanguages("Languages\nEnglish (C1)\nGerman (A2)")).toEqual(["English", "German"]);
+    expect(findLanguages("Languages: English (native), German A1")).toEqual(["English", "German"]);
+    expect(findLanguages("Languages: Native English speaker, basic German")).toEqual(["English", "German"]);
+    expect(findLanguages("Sprachkenntnisse Englisch – verhandlungssicher Deutsch – Grundkenntnisse")).toEqual(["English", "German"]);
+    expect(findLanguages("Languages: English (native), German (learning, A2)")).toEqual(["English", "German"]);
+    expect(findLanguages("Languages: German (not very fluent)")).toEqual(["German"]);
+    expect(findLanguages("German (not very fluent)")).toEqual(["German"]);
+    expect(findLanguages("German (A2)")).toEqual(["German"]);
+    expect(findLanguages("Deutsch Muttersprache")).toEqual(["German"]);
+    expect(findLanguages("Languages: German")).toEqual(["German"]);
+    expect(findLanguages("Languages: English (native), German (not at B2)")).toEqual(["English", "German"]);
     expect(findLanguages("Languages: English (native), German (B1)")).toEqual(["English", "German"]);
-    expect(findLanguages("Languages English Hindi Basic German")).toEqual(["English", "Hindi"]);
-    expect(findLanguages("Languages: Spanish (basic), German (C1)")).toEqual(["German"]);
+    expect(findLanguages("Languages English Hindi Basic German")).toEqual(["English", "Hindi", "German"]);
+    expect(findLanguages("Languages: Spanish (basic), German (C1)")).toEqual(["Spanish", "German"]);
   });
 
   it("returns nothing for an empty or non-string CV", () => {

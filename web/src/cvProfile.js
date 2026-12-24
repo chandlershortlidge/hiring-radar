@@ -7,10 +7,10 @@
 // and the field written after it; write the drawer's one-line summary; merge all of it
 // into a profile.
 //
-// Does NOT: keep a level next to a language (names only; a beginner level or "No German"
-// leaves the language out, HIR-790), guess a field it cannot see,
-// read a role from anywhere but the CV's header, read seniority or production experience,
-// or call a model.
+// Does NOT: keep a level next to a language (names only; levels are ignored, while explicit
+// negations like "No German" or "keine Deutschkenntnisse" leave the language out, HIR-1143),
+// guess a field it cannot see, read a role from anywhere but the CV's header, read seniority
+// or production experience, or call a model.
 //
 // Invariants:
 //   - A miss costs the visitor one click; a false language or degree quietly changes which
@@ -179,31 +179,27 @@ function hasLevelNextTo(text, at, len) {
   return false;
 }
 
-// A mention that says the person does not speak the language, or speaks only a beginner's
-// amount (HIR-790): "No German", "German: none", "German (A2)", "basic German",
-// "Französisch – Grundkenntnisse". Such a mention never adds the language, because a
-// listed language counts as spoken and German on the profile shows the German-required
-// jobs. Read only right next to the name: after it in a bracket, after a colon or dash, or
-// as the next word; before it as the word just before (spaces only between), optionally
-// with "knowledge of" / "Kenntnisse in" in between.
-const NOT_SPOKEN = new Set(["no", "none", "not", "nil", "without", "kein", "keine", "keinerlei", "ohne", "nein"]);
-const BEGINNER = new Set(["a1", "a2", "basic", "basics", "beginner", "beginners", "elementary", "learning",
-  "grundkenntnisse", "grundlagen", "anfänger", "anfängerin", "anfängerkenntnisse"]);
-const shallow = (w) => NOT_SPOKEN.has(w.toLowerCase()) || BEGINNER.has(w.toLowerCase());
-const SHALLOW_BEFORE = new RegExp(`(?<!${L})(?:${[...NOT_SPOKEN, ...BEGINNER].map(esc).join("|")})` +
+// A mention that explicitly says the person does not speak the language ("No German",
+// "German: none", "kein Deutsch", "keine Deutschkenntnisse", "No knowledge of German")
+// adds nothing (HIR-1143). Any level written beside a name ("A2", "basic",
+// "Grundkenntnisse", "not very fluent", "Muttersprache") is ignored — the name is kept.
+const NOT_SPOKEN = new Set(["no", "none", "nil", "without", "kein", "keine", "keinerlei", "ohne", "nein"]);
+const isNegatedWord = (w) => NOT_SPOKEN.has(w.toLowerCase());
+const NOT_SPOKEN_AFTER = /^\s*not(?:\s+(?:spoken|at\s+all))?(?=\s*$|\s*[,;.)\n])/iu;
+const NEGATED_BEFORE = new RegExp(`(?<!${L})(?:${[...NOT_SPOKEN, "not"].map(esc).join("|")})` +
   "\\s+(?:(?:knowledge|kenntnisse|skills)\\s+(?:of|in)\\s+)?$", "iu");
 
-function notReallySpoken(text, at, len) {
+function isNegated(text, at, len) {
   const after = text.slice(at + len, at + len + 60);
   const paren = /^\s*\(([^()]{0,40})\)/.exec(after);
-  if (paren && words(paren[1]).some(shallow)) return true;
+  if (paren && (words(paren[1]).some(isNegatedWord) || NOT_SPOKEN_AFTER.test(paren[1]))) return true;
   const sep = /^\s*[:–—-]\s*([\p{L}\p{N}]+)/u.exec(after);
-  if (sep && shallow(sep[1])) return true;
-  // The next word, unless a language follows it: in "Hindi Basic German" (a one-line pdf),
-  // "Basic" is German's level, not Hindi's.
+  if (sep && (isNegatedWord(sep[1]) || NOT_SPOKEN_AFTER.test(after.replace(/^\s*[:–—-]/, "")))) return true;
+  // The next word, unless a language follows it: in "English none" it negates English,
+  // while in "English no German" "no" negates German.
   const next = /^[ \t]+([\p{L}\p{N}]+)(?:[ \t]+([\p{L}\p{N}]+))?/u.exec(after);
-  if (next && shallow(next[1]) && !/^(no|not)$/i.test(next[1]) && !SPELLING.has(next[2] || "")) return true;
-  return SHALLOW_BEFORE.test(text.slice(Math.max(0, at - 40), at));
+  if (next && isNegatedWord(next[1]) && next[1].toLowerCase() !== "no" && !SPELLING.has(next[2] || "")) return true;
+  return NEGATED_BEFORE.test(text.slice(Math.max(0, at - 40), at));
 }
 
 // Every spelling in lower case → its canonical name: a typed entry is read in any case.
@@ -211,9 +207,9 @@ const ANY_CASE = new Map([...SPELLING].map(([s, name]) => [s.toLowerCase(), name
 
 /**
  * The languages one entry the visitor typed under "+ Add a language" names, canonical
- * English names: "Deutsch (Muttersprache)" → ["German"]. A name the words around it undercut
- * — "No German", "German (A2)", "learning German" — is left out by the same rule the CV
- * reader uses, so typing a CV's words gives the CV's answer (HIR-960).
+ * English names: "Deutsch (Muttersprache)" → ["German"], "German (A2)" → ["German"].
+ * Levels are ignored; explicit negations ("No German", "keine Deutschkenntnisse",
+ * "German: none") are left out by the same rule the CV reader uses (HIR-1143).
  */
 export function typedLanguages(entry) {
   const text = typeof entry === "string" ? entry : "";
@@ -221,14 +217,15 @@ export function typedLanguages(entry) {
   for (const m of text.matchAll(/[\p{L}\p{N}]+/gu)) {
     const name = ANY_CASE.get(m[0].toLowerCase());
     if (!name || out.includes(name)) continue;
-    if (!notReallySpoken(text, m.index, m[0].length)) out.push(name);
+    if (!isNegated(text, m.index, m[0].length)) out.push(name);
   }
   return out;
 }
 
 /**
- * The languages a CV lists, canonical English names, in the order it first names them. A
- * language whose every mention says "not spoken" or a beginner's level is left out.
+ * The languages a CV lists, canonical English names, in the order it first names them.
+ * Levels are ignored; only explicit negations ("No German", "keine Deutschkenntnisse")
+ * are left out (HIR-1143).
  */
 export function findLanguages(cvText) {
   const text = typeof cvText === "string" ? cvText : "";
@@ -238,7 +235,7 @@ export function findLanguages(cvText) {
   for (const m of text.matchAll(LANG_RE)) {
     const name = SPELLING.get(m[0]);
     if (out.includes(name)) continue;
-    if (notReallySpoken(text, m.index, m[0].length)) continue;
+    if (isNegated(text, m.index, m[0].length)) continue;
     if (inSection(m.index) || hasLevelNextTo(text, m.index, m[0].length)) out.push(name);
   }
   return out;
