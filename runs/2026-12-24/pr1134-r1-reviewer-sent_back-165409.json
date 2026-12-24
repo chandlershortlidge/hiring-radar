@@ -1,0 +1,115 @@
+{
+  "base_commit": "753ceef19da4365c9a544a532317740f550f0557",
+  "bug_memory": null,
+  "diff_loc": 533,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T16:54:09Z",
+  "files": [
+    "app/geo.py",
+    "scripts/fix_places_hir443.py",
+    "tests/test_geo.py",
+    "tests/test_geo_properties.py",
+    "tests/test_places_hir443.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`\"You will work from our Berlin office at least 3 days/week.\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"You will work from our office 3 days/week.\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"We expect you on-site 3 days/week.\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"We expect you in-office at least 2 days/week.\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"In-office 3\u20134 days/week.\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"2 days/week in our Berlin office.\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"mindestens 3 Tage/Woche im B\u00fcro\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"in our Berlin office for at least 3 days a week\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"on-site for 3 days a week\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"in-office for 2 days per week\"`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1134-r1-reviewer-sent_back-165409",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1134,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
