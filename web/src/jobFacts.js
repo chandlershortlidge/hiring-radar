@@ -94,24 +94,104 @@ export function salaryText(f) {
     ? `${sign}${n(f.salary_min)}–${n(f.salary_max)}` : `${sign}${n(f.salary_min)}`;
 }
 
-// The pay on a list row (HIR-695): US jobs only, in the Salary box's own words, and
-// nothing at all when the posting states none. A list job carries its pay as `salary`
-// ({min, max, currency, period}, app/queries.py) rather than in `facts`. Pay that is not
-// yearly keeps its period ("$65–80 per hour"), which the box shows on its second line, so
-// an hourly figure never reads as a year's pay.
-export function rowSalary(j) {
-  const s = j?.salary;
-  if (!s || !isUS(j)) return null;
+// One salary entry ({min, max, currency, period}) worded for a row or compact band list.
+function entrySalaryText(s, includePeriod = true) {
+  if (!s) return null;
   const text = salaryText({ salary_min: s.min, salary_max: s.max, salary_currency: s.currency, salary_period: s.period });
   if (!text) return null;
-  return s.period && s.period !== "year" && PERIODS[s.period] ? `${text} ${PERIODS[s.period]}` : text;
+  return includePeriod && s.period && s.period !== "year" && PERIODS[s.period] ? `${text} ${PERIODS[s.period]}` : text;
 }
 
-export function salaryBox(d) {
+// The pay bands matching the active city filter (or all bands when no city filter is set).
+export function activePayBands(payBands, activeCities = []) {
+  if (!Array.isArray(payBands) || !payBands.length) return [];
+  if (!Array.isArray(activeCities) || !activeCities.length) return payBands;
+  const allowed = new Set(activeCities);
+  return payBands.filter((b) => allowed.has(b.place));
+}
+
+// Group places that share the same zone label and salary band so a zone covering two cities
+// renders once ("Zone 1 · San Francisco, New York: $210k–273k").
+export function groupPayBands(bands) {
+  const map = new Map();
+  for (const b of bands || []) {
+    const key = [b.zone_label || "", b.min ?? "", b.max, b.currency, b.period].join("|");
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        zone_label: b.zone_label || null,
+        places: [],
+        min: b.min,
+        max: b.max,
+        currency: b.currency,
+        period: b.period,
+        text: entrySalaryText(b, true),
+        amount: entrySalaryText(b, false),
+      });
+    }
+    const g = map.get(key);
+    if (!g.places.includes(b.place)) g.places.push(b.place);
+  }
+  return [...map.values()].filter((g) => g.text);
+}
+
+// The pay on a list row (HIR-695, HIR-1288): US jobs only, in the Salary box's own words, and
+// nothing at all when the posting states none. A list job carries its pay as `salary`
+// ({min, max, currency, period}, app/queries.py) and any per-city/zone bands as `pay_bands`.
+// Pay that is not yearly keeps its period ("$65–80 per hour"), which the box shows on its
+// second line, so an hourly figure never reads as a year's pay.
+export function rowSalary(j, activeCities = []) {
+  if (!isUS(j)) return null;
+  const bands = activePayBands(j?.pay_bands, activeCities);
+  if (bands.length === 1) {
+    const b = bands[0];
+    const text = entrySalaryText(b, true);
+    if (!text) return null;
+    return b.zone_label ? `${text} (${b.zone_label})` : text;
+  }
+  if (bands.length > 1) {
+    const groups = groupPayBands(bands);
+    if (groups.length === 1) {
+      const g = groups[0];
+      return g.zone_label ? `${g.text} (${g.zone_label})` : g.text;
+    }
+    if (groups.length > 1) {
+      return groups.map((g) => `${g.zone_label || g.places.join(", ")}: ${g.text}`).join(" · ");
+    }
+  }
+  return entrySalaryText(j?.salary, true);
+}
+
+export function salaryBox(d, activeCities = []) {
+  const bands = activePayBands(d?.pay_bands, activeCities);
+  if (bands.length > 0) {
+    const groups = groupPayBands(bands);
+    if (groups.length === 1) {
+      const g = groups[0];
+      const period = PERIODS[g.period] || null;
+      const scope = g.zone_label
+        ? (groups[0].places.length > 1 ? `${g.zone_label} · ${g.places.join(", ")}` : g.zone_label)
+        : (activeCities?.length === 1 ? null : g.places.join(", "));
+      const sub = [period, scope].filter(Boolean).join(" · ") || null;
+      return { label: LABELS.salary, value: g.amount, sub };
+    }
+    if (groups.length > 1) {
+      return {
+        label: LABELS.salary,
+        value: `${groups.length} location bands`,
+        sub: null,
+        bands: groups.map((g) => ({
+          key: g.key,
+          label: g.zone_label ? `${g.zone_label} (${g.places.join(", ")})` : g.places.join(", "),
+          value: g.text,
+        })),
+      };
+    }
+  }
   const text = salaryText(d.facts);
   return { label: LABELS.salary, value: text || NOT_SPECIFIED, sub: text ? PERIODS[d.facts.salary_period] || null : null };
 }
 
-export function factBoxes(d, profile = null) {
-  return [seniorityBox(d), educationBox(d, profile), workModeBox(d), isUS(d) ? salaryBox(d) : languageBox(d)];
+export function factBoxes(d, profile = null, activeCities = []) {
+  return [seniorityBox(d), educationBox(d, profile), workModeBox(d), isUS(d) ? salaryBox(d, activeCities) : languageBox(d)];
 }

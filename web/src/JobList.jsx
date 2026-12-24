@@ -39,7 +39,7 @@ import { listAsk } from "./format.js";
 import { startTiming } from "./errorReports.js";
 import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, searchedWords, sourceCode, timeAgo } from "./format.js";
-import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
+import { NOT_SPECIFIED, activePayBands, factBoxes, groupPayBands, isUS, rowSalary } from "./jobFacts.js";
 import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, skillSides, skillsGiving, speaksGerman } from "./profile.js";
 import { copyLines, jobUrl, sortJobs, useArchived, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
@@ -565,7 +565,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const rowFor = (j) => (
     <Row key={j.id} job={j} open={shownId === j.id} atCursor={cursor === j.id} onOpen={() => open(j.id)}
       profile={profile} taxonomy={taxonomy} demand={demand}
-      onArchive={() => onArchive(j)} archived={archivedOn} closedMark={pinned} />
+      onArchive={() => onArchive(j)} archived={archivedOn} closedMark={pinned} activeCities={filters.cities} />
   );
 
   // j / k walk the list, Enter opens the cursor's row (spec §1). Typing in a box is not
@@ -782,7 +782,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
         <JobPane job={phone && !openId ? null : shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
           saved={shownJob ? savedIds.includes(shownJob.id) : false} onSave={() => shownJob && toggleSaved(shownJob.id)}
           archived={paneArchived} onArchive={shownJob ? () => paneArchive(shownJob) : null}
-          onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
+          onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} activeCities={filters.cities} />
       </div>
       {undo && (
         <div className="undo-bar" role="status">
@@ -923,11 +923,11 @@ export function placeLabel(j) {
 // On a narrow line only the company name shortens ("…"); pay, age and the pill stay whole.
 // The row carries an Archive button (Restore in the Archived view, HIR-740) in its top right
 // corner; the title stops short of it.
-export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand, onArchive = null, archived = false, closedMark = true }) {
+export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand, onArchive = null, archived = false, closedMark = true, activeCities = [] }) {
   const cov = profile ? fit(profile, j, demand) : null;
   const pill = matchPill(cov, j);
   const extra = [closedMark && j.status && j.status !== "open" ? cap(j.status) : null, notRead(j) ? NOT_READ : null].filter(Boolean);
-  const after = [rowSalary(j), timeAgo(j.first_seen), ...extra].filter(Boolean);
+  const after = [rowSalary(j, activeCities), timeAgo(j.first_seen), ...extra].filter(Boolean);
   const summary = (j.summary || "").trim();
   return (
     <div className={`row${open ? " open" : ""}${atCursor ? " cursor" : ""}${onArchive ? " can-archive" : ""}`} data-job={j.id} onClick={onOpen} role="button" tabIndex={0} aria-pressed={open}
@@ -956,7 +956,7 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
 // the pane on "Loading…" for good: the failure is kept so the pane can say so and offer a
 // retry that asks the server again (HIR-851). `onBack` is the phone's way back to the
 // list; null on a wide screen.
-export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, getView, onBack, refreshKey }) {
+export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, getView, onBack, refreshKey, activeCities = [] }) {
   const [d, setD] = useState(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);     // "Try again" bumps it, so the request is sent again
@@ -978,7 +978,7 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
           nice-to-haves and any skill quote closed (HIR-628). */}
       {job && <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setAttempt((n) => n + 1)} profile={profile} taxonomy={taxonomy}
         cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} archived={archived} onArchive={onArchive}
-        onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} flag={flag} />}
+        onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} flag={flag} activeCities={activeCities} />}
     </aside>
   );
 }
@@ -994,7 +994,7 @@ export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((p) => p.t
 // onOpenPage: it is already the page, so the "Saved copy" link is not repeated there.
 // Nothing here tells the visitor what they lack (Chandler's rule: copy never goes
 // negative); a hard ask is a plain fact in its box.
-export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, flag = null }) {
+export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, flag = null, activeCities = [] }) {
   const [quote, setQuote] = useState(null);
   const [allNice, setAllNice] = useState(false);
   const [allText, setAllText] = useState(false);
@@ -1107,20 +1107,31 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       </button>
     );
   };
+  const nonUsBands = !isUS(d) ? groupPayBands(activePayBands(d.pay_bands, activeCities)) : [];
   return (
     <div className="detail">
       {head}
       {flag && <FlagNote flag={flag} id={`flag-note-${d.id}`} />}
       <div className="facts">
-        {factBoxes(d, profile).map((b) => (
+        {factBoxes(d, profile, activeCities).map((b) => (
           <div key={b.label} className={`fact${b.warn ? " warn" : ""}`}>
             <span className="k">{b.label}</span>
             <span className={`v${b.value === NOT_SPECIFIED ? " none" : ""}`}>{b.value}</span>
             {b.sub && <span className="s">{b.sub}</span>}
+            {b.bands && b.bands.map((band) => (
+              <span key={band.key} className="s band">{band.label}: {band.value}</span>
+            ))}
             {b.you && <span className="you">{b.you}</span>}
           </div>
         ))}
       </div>
+      {nonUsBands.length > 0 && (
+        <div className="pay-bands" aria-label="Salary bands by location">
+          {nonUsBands.map((g) => (
+            <span key={g.key}><strong>{g.zone_label ? `${g.zone_label} (${g.places.join(", ")})` : g.places.join(", ")}:</strong> {g.text}</span>
+          ))}
+        </div>
+      )}
       {f?.summary && <p className="summary">{f.summary}</p>}
       {f?.duties?.length > 0 && (
         <div className="sec">

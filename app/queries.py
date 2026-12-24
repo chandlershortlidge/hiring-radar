@@ -821,22 +821,39 @@ def skill_salaries(
     # Materialize the filtered jobs first, then keep only those with a yearly USD salary
     # before joining skill_mention (HIR-1269): avoids SQLite walking skill_mention first
     # and re-fetching full job rows (posting text included) across 50 skills.
+    if len(filters.cities) == 1:
+        city = filters.cities[0]
+        paid_cte = (
+            "paid AS MATERIALIZED ("
+            "SELECT js.id AS job_id,"
+            " CASE WHEN b.job_id IS NOT NULL THEN b.salary_min ELSE f.salary_min END AS salary_min,"
+            " CASE WHEN b.job_id IS NOT NULL THEN b.salary_max ELSE f.salary_max END AS salary_max"
+            " FROM js"
+            " LEFT JOIN job_pay_band b ON b.job_id = js.id AND b.place = ? AND b.active = 1"
+            " LEFT JOIN job_facts f ON f.job_id = js.id"
+            " WHERE CASE WHEN b.job_id IS NOT NULL THEN b.salary_min ELSE f.salary_min END IS NOT NULL"
+            " AND CASE WHEN b.job_id IS NOT NULL THEN b.salary_currency ELSE f.salary_currency END = ?"
+            " AND CASE WHEN b.job_id IS NOT NULL THEN b.salary_period ELSE f.salary_period END = ?"
+            ")"
+        )
+        paid_params = [city, SALARY_CURRENCY, SALARY_PERIOD]
+    else:
+        paid_cte = (
+            "paid AS MATERIALIZED ("
+            "SELECT js.id AS job_id, f.salary_min, f.salary_max FROM js"
+            " CROSS JOIN job_facts f ON f.job_id = js.id"
+            " WHERE f.salary_min IS NOT NULL AND f.salary_currency = ? AND f.salary_period = ?"
+            ")"
+        )
+        paid_params = [SALARY_CURRENCY, SALARY_PERIOD]
     for row in conn.execute(
         f"WITH js AS MATERIALIZED ("
         f"SELECT j.id FROM job j WHERE {job_clause} AND {selected_clause}"
-        f"), paid AS MATERIALIZED ("
-        f"SELECT js.id AS job_id, f.salary_min, f.salary_max FROM js"
-        f" CROSS JOIN job_facts f ON f.job_id = js.id"
-        f" WHERE f.salary_min IS NOT NULL AND f.salary_currency = ? AND f.salary_period = ?"
-        f")"
+        f"), {paid_cte}"
         f" SELECT DISTINCT m.skill_id, paid.job_id, paid.salary_min, paid.salary_max"
         f" FROM paid CROSS JOIN skill_mention m ON m.job_id = paid.job_id"
         f" WHERE {mention_clause} AND m.skill_id IN ({_marks(skill_ids)})",
-        job_params
-        + selected_params
-        + [SALARY_CURRENCY, SALARY_PERIOD]
-        + mention_params
-        + list(skill_ids),
+        job_params + selected_params + paid_params + mention_params + list(skill_ids),
     ):
         mids.setdefault(row["skill_id"], []).append((row["salary_min"] + row["salary_max"]) / 2)
     for sid, values in mids.items():
@@ -1075,6 +1092,55 @@ def _salary(row) -> dict | None:
     }
 
 
+def _salary_max_sql(filters: Filters) -> tuple[str, list]:
+    """SQL expression for a job's effective salary_max under `filters` (HIR-1288)."""
+    if len(filters.cities) == 1:
+        return (
+            "COALESCE("
+            "(SELECT b.salary_max FROM job_pay_band b WHERE b.job_id = j.id AND b.place = ? AND b.active = 1),"
+            f" {_SALARY_MAX})",
+            [filters.cities[0]],
+        )
+    return _SALARY_MAX, []
+
+
+def _pay_bands(
+    conn: sqlite3.Connection,
+    job_ids: list[int],
+    include_incubating: bool = False,
+    only_places: tuple[str, ...] = (),
+) -> dict[int, list[dict]]:
+    """Active per-city/zone salary bands keyed by job_id (HIR-1288)."""
+    out: dict[int, list[dict]] = {job_id: [] for job_id in job_ids}
+    if not job_ids:
+        return out
+    where = [f"job_id IN ({_marks(job_ids)})", "active = 1"]
+    params: list = list(job_ids)
+    if not include_incubating:
+        place_sql, place_params = _public_place("place")
+        where.append(place_sql)
+        params += place_params
+    if only_places:
+        where.append(f"place IN ({_marks(only_places)})")
+        params += list(only_places)
+    for r in conn.execute(
+        "SELECT job_id, place, zone_label, salary_min, salary_max, salary_currency, salary_period"
+        f" FROM job_pay_band WHERE {' AND '.join(where)} ORDER BY job_id, place",
+        params,
+    ):
+        out[r["job_id"]].append(
+            {
+                "place": r["place"],
+                "zone_label": r["zone_label"],
+                "min": r["salary_min"],
+                "max": r["salary_max"],
+                "currency": r["salary_currency"],
+                "period": r["salary_period"],
+            }
+        )
+    return out
+
+
 def _status(
     row,
     now: str,
@@ -1147,8 +1213,9 @@ def _job_list_clause(
         where.append(_FTS_CLAUSE)
         params.append(match)
     if min_salary is not None:
-        where.append(f"{_SALARY_MAX} >= ?")
-        params.append(min_salary)
+        sal_expr, sal_params = _salary_max_sql(filters)
+        where.append(f"{sal_expr} >= ?")
+        params += sal_params + [min_salary]
     return " AND ".join(where), params
 
 
@@ -1401,14 +1468,20 @@ def list_jobs(
         where_sql += " AND j.first_seen >= ?"
         params.append(since)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
-    order = SORTS.get(sort, SORTS["newest"])
+    if sort == "salary":
+        sal_expr, sal_params = _salary_max_sql(filters)
+        order = f"{sal_expr} IS NULL, {sal_expr} DESC, j.first_seen DESC, j.id DESC"
+        order_params = sal_params + sal_params
+    else:
+        order = SORTS.get(sort, SORTS["newest"])
+        order_params = []
     rows = conn.execute(
         f"{_LIST_SELECT} WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
-        params + [limit, offset],
+        params + order_params + [limit, offset],
     ).fetchall()
     return {
         "total": total,
-        "jobs": _list_rows(conn, rows, now, include_incubating),
+        "jobs": _list_rows(conn, rows, now, include_incubating, active_cities=filters.cities),
         "limit": limit,
         "offset": offset,
     }
@@ -1442,10 +1515,14 @@ def jobs_by_ids(conn: sqlite3.Connection, job_ids: list[int], now: str) -> list[
 
 
 def _list_rows(
-    conn: sqlite3.Connection, rows: list, now: str, include_incubating: bool = False
+    conn: sqlite3.Connection,
+    rows: list,
+    now: str,
+    include_incubating: bool = False,
+    active_cities: tuple[str, ...] = (),
 ) -> list[dict]:
     """The selected job rows (_LIST_SELECT) as list_jobs returns them, with their sources,
-    skills and places."""
+    skills, places and per-city/zone pay bands."""
     job_ids = [row["id"] for row in rows]
     sources_by_job: dict[int, list] = {job_id: [] for job_id in job_ids}
     apply_sources_by_job: dict[int, list] = {job_id: [] for job_id in job_ids}
@@ -1489,11 +1566,24 @@ def _list_rows(
                     mention["skill_id"]
                 )
     places = _places(conn, job_ids, include_incubating)
+    pay_bands = _pay_bands(conn, job_ids, include_incubating, only_places=active_cities)
     cutoffs = _open_cutoffs(now) if rows else None
     jobs = []
     for row in rows:
         job = dict(row)
-        job["salary"] = _salary(row)
+        bands = pay_bands[row["id"]]
+        if len(active_cities) == 1 and len(bands) == 1:
+            b = bands[0]
+            job["salary"] = {
+                "min": b["min"],
+                "max": b["max"],
+                "currency": b["currency"],
+                "period": b["period"],
+            }
+        else:
+            job["salary"] = _salary(row)
+        if bands:
+            job["pay_bands"] = bands
         for column in ("salary_min", "salary_max", "salary_currency", "salary_period"):
             del job[column]
         job["places"] = places[row["id"]]
@@ -1624,6 +1714,9 @@ def job_detail(
     # The opened job's summary and plain facts (HIR-545); None until the facts reading ran.
     job["facts"] = job_facts.facts_for(conn, job_id)
     job["salary"] = _salary(job["facts"]) if job["facts"] else None
+    bands = _pay_bands(conn, [job_id], include_incubating)[job_id]
+    if bands:
+        job["pay_bands"] = bands
     # Which set of fact boxes the page shows: salary for US places, language elsewhere.
     job["region"] = geo.REGION_OF.get(job["city"]) if job["city"] else None
     return job

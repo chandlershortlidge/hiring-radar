@@ -46,7 +46,9 @@ from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
 from app.html_text import clean_posting_text
 from app.ingest import now_iso
 from app.pay_text import (
+    PayBand,
     read_pay,
+    read_pay_bands,
     states_floor,
     states_total_pay,
     states_unnamed_zone,
@@ -377,7 +379,31 @@ def pending_jobs(
     return conn.execute(sql, params).fetchall()
 
 
-def store(conn: sqlite3.Connection, job_id: int, facts: Facts, version: str, model: str) -> None:
+def store_pay_bands(conn: sqlite3.Connection, job_id: int, bands: list[PayBand]) -> None:
+    """Replace a job's active per-city/zone salary bands without deleting rows."""
+    conn.execute("UPDATE job_pay_band SET active = 0 WHERE job_id = ? AND active = 1", (job_id,))
+    for b in bands:
+        conn.execute(
+            "INSERT INTO job_pay_band (job_id, place, zone_label, salary_min, salary_max,"
+            " salary_currency, salary_period, salary_signal, active)"
+            " VALUES (?,?,?,?,?,?,?,?,1)"
+            " ON CONFLICT(job_id, place) DO UPDATE SET"
+            " zone_label = excluded.zone_label, salary_min = excluded.salary_min,"
+            " salary_max = excluded.salary_max, salary_currency = excluded.salary_currency,"
+            " salary_period = excluded.salary_period, salary_signal = excluded.salary_signal,"
+            " active = 1",
+            (job_id, b.place, b.zone_label, b.min, b.max, b.currency, b.period, b.quote),
+        )
+
+
+def store(
+    conn: sqlite3.Connection,
+    job_id: int,
+    facts: Facts,
+    version: str,
+    model: str,
+    pay_bands: list[PayBand] | None = None,
+) -> None:
     with conn:
         conn.execute(
             "INSERT OR REPLACE INTO job_facts (job_id, facts_version, model, read_at, summary, duties,"
@@ -406,6 +432,8 @@ def store(conn: sqlite3.Connection, job_id: int, facts: Facts, version: str, mod
                 json.dumps(facts.usage),
             ),
         )
+        if pay_bands is not None:
+            store_pay_bands(conn, job_id, pay_bands)
 
 
 # The version a row carries when only its salary was written, by the rule-based pay reader
@@ -501,6 +529,33 @@ def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
                 (*values, r["id"]),
             )
         out.append(SalaryFill(r["id"], *values, new_row=r["has_row"] is None))
+    return out
+
+
+def fill_pay_bands(conn: sqlite3.Connection) -> dict[int, list[PayBand]]:
+    """Populate `job_pay_band` for every public multi-city job whose posting explicitly maps
+    cities or named zones to salary bands (HIR-1288). Never touches `job_facts` or deletes rows.
+    Does not commit: the caller decides."""
+    public_rule, public_params = public_clause()
+    rows = conn.execute(
+        "SELECT j.id, j.title, j.description_text, j.city, j.location_raw FROM job j"
+        f" WHERE {public_rule} AND j.description_text IS NOT NULL ORDER BY j.id",
+        public_params,
+    ).fetchall()
+    out: dict[int, list[PayBand]] = {}
+    for r in rows:
+        places = _places_for(conn, r["id"], r["city"])
+        if len(set(places)) < 2:
+            continue
+        bands = read_pay_bands(
+            _shown_text(r["title"], r["description_text"]),
+            places,
+            location_raw=r["location_raw"],
+        )
+        if not bands:
+            continue
+        store_pay_bands(conn, r["id"], bands)
+        out[r["id"]] = bands
     return out
 
 
@@ -761,18 +816,24 @@ def _apply(conn, row, response_or_exc, version, model, report, batch, log):
         report.failed.append((row["id"], str(response_or_exc)))
         log(f"  facts failed for job {row['id']}: {response_or_exc}")
         return
+    places = _places_for(conn, row["id"], row["city"])
     try:
         facts = facts_from_message(
             response_or_exc,
             extraction_input(row["title"], row["description_text"]),
-            _places_for(conn, row["id"], row["city"]),
+            places,
             location_raw=row["location_raw"],
         )
     except FactsError as e:
         report.failed.append((row["id"], str(e)))
         log(f"  facts failed for job {row['id']}: {e}")
         return
-    store(conn, row["id"], facts, version, model)
+    bands = read_pay_bands(
+        _shown_text(row["title"], row["description_text"]),
+        places,
+        location_raw=row["location_raw"],
+    )
+    store(conn, row["id"], facts, version, model, pay_bands=bands)
     report.succeeded += 1
     if facts.usage:
         t = _tokens(facts.usage)

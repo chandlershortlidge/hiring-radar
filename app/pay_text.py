@@ -2266,6 +2266,270 @@ def read_pay(text: str, places=None, location_raw: str | None = None) -> Pay | N
     return Pay(lo, hi, currency, period, quote)
 
 
+@dataclass(frozen=True)
+class PayBand:
+    place: str
+    zone_label: str | None
+    min: int | None
+    max: int
+    currency: str
+    period: str
+    quote: str
+
+
+def _zone_label(sentence: str) -> str | None:
+    """Normalized zone label such as 'Zone 1' or 'Zone A', or None."""
+    m = _PAY_ZONE.search(sentence)
+    if not m:
+        return None
+    parts = " ".join(m.group(0).replace("-", " ").split()).split(" ", 1)
+    if len(parts) != 2:
+        return None
+    return f"Zone {parts[1].upper()}"
+
+
+def _place_depth(place: str, ancestor: str) -> int | None:
+    """Lineage distance from `place` up to `ancestor` (0 = exact match), or None."""
+    cur = "EU" if place == "Remote (EU)" else place
+    depth = 0
+    seen: set[str] = set()
+    while cur and cur not in seen:
+        if cur == ancestor:
+            return depth
+        seen.add(cur)
+        cur = _PARENT.get(cur)
+        depth += 1
+    return None
+
+
+def _base_before_bonus_any(sentence: str) -> str | None:
+    """Like `_base_before_bonus`, but allows any single known place in the line."""
+    m = _BASE_THEN_BONUS.fullmatch(sentence)
+    if not m:
+        return None
+    place = m.group("place").strip()
+    if not any(rx.fullmatch(place) for _, rx in _PLACE_RE):
+        return None
+    figures = _figures_only(m.group("range"))
+    if figures is None or len(figures) != 2:
+        return None
+    signs = {a.currency for a in figures if a.currency is not None}
+    if m.group("code") and signs != {CURRENCY[m.group("code")]}:
+        return None
+    return m.group("base")
+
+
+def _read_band_sentence(sentence: str, pay_named: bool):
+    """Read one sentence/unit for `read_pay_bands` without filtering to a single job place.
+    Returns `(reading, span, named, zone)` or `None` (no pay) or `_UNREADABLE`."""
+    base = _base_before_bonus_any(sentence)
+    if base is not None:
+        sentence, pay_named = base, True
+    found = _amounts(sentence)
+    money = [a for a in found if a.currency is not None]
+    if not money:
+        return None
+    if ONE_OFF.search(sentence) and not SALARY_NAMED.search(sentence):
+        return None
+    if not pay_named and _other_money(sentence, found):
+        return None
+    zone = _zone_label(sentence)
+    named = _narrowest(named_places(sentence))
+    # A zone line explicitly naming sub-country places (cities/US states) needs no separate
+    # "salary" word ("Zone 1 (San Francisco, New York): $210,300 - $273,400").
+    specific_zone = zone is not None and any(p in _PARENT and _PARENT[p] != "EU" for p in named)
+    if specific_zone:
+        pay_named = True
+    statements, i = [], 0
+    while i < len(found):
+        a = found[i]
+        b = found[i + 1] if i + 1 < len(found) else None
+        joined = b is not None and _BETWEEN.fullmatch(sentence[a.end : b.start]) is not None
+        if joined and (a.currency is not None or b.currency is not None):
+            statements.append((a, b))
+            i += 2
+        elif a.currency is not None:
+            statements.append((a, None))
+            i += 1
+        else:
+            i += 1
+    if _has_unsigned_pay(sentence, found, statements):
+        return _UNREADABLE
+    judged = _PERK_BARE.sub(
+        "",
+        _without_holiday_beside(_without_add_on(sentence, money), sentence, statements, pay_named),
+    )
+    if not (pay_named or PAY_WORDS.search(sentence)) or NOT_PAY.search(judged):
+        return _UNREADABLE
+    readings = set()
+    for a, b in statements:
+        cur = {x.currency for x in (a, b) if x is not None and x.currency is not None}
+        if len(cur) != 1 or False in cur:
+            return _UNREADABLE
+        currency = cur.pop()
+        if b is None:
+            lo = hi = a.value
+            if _is_floor(sentence, a):
+                return _UNREADABLE
+            if _RANGE_OPEN.search(sentence[: a.start]) or _RANGE_GOES_ON.match(sentence[a.end :]):
+                return _UNREADABLE
+            if _UP_TO.search(sentence[: a.start]):
+                lo = None
+        else:
+            if a.plus or b.plus:
+                return _UNREADABLE
+            lo, hi = a.value, b.value
+            if b.k and not a.k and lo is not None and lo < 1000:
+                lo *= 1000
+            elif lo is not None and hi is not None and lo < 1000 and hi >= YEAR_FROM:
+                return _UNREADABLE
+        if hi is None or (lo is None and b is not None):
+            return _UNREADABLE
+        if hi <= 0 or (lo is not None and not 0 < lo <= hi):
+            return _UNREADABLE
+        last = b if b is not None else a
+        period = _period(sentence, lo, hi, a.start, last.end)
+        if (
+            period is None
+            or too_small_for_a_year(lo, hi, period)
+            or too_big_for_period(lo, hi, period)
+        ):
+            return _UNREADABLE
+        readings.add((lo, hi, currency, period))
+    if len(readings) != 1:
+        return _UNREADABLE
+    span = (statements[0][0].start, max(x.end for s in statements for x in s if x is not None))
+    return readings.pop(), span, named, zone
+
+
+_PAY_BLOCK_INTRO = re.compile(
+    r"\b(?:pay|salary|salaries|compensation)\s+ranges?\b.{0,60}\bbelow\b", re.I
+)
+
+
+def read_pay_bands(text: str, places=None, location_raw: str | None = None) -> list[PayBand]:
+    """Per-city and/or per-named-zone salary bands when a multi-city posting explicitly maps
+    places or named zones to bands (HIR-1288).
+
+    Guarantees:
+      - Returns `[]` for single-city jobs (`places` given with fewer than 2 distinct places) so
+        single-city jobs stay identical.
+      - Returns `[]` for unnamed pay zones (where the posting does not name sub-country cities
+        or US states for the zone; HIR-827).
+      - Returns `[]` if any money sentence in the posting is unreadable (non-base, OTE, total
+        comp, floor, mixed currency, etc.) or if a place maps to conflicting bands at the same
+        specificity.
+      - Returns `[]` when there are no named zones and all stated readings are identical
+        (ordinary single-salary postings stay on `job_facts.salary_*`).
+    """
+    del location_raw  # reserved to match read_pay's signature; bands always require a currency
+    if not isinstance(text, str) or not text:
+        return []
+    unique_places = list(dict.fromkeys(places)) if places is not None else None
+    if unique_places is not None and len(unique_places) < 2:
+        return []
+    stated = []  # (reading, quote, named, zone)
+    in_pay_block = False
+    for sentence, quoted, pay_named in _units(text):
+        found = _amounts(sentence)
+        has_money = any(a.currency is not None for a in found)
+        if not has_money:
+            if _PAY_HEADING.search(sentence) and len(sentence) <= _LABEL_MAX:
+                in_pay_block = True
+            elif _PAY_BLOCK_INTRO.search(sentence):
+                in_pay_block = True
+            elif not sentence.strip().endswith(":") and len(sentence.strip()) > 0:
+                in_pay_block = False
+            continue
+        unit_named = _narrowest(named_places(sentence))
+        block_pay_named = pay_named or (
+            in_pay_block and bool(unit_named) and not _other_money(sentence, found)
+        )
+        r = _read_band_sentence(sentence, block_pay_named)
+        if r is None:
+            continue
+        if r is _UNREADABLE:
+            return []
+        reading, span, named, zone = r
+        quote = _quote(sentence, *span) if sentence == quoted else quoted
+        if states_total_pay(text, quote):
+            return []
+        lo, hi, cur, per = reading
+        if too_small_for_a_salary(lo, hi, per, text):
+            return []
+        stated.append((reading, quote, named, zone))
+        in_pay_block = True
+    if not stated:
+        return []
+    # Drop unnamed zones (HIR-827): a zone label without sub-country cities/US states never
+    # produces a band for any city.
+    scoped = []
+    for reading, quote, named, zone in stated:
+        if zone is not None:
+            specific = {p for p in named if p in _PARENT and _PARENT[p] != "EU"}
+            if not specific:
+                continue
+            scoped.append((reading, quote, specific, zone))
+        elif named:
+            scoped.append((reading, quote, named, None))
+    if not scoped:
+        return []
+    # Determine which places to emit bands for.
+    if unique_places is not None:
+        targets = unique_places
+    else:
+        targets = sorted(
+            {p for _, _, named, _ in scoped for p in named if p in _PARENT and _PARENT[p] != "EU"}
+        )
+        if len(targets) < 2:
+            return []
+    # Map each target place to its narrowest matching reading(s).
+    out: list[PayBand] = []
+    for place in targets:
+        matches = []
+        for reading, quote, named, zone in scoped:
+            depths = [d for n in named if (d := _place_depth(place, n)) is not None]
+            if depths:
+                matches.append((min(depths), reading, quote, zone))
+        if not matches:
+            continue
+        best_depth = min(m[0] for m in matches)
+        best = [m for m in matches if m[0] == best_depth]
+        readings = {m[1] for m in best}
+        if len(readings) != 1:
+            return []  # conflicting bands for the same place at the same specificity
+        reading = best[0][1]
+        if not _currency_fits(reading[2], [place]):
+            continue
+        zone_labels = {m[3] for m in best if m[3] is not None}
+        if len(zone_labels) > 1:
+            return []  # conflicting zone labels for the same place
+        zone_label = next(iter(zone_labels), None)
+        quote = best[0][2]
+        out.append(
+            PayBand(
+                place=place,
+                zone_label=zone_label,
+                min=reading[0],
+                max=reading[1],
+                currency=reading[2],
+                period=reading[3],
+                quote=quote,
+            )
+        )
+    if not out:
+        return []
+    all_readings = {s[0] for s in stated}
+    has_zone = any(b.zone_label is not None for b in out)
+    # Ordinary single-salary postings (no zone label and one reading everywhere) stay on job_facts.
+    if not has_zone and len(all_readings) < 2:
+        return []
+    # When no places were explicitly supplied, require at least 2 bands unless a named zone exists.
+    if unique_places is None and not has_zone and len(out) < 2:
+        return []
+    return out
+
+
 def _narrowest(named: set[str]) -> set[str]:
     """Drop enclosing places that only qualify a narrower place in the same sentence:
     "Munich, Germany" names Munich and "San Jose, CA" names San Jose, not all of Germany
