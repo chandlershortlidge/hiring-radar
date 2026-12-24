@@ -968,6 +968,8 @@ def eval_gate_ok(files, checks):
     latest = {}
     for entry in checks or ():
         name, status, conclusion = entry[0], entry[1], entry[2]
+        if name == DEV_EVAL_CHECK and (status, conclusion) == ("completed", "skipped"):
+            continue
         latest[name] = (status, conclusion)
     gate = latest.get(EVAL_GATE_CHECK)
     if gate is None or gate != ("completed", "success"):
