@@ -501,3 +501,71 @@ def test_hir897_direct_extraction_skips_stale_result_and_stale_blank(conn):
     _assert_job_untouched_with_full_text(conn, 1, full_1, v)
     _assert_job_untouched_with_full_text(conn, 2, full_2, v)
     assert conn.execute("SELECT extracted_version FROM job WHERE id = 3").fetchone()[0] == v
+
+
+def test_hir897_text_replaced_after_first_blank_read_never_drops_the_job(conn):
+    """After blank_extractions reaches 1, replacing the posting text resets it to 0 and
+    neither _drop_job (with expected_input_hash) nor a stale second blank read drops the job."""
+    from contextlib import contextmanager
+    from app import full_text
+    from app.extract import EmptyExtractionError, extraction_input
+
+    v = extractor_version(TAX, "m")
+    row = conn.execute(
+        "SELECT id, title, description_text, extracted_version FROM job WHERE id = 1"
+    ).fetchone()
+    old_text = row["description_text"]
+    sent = extraction_input(row["title"], old_text)
+    old_hash = pipeline._input_sha256(sent)
+    full_body = "Full employer posting replacing summary after one blank read."
+
+    # First blank read on the original summary brings blank_extractions to 1.
+    recorded = pipeline._record_blank_read(conn, 1, v, expected_input_hash=old_hash)
+    assert recorded == (1, False)
+    assert conn.execute("SELECT blank_extractions FROM job WHERE id = 1").fetchone()[0] == 1
+
+    # Full text replaces summary (resets blank_extractions to 0).
+    assert full_text._set_text(conn, 1, old_text, full_body)
+    assert conn.execute("SELECT blank_extractions FROM job WHERE id = 1").fetchone()[0] == 0
+
+    # A guarded _drop_job call with the stale hash (or while blank_extractions < limit) refuses to delete.
+    assert pipeline._drop_job(conn, 1, v, expected_input_hash=old_hash) is False
+    full_hash = pipeline._input_sha256(extraction_input(row["title"], full_body))
+    assert pipeline._drop_job(conn, 1, v, expected_input_hash=full_hash) is False
+
+    # A second stale blank read through _apply_job_result also skips atomically and notes span.skipped.
+    skipped_reasons = []
+
+    class FakeSpan:
+        def skipped(self, reason):
+            skipped_reasons.append(reason)
+
+        def failed(self, *_a, **_kw):
+            raise AssertionError("stale blank read must not call span.failed")
+
+        def result(self, *_a, **_kw):
+            raise AssertionError("stale blank read must not call span.result")
+
+    class FakeTrace:
+        @contextmanager
+        def job(self, *_a):
+            yield FakeSpan()
+
+    report = pipeline.ExtractReport()
+    applied = pipeline._apply_job_result(
+        conn,
+        row,
+        sent,
+        EmptyExtractionError("blank"),
+        "m",
+        FakeTrace(),
+        report,
+        lambda *_: None,
+        version=v,
+        expected_input_hash=old_hash,
+    )
+    assert applied is False
+    assert skipped_reasons == ["posting text changed since reading was requested"]
+    assert report.failed == [] and report.dropped == []
+    assert conn.execute("SELECT count(*) FROM dropped_posting").fetchone()[0] == 0
+    _assert_job_untouched_with_full_text(conn, 1, full_body, v)

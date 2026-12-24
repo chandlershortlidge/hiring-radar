@@ -529,26 +529,85 @@ def _count_blank_read(
         ]
 
 
-def _drop_job(conn: sqlite3.Connection, job_id: int, version: str) -> None:
+def _drop_job_in_tx(conn: sqlite3.Connection, job_id: int, version: str) -> None:
+    manual = registry.MANUAL_SOURCES
+    conn.execute(
+        "INSERT OR REPLACE INTO dropped_posting (source, source_job_id, extractor_version, dropped_at)"
+        " SELECT source, source_job_id, ?, ? FROM job_source"
+        f" WHERE job_id = ? AND source_job_id IS NOT NULL AND source NOT IN ({','.join('?' * len(manual))})",
+        (version, now_iso(), job_id, *manual),
+    )
+    conn.execute("DELETE FROM job WHERE id = ?", (job_id,))
+
+
+def _record_blank_read(
+    conn: sqlite3.Connection,
+    job_id: int,
+    version: str,
+    expected_input_hash: str | None = None,
+) -> tuple[int, bool] | None:
+    """Record one blank read and drop the job if it hit BLANK_READ_LIMIT, in one transaction.
+
+    Returns (blanks, dropped), or None without mutating anything if the job was deleted or
+    (when `expected_input_hash` is given) its `extraction_input` hash no longer matches
+    inside the transaction (HIR-897)."""
+    with conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        if expected_input_hash is not None and not _job_input_matches(
+            conn, job_id, expected_input_hash
+        ):
+            return None
+        conn.execute(
+            "UPDATE job SET blank_extractions = blank_extractions + 1 WHERE id = ?", (job_id,)
+        )
+        row = conn.execute("SELECT blank_extractions FROM job WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            return None
+        blanks = row[0]
+        dropped = blanks >= BLANK_READ_LIMIT
+        if dropped:
+            if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
+                raise RuntimeError(
+                    "foreign keys are off: dropping a job would orphan its rows. "
+                    "Open the database with app.db.connect."
+                )
+            _drop_job_in_tx(conn, job_id, version)
+        return blanks, dropped
+
+
+def _drop_job(
+    conn: sqlite3.Connection,
+    job_id: int,
+    version: str,
+    expected_input_hash: str | None = None,
+) -> bool:
     """Delete a posting the model has read as blank twice in a row; its rows cascade with it.
 
     The ids its feeds listed it under are remembered first, in the same transaction, so
     ingest can pass over the feed's next listing of it (HIR-176). Hand-added sightings are
-    not remembered: a person adding the posting again has chosen it."""
+    not remembered: a person adding the posting again has chosen it. When
+    `expected_input_hash` is given, returns False without deleting if the job was deleted,
+    its `extraction_input` hash changed, or `blank_extractions` is below BLANK_READ_LIMIT
+    (HIR-897)."""
     if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
         raise RuntimeError(
             "foreign keys are off: dropping a job would orphan its rows. "
             "Open the database with app.db.connect."
         )
-    manual = registry.MANUAL_SOURCES
     with conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO dropped_posting (source, source_job_id, extractor_version, dropped_at)"
-            " SELECT source, source_job_id, ?, ? FROM job_source"
-            f" WHERE job_id = ? AND source_job_id IS NOT NULL AND source NOT IN ({','.join('?' * len(manual))})",
-            (version, now_iso(), job_id, *manual),
-        )
-        conn.execute("DELETE FROM job WHERE id = ?", (job_id,))
+        if expected_input_hash is not None and not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        if expected_input_hash is not None:
+            if not _job_input_matches(conn, job_id, expected_input_hash):
+                return False
+            row = conn.execute(
+                "SELECT blank_extractions FROM job WHERE id = ?", (job_id,)
+            ).fetchone()
+            if row is None or row["blank_extractions"] < BLANK_READ_LIMIT:
+                return False
+        _drop_job_in_tx(conn, job_id, version)
+    return True
 
 
 def forget_stale_drops(conn: sqlite3.Connection, version: str) -> int:
@@ -1072,22 +1131,23 @@ def _apply_job_result(
             e = ex_or_exc
             if isinstance(e, EmptyExtractionError):
                 # A blank read is the posting's own failure, not the connection's: try it twice,
-                # then drop it (HIR-172, Chandler's decision of 5 Nov).
-                blanks = _count_blank_read(conn, row["id"], expected_input_hash=expected_input_hash)
-                if blanks is None:
-                    log(
-                        f"  job {row['id']}: posting text changed since reading was requested;"
-                        " skipping stale blank read"
-                    )
+                # then drop it (HIR-172, Chandler's decision of 5 Nov). Count and drop run in one
+                # immediate transaction so a concurrent text replacement cannot lose the job.
+                recorded = _record_blank_read(
+                    conn, row["id"], version, expected_input_hash=expected_input_hash
+                )
+                if recorded is None:
+                    reason = "posting text changed since reading was requested"
+                    log(f"  job {row['id']}: {reason}; skipping stale blank read")
+                    span.skipped(reason)
                     return False
+                blanks, dropped = recorded
                 report.failed.append((row["id"], f"{type(e).__name__}: {e}"))
                 log(
                     f"  job {row['id']}: FAILED {type(e).__name__}: {str(e)[:200]}"
                     f" (blank read {blanks} of {BLANK_READ_LIMIT})"
                 )
-                dropped = blanks >= BLANK_READ_LIMIT
                 if dropped:
-                    _drop_job(conn, row["id"], version)
                     report.dropped.append((row["id"], f"{blanks} blank reads"))
                     log(f"  job {row['id']}: DROPPED after {blanks} blank reads")
                 span.failed(f"{type(e).__name__}: {e}", dropped=dropped)
@@ -1095,10 +1155,9 @@ def _apply_job_result(
                 if expected_input_hash is not None and not _job_input_matches(
                     conn, row["id"], expected_input_hash
                 ):
-                    log(
-                        f"  job {row['id']}: posting text changed since reading was requested;"
-                        " skipping stale reading"
-                    )
+                    reason = "posting text changed since reading was requested"
+                    log(f"  job {row['id']}: {reason}; skipping stale reading")
+                    span.skipped(reason)
                     return False
                 report.failed.append((row["id"], f"{type(e).__name__}: {e}"))
                 log(f"  job {row['id']}: FAILED {type(e).__name__}: {str(e)[:200]}")
@@ -1108,10 +1167,9 @@ def _apply_job_result(
         if not store_extraction(
             conn, row["id"], ex, model, sent, expected_input_hash=expected_input_hash
         ):
-            log(
-                f"  job {row['id']}: posting text changed since reading was requested;"
-                " skipping stale reading"
-            )
+            reason = "posting text changed since reading was requested"
+            log(f"  job {row['id']}: {reason}; skipping stale reading")
+            span.skipped(reason)
             return False
         if not ex.mentions:
             log(
