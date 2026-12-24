@@ -1,0 +1,49 @@
+{
+  "base_commit": "753ceef19da4365c9a544a532317740f550f0557",
+  "bug_memory": {
+    "loaded": [
+      "HIR-642",
+      "HIR-643"
+    ],
+    "used": [
+      "HIR-642"
+    ]
+  },
+  "diff_loc": 219,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T16:54:24Z",
+  "files": [
+    "app/job_facts.py",
+    "testbench/cases/two-city-job-with-a-munich-band/case.json",
+    "tests/test_job_facts.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Remove the `DELETE FROM job_place` line added in `tests/test_job_facts.py` (line 1013, inside `test_hir_912_removed_fallback_city_is_not_readded_from_job_city`) so the **Paperwork** check passes and the merger's path-stop check stops flagging this PR as deleting stored jobs. Replace lines 1013\u20131014:",
+      "file": "tests/test_job_facts.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1133-r1-reviewer-sent_back-165424",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1133,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
