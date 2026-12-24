@@ -1,0 +1,67 @@
+{
+  "base_commit": "753ceef19da4365c9a544a532317740f550f0557",
+  "bug_memory": {
+    "loaded": [
+      "HIR-625",
+      "HIR-393",
+      "HIR-154"
+    ],
+    "used": []
+  },
+  "diff_loc": 280,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T16:58:34Z",
+  "files": [
+    "web/src/Account.page.test.jsx",
+    "web/src/App.jsx",
+    "web/src/QueryFilters.jsx",
+    "web/src/cvPersonas.test.js",
+    "web/src/cvProfile.js",
+    "web/src/cvProfile.test.js",
+    "web/src/guardrailState.property.test.js",
+    "web/src/lastSearch.page.test.jsx",
+    "web/src/profile.js",
+    "web/src/profile.test.js",
+    "web/src/profileFilters.page.test.jsx",
+    "web/src/queryFilters.test.jsx",
+    "web/src/visitFilters.js",
+    "web/src/visitFilters.test.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Other `\"not\"` phrases changed from `main` to adding the language:** `\"Languages: English (C2), German (not applicable)\"`, `\"Languages: English (C2), German: not applicable\"`, `\"Languages: English (C2), German (not spoken yet)\"`, and `\"Languages: English (C2), German (do not speak)\"` returned `[\"English\"]` on `753ceef1` and return `[\"English\", \"German\"]` on `013a7fb9` (`speaksGerman: true`). Left non-blocking to avoid restarting endless wording rules (per HIR-1143's decision record).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Pre-existing on `main` (unchanged by this PR):** `\"German: N/A\"`, `\"don't speak German\"`, `\"not speaking German\"`, `\"Languages: English: none German: C1\"` (`[]`), `\"Languages: English none German (C1)\"` (`[\"English\"]`), `\"english none german\"` (`[]`), `\"Languages: German -- not spoken\"` (`[\"German\"]`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1135-r1-reviewer-sent_back-165834",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1135,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
