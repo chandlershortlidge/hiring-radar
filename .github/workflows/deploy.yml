@@ -18,6 +18,10 @@ on:
         description: The commit to deploy.
         required: true
         type: string
+    secrets:
+      SENTRY_SERVER_DSN:
+        description: The server's private Sentry DSN (HIR-941), written to /etc/hiring-radar.env when SENTRY_DSN is not already set.
+        required: false
     outputs:
       login:
         description: '"refused" when the server refused the login on every try, so nothing was deployed; empty otherwise.'
@@ -93,10 +97,11 @@ jobs:
         id: vm
         env:
           SHA: ${{ inputs.sha }}
-          # The same public Sentry key the page uses. The server gets it too, so a crashed
-          # collection or the hourly catch-up's alarm reports itself (9 Dec: the server had
-          # no key, so its errors were printed to a log nobody reads).
-          DSN: ${{ vars.VITE_SENTRY_DSN }}
+          # The server's private Sentry key (HIR-941), kept in Secrets rather than the
+          # browser's public VITE_SENTRY_DSN variable so nobody can fake a server error
+          # with the key from the page. remote-deploy.sh writes it to /etc/hiring-radar.env
+          # only when SENTRY_DSN is not already set.
+          DSN: ${{ secrets.SENTRY_SERVER_DSN }}
         run: |
           # The sha goes into a command run as root on the VM: a full hex sha and nothing else.
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a full commit sha: $SHA"; exit 1; }

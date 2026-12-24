@@ -27,7 +27,12 @@ SECRET = "s3cret"
 
 
 def issue_post(
-    issue_id="101", title="KeyError: 'city'", action="created", priority="high", platform="python"
+    issue_id="101",
+    title="KeyError: 'city'",
+    action="created",
+    priority="high",
+    platform="python",
+    project=sentry_hook.DEFAULT_SERVER_PROJECT,
 ):
     return {
         "action": action,
@@ -38,7 +43,7 @@ def issue_post(
                 "priority": priority,
                 "platform": platform,
                 "web_url": f"https://hiring-radar.sentry.io/issues/{issue_id}/",
-                "project": {"slug": "hiring-radar"},
+                "project": {"slug": project} if project is not None else None,
             }
         },
     }
@@ -178,6 +183,9 @@ def test_a_second_burst_waits_out_the_cooldown(tmp_path, monkeypatch):
         (issue_post(priority="low"), "issue"),
         (issue_post(platform="javascript"), "issue"),  # the browser's key is public
         (issue_post(platform=None), "issue"),
+        (issue_post(project="hiring-radar"), "issue"),  # browser project spoofing python (HIR-941)
+        (issue_post(project=""), "issue"),
+        (issue_post(project=None), "issue"),
         ([], "issue"),
         ("just text", "issue"),
     ],
@@ -571,3 +579,62 @@ def test_a_start_address_that_cannot_be_sent_is_a_refusal(two_processes, url):
 )
 def test_a_garbled_reply_may_have_started(error):
     assert sentry_hook.may_have_started(error)
+
+
+# --- separate server Sentry project (HIR-941) -------------------------------------------
+
+
+def test_a_browser_project_issue_claiming_python_starts_nothing(hook):
+    """HIR-941: someone holding the public browser key can spoof platform='python';
+    matching the server's private Sentry project slug blocks it from starting a run."""
+    client, d, fires, _ = hook
+    spoofed = issue_post(
+        issue_id="fake-1", title="RuntimeError: spoofed", platform="python", project="hiring-radar"
+    )
+    assert sentry_hook.describe(spoofed) is None
+    assert send(client, spoofed).status_code == 204
+    assert fires.calls == [] and d.pending == [] and d.seen == set()
+
+    # Non-dict or missing project field is ignored safely rather than raising.
+    malformed = issue_post(issue_id="fake-2", platform="python")
+    malformed["data"]["issue"]["project"] = "hiring-radar-server"
+    assert sentry_hook.describe(malformed) is None
+    malformed["data"]["issue"].pop("project")
+    assert sentry_hook.describe(malformed) is None
+
+
+def test_server_project_can_be_overridden_by_env(hook, monkeypatch):
+    """HIR-941: SENTRY_SERVER_PROJECT overrides the default server project slug."""
+    client, d, fires, _ = hook
+    monkeypatch.setenv("SENTRY_SERVER_PROJECT", "  Custom-Server-Proj ")
+    assert send(client, issue_post(issue_id="1", project="hiring-radar-server")).status_code == 204
+    assert fires.calls == []
+    assert send(client, issue_post(issue_id="2", project="custom-server-proj")).status_code == 204
+    assert len(fires.calls) == 1 and "custom-server-proj" in fires.calls[0][2]
+
+    # An empty override passed explicitly never matches an empty project slug.
+    assert sentry_hook.describe(issue_post(project=""), server_project="") is None
+
+
+def test_deploy_workflow_uses_private_server_sentry_secret():
+    """HIR-941: deploy.yml passes the private SENTRY_SERVER_DSN secret to the VM while
+    keeping the public VITE_SENTRY_DSN variable for the browser build, and site-watch.yml
+    forwards that secret on both deploy and rollback calls."""
+    from pathlib import Path
+    import yaml
+
+    workflows = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+    deploy = yaml.safe_load((workflows / "deploy.yml").read_text())
+    on_block = deploy.get("on") or deploy.get(True)
+    call_secrets = on_block["workflow_call"]["secrets"]
+    assert "SENTRY_SERVER_DSN" in call_secrets
+    assert call_secrets["SENTRY_SERVER_DSN"]["required"] is False
+
+    steps = {s.get("name"): s for s in deploy["jobs"]["deploy"]["steps"] if s.get("name")}
+    assert steps["Build frontend"]["env"]["VITE_SENTRY_DSN"] == "${{ vars.VITE_SENTRY_DSN }}"
+    assert steps["Deploy on VM"]["env"]["DSN"] == "${{ secrets.SENTRY_SERVER_DSN }}"
+
+    watch = yaml.safe_load((workflows / "site-watch.yml").read_text())
+    for job_name in ("deploy", "rollback"):
+        job = watch["jobs"][job_name]
+        assert job["secrets"]["SENTRY_SERVER_DSN"] == "${{ secrets.SENTRY_SERVER_DSN }}"
