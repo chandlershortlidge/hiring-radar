@@ -14,27 +14,26 @@ Every choice behind it, and what was rejected, is written down in
 [DECISIONS.md](DECISIONS.md) (choices up to 16 Nov 2026) and [decisions/](decisions/) (one
 file per choice after that).
 
-<!-- On the day the password comes off: update this status block and the snapshot below. -->
+**Status, as of 24 Dec 2026:**
 
-**Status, as of 27 Nov 2026:**
+- **Live and open to anyone (no password):** the read-only dashboard at
+  [hiringradar.app](https://hiringradar.app) (open since 30 Nov 2026), the MCP server at
+  `https://hiringradar.app/mcp` ([below](#connect-your-ai-assistant-mcp)), optional visitor
+  account routes (`/api/auth/*`, `/api/me*`), and the `/impressum`, `/datenschutz` and
+  `/about-the-data` pages ([`deploy/Caddyfile`](deploy/Caddyfile)). Collection, extraction
+  and evaluation run every day; the extractor runs on Claude Haiku 5.5 (`x2-50cf16a3e1`).
+- **Behind Basic Auth:** `/admin` and write routes.
 
-- **Live and open to anyone:** the MCP server at `https://hiringradar.app/mcp`, so any
-  AI assistant can query the data ([below](#connect-your-ai-assistant-mcp)).
-- **Live, behind a password:** the dashboard at [hiringradar.app](https://hiringradar.app),
-  while it is finished. Collection, extraction and evaluation run every day. The
-  extractor has run on Claude Haiku 5.5 since 25 Nov.
-- **Planned by 16 Dec:** the dashboard open without a password, legal pages, usage
-  numbers, and rate limits with a daily spend cap on anything that calls a model
-  ([roadmap](#status-and-roadmap)).
-
-**Snapshot, 22 Nov 2026:**
+**Snapshot, as of 24 Dec 2026:**
 
 | | |
 |---|---|
 | Markets | 15: 14 cities in 4 countries (Germany, United States, United Kingdom, Netherlands), plus remote jobs open across the EU |
-| Feeds polled | 128 switched on (131 configured) |
-| Open jobs | 1,434, from 747 companies |
-| Labelled postings | 131: 71 for tuning, 60 held out |
+| Feeds polled | 143 enabled (161 configured) |
+| Jobs | 3,360 open (4,895 stored total, as of 24 Dec 2026, after folding Axon `#1542` into `#1386`) |
+| Extractor | Claude Haiku 5.5 (`claude-haiku-5-5`, `x2-50cf16a3e1`), taxonomy v14 (255 skills) |
+| Labelled postings | 134: 74 for tuning (`dev`), 60 held out |
+| Latest tuning (`dev`) F1 | 0.935 (precision 0.946, recall 0.925), measured 20 Dec 2026 across 74 postings, 3 repeats (`evals/results/20261220T061144Z_dev_x2-50cf16a3e1`) |
 | Held-out F1 | 0.945, measured 20 Nov 2026 for Claude Haiku 5.5, the extractor's model since 25 Nov ([why it won](#2-a-cheaper-model-that-could-have-looked-better-than-it-is)). By city (labelled postings behind each): Berlin 0.946 (21), Munich 0.951 (15), Hamburg 0.946 (14), San Francisco 0.890 (5) |
 
 What that looks like: Python is required by 70% of open AI and data jobs in Berlin, 56% in
@@ -317,25 +316,21 @@ claude mcp add --transport http hiring-radar https://hiringradar.app/mcp
 
 or in claude.ai: Settings → Connectors → Add custom connector, with the same URL.
 
-It is open now, without the dashboard's password; the web server's setup for it is in
+It is open without sign-in; the web server's setup for it is in
 [deploy/Caddyfile](deploy/Caddyfile).
 
 ---
 
 ## Status and roadmap
 
-**Now:** collection, extraction, evaluation and the dashboard run every day on the VM,
-at [hiringradar.app](https://hiringradar.app). The dashboard is behind a password while it
-is finished; the MCP server is open to anyone's Claude. The extractor moved to the cheaper
-model on 25 Nov.
-
-**By 16 December 2026, finished and live:**
-
-- the dashboard open without a password, with rate limits and a daily spend cap on
-  anything that calls a model;
-- legal pages (Impressum and privacy policy) and privacy-friendly usage numbers;
-- "What's rising" per city, which needs two four-week periods of data and fills in from
-  about 13 December.
+**Now (as of 24 Dec 2026):** collection, extraction, evaluation and the dashboard run
+every day on the VM, at [hiringradar.app](https://hiringradar.app). The read-only
+dashboard (open since 30 Nov 2026), the MCP server, optional visitor account routes
+(`/api/auth/*`, `/api/me*`), and the `/impressum`, `/datenschutz` and `/about-the-data`
+pages are open without a password; `/admin` and write routes stay behind Basic Auth
+([`deploy/Caddyfile`](deploy/Caddyfile)). Public `/api/*` reads are rate-limited per IP
+([`app/rate_limit.py`](app/rate_limit.py)), and the web API adds no job and calls no
+model. The extractor has run on Claude Haiku 5.5 since 25 Nov.
 
 **Fixes-only mode is off.** It was planned for the break from 16 December, with agents
 fixing only what breaks
