@@ -1,0 +1,70 @@
+{
+  "base_commit": "d2c4b38397483e42a144ede3d18d557e1180fc3e",
+  "bug_memory": null,
+  "diff_loc": 1511,
+  "duration_s": 46,
+  "effort": null,
+  "ended_at": "2026-12-24T17:49:13Z",
+  "files": [
+    "app/job_facts.py",
+    "app/migrations/063_job_pay_bands.sql",
+    "app/pay_text.py",
+    "app/queries.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_kept_answers.py",
+    "tests/test_pay_bands.py",
+    "web/src/JobList.jsx",
+    "web/src/jobFacts.js",
+    "web/src/payBands.test.jsx",
+    "web/src/styles.css"
+  ],
+  "findings": [],
+  "id": "pr1141-r2-reviewer-pass-174913",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "7c73f7b11de0",
+  "pr": 1141,
+  "previous_findings": [
+    {
+      "claim": "Query or track jobs with active rows in job_pay_band and call store_pay_bands(conn, job_id, []) when len(set(places)) < 2 or bands == []; skip writing when active rows already equal bands. Add tests in tests/test_pay_bands.py for both dropping to 1 city and losing bands in description_text.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Apply the HIR-1080 _ISO2_COLLISION_COUNTRY / _ISO2_EXTRA_CITIES guard when interpreting <City>, <2-letter> codes in read_pay_bands (or named_places). Add a regression test in tests/test_pay_bands.py with Toronto, CA + Austin, TX on [\"San Francisco\", \"Austin\"].",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Use a compact summary for groups.length > 1 in rowSalary (e.g., \"2 pay bands\" or min-max summary) and keep the full zone/city breakdown in Detail, or adjust .row .by styling for multi-band rows so company name and age never collapse/clip.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Base region selection on activeCities[0] when activeCities.length === 1 (or match the active band's place) in rowSalary / factBoxes / Detail, and add tests in web/src/payBands.test.jsx for both Berlin + San Francisco filtered to [\"San Francisco\"] and San Francisco + Berlin filtered to [\"Berlin\"].",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-24T17:48:27Z",
+  "tokens": null,
+  "verdict": "pass"
+}
