@@ -1,0 +1,35 @@
+{
+  "base_commit": "2664ce000a673c0411ced2105ee75e3c24bf6971",
+  "bug_memory": null,
+  "diff_loc": 662,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T20:29:33Z",
+  "files": [
+    "app/langsmith_live.py",
+    "app/migrations/064_extraction_batch_input_hashes.sql",
+    "app/pipeline.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_batch_resume.py",
+    "tests/test_live_job_rule.py"
+  ],
+  "findings": [],
+  "id": "pr1145-r1-reviewer-pass-202933",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1145,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
