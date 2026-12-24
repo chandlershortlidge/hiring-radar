@@ -1007,3 +1007,157 @@ def test_hir655_bare_multi_city_footer_adds_no_cities():
     # A labelled footer still counts.
     labelled = text.replace("Berlin | Hamburg | München", "Standorte: Berlin | Hamburg | München")
     assert geo.work_cities(labelled) == ["Berlin", "Hamburg", "Munich"]
+
+
+# --- HIR-443: required office days are never Remote (EU) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You will work from our London office at least three days a week.",  # job 1327 shape
+        "You are expected to work from our United Kingdom office at least 3 days per week.",
+        "Hybrid: 2 days per week in the office.",
+        "Hybrid: 2 days a week on-site.",
+        "Hybrid: 2–3 days/week in-office.",
+        "This is a hybrid role with 3 office days a week in Berlin.",
+        "We require 2–3 on-site days per week.",
+        "This role includes 2 in-office days every week.",
+        "This role requires 3 office days/week.",
+        "We expect you on-site four days a week.",
+        "We expect you on-site at least 3 days per week.",
+        "Work together in-office at least 2 days a week.",
+        "Work 3 days per week from our United Kingdom office.",
+        "You will work from our Berlin office at least 3 days/week.",
+        "You will work from our office 3 days/week.",
+        "We expect you on-site 3 days/week.",
+        "We expect you in-office at least 2 days/week.",
+        "In-office 3–4 days/week.",
+        "2 days/week in our Berlin office.",
+        "mindestens 3 Tage/Woche im Büro",
+        "in our Berlin office for at least 3 days a week",
+        "on-site for 3 days a week",
+        "in-office for 2 days per week",
+        # Round 2: unrelated optional perks / extra days must NOT hide required office days.
+        "We work in our Berlin office 2 days a week (optional lunch provided).",
+        "We work in-office 3–4 days a week (optional team lunches).",
+        "We expect 2 days per week in our Berlin office (optional relocation package available).",
+        "You must work in our office 3 days a week (optionally 4 days if you prefer).",
+        "You must work in our office 2 days per week — optionally on Mondays too.",
+        "We work 3 days a week in our Berlin office — optional gym membership.",
+        # Round 2: unrelated negations earlier in the sentence must NOT hide required office days.
+        "We do not have a relocation budget, so you must be in our Berlin office 3 days a week.",
+        "We do not require experience in Go, but you will work 2 days a week in our office.",
+        "We don't require a PhD; you will work in our Berlin office 2 days a week.",
+        "We don't have a dress code; you'll work 2 days per week in the office.",
+        "We do not require German, just 2 days per week in the office.",
+        "No required German, just 2 days per week in the office.",
+        "No mandatory overtime; we expect you in-office 3–4 days a week.",
+        "We do not require a degree, but we do require in-office 3–4 days a week.",
+        "Not required: a CS degree; you will be in our Berlin office 2 days a week.",
+        # Round 3: slash/hyphen office qualifiers.
+        "work from our London/United Kingdom office at least 3 days a week",
+        "work from our Berlin/Munich office at least 3 days a week",
+        "2 days a week in our Berlin/Munich office",
+        "work from our Berlin-based office at least 3 days a week",
+    ],
+)
+@pytest.mark.parametrize("location", ["Remote", "Remote (EU)", "Remote - EMEA", ""])
+def test_hir443_required_office_days_are_never_remote_eu(location, text):
+    assert geo.required_office_time(text) is True
+    assert geo.is_remote_eu(location, "Applied AI Engineer", text) is False
+    assert REMOTE_EU not in geo.places_of(location, "Applied AI Engineer", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This is a fully remote role for candidates based in Europe.\n"
+        "You will work from our London office at least three days a week.",
+        "Fully remote for candidates based in Europe.\nOn-site 3 days/week.",
+    ],
+)
+def test_hir443_city_with_europe_and_office_days_keeps_city_only(text):
+    assert geo.required_office_time(text) is True
+    assert geo.remote_open_to_europe(text) is False
+    city = "London" if "London" in text else "Berlin"
+    assert geo.places_of(city, "Applied AI Engineer", text) == [city]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fully remote across Europe; 0 office days a week.",
+        "Fully remote across Europe; 0-2 office days a week.",
+        "0–3 office days per week",
+        "0 to 2 office days a week",
+        "0 or 2 office days a week",
+        "0-2 days/week in-office",
+        "0-2 days/week on-site",
+        "0-2 days per week on-site",
+        "0-2 days a week in our Berlin office",
+        "0–2 Tage/Woche im Büro",
+        "0 Tage/Woche im Büro",
+        "0 Tage pro Woche im Büro",
+        "zero to two office days a week",
+        "zero to 2 office days a week",
+        "zero-to-two office days a week",
+        "zero or two days/week in-office",
+        "zero to two days/week in our Berlin office",
+        "0 and 2 office days a week",
+        "between 0 and 2 office days a week",
+        "null bis zwei Tage/Woche im Büro",
+        "in our Berlin office 0-2 days a week",
+        "in-office 0-2 days a week",
+        "on-site 0–3 days per week",
+        "Remote across Europe. You can work from our Berlin office 3 days a week if you like.",
+        "Remote across Europe. Optional: 2 office days a week.",
+        "Remote across Europe. Up to 2 office days per week.",
+        "Remote across Europe. 2-3 office days a week (optional).",
+        "Remote across Europe. 2-3 office days a week ( optional ).",
+        "Remote across Europe. 3 days/week on-site (optional).",
+        "Remote across Europe. 2-3 office days a week — only if you want.",
+        "Remote across Europe. 2-3 office days a week, optional.",
+        "Remote across Europe. 3 days/week in-office, optional.",
+        "Remote across Europe. 3 office days a week, if you want.",
+        "Remote across Europe. 3 office days a week; optional.",
+        "Remote across Europe. 3 office days a week, optional but welcome.",
+        "Remote across Europe. 3 office days a week, optional and flexible.",
+        "Remote across Europe. 3 office days a week are not required.",
+        "Remote across Europe. 2-3 office days a week is not required.",
+        "Remote across Europe. 3 office days a week aren't required.",
+        "Remote across Europe. 3 days/week on-site isn't mandatory.",
+        "Remote across Europe. 3 days/week on-site is not mandatory.",
+        "Remote across Europe. 3 office days a week (not required).",
+        "Remote across Europe. 3 office days a week (not mandatory).",
+        "Remote across Europe. 3 days/week in our Berlin office — completely optional.",
+        "Remote across Europe. 2 office days a week — not mandatory.",
+        "Remote across Europe. No required office days — 2 office days a week.",
+        "Remote across Europe. We do not have 3 office days a week.",
+        "Remote across Europe. We do not require: 3 office days a week.",
+        "Remote across Europe. We don't require at least 2 days/week in-office.",
+        "Remote across Europe. We don't require any office days — 2 office days a week.",
+        "Remote across Europe. No mandatory on-site — 3 days/week on-site.",
+        "Remote across Europe. There are no required 3 office days a week.",
+        "Not required: 3 office days a week.",
+        "not required:3 office days a week.",
+        "Remote across Europe. We meet on-site 3 days a quarter.",
+        "Remote across Europe. We have a London office and a Berlin office.",
+        "Fully remote position for candidates based in the UK or Europe.",
+    ],
+)
+def test_hir443_genuinely_remote_postings_keep_remote_eu(text):
+    assert geo.required_office_time(text) is False
+    assert geo.is_remote_eu("Remote (EU)", "Applied AI Engineer", text) is True
+    assert REMOTE_EU in geo.places_of("Remote (EU)", "Applied AI Engineer", text)
+
+
+def test_hir443_optional_london_office_days_is_not_required_office_time():
+    # _NON_EU_EVIDENCE (HIR-534) separately flags "London office ... 3 days"; the
+    # required_office_time rule itself still recognizes "you can ... if you like" as optional.
+    assert (
+        geo.required_office_time(
+            "Remote across Europe. You can work from our London office 3 days a week if you like."
+        )
+        is False
+    )

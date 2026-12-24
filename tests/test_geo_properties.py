@@ -4,8 +4,7 @@ Remote (EU) is the place a Berlin resident can work from without moving. Its bug
 one variant at a time, each fixed with an example: an aggregator stamped "(remote,
 Germany)" onto foreign locations (HIR-98, HIR-111), "Remote within the United States" in
 the text slipped past (HIR-109), a US-only job filed under a German town kept the tag
-because only its title said "USA" (HIR-455), and a London job with required office days
-is tagged too (HIR-443, open). These state the rule all of them broke, for any title and
+because only its title said "USA" (HIR-455), and a London job with required office days was tagged too (HIR-443). These state the rule all of them broke, for any title and
 location Hypothesis builds from the pieces real postings use.
 
 A posting tied to a country is one whose title or location pairs that country with a
@@ -143,10 +142,6 @@ OFFICE_DAYS = (
 )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="HIR-443: required office days are not read, so a hybrid job keeps the Remote (EU) tag",
-)
 @given(
     st.sampled_from(("Remote", "Remote (EU)", "Remote - EMEA", "")),
     st.sampled_from(ROLES),

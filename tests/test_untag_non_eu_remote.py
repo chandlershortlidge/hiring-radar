@@ -308,3 +308,85 @@ def test_named_jobs_lose_the_tag_whatever_the_rule_says(conn):
     assert _places(conn, london) == {"London"} and _city(conn, london) == "London"
     assert _places(conn, gone) == {"Berlin"} and _removed(conn, gone) == {"Remote (EU)"}
     assert _places(conn, kept) == {"Remote (EU)"} and _removed(conn, kept) == set()
+
+
+# --- HIR-443: required office days untagged from any board ------------------------------
+
+
+def test_required_office_days_jobs_lose_remote_eu_and_keep_city(conn):
+    from app.ingest import _add_places
+    from app.sources import Posting
+
+    berlin = _add_job(
+        conn,
+        "ML Engineer",
+        "Berlin",
+        text="This is a hybrid role with 3 office days a week in Berlin.",
+        sightings=2,
+        source="ashby",
+    )
+    conn.execute("INSERT INTO job_place (job_id, place) VALUES (?, 'Berlin')", (berlin,))
+    perk = _add_job(
+        conn,
+        "AI Engineer",
+        "Berlin",
+        text="We work in our Berlin office 2 days a week (optional lunch provided).",
+        source="greenhouse",
+    )
+    conn.execute("INSERT INTO job_place (job_id, place) VALUES (?, 'Berlin')", (perk,))
+    remote_only = _add_job(
+        conn,
+        "AI Engineer",
+        "Remote",
+        text="We expect you on-site four days a week.",
+        source="lever",
+    )
+    zero_range = _add_job(
+        conn,
+        "AI Engineer",
+        "Remote (EU)",
+        text="Fully remote across Europe; 0-2 office days a week.",
+        source="ashby",
+    )
+    opt_after = _add_job(
+        conn,
+        "AI Engineer",
+        "Remote (EU)",
+        text="Remote across Europe. 2-3 office days a week, optional.",
+        source="ashby",
+    )
+    conn.commit()
+
+    dry = script.untag(conn, commit=False, when=NOW)
+    assert {c["id"]: c["why"] for c in dry["fixed"]} == {
+        berlin: script.OFFICE_DAYS,
+        perk: script.OFFICE_DAYS,
+        remote_only: script.OFFICE_DAYS,
+    }
+    assert _places(conn, berlin) == {"Berlin", "Remote (EU)"}
+    assert _removed(conn, berlin) == set()
+
+    jobs_before = conn.execute("SELECT COUNT(*) FROM job").fetchone()[0]
+    script.untag(conn, commit=True, when=NOW)
+    assert _places(conn, berlin) == {"Berlin"} and _city(conn, berlin) == "Berlin"
+    assert _places(conn, perk) == {"Berlin"} and _city(conn, perk) == "Berlin"
+    assert _places(conn, remote_only) == set() and _city(conn, remote_only) is None
+    assert _places(conn, zero_range) == {"Remote (EU)"}
+    assert _places(conn, opt_after) == {"Remote (EU)"}
+    assert all(_removed(conn, j) == {"Remote (EU)"} for j in (berlin, perk, remote_only))
+    assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == jobs_before
+
+    # Safe to run twice and later sightings cannot put Remote (EU) back.
+    assert script.untag(conn, commit=True, when=NOW) == {"fixed": [], "look": []}
+    _add_places(
+        conn,
+        berlin,
+        Posting("ashby", "twin", "https://example.com/t", "Acme", "ML Engineer", "Remote", "x"),
+    )
+    assert _places(conn, berlin) == {"Berlin"}
+
+
+def test_untag_non_eu_remote_passes_repair_guard():
+    from scripts import repair_guard
+
+    assert repair_guard.check("untag_non_eu_remote.py") is None
