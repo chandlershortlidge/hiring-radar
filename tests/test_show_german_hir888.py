@@ -454,18 +454,26 @@ def test_empty_env_db_and_delimiter_only_ids(tmp_path, monkeypatch, capsys):
 
 
 def test_strip_html_and_confluent_regressions(tmp_path, capsys):
-    # Escaped <script> must NOT trigger _SKIP truncation
+    # Escaped <script> (bare or inside <p>) must NOT trigger _SKIP truncation
     escaped_script = "Defend against &lt;script&gt; XSS. Fluent German required."
     assert (
         script.strip_html_diagnostic(escaped_script)
         == "Defend against <script> XSS. Fluent German required."
     )
+    wrapped_script = "<p>Defend against &lt;script&gt; XSS.</p><p>Fluent German required.</p>"
+    assert "Fluent German required." in script.strip_html_diagnostic(wrapped_script)
 
-    # Table cells become space-separated
+    # Table cells become space-separated (with or without outer <table>)
     assert (
         script.strip_html_diagnostic("<table><tr><td>German</td><td>required</td></tr></table>")
         == "German required"
     )
+    assert script.strip_html_diagnostic("<td>German</td><td>required</td>") == "German required"
+
+    # Generics, hyphenated placeholders, and abbreviations must not look like HTML; multiline tags do
+    assert script._html_report("Scala Either<A, B> and fluent German required.") == (False, "no")
+    assert script._html_report("Build <data-pipeline> in <time-zone> <i.e.> fast.") == (False, "no")
+    assert script._html_report("<span\nclass='x'>German</span> required")[0] is True
 
     # Double-escaped entity unescapes only once
     assert (

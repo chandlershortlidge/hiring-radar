@@ -41,7 +41,6 @@ from app.extract import (  # noqa: E402
 from app.html_text import (  # noqa: E402
     clean_posting_text,
     has_tag,
-    html_to_text,
     looks_like_markup,
 )
 from app.ingest import now_iso  # noqa: E402
@@ -59,11 +58,11 @@ _BLOCK_TAG_NAMES = (
 _INLINE_TAG_NAMES = (
     "span|strong|em|b|i|u|a|font|mark|small|ins|del|sub|sup|abbr|cite|q|kbd|samp|var|time|data"
 )
-_TD_TH_TAG_RE = re.compile(r"</?(?:td|th)\b[^<>\n]*>", re.IGNORECASE)
-_BLOCK_TAG_RE = re.compile(rf"</?(?:{_BLOCK_TAG_NAMES})\b[^<>\n]*>", re.IGNORECASE)
-_INLINE_TAG_RE = re.compile(rf"</?(?:{_INLINE_TAG_NAMES})\b[^<>\n]*>", re.IGNORECASE)
+_TD_TH_TAG_RE = re.compile(r"</?(?:td|th)(?:\s[^<>]*)?/?>", re.IGNORECASE)
+_BLOCK_TAG_RE = re.compile(rf"</?(?:{_BLOCK_TAG_NAMES})(?:\s[^<>]*)?/?>", re.IGNORECASE)
+_INLINE_TAG_RE = re.compile(rf"</?(?:{_INLINE_TAG_NAMES})(?:\s[^<>]*)?/?>", re.IGNORECASE)
 HTML_TAG_RE = re.compile(
-    rf"</?(?:{_BLOCK_TAG_NAMES}|{_INLINE_TAG_NAMES})\b[^<>\n]*>",
+    rf"</?(?:{_BLOCK_TAG_NAMES}|{_INLINE_TAG_NAMES})(?:\s[^<>]*)?/?>",
     re.IGNORECASE,
 )
 HTML_ENTITY_RE = re.compile(r"&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);")
@@ -111,15 +110,13 @@ def _html_report(text: str) -> tuple[bool, str]:
 def strip_html_diagnostic(text: str) -> str:
     """Strip allowlisted HTML tags (no _SKIP deletion) and unescape entities once."""
     cleaned = _TD_TH_TAG_RE.sub(" ", text)
+    td_replaced = cleaned != text
     did_parse = looks_like_markup(cleaned)
     cleaned = clean_posting_text(cleaned)
-    if has_tag(cleaned):
-        cleaned = html_to_text(cleaned)
-        did_parse = True
     if not did_parse:
         cleaned = html.unescape(cleaned)
     block_stripped = _BLOCK_TAG_RE.sub(" ", cleaned)
-    if block_stripped != cleaned:
+    if block_stripped != cleaned or td_replaced:
         cleaned = re.sub(r"[ \t]+", " ", block_stripped).strip()
     cleaned = _INLINE_TAG_RE.sub("", cleaned)
     return cleaned
