@@ -104,14 +104,16 @@ the model quoted evidence that is not in the posting — see [Tracing the poll](
 
 ## Error reports (Sentry)
 
-Errors from the dashboard server and from visitors' browsers go to Sentry, one entry per
-distinct bug, with no visitor details (HIR-259, `decisions/2026-11-25-hir-259-errors-go-to-sentry.md`).
+Errors from the dashboard server and from visitors' browsers go to separate Sentry projects,
+one entry per distinct bug, with no visitor details (HIR-259, HIR-941,
+`decisions/2026-11-25-hir-259-errors-go-to-sentry.md`). Keeping the server on its own
+private project ensures nobody holding the public browser key can fake a server error.
 Each side has its own key, and each is off until its key is set:
 
-| Side | Key | Where it is set |
-|---|---|---|
-| Server | `SENTRY_DSN` | `/etc/hiring-radar.env`, then `sudo systemctl restart hiring-radar` |
-| Browser | `VITE_SENTRY_DSN` | GitHub → repository settings → Actions → **Variables** (not secrets: the key ships in the page). Read by the deploy's frontend build, so it takes effect on the next deploy |
+| Side | Sentry project | Key | Where it is set |
+|---|---|---|---|
+| Server | `hiring-radar-server` | `SENTRY_DSN` (VM) / `SENTRY_SERVER_DSN` (GitHub) | Private key in `/etc/hiring-radar.env` (then `sudo systemctl restart hiring-radar`), and in GitHub → repository settings → Actions → **Secrets** as `SENTRY_SERVER_DSN` so a deploy onto a fresh VM writes `SENTRY_DSN` automatically when it is not yet set |
+| Browser | `hiring-radar` | `VITE_SENTRY_DSN` | Public key in GitHub → repository settings → Actions → **Variables** (not secrets: the key ships in the page). Read by the deploy's frontend build, so it takes effect on the next deploy |
 
 The dashboard server reports, and so does any `python -m app` command run on the server (a crashed poll, the hourly catch-up). A new error group
 reaches Chandler as Sentry's own email alert. To switch either side off, remove its key.
@@ -119,20 +121,21 @@ reaches Chandler as Sentry's own email alert. To switch either side off, remove 
 ### Real-time alert verdicts (HIR-764)
 
 Sentry files a Linear ticket for a high-priority error as it happens. Its internal
-integration also posts to `https://hiringradar.app/hooks/sentry`, and for an error the
-server itself reported, the server starts the scheduled task that judges error alerts at
-once through that task's API trigger, instead of waiting for its hourly run
-(`app/sentry_hook.py`). Errors from visitors' browsers never start it: the browser's
-Sentry key ships in the page, so anyone could send one with any title, and those wait for
-the hourly run (HIR-848). One run per burst, never two for one Sentry issue; the hourly
-run stays as the safety net. Off until these are
-in `/etc/hiring-radar.env` (then `sudo systemctl restart hiring-radar`):
+integration also posts to `https://hiringradar.app/hooks/sentry`, and for an error from the
+server's own Sentry project (`hiring-radar-server`, `platform: "python"`), the server starts
+the scheduled task that judges error alerts at once through that task's API trigger, instead
+of waiting for its hourly run (`app/sentry_hook.py`). Errors from the browser project never
+start it — even if someone uses the public browser key to fake `platform: "python"` — and
+those wait for the hourly run (HIR-848, HIR-941). One run per burst, never two for one
+Sentry issue; the hourly run stays as the safety net. Off until these are in
+`/etc/hiring-radar.env` (then `sudo systemctl restart hiring-radar`):
 
 | Key | Where it comes from |
 |---|---|
 | `SENTRY_HOOK_SECRET` | Sentry → Settings → Developer Settings → the internal integration → Client Secret |
 | `ALERT_ROUTINE_FIRE_URL` | claude.ai/code/routines → the verdict task → its API trigger's URL |
 | `ALERT_ROUTINE_TOKEN` | the same API trigger → Generate token (shown once) |
+| `SENTRY_SERVER_PROJECT` | *(optional)* Sentry project slug allowed to start an immediate run; defaults to `hiring-radar-server` |
 
 Without the secret every post is refused; without the URL or token posts are accepted and start nothing.
 

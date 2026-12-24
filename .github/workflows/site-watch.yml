@@ -133,6 +133,8 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       sha: ${{ needs.plan.outputs.sha }}
+    secrets:
+      SENTRY_SERVER_DSN: ${{ secrets.SENTRY_SERVER_DSN }}
 
   robot:
     name: Robot visitor
@@ -203,6 +205,8 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       sha: ${{ needs.plan.outputs.good }}
+    secrets:
+      SENTRY_SERVER_DSN: ${{ secrets.SENTRY_SERVER_DSN }}
 
   recheck:
     name: Robot visitor on the rolled-back site

@@ -10,8 +10,9 @@ Does: verify the `Sentry-Hook-Signature` header (HMAC-SHA256 of the body with th
 integration's client secret); act on `issue.created` and `issue.unresolved` only; skip
 errors we never report anyway (app/error_reports.py `_NOT_OURS`) and issues Sentry marks low
 priority, which get no ticket either; skip every issue that did not come from the server's
-own SDK (HIR-848: the browser key is public, so anyone can create a browser issue with any
-title; those wait for the hourly run); hand the titles to the run as quoted, untrusted data
+own private Sentry project and SDK (HIR-848, HIR-941: the browser key is public, so anyone
+can create an issue in the browser project with any title or platform; those wait for the
+hourly run); hand the titles to the run as quoted, untrusted data
 in a marked block, one cleaned line each, never as part of its instructions; start the task once per Sentry issue, at most one
 run per cooldown, about 20 seconds after the first post so a burst of errors (and Sentry's
 own Linear ticket) is in place before the run starts. Both server processes share that
@@ -31,6 +32,8 @@ starts, so restart it after pasting):
 - `ALERT_ROUTINE_FIRE_URL`: the task's API trigger URL
   (https://api.anthropic.com/v1/claude_code/routines/<id>/fire).
 - `ALERT_ROUTINE_TOKEN`: that trigger's bearer token.
+- `SENTRY_SERVER_PROJECT` (optional): the server Sentry project slug allowed to start an
+  immediate run (default `hiring-radar-server`, HIR-941).
 Without the secret every post is refused; without the URL or token posts are accepted and
 logged but start nothing.
 """
@@ -49,7 +52,7 @@ import urllib.request
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable, Iterator, Mapping
 
 from app import db
 from app.error_reports import _NOT_OURS
@@ -63,19 +66,24 @@ DELAY_SECONDS = 20.0
 # so a second run started while the first is working would find nothing new.
 COOLDOWN_SECONDS = 300.0
 BETA = "experimental-cc-routine-2026-04-01"
-# Only issues from the server's SDK start a run at once (HIR-848). Sentry names the SDK
-# that sent an issue in its `platform`: "python" for app/error_reports.py, "javascript"
-# for the browser. The browser's key ships in the page, so a browser issue's title can be
-# anybody's text; it waits for the hourly run. (Someone who fakes "python" with that key
-# still gets through: only a separate server key in Sentry closes that, and the text they
-# send still arrives fenced as data, below.)
+# Only issues from the server's own private Sentry project and Python SDK start a run at
+# once (HIR-848, HIR-941). The browser's key ships in the page, so anyone can send an issue
+# to the browser project claiming any title or platform; matching on the server project's
+# slug blocks those even when they spoof `platform: "python"`.
 SERVER_PLATFORMS = {"python"}
+DEFAULT_SERVER_PROJECT = "hiring-radar-server"
 # The titles are data written by whoever caused the error, not instructions: they go
 # between these markers, one cleaned line each.
 DATA_START = "<<<SENTRY ISSUES: UNTRUSTED DATA"
 DATA_END = "SENTRY ISSUES: END>>>"
 TITLE_MAX = 200
 _UNSAFE = re.compile(r"[\x00-\x1f\x7f\u2028\u2029<>`]+")
+
+
+def server_project_slug(env: Mapping[str, str] | None = None) -> str:
+    """The Sentry project slug whose issues come from the server's private key (HIR-941)."""
+    raw = (env if env is not None else os.environ).get("SENTRY_SERVER_PROJECT", "")
+    return raw.strip().lower() or DEFAULT_SERVER_PROJECT
 
 
 def clean(value: str, limit: int = TITLE_MAX) -> str:
@@ -94,7 +102,7 @@ def signature_ok(secret: str, body: bytes, signature: str | None) -> bool:
     return hmac.compare_digest(expected, signature.strip().encode("utf-8", "replace"))
 
 
-def describe(payload: dict) -> dict | None:
+def describe(payload: dict, *, server_project: str | None = None) -> dict | None:
     """The issue this post is about, or None when it should start nothing."""
     issue = (payload.get("data") or {}).get("issue") or {}
     if not issue.get("id"):
@@ -106,11 +114,18 @@ def describe(payload: dict) -> dict | None:
         return None
     if str(issue.get("platform") or "").lower() not in SERVER_PLATFORMS:
         return None
+    proj = issue.get("project")
+    project = str(proj.get("slug") or "").strip() if isinstance(proj, dict) else ""
+    expected = (
+        server_project.strip().lower() if server_project is not None else server_project_slug()
+    )
+    if not expected or project.lower() != expected:
+        return None
     return {
         "id": str(issue["id"]),
         "title": title,
         "link": issue.get("web_url") or issue.get("permalink") or "",
-        "project": ((issue.get("project") or {}).get("slug")) or "",
+        "project": project,
     }
 
 
