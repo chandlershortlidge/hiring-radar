@@ -1,0 +1,102 @@
+{
+  "base_commit": "753ceef19da4365c9a544a532317740f550f0557",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 631,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T16:58:34Z",
+  "files": [
+    "app/geo.py",
+    "scripts/fix_places_hir443.py",
+    "tests/test_geo.py",
+    "tests/test_geo_properties.py",
+    "tests/test_places_hir443.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`\"We do not have a relocation budget, so you must be in our Berlin office 3 days a week.\"` (`main`: `True` \u2192 HEAD: `False`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"We do not require experience in Go, but you will work 2 days a week in our office.\"` (`main`: `True` \u2192 HEAD: `False`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"We don't require a PhD; you will work in our Berlin office 2 days a week.\"` (`main`: `True` \u2192 HEAD: `False`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"We don't have a dress code; you'll work 2 days per week in the office.\"` (`main`: `True` \u2192 HEAD: `False`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"We do not require German, just 2 days per week in the office.\"` (`main`: `True` \u2192 HEAD: `False`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"No required German, just 2 days per week in the office.\"` (`main`: `True` \u2192 HEAD: `False`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"No mandatory overtime; we expect you in-office 3\u20134 days a week.\"` (`main`: `True` \u2192 HEAD: `False`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"We do not require a degree, but we do require in-office 3\u20134 days a week.\"` (`main`: `True` \u2192 HEAD: `False`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1134-r2-reviewer-sent_back-165834",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1134,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
