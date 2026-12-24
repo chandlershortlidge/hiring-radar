@@ -1,16 +1,17 @@
 name: Uptime
 
-# Is the site answering? Every five minutes, from GitHub's machines rather than the VM, so
-# a dead VM, a dead app or a broken Caddy all show (HIR-258).
+# Secondary uptime check from GitHub's machines (HIR-258, HIR-371): probes `/` and
+# `/api/stats` and files one autopilot Linear ticket ("the site does not answer") after two
+# misses a minute apart. While that ticket is open, further misses add nothing to it.
 #
-# Checks the page and the stats API through the site's login. One miss is retried a minute
-# later; two in a row file one autopilot ticket "the site does not answer". While that
-# ticket is open, further misses add nothing to it, so an outage is one ticket, not one
-# comment every five minutes.
-#
-# GitHub runs schedules on a best-effort basis: five minutes is the shortest it allows and
-# a run can start late at busy hours. An outside uptime service would be steadier, but it
-# would mean a new company holding the site's login (HIR-258 Decisions taken).
+# Actual cadence (HIR-371): although scheduled with `*/5 * * * *`, GitHub throttles
+# frequent crons on a busy repository, so this workflow runs only about 3–4 times a day
+# (~every 6–8 hours). The primary 5-minute check now runs in Google Cloud Monitoring
+# (`hiring-radar-512318`, `hiringradar.app /api/stats`, every 5 minutes, email alert after
+# 5 minutes of failure; see deploy/README.md "Uptime monitoring" and
+# decisions/2026-12-24-hir-371-gcp-cloud-monitoring-uptime-check.md). Now that reading the
+# site is public (HIR-519), Cloud Monitoring needs no login; this workflow stays as the
+# backup that files a Linear ticket automatically.
 #
 # Needs SITE_LOGIN and LINEAR_API_KEY, like site-watch.yml. Costs nothing: Actions minutes
 # are free on a public repository.

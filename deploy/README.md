@@ -139,6 +139,20 @@ Sentry issue; the hourly run stays as the safety net. Off until these are in
 
 Without the secret every post is refused; without the URL or token posts are accepted and start nothing.
 
+## Uptime monitoring (HIR-371)
+
+Two external checks watch `https://hiringradar.app` from outside the VM
+(`decisions/2026-12-24-hir-371-gcp-cloud-monitoring-uptime-check.md`):
+
+| Check | Target | Real cadence | When it fails |
+|---|---|---|---|
+| **Google Cloud Monitoring** (`hiring-radar-512318`, `hiringradar.app /api/stats`) | `GET https://hiringradar.app/api/stats` (HTTPS `2xx`, 10 s timeout, no login needed since HIR-519) | **Every 5 minutes** from multiple Google probe regions | Emails Chandler after 5 minutes of failure across regions |
+| **GitHub Actions** (`.github/workflows/uptime.yml`) | `GET /` and `GET /api/stats` (retried once after 60 s) | **~Every 6–8 hours** (3–4×/day; cron is `*/5 * * * *`, throttled by GitHub) | Files one autopilot Linear ticket ("the site does not answer") |
+
+Cloud Monitoring is free within GCP's 1M executions/month tier (~50k/month at 5-minute
+intervals) and introduces no third-party vendor or shared password. Inspect run history at
+`https://console.cloud.google.com/monitoring/uptime?project=hiring-radar-512318`.
+
 ## Accounts (sign-in)
 
 Signing in with Google, GitHub or an emailed link (HIR-561, HIR-657, `app/accounts.py`) is off until
