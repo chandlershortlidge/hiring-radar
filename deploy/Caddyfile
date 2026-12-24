@@ -8,11 +8,18 @@ hiringradar.app {
 	# Every answer, the password prompt included, says where an agent finds the MCP
 	# server (HIR-480): its Server Card and the plain-text llms.txt.
 	header Link "<https://hiringradar.app/mcp/server-card>; rel=\"alternate\"; type=\"application/mcp-server-card+json\", <https://hiringradar.app/llms.txt>; rel=\"alternate\"; type=\"text/plain\""
+	# Cloudflare proxy support (HIR-471, Caddy 2.6.2 syntax): strip CF-Connecting-IP on any
+	# direct connection outside Cloudflare's published IPv4/IPv6 ranges so nobody can spoof it.
+	# Each reverse_proxy below trusts only those same ranges, and app/client_ip.py checks them
+	# again before reading CF-Connecting-IP for rate limits.
+	@not_cloudflare not remote_ip 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+	request_header @not_cloudflare -CF-Connecting-IP
 	# The MCP server (HIR-338) is open: no password, rate limited inside the app. So are
 	# the pages that tell an agent where it is (HIR-480, app/discovery.py).
 	@mcp path /mcp /mcp/server-card /llms.txt /.well-known/ai-catalog.json /.well-known/mcp.json /.well-known/mcp/server-card.json
 	handle @mcp {
 		reverse_proxy 127.0.0.1:8000 {
+			trusted_proxies 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
 			# While the app restarts on a deploy (a few seconds) the port refuses
 			# connections. Wait for it instead of answering a visitor with a 502.
 			lb_try_duration 30s
@@ -32,6 +39,7 @@ hiringradar.app {
 			max_size 256KB
 		}
 		reverse_proxy 127.0.0.1:8000 {
+			trusted_proxies 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
 			# While the app restarts on a deploy (a few seconds) the port refuses
 			# connections. Wait for it instead of answering a visitor with a 502.
 			lb_try_duration 30s
@@ -43,6 +51,7 @@ hiringradar.app {
 	@sentry_hook path /hooks/sentry
 	handle @sentry_hook {
 		reverse_proxy 127.0.0.1:8000 {
+			trusted_proxies 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
 			lb_try_duration 30s
 			lb_try_interval 250ms
 		}
@@ -63,6 +72,7 @@ hiringradar.app {
 			max_size 256KB
 		}
 		reverse_proxy 127.0.0.1:8000 {
+			trusted_proxies 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
 			lb_try_duration 30s
 			lb_try_interval 250ms
 		}
@@ -88,6 +98,7 @@ hiringradar.app {
 	}
 	handle @public {
 		reverse_proxy 127.0.0.1:8000 {
+			trusted_proxies 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
 			# While the app restarts on a deploy (a few seconds) the port refuses
 			# connections. Wait for it instead of answering a visitor with a 502.
 			lb_try_duration 30s
@@ -101,6 +112,7 @@ hiringradar.app {
 			chandler REPLACE_WITH_BCRYPT_HASH
 		}
 		reverse_proxy 127.0.0.1:8000 {
+			trusted_proxies 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
 			# While the app restarts on a deploy (a few seconds) the port refuses
 			# connections. Wait for it instead of answering a visitor with a 502.
 			lb_try_duration 30s

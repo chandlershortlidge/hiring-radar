@@ -44,6 +44,7 @@ from app import (
     admin,
     body_limit,
     busy,
+    client_ip,
     db,
     discovery,
     flags,
@@ -324,8 +325,12 @@ def create_app(
     )
     # Oversized requests to the open archived-jobs check (HIR-972) and sign-in/account
     # addresses (HIR-1030) are refused before they are read (app/body_limit.py). Added
-    # last, so it runs first: a refused request is never counted as busy.
+    # after busy/rate-limit so a refused request is never counted as busy.
     app.add_middleware(body_limit.BodyLimit)
+    # Outermost middleware (HIR-471): unwrap Cloudflare's CF-Connecting-IP only when the
+    # connecting peer is in Cloudflare's published ranges, so every rate limiter (/api/*,
+    # /mcp, /api/auth/email) counts per real visitor and ignores spoofed headers.
+    app.add_middleware(client_ip.CloudflareIPMiddleware)
     mcp_endpoint = mcp_server.endpoint(mcp)
     app.add_route(mcp_server.PATH, mcp_endpoint, include_in_schema=False)
 
