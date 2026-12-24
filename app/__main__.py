@@ -260,7 +260,10 @@ def cmd_poll(args):
     # in one batch with 2,800 re-reads and showed "not read yet" until all of it ended.
     read_new_jobs(conn)
     # A poll of named boards reads only what has never been read; re-reads after a
-    # version bump belong to the full daily poll (HIR-576).
+    # version bump belong to the full daily poll (HIR-576) or batched re-read (HIR-1289).
+    if args.first_reads_only:
+        print("re-reads: deferred to batched re-read (--first-reads-only)")
+        return
     if not args.only:
         from app.pipeline import pending_count
 
@@ -394,8 +397,44 @@ def launch_first_reading(conn, new_job_ids, city):
 def cmd_extract(args):
     conn = open_db()
     print_held(conn)
+    stale_ids = None
+    if args.stale_only:
+        from app.pipeline import pending_jobs
+
+        stale_rows = pending_jobs(conn, current_version(), stale_only=True)
+        if not stale_rows:
+            print("re-reads: none waiting")
+            return
+        stale_ids = [r["id"] for r in stale_rows]
+    if args.cap is not None:
+        from app import reread_cost as rc
+
+        if stale_ids is not None:
+            n_jobs = len(stale_ids)
+        else:
+            from app.pipeline import pending_count
+
+            n_jobs = pending_count(conn, current_version(), stale_only=False)
+        cost = rc.cost_of_reading(conn, n_jobs)
+        print(
+            f"Queued jobs to read: {cost.jobs} "
+            f"(estimated €{cost.eur_total:.2f} at €{cost.eur_per_reading:.4f}/reading)."
+        )
+        for line in rc.report_lines(cost):
+            print(line)
+        if cost.eur_total > args.cap:
+            print(
+                f"REFUSED: estimated re-read cost €{cost.eur_total:.2f} exceeds cap €{args.cap:.2f}; "
+                "no model call made."
+            )
+            sys.exit(2)
     run_extraction(
-        conn, args.limit, run_kind=langsmith_live.REREAD, batch=True, cost_kind=run_cost.REREAD
+        conn,
+        args.limit,
+        job_ids=stale_ids,
+        run_kind=langsmith_live.REREAD,
+        batch=True,
+        cost_kind=run_cost.REREAD,
     )
 
 
@@ -1160,6 +1199,11 @@ def main(argv=None):
         help="a city launch's first collection: read only the new jobs placed in CITY, "
         "priced first and stopped above the launch cap; older jobs are left unread",
     )
+    p.add_argument(
+        "--first-reads-only",
+        action="store_true",
+        help="read never-read jobs only; defer stale re-reads to batched re-read (HIR-1289)",
+    )
     p.set_defaults(fn=cmd_poll)
     sub.add_parser(
         "catch-up", help="read any job a poll stored but did not read; fail if one stays unread"
@@ -1169,6 +1213,18 @@ def main(argv=None):
     ).set_defaults(fn=cmd_test_alarm)
     p = sub.add_parser("extract")
     p.add_argument("--limit", type=int)
+    p.add_argument(
+        "--stale-only",
+        action="store_true",
+        help="exit cleanly without calling the model when no stale re-reads are waiting (HIR-1289)",
+    )
+    p.add_argument(
+        "--cap",
+        type=float,
+        default=None,
+        metavar="EUR",
+        help="refuse to run if estimated reread-cost exceeds this EUR cap (HIR-1289)",
+    )
     p.set_defaults(fn=cmd_extract)
     p = sub.add_parser(
         "read-facts", help="read the summary and facts of open jobs that have none yet"

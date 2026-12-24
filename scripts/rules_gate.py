@@ -69,6 +69,7 @@ RULE_FILES = (
     "scripts/merge_reviewed.py",
     "scripts/eval_gate.py",
     "scripts/eval_table.py",
+    "scripts/eval_budget.py",
     "scripts/guardrail_lint.py",
     "tests/test_guardrail_lint.py",
 )

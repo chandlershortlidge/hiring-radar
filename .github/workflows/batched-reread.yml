@@ -1,0 +1,74 @@
+name: Batched re-read
+
+# End-of-wave manual dispatch for batched live re-reads of stale jobs (HIR-1289, Rule 3).
+# Manual workflow_dispatch ONLY (no schedule: — the weekly Sunday 03:00 Berlin run is
+# handled by deploy/hiring-radar-reread.timer on the VM).
+#
+# Defaults to dry_run=true (prints reread-cost only). With dry_run=false, runs
+# `python -m app extract --stale-only --cap <cap_eur>` on the VM.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print reread-cost estimate only (false executes the batched re-read)
+        required: false
+        type: boolean
+        default: true
+      cap_eur:
+        description: Maximum EUR spend allowed for this batched re-read (positive number <= 50)
+        required: false
+        type: string
+        default: "10"
+
+jobs:
+  reread:
+    name: Batched re-read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate cap_eur
+        id: validate
+        env:
+          CAP_RAW: ${{ inputs.cap_eur }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::Batched re-reads run from main only, not $REF"
+            exit 1
+          fi
+          cap=$(python3 - "$CAP_RAW" <<'PY'
+          import re, sys
+          raw = sys.argv[1].strip()
+          if not re.fullmatch(r"\d+(?:\.\d{1,2})?", raw):
+              sys.exit(f"invalid cap_eur: {raw!r}")
+          val = float(raw)
+          if not (0 < val <= 50):
+              sys.exit(f"cap_eur must be > 0 and <= 50, got {val}")
+          print(raw)
+          PY
+          )
+          echo "cap=$cap" >> "$GITHUB_OUTPUT"
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: hiring-radar-512318
+          workload_identity_provider: projects/128016795965/locations/global/workloadIdentityPools/github/providers/hiring-radar-repo
+          service_account: github-deployer@hiring-radar-512318.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Run on the server
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          CAP: ${{ steps.validate.outputs.cap }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then
+            bash deploy/vm-ssh.sh "sudo -u hiring-radar bash -c 'cd /opt/hiring-radar/app && HIRING_RADAR_DB=/var/lib/hiring-radar/hiring-radar.db /opt/hiring-radar/app/.venv/bin/python -m app reread-cost'"
+          else
+            bash deploy/vm-ssh.sh "sudo bash -c 'cd /opt/hiring-radar/app && set -a && . /etc/hiring-radar.env && set +a && exec sudo -E -u hiring-radar /opt/hiring-radar/app/.venv/bin/python -m app extract --stale-only --cap $CAP'"
+          fi

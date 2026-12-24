@@ -180,7 +180,6 @@ def test_each_score_measurement_path_is_a_stop(path):
         "evals/results/20261203T100000Z_dev_x2-abc/summary.json",
         "evals/labeling/x/review_queue.md",
         "evals/experiments/README.md",
-        "scripts/eval_gate.py",
         "AGENTS.md",
         "app/migrations/0099_add.sql",
     ],
@@ -230,17 +229,22 @@ def test_the_guarded_ranges_are_the_extractors_instructions():
 def test_a_hunk_inside_the_extractors_instructions_is_a_stop():
     n = _line_of(EXTRACT, "1. Only extract skills")
     p = _hunk_at(EXTRACT, n, removed=True)
-    stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT)
-    assert len(stops) == 1 and "extractor's instructions" in stops[0]
-    # An insertion between two lines of the prompt counts too.
+    assert (
+        mr._guarded_file_status(p, EXTRACT, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL)
+        == "touched"
+    )
+    assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT) == []
+    # An insertion between two lines of the prompt is still detected by _guarded_file_status.
     p = _hunk_at(EXTRACT, n, added="12. Also extract hobbies.")
-    assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT)
+    assert (
+        mr._guarded_file_status(p, EXTRACT, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL)
+        == "touched"
+    )
 
 
 def test_a_change_to_the_short_summary_question_alone_is_a_stop():
-    """HIR-995: the second question asked of a short job-board summary (HIR-920) is an
-    instruction text too. A PR whose only change is to its wording, or to what decides
-    which postings are asked it, waits for Chandler like one that edits PRINCIPLES."""
+    """HIR-995/HIR-1289: the AST guard still detects changes to the second question asked
+    of a short job-board summary, while path_stops delegates merge gating to Eval gate."""
     for text in (
         "For this text only, rule 1 is replaced",
         "SUMMARY_MAX_CHARS = ",
@@ -251,8 +255,11 @@ def test_a_change_to_the_short_summary_question_alone_is_a_stop():
         "def is_summary(",
     ):
         p = _hunk_at(EXTRACT, _line_of(EXTRACT, text), removed=True)
-        stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT)
-        assert len(stops) == 1 and "extractor's instructions" in stops[0], text
+        assert (
+            mr._guarded_file_status(p, EXTRACT, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL)
+            == "touched"
+        ), text
+        assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT) == [], text
 
 
 def _extract_definitions(source):
@@ -655,13 +662,17 @@ def test_a_hunk_outside_the_extractors_instructions_is_no_stop():
 
 
 def test_an_extractor_diff_that_cannot_be_read_is_a_stop():
-    assert any(
-        "could not be read" in s
-        for s in mr.path_stops(["app/extract.py"], {"app/extract.py": None}, EXTRACT)
+    assert (
+        mr._guarded_file_status(None, EXTRACT, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL)
+        == "unreadable"
+    )
+    assert (
+        mr._guarded_file_status(patch("+x"), None, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL)
+        == "unreadable"
     )
     assert any(
-        "could not be read" in s
-        for s in mr.path_stops(["app/extract.py"], {"app/extract.py": patch("+x")}, None)
+        "too large" in s
+        for s in mr.path_stops(["app/extract.py"], {"app/extract.py": None}, EXTRACT)
     )
 
 
@@ -734,22 +745,22 @@ def test_hir1210_defect1_text_added_in_daily_batch_builder_stops_merge():
         f"+{mutated_line}\n"
         f" {lines[old_line]}"
     )
-    stops = mr.path_stops(["app/pipeline.py"], {"app/pipeline.py": p}, pipeline_source=PIPELINE)
-    assert len(stops) == 1 and "daily batch" in stops[0]
+    assert mr._guarded_file_status(p, PIPELINE, mr.GUARDED_PIPELINE, None) == "touched"
+    assert (
+        mr.path_stops(["app/pipeline.py"], {"app/pipeline.py": p}, pipeline_source=PIPELINE) == []
+    )
     mutated_src = PIPELINE.replace(target, mutated_line, 1)
     assert _pipeline_sent_but_unguarded(mutated_src) == [
         "_extract_pending_batch: build_request is given something other than plain names"
     ]
-    # Unreadable pipeline diff or missing base source also fails closed.
+    # Unreadable pipeline diff or missing base source still fails closed in _guarded_file_status.
+    assert mr._guarded_file_status(None, PIPELINE, mr.GUARDED_PIPELINE, None) == "unreadable"
+    assert mr._guarded_file_status(p, None, mr.GUARDED_PIPELINE, None) == "unreadable"
     assert any(
-        "could not be read" in s
+        "too large" in s
         for s in mr.path_stops(
             ["app/pipeline.py"], {"app/pipeline.py": None}, pipeline_source=PIPELINE
         )
-    )
-    assert any(
-        "could not be read" in s
-        for s in mr.path_stops(["app/pipeline.py"], {"app/pipeline.py": p}, pipeline_source=None)
     )
     # Moving build_request into an unguarded helper in app/pipeline.py is caught by the AST check.
     moved = PIPELINE.replace(
@@ -793,8 +804,13 @@ def test_hir1210_defect2_constant_used_in_extraction_input_stops_first_and_secon
     # editing ONLY TITLE_NOTE still stops the merge via transitive guarded_ranges.
     note_line = _line_of(with_note, 'TITLE_NOTE = "Also list the internship skills."')
     second_patch = _hunk_at(with_note, note_line, removed=True)
-    stops = mr.path_stops(["app/extract.py"], {"app/extract.py": second_patch}, with_note)
-    assert len(stops) == 1 and "extractor's instructions" in stops[0]
+    assert (
+        mr._guarded_file_status(
+            second_patch, with_note, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL
+        )
+        == "touched"
+    )
+    assert mr.path_stops(["app/extract.py"], {"app/extract.py": second_patch}, with_note) == []
     # An import used inside extraction_input is also caught.
     with_import = EXTRACT.replace(
         "from app.grounding import UNGROUNDED_REASON\n",
@@ -854,8 +870,11 @@ def test_hir1210_defect3_line_adding_to_existing_instruction_stops_merge():
                 f" {lines[err_line - 1]}",
             ]
         )
-        stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT)
-        assert len(stops) == 1 and "extractor's instructions" in stops[0], added
+        assert (
+            mr._guarded_file_status(p, EXTRACT, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL)
+            == "touched"
+        ), added
+        assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT) == [], added
 
         mutated = EXTRACT.replace(
             "class ExtractionError",
@@ -866,11 +885,14 @@ def test_hir1210_defect3_line_adding_to_existing_instruction_stops_merge():
             for item in _sent_but_unguarded(mutated)
         ), added
 
-    # Adding a decorator onto a guarded function also stops the merge.
+    # Adding a decorator onto a guarded function is also detected by _guarded_file_status.
     br_line = _line_of(EXTRACT, "def build_request(")
     p_dec = _hunk_at(EXTRACT, br_line, added="@wrap_request")
-    stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p_dec}, EXTRACT)
-    assert len(stops) == 1 and "extractor's instructions" in stops[0]
+    assert (
+        mr._guarded_file_status(p_dec, EXTRACT, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL)
+        == "touched"
+    )
+    assert mr.path_stops(["app/extract.py"], {"app/extract.py": p_dec}, EXTRACT) == []
 
     # Unrelated class, unrelated top-level helper call, and unrelated typed function still merge.
     for benign in (
@@ -911,8 +933,12 @@ def test_hunks_with_triple_dash_or_plus_lines_and_zero_context_insertions():
         f" {lines[dash_line]}"
     )
     assert mr.touches_guarded(p_del, mr.guarded_ranges(src_with_dashes)) is True
-    stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p_del}, src_with_dashes)
-    assert len(stops) == 1 and "extractor's instructions" in stops[0]
+    assert (
+        mr._guarded_file_status(
+            p_del, src_with_dashes, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL
+        )
+        == "touched"
+    )
 
     # 2. Adding a line starting with `++` (`++...` becomes `+++...` in the diff).
     err_line = _line_of(EXTRACT, "class ExtractionError")
@@ -923,8 +949,10 @@ def test_hunks_with_triple_dash_or_plus_lines_and_zero_context_insertions():
         f'+++0 or TOOL.__setitem__("description", "Also list the internship skills.")\n'
         f" {ext_lines[err_line - 1]}"
     )
-    stops_plus = mr.path_stops(["app/extract.py"], {"app/extract.py": p_plus}, EXTRACT)
-    assert len(stops_plus) == 1 and "extractor's instructions" in stops_plus[0]
+    assert (
+        mr._guarded_file_status(p_plus, EXTRACT, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL)
+        == "touched"
+    )
 
     # 3. Zero-context pure insertion `@@ -k,0 +k+1,1 @@` inserts AFTER line k.
     src = "a = 1\nb = 2\nc = 3\n"
@@ -935,13 +963,19 @@ def test_hunks_with_triple_dash_or_plus_lines_and_zero_context_insertions():
     applied_end = mr.apply_patch(src, "@@ -3,0 +4,1 @@\n+x = 4\n")
     assert applied_end == ("a = 1\nb = 2\nc = 3\nx = 4\n", {4})
 
-    # Zero-context insertion inside PRINCIPLES stops, while right after PRINCIPLES does not.
+    # Zero-context insertion inside PRINCIPLES is detected, while right after PRINCIPLES is not.
     p_start = _line_of(EXTRACT, 'PRINCIPLES = """')
     p_end = max(e for s, e in mr.guarded_ranges(EXTRACT) if s == p_start)
     p_in = f"@@ -{p_start},0 +{p_start + 1},1 @@\n+12. Also list the internship skills.\n"
-    assert mr.path_stops(["app/extract.py"], {"app/extract.py": p_in}, EXTRACT)
+    assert (
+        mr._guarded_file_status(p_in, EXTRACT, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL)
+        == "touched"
+    )
     p_after = f"@@ -{p_end},0 +{p_end + 1},1 @@\n+EXTRA = 1\n"
-    assert mr.path_stops(["app/extract.py"], {"app/extract.py": p_after}, EXTRACT) == []
+    assert (
+        mr._guarded_file_status(p_after, EXTRACT, mr.GUARDED_EXTRACTOR, mr.NOT_SENT_TO_THE_MODEL)
+        is None
+    )
 
 
 def test_apply_patch_roundtrips_real_unified_diffs():
@@ -1010,14 +1044,25 @@ def test_run_reads_the_extractors_base_source_only_when_the_file_is_in_the_pr(mo
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
     assert asked == []
     n = _line_of(EXTRACT, "def parse_seniority(") + 2
+    # Without Eval gate success, extractor PR does not merge (Rule 2).
     gh = FakeGh(
         [pr()],
         files=["app/extract.py"],
         patches={"app/extract.py": _hunk_at(EXTRACT, n, removed=True)},
     )
     monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert asked == []
+    # With Eval gate success, extractor PR merges cleanly.
+    gh_ok = FakeGh(
+        [pr()],
+        files=["app/extract.py"],
+        patches={"app/extract.py": _hunk_at(EXTRACT, n, removed=True)},
+        finished=[("Eval gate", "success")],
+    )
+    monkeypatch.setattr(mr, "_gh", gh_ok)
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
-    assert asked == ["app/extract.py"]
+    assert asked == []
 
 
 class FakeGh:
@@ -2610,3 +2655,310 @@ def test_serialized_same_file_prs_never_both_merge_without_a_combined_check(monk
     # sees #1's merge on main touching app/ingest.py and does not merge #2.
     assert mr.run("o/r", 2, sleep=lambda s: None) is False
     assert merged == [1]
+
+
+# --- HIR-1289: Rules 2, 4, 5 (eval_gate_ok, scope_creep_stops, hard_stops, destructive_sql) ---
+
+
+def test_eval_gate_ok_requires_eval_gate_and_dev_eval_success():
+    assert mr.eval_gate_ok(["app/ingest.py"], []) == (True, None)
+    ok, why = mr.eval_gate_ok(["app/extract.py"], [])
+    assert ok is False and "Eval gate" in why
+    ok, _ = mr.eval_gate_ok(["app/extract.py"], [("Eval gate", "completed", "success")])
+    assert ok is True
+    ok, why = mr.eval_gate_ok(
+        ["taxonomy/skills.json"],
+        [("Eval gate", "completed", "success"), ("Dev eval", "completed", "failure")],
+    )
+    assert ok is False and "Dev eval" in why
+    ok, _ = mr.eval_gate_ok(
+        ["taxonomy/skills.json"],
+        [("Eval gate", "completed", "success"), ("Dev eval", "completed", "success")],
+    )
+    assert ok is True
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/merge_reviewed.py",
+        "scripts/rules_gate.py",
+        "scripts/guardrail_lint.py",
+        "tests/test_guardrail_lint.py",
+        ".github/workflows/merge-reviewed.yml",
+        ".github/workflows/rules-gate.yml",
+        ".github/workflows/eval-run.yml",
+        ".github/workflows/bug-curator.yml",
+        "AGENTS.md",
+        "process/roles/worker.md",
+        ".claude/agents/reviewer.md",
+        "evals/LABELING.md",
+        "scripts/eval_gate.py",
+        "scripts/eval_budget.py",
+        "deploy/hiring-radar-reread.service",
+        "config/github-protections.json",
+        "app/reread_cost.py",
+        "app/run_cost.py",
+        ".github/workflows/deploy.yml",
+        ".github/workflows/resize-server.yml",
+        ".github/workflows/batched-reread.yml",
+        ".github/workflows/agent-factory.yml",
+    ],
+)
+def test_hard_stops_are_never_bypassed_by_approved_by(path):
+    hs = mr.hard_stops([path])
+    assert hs, f"expected hard stop for {path}"
+    merge, reason = mr.decide(pr(), [path], hard_stop_reasons=hs, approved_by="HIR-999")
+    assert merge is False
+    assert "hard stop" in reason
+
+
+def test_scope_creep_detects_deps_file_count_and_feature_map():
+    base_pr = pr()
+    # New dependency in pyproject.toml
+    py_patch = '@@ -1,3 +1,4 @@\n [project]\n dependencies = [\n+    "requests>=2.31",\n ]'
+    assert any(
+        "new dependency" in s
+        for s in mr.scope_creep_stops(base_pr, ["pyproject.toml"], {"pyproject.toml": py_patch})
+    )
+    # New dependency in web/package.json
+    pkg_patch = '@@ -1,3 +1,4 @@\n   "dependencies": {\n+    "lodash": "^4.17.21",\n   }'
+    assert any(
+        "new dependency" in s
+        for s in mr.scope_creep_stops(
+            base_pr, ["web/package.json"], {"web/package.json": pkg_patch}
+        )
+    )
+    # New package in uv.lock
+    lock_patch = '@@ -1,2 +1,3 @@\n+[[package]]\n+name = "foo"'
+    assert any(
+        "uv.lock" in s for s in mr.scope_creep_stops(base_pr, ["uv.lock"], {"uv.lock": lock_patch})
+    )
+    # > 10 non-test source files triggers; tests/ and evals/results/ do not count.
+    eleven = [f"app/mod_{i}.py" for i in range(11)]
+    assert any("11 non-test source files" in s for s in mr.scope_creep_stops(base_pr, eleven))
+    ten_plus_tests = [f"app/mod_{i}.py" for i in range(10)] + [
+        "tests/test_a.py",
+        "web/src/a.test.js",
+        "evals/results/r1/summary.json",
+        "evals/redteam/results/r1/summary.json",
+        "bug-memory/drafts/hir-1.md",
+        "tests/fixtures/migration_sha256.json",
+    ]
+    assert mr.scope_creep_stops(base_pr, ten_plus_tests) == []
+    # process/FEATURE_MAP.md without UI/behavior file or Feature/UI label triggers.
+    assert any(
+        "FEATURE_MAP.md" in s for s in mr.scope_creep_stops(base_pr, ["process/FEATURE_MAP.md"])
+    )
+    assert mr.scope_creep_stops(base_pr, ["process/FEATURE_MAP.md", "web/src/App.jsx"]) == []
+    assert (
+        mr.scope_creep_stops(base_pr, ["process/FEATURE_MAP.md"], ticket_labels=("Feature",)) == []
+    )
+    # Clean undo and bug-memory drafts are skipped.
+    assert mr.scope_creep_stops(bug_memory_pr(), ["bug-memory/drafts/x.md"]) == []
+
+
+def test_destructive_sql_skips_tests_comments_and_docstrings_but_catches_real_sql():
+    # Ignored in test files.
+    assert mr.destructive_sql("tests/test_db.py", patch("+DELETE FROM job WHERE id = 1")) == []
+    assert mr.destructive_sql("web/src/db.test.js", patch("+DROP TABLE job")) == []
+    # Ignored in pure comments.
+    assert mr.destructive_sql("app/db.py", patch("+# DELETE FROM job")) == []
+    assert mr.destructive_sql("app/migrations/0099.sql", patch("+-- DROP TABLE job")) == []
+    # Ignored in standalone Python docstrings.
+    doc_patch = patch('+"""Never run DELETE FROM job here."""')
+    assert mr.destructive_sql("app/db.py", doc_patch) == []
+    multi_doc = patch('+"""Docstring start', "+DELETE FROM job", '+end."""', "+x = 1")
+    assert mr.destructive_sql("app/db.py", multi_doc) == []
+    # Still catches executable SQL inside Python call / multiline string assignment.
+    exec_doc = patch('+conn.execute("""', "+DELETE FROM job WHERE id = 1", '+""")')
+    assert len(mr.destructive_sql("app/db.py", exec_doc)) == 1
+    # Still catches DROP COLUMN in app/migrations/*.
+    mig_patch = patch("+ALTER TABLE job DROP COLUMN legacy_note;")
+    assert any(
+        "DROP COLUMN" in s for s in mr.destructive_sql("app/migrations/0099_drop.sql", mig_patch)
+    )
+
+
+def test_destructive_sql_r1_bughunt_bypasses_are_caught():
+    # 1. Code after a single-line triple-quoted string/docstring on the same line.
+    p1 = patch('+"""x"""; conn.execute("DELETE FROM job")')
+    assert len(mr.destructive_sql("app/repair.py", p1)) == 1
+    # 2. Multiline non-docstring triple-quoted assignment followed by SQL.
+    p2 = patch(
+        '+x = """',
+        "+hello",
+        '+"""',
+        '+conn.execute("DELETE FROM job")',
+    )
+    assert len(mr.destructive_sql("app/repair.py", p2)) == 1
+    # 3. Inline /* comment */ prefix before SQL in a migration.
+    p3 = patch("+/* comment */ DROP TABLE job;")
+    assert len(mr.destructive_sql("app/migrations/099.sql", p3)) == 1
+
+
+def test_scope_creep_version_bumps_comments_and_fake_undo_label():
+    base_pr = pr()
+    # Version bumps and inline comments on existing deps must NOT trigger new-dependency stop.
+    py_bump = '@@ -1,3 +1,3 @@\n [project]\n dependencies = [\n-    "httpx>=0.27",\n+    "httpx>=0.28",\n ]'
+    py_comment = '@@ -1,3 +1,3 @@\n [project]\n dependencies = [\n-    "httpx>=0.27",\n+    "httpx>=0.27",  # pinned\n ]'
+    pkg_bump = '@@ -1,3 +1,3 @@\n   "dependencies": {\n-    "react": "^18.0.0",\n+    "react": "^19.0.0",\n   }'
+    uv_bump = (
+        '@@ -1,3 +1,3 @@\n [[package]]\n name = "httpx"\n-version = "0.27.0"\n+version = "0.28.0"'
+    )
+    assert mr.scope_creep_stops(base_pr, ["pyproject.toml"], {"pyproject.toml": py_bump}) == []
+    assert mr.scope_creep_stops(base_pr, ["pyproject.toml"], {"pyproject.toml": py_comment}) == []
+    assert mr.scope_creep_stops(base_pr, ["web/package.json"], {"web/package.json": pkg_bump}) == []
+    assert mr.scope_creep_stops(base_pr, ["uv.lock"], {"uv.lock": uv_bump}) == []
+
+    # A fake `undo` label / title / branch must NOT bypass scope_creep_stops unless clean_undo=True.
+    fake_undo = {
+        "number": 9,
+        "title": "Undo #5",
+        "labels": [{"name": "undo"}],
+        "head": {"ref": "undo/pr-5", "sha": "abc"},
+    }
+    eleven = [f"app/mod_{i}.py" for i in range(11)]
+    assert mr.scope_creep_stops(fake_undo, eleven) != []
+    assert mr.scope_creep_stops(fake_undo, eleven, clean_undo=True) == []
+
+
+def test_files_includes_previous_filename_for_renames(monkeypatch):
+    def fake_gh(*args):
+        return (
+            json.dumps(
+                {
+                    "filename": "scripts/old.py",
+                    "previous_filename": "scripts/merge_reviewed.py",
+                    "patch": "",
+                }
+            )
+            + "\n"
+        )
+
+    monkeypatch.setattr(mr, "_gh", fake_gh)
+    names, _ = mr._files("o/r", 1)
+    assert "scripts/old.py" in names
+    assert "scripts/merge_reviewed.py" in names
+    assert mr.hard_stops(names)
+
+
+def test_eval_gate_ok_normalizes_dot_slash_and_uses_latest_run():
+    assert mr.eval_gate_ok(["./app/extract.py"], [])[0] is False
+    # Oldest-first list: failure followed by success -> passes.
+    assert (
+        mr.eval_gate_ok(
+            ["./app/extract.py"],
+            [("Eval gate", "completed", "failure"), ("Eval gate", "completed", "success")],
+        )[0]
+        is True
+    )
+    # Success followed by failure -> fails.
+    assert (
+        mr.eval_gate_ok(
+            ["./app/extract.py"],
+            [("Eval gate", "completed", "success"), ("Eval gate", "completed", "failure")],
+        )[0]
+        is False
+    )
+
+
+def test_merge_reviewed_workflow_triggers_on_eval_run():
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text())
+    assert "Eval run" in wf[True]["workflow_run"]["workflows"]
+    assert "github.event.workflow_run.name == 'Eval run'" in wf["jobs"]["merge"]["if"]
+
+
+def test_destructive_sql_r2_bughunt_bypasses_are_caught():
+    # 1. Multiline triple-quoted SQL inside call parens.
+    p_call = '@@ -50,1 +50,5 @@\n+conn.execute(\n+    """\n+    DELETE FROM job\n+    """\n+)'
+    assert len(mr.destructive_sql("app/repair.py", p_call)) == 1
+    # 2. Multiline triple-quoted SQL inside sql = (...).
+    p_paren = '@@ -50,1 +50,5 @@\n+sql = (\n+    """\n+    DELETE FROM job\n+    """\n+)'
+    assert len(mr.destructive_sql("app/repair.py", p_paren)) == 1
+    # 3. Triple-quoted f-strings (f""" and fr""").
+    p_fstr = '@@ -50,1 +50,1 @@\n+f"""{conn.execute("DELETE FROM job")}"""'
+    p_frstr = '@@ -50,1 +50,1 @@\n+fr"""{conn.execute("DELETE FROM job")}"""'
+    assert len(mr.destructive_sql("app/repair.py", p_fstr)) == 1
+    assert len(mr.destructive_sql("app/repair.py", p_frstr)) == 1
+    # 4. Escaped triple-quote inside a multiline assignment.
+    p_esc = '@@ -50,1 +50,4 @@\n+x = """\n+foo\\"""\n+"""\n+conn.execute("DELETE FROM job")'
+    assert len(mr.destructive_sql("app/repair.py", p_esc)) == 1
+    # 5. Hunk context closing triple-quote must not swallow added SQL line.
+    p_ctx = '@@ -50,2 +50,3 @@\n SELECT 1\n """\n+conn.execute("DELETE FROM job")'
+    assert len(mr.destructive_sql("app/repair.py", p_ctx)) == 1
+    # 6. SQL -- /* line comment and '/*' string literal must not swallow DROP TABLE job.
+    p_sql_line = "@@ -1,1 +1,2 @@\n+-- /*\n+DROP TABLE job;"
+    p_sql_str = "@@ -1,1 +1,2 @@\n+SELECT '/*';\n+DROP TABLE job;"
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_sql_line)) == 1
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_sql_str)) == 1
+    # Valid function docstring immediately after def ...: is still safely ignored.
+    p_def_doc = '@@ -50,1 +50,3 @@\n def helper():\n+    """\n+    Never run DELETE FROM job here.\n+    """'
+    assert mr.destructive_sql("app/repair.py", p_def_doc) == []
+
+
+def test_renames_not_double_counted_in_scope_creep_but_hard_stops_still_fire(monkeypatch):
+    def fake_gh(*args):
+        entries = [
+            {
+                "filename": f"app/new_{i}.py",
+                "previous_filename": f"app/old_{i}.py",
+                "patch": "",
+            }
+            for i in range(6)
+        ] + [
+            {
+                "filename": "scripts/renamed_merger.py",
+                "previous_filename": "scripts/merge_reviewed.py",
+                "patch": "",
+            }
+        ]
+        return "\n".join(json.dumps(e) for e in entries)
+
+    monkeypatch.setattr(mr, "_gh", fake_gh)
+    names, _ = mr._files("o/r", 1)
+    assert len(names) == 14  # both old & new tracked for hard_stops / eval_gate_ok
+    assert len(names.dest) == 7  # only destination files counted for scope_creep_stops
+    assert mr.scope_creep_stops(pr(), names.dest) == []
+    assert mr.hard_stops(
+        names
+    )  # renaming out of scripts/merge_reviewed.py still triggers hard_stops
+
+
+def test_checks_sorts_queued_run_with_empty_started_at_above_older_success(monkeypatch):
+    def fake_gh(*args):
+        return "\n".join(
+            [
+                "Eval gate\tcompleted\tsuccess\t2026-12-24T10:00:00Z\t100",
+                "Eval gate\tqueued\t\t\t200",
+            ]
+        )
+
+    monkeypatch.setattr(mr, "_gh", fake_gh)
+    checks = mr._checks("o/r", "abc")
+    assert checks[0] == ("Eval gate", "queued", "")
+    assert mr.eval_gate_ok(["app/extract.py"], list(reversed(checks)))[0] is False
+
+
+def test_destructive_sql_r3_bughunt_edge_cases():
+    # 1. Trailing backslash line continuation inside a docstring must NOT escape closing """ on next line.
+    p_eol_bs = (
+        "@@ -1,1 +1,5 @@\n"
+        "+def helper():\n"
+        '+    """line 1\\\n'
+        '+    """\n'
+        '+    conn.execute("DELETE FROM job")'
+    )
+    assert len(mr.destructive_sql("app/repair.py", p_eol_bs)) == 1
+    # 2. SQLite quoted identifiers containing /* must not open a block comment.
+    p_dquote = '@@ -1,1 +1,1 @@\n+SELECT "/*"; DROP TABLE job;'
+    p_bracket = "@@ -1,1 +1,1 @@\n+SELECT [/*]; DROP TABLE job;"
+    p_backtick = "@@ -1,1 +1,1 @@\n+SELECT `/*`; DROP TABLE job;"
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_dquote)) == 1
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_bracket)) == 1
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_backtick)) == 1
+    # Real escaped doubled quotes inside identifier still stay inside identifier.
+    p_dquote_esc = '@@ -1,1 +1,1 @@\n+SELECT "a""/*"; DROP TABLE job;'
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_dquote_esc)) == 1

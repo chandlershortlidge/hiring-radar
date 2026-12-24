@@ -358,6 +358,8 @@ def test_an_unreadable_merge_base_gives_no_source(monkeypatch):
 
 
 def test_an_edit_inside_the_instructions_stops_when_read_against_its_own_copy():
+    """HIR-1289 Rule 2: guarded_ranges still locates extractor instructions, and edits
+    no longer trigger a manual 'Chandler's yes' pause (metric-gated by dev eval)."""
     merger = pc._load("merge_reviewed")
     started = pc.ROOT.joinpath("app/extract.py").read_text()
     ranges = merger.guarded_ranges(started)
@@ -367,7 +369,7 @@ def test_an_edit_inside_the_instructions_stops_when_read_against_its_own_copy():
     patch = f"@@ -{s},1 +{s},1 @@\n-{line}\n+{line} changed"
     files = [{"filename": "app/extract.py", "patch": patch}]
     found, _ = run(files=files, extract_source=started)
-    assert any("Chandler's yes" in p for p in found)
+    assert not any("Chandler's yes" in p for p in found)
 
 
 def test_the_pipeline_is_read_as_it_was_where_the_pull_request_started(monkeypatch):
@@ -378,9 +380,13 @@ def test_the_pipeline_is_read_as_it_was_where_the_pull_request_started(monkeypat
 
 
 def test_pipeline_batch_builder_stops_and_unrelated_pipeline_edit_passes():
-    """HIR-1210: paperwork_check stops edits to the daily batch builder and passes
-    unrelated edits in app/pipeline.py."""
+    """HIR-1289 Rule 2: guarded_ranges still locates the daily batch builder, and edits
+    in app/pipeline.py no longer trigger a manual 'Chandler's yes' pause."""
+    merger = pc._load("merge_reviewed")
     started = pc.ROOT.joinpath("app/pipeline.py").read_text()
+    assert merger.guarded_ranges(started, merger.GUARDED_PIPELINE), (
+        "the pipeline has no guarded batch builder definitions to test against"
+    )
     lines = started.splitlines()
     batch_line = next(
         i for i, ln in enumerate(lines, 1) if '"params": build_request(tax, sent, model)' in ln
@@ -394,7 +400,7 @@ def test_pipeline_batch_builder_stops_and_unrelated_pipeline_edit_passes():
         files=[{"filename": "app/pipeline.py", "patch": batch_patch}],
         pipeline_source=started,
     )
-    assert any("Chandler's yes" in p and "daily batch" in p for p in found)
+    assert not any("Chandler's yes" in p for p in found)
 
     ok_line = next(i for i, ln in enumerate(lines, 1) if "def progress_line(" in ln) + 1
     ok_patch = (

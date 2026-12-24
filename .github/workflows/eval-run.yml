@@ -57,6 +57,8 @@ on:
     paths:
       - "app/extract.py"
       - "taxonomy/skills.json"
+  schedule:
+    - cron: "5 0 * * *"   # 00:05 UTC: drain eval-queued PRs when the daily budget resets
   workflow_dispatch:
     inputs:
       pr:
@@ -71,15 +73,34 @@ permissions:
   contents: read
 
 concurrency:
-  group: eval-run-${{ github.event.pull_request.number || inputs.pr }}
+  group: eval-run-${{ github.event_name == 'schedule' && 'drain' || github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: false   # never throw away a run that has already been paid for
 
 jobs:
+  drain-queued:
+    name: Drain queued dev evals
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: write
+    env:
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dispatch queued PR evals within daily budget
+        run: python3 scripts/eval_budget.py drain --repo "$REPO"
+
   eval:
     name: Dev eval
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
        (github.event.action != 'labeled' || github.event.label.name == 'run-eval'))
     runs-on: ubuntu-latest
     # Setup ~5 + first run ~55 + second run (at most 70) + red-team (at most 20) + commit
@@ -88,6 +109,7 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: write
+      issues: write
       pull-requests: write
     env:
       REPO: ${{ github.repository }}
@@ -132,6 +154,9 @@ jobs:
           gh api "repos/$REPO/pulls/$PR/files" --paginate --jq \
             '.[] | "\(.status)\t\(.filename)", (select(.previous_filename) | "renamed-from\t\(.previous_filename)")' \
             > "$RUNNER_TEMP/changes.txt"
+          gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          target_metric=$(uv run python scripts/eval_pr.py target-metric --body-file "$RUNNER_TEMP/pr-body.md")
+          echo "target_metric=$target_metric" >> "$GITHUB_OUTPUT"
           flag=""; [ "${{ steps.pr.outputs.forced }}" = true ] && flag="--forced"
           if [ "${{ inputs.redteam_only }}" = true ]; then
             echo "Started by hand for the red-team set only; no Goldens eval."
@@ -144,8 +169,44 @@ jobs:
           # The red-team set runs wherever the Goldens eval runs (HIR-1049).
           sed 's/^run=/redteam=/' "$RUNNER_TEMP/decide.txt" >> "$GITHUB_OUTPUT"
 
-      - name: Bring main in once if it changed the extractor or the skill list
+      - name: Check daily eval budget
+        id: budget
         if: steps.need.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/eval_budget.py check --repo "$REPO" --output "$RUNNER_TEMP/budget.txt"
+          cat "$RUNNER_TEMP/budget.txt" >> "$GITHUB_OUTPUT"
+
+      - name: Queue eval when daily budget is reached
+        if: steps.need.outputs.run == 'true' && steps.budget.outputs.allowed == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS_TODAY: ${{ steps.budget.outputs.runs_today }}
+          SPEND_TODAY: ${{ steps.budget.outputs.spend_today_eur }}
+        run: |
+          if ! gh api "repos/$REPO/labels/eval-queued" > /dev/null 2>&1; then
+            gh api -X POST "repos/$REPO/labels" -f name=eval-queued -f color=fbca04 \
+              -f description="Dev eval queued for next UTC day after daily budget cap" > /dev/null
+          fi
+          gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=eval-queued" > /dev/null
+          python3 - <<'PY' > "$RUNNER_TEMP/queued-comment.md"
+          import os, sys
+          sys.path.insert(0, "scripts")
+          import eval_budget
+          status = eval_budget.check_budget(int(os.environ["RUNS_TODAY"]), float(os.environ["SPEND_TODAY"]))
+          print(eval_budget.format_queued_comment(status))
+          PY
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+                 --jq '[.[] | select(.body | startswith("<!-- eval-queued -->"))][0].id // empty' | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/queued-comment.md" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/queued-comment.md" > /dev/null
+          fi
+
+      - name: Bring main in once if it changed the extractor or the skill list
+        if: steps.need.outputs.run == 'true' && steps.budget.outputs.allowed == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
@@ -162,10 +223,12 @@ jobs:
 
       - name: Run the dev eval
         id: run
-        if: steps.need.outputs.run == 'true'
+        if: steps.need.outputs.run == 'true' && steps.budget.outputs.allowed == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh api -X DELETE "repos/$REPO/issues/$PR/labels/eval-queued" > /dev/null 2>&1 || true
           uv run python scripts/run_eval.py --no-langsmith
           run_id=$(git ls-files --others --exclude-standard -- 'evals/results/*/summary.json' | grep '_dev_' | sort | tail -n1 | cut -d/ -f3)
           [ -n "$run_id" ] || { echo "::error::The eval wrote no result."; exit 1; }
@@ -183,22 +246,29 @@ jobs:
 
       - name: Build the score table
         id: table
-        if: steps.need.outputs.run == 'true'
+        if: steps.need.outputs.run == 'true' && steps.budget.outputs.allowed == 'true'
+        env:
+          TARGET_METRIC: ${{ steps.need.outputs.target_metric }}
         run: |
+          tm_flag=""
+          [ -n "$TARGET_METRIC" ] && tm_flag="--target-metric $TARGET_METRIC"
+          : > "$RUNNER_TEMP/needs_confirm.txt"
           set +e
-          uv run python scripts/eval_table.py "${{ steps.run.outputs.run_id }}" > "$RUNNER_TEMP/table.md"
+          uv run python scripts/eval_table.py "${{ steps.run.outputs.run_id }}" \
+            $tm_flag --needs-confirm-out "$RUNNER_TEMP/needs_confirm.txt" > "$RUNNER_TEMP/table.md"
           code=$?
           set -e
           cat "$RUNNER_TEMP/table.md"
           [ "$code" -le 1 ] || exit "$code"
           echo "stopped=$([ "$code" = 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/needs_confirm.txt" >> "$GITHUB_OUTPUT"
 
-      # HIR-1034: one run can stop a change on noise (identical requests read differently
-      # from run to run), so a stop is confirmed by a second run before it counts. Only
-      # after a stop; the table is rebuilt to judge the two runs together.
+      # HIR-1034, HIR-1289: one run can stop a change on noise, or dip F1 slightly inside the
+      # noise band (ratchet drift). Re-run once whenever needs_confirm is true (any stop OR
+      # any negative ΔF1 < 0); the table is rebuilt to judge the two runs together.
       - name: Run the dev eval a second time to confirm the stop
         id: confirm
-        if: steps.table.outputs.stopped == 'true'
+        if: steps.table.outputs.needs_confirm == 'true'
         # If the second run cannot be made, the first run's stop stands and is still
         # committed and posted: the outputs are written only once both runs are judged.
         continue-on-error: true
@@ -208,12 +278,15 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           FIRST: ${{ steps.run.outputs.run_id }}
+          TARGET_METRIC: ${{ steps.need.outputs.target_metric }}
         run: |
           uv run python scripts/run_eval.py --no-langsmith
           second=$(git ls-files --others --exclude-standard -- 'evals/results/*/summary.json' | grep '_dev_' | cut -d/ -f3 | grep -vxF "$FIRST" | sort | tail -n1)
           [ -n "$second" ] || { echo "::error::The second eval run wrote no result; the first run's stop stands."; exit 1; }
+          tm_flag=""
+          [ -n "$TARGET_METRIC" ] && tm_flag="--target-metric $TARGET_METRIC"
           set +e
-          uv run python scripts/eval_table.py "$second" --confirms "$FIRST" > "$RUNNER_TEMP/table2.md"
+          uv run python scripts/eval_table.py "$second" --confirms "$FIRST" $tm_flag > "$RUNNER_TEMP/table2.md"
           code=$?
           set -e
           cat "$RUNNER_TEMP/table2.md"
@@ -226,7 +299,7 @@ jobs:
       # a failed run fails the job; the output is written last, so a failed run posts nothing.
       - name: Run the red-team set (a report, never a stop)
         id: redteam
-        if: steps.need.outputs.redteam == 'true'
+        if: steps.need.outputs.redteam == 'true' && steps.budget.outputs.allowed != 'false'
         continue-on-error: true
         # About 30 readings take a few minutes; a stalled one must not use up the time the
         # commit below needs (HIR-1196).
@@ -240,7 +313,7 @@ jobs:
           echo "run_id=$rt" >> "$GITHUB_OUTPUT"
 
       - name: Commit the result to the branch
-        if: steps.need.outputs.run == 'true' || steps.redteam.outputs.run_id != ''
+        if: (steps.need.outputs.run == 'true' && steps.budget.outputs.allowed == 'true') || steps.redteam.outputs.run_id != ''
         env:
           RUN_ID: ${{ steps.run.outputs.run_id }}
           SECOND_RUN_ID: ${{ steps.confirm.outputs.run_id }}
@@ -273,7 +346,7 @@ jobs:
           exit 1
 
       - name: Put the table in the PR body and a comment
-        if: steps.need.outputs.run == 'true'
+        if: steps.need.outputs.run == 'true' && steps.budget.outputs.allowed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -307,6 +380,14 @@ jobs:
             --body-file "$RUNNER_TEMP/rt-body.md" --out-body "$RUNNER_TEMP/rt-new-body.md" \
             --sha "$(git rev-parse HEAD)"
           gh api -X PATCH "repos/$REPO/pulls/$PR" -F body=@"$RUNNER_TEMP/rt-new-body.md" > /dev/null
+
+      - name: Mark stopped eval PR as needs-chandler
+        if: (steps.confirm.outputs.stopped || steps.table.outputs.stopped) == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X DELETE "repos/$REPO/issues/$PR/labels/review-passed" > /dev/null 2>&1 || true
+          gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=needs-chandler" > /dev/null
 
       - name: Take the run-eval label off, so it can start a run again
         if: always() && steps.pr.outputs.forced == 'true'

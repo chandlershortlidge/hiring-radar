@@ -1,0 +1,16 @@
+[Unit]
+Description=hiring-radar batched re-read of stale jobs (capped at €10)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+User=hiring-radar
+Group=hiring-radar
+WorkingDirectory=/opt/hiring-radar/app
+EnvironmentFile=/etc/hiring-radar.env
+Environment=PYTHONUNBUFFERED=1
+# Not while a poll or the morning caretaker is running. A skipped run is not a failure.
+ExecCondition=/bin/sh -c 'for u in hiring-radar-poll hiring-radar-poll-us hiring-radar-caretaker; do s=$(systemctl is-active $u.service); if [ "$s" = activating ] || [ "$s" = active ]; then exit 1; fi; done; exit 0'
+ExecStart=/opt/hiring-radar/app/.venv/bin/python -m app extract --stale-only --cap 10

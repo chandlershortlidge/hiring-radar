@@ -1,0 +1,46 @@
+name: Ship Digest
+
+# Plain-English Ship Digest posted to the rolling pinned GitHub Issue "Ship Digest" on
+# Mondays and Thursdays at 18:00 UTC (HIR-1289, Rule 6). Zero LLM calls.
+
+on:
+  schedule:
+    - cron: "0 18 * * 1,4"   # Mon & Thu 18:00 UTC
+  workflow_dispatch:
+    inputs:
+      since_days:
+        description: Number of days to include in the digest
+        required: false
+        type: string
+        default: "4"
+      dry_run:
+        description: Print the digest without posting to GitHub
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  digest:
+    name: Post Ship Digest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # needed so merge/pr-* tags are present
+      - name: Generate and post Ship Digest
+        env:
+          SINCE_DAYS: ${{ inputs.since_days || '4' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          flag=""
+          [ "$DRY_RUN" = true ] && flag="--dry-run"
+          python3 scripts/ship_digest.py --repo "$REPO" --since-days "$SINCE_DAYS" $flag

@@ -34,7 +34,7 @@ on:
   pull_request_target:
     types: [labeled]
   workflow_run:
-    workflows: [CI, Rules gate, Drop a stale review pass]
+    workflows: [CI, Rules gate, Drop a stale review pass, Eval run]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -55,7 +55,7 @@ jobs:
     # undo job's hand-started CI on an undo branch).
     if: >-
       (github.event_name == 'pull_request_target' && (github.event.label.name == 'review-passed' || github.event.label.name == 'undo')) ||
-      (github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target' || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.head_branch, 'undo/')))) ||
+      (github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target' || (github.event.workflow_run.event == 'workflow_dispatch' && (startsWith(github.event.workflow_run.head_branch, 'undo/') || github.event.workflow_run.name == 'Eval run')))) ||
       github.event_name == 'workflow_dispatch'
     # One repo-wide concurrency group on the job (not workflow-level, so skipped events never
     # enter the queue or evict a pending merge run): serializes all merge runs across PRs so
