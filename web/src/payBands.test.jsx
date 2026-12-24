@@ -58,7 +58,7 @@ describe("per-city and per-zone salary helpers", () => {
     });
   });
 
-  it("summarises distinct bands compactly on rows and keeps full detail in salaryBox", () => {
+  it("summarises distinct bands compactly on rows and leaves multi-band salaryBox as Not specified", () => {
     expect(rowSalary(baseJob(), [])).toBe("$180k–270k (2 bands)");
     const mixed = baseJob({
       pay_bands: [
@@ -67,13 +67,11 @@ describe("per-city and per-zone salary helpers", () => {
       ],
     });
     expect(rowSalary(mixed, [])).toBe("2 pay bands");
-    const box = salaryBox(baseJob(), []);
-    expect(box.label).toBe("Salary");
-    expect(box.value).toBe("2 location bands");
-    expect(box.bands.map((b) => `${b.label}: ${b.value}`)).toEqual([
-      "Zone 1 (San Francisco, New York): $210k–270k",
-      "Zone 2 (Austin): $180k–220k",
-    ]);
+    expect(salaryBox(baseJob(), [])).toEqual({
+      label: "Salary",
+      value: "Not specified",
+      sub: null,
+    });
   });
 
   it("stays identical when pay_bands is empty or absent", () => {
@@ -97,7 +95,7 @@ describe("job row and opened job UI", () => {
   });
   const draw = (el) => act(() => root.render(el));
 
-  it("shows the filtered city zone band on a US job row and Detail card", () => {
+  it("shows the filtered city zone band on a US job row and Detail card without duplicating .pay-bands", () => {
     const j = baseJob();
     draw(<Row job={j} open={false} onOpen={() => {}} profile={null} taxonomy={{}} activeCities={["Austin"]} />);
     expect(box.querySelector(".by-pay").textContent).toBe(" · $180k–220k (Zone 2)");
@@ -110,6 +108,13 @@ describe("job row and opened job UI", () => {
     expect(text).toContain("$180k–220k");
     expect(text).toContain("per year · Zone 2");
     expect(text).not.toContain("Zone 1");
+    expect(box.querySelector(".pay-bands")).toBeNull();
+
+    // Multiple US cities sharing one zone group also render in Salary box only.
+    draw(<Detail job={j} d={j} profile={null} taxonomy={{}} cov={null} activeCities={["San Francisco", "New York"]} />);
+    expect(box.querySelector(".facts").textContent).toContain("$210k–270k");
+    expect(box.querySelector(".facts").textContent).toContain("per year · Zone 1 · San Francisco, New York");
+    expect(box.querySelector(".pay-bands")).toBeNull();
   });
 
   it("renders multi-band and long single-zone pay in a separate truncating .by-pay span so company and age stay intact", () => {
@@ -136,10 +141,11 @@ describe("job row and opened job UI", () => {
     expect(box.querySelector(".by-rest").textContent).toMatch(/^ · .+ ago · Closed$/);
   });
 
-  it("renders compact zone lines on a multi-city US Detail card", () => {
+  it("renders compact zone lines in .pay-bands on a multi-city US Detail card", () => {
     const j = baseJob();
     draw(<Detail job={j} d={j} profile={null} taxonomy={{}} cov={null} activeCities={[]} />);
-    const bands = [...box.querySelectorAll(".fact .band")].map((el) => el.textContent);
+    expect(box.querySelector(".facts").textContent).toContain("Not specified");
+    const bands = [...box.querySelectorAll(".pay-bands > span")].map((el) => el.textContent);
     expect(bands).toEqual([
       "Zone 1 (San Francisco, New York): $210k–270k",
       "Zone 2 (Austin): $180k–220k",

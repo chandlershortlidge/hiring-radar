@@ -1116,7 +1116,8 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       </button>
     );
   };
-  const nonUsBands = !isUS(d, activeCities) ? groupPayBands(activePayBands(d.pay_bands, activeCities)) : [];
+  const bandGroups = groupPayBands(activePayBands(d.pay_bands, activeCities));
+  const detailBands = (!isUS(d, activeCities) || bandGroups.length > 1) ? bandGroups : [];
   return (
     <div className="detail">
       {head}
@@ -1127,16 +1128,13 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
             <span className="k">{b.label}</span>
             <span className={`v${b.value === NOT_SPECIFIED ? " none" : ""}`}>{b.value}</span>
             {b.sub && <span className="s">{b.sub}</span>}
-            {b.bands && b.bands.map((band) => (
-              <span key={band.key} className="s band">{band.label}: {band.value}</span>
-            ))}
             {b.you && <span className="you">{b.you}</span>}
           </div>
         ))}
       </div>
-      {nonUsBands.length > 0 && (
+      {detailBands.length > 0 && (
         <div className="pay-bands" aria-label="Salary bands by location">
-          {nonUsBands.map((g) => (
+          {detailBands.map((g) => (
             <span key={g.key}><strong>{g.zone_label ? `${g.zone_label} (${g.places.join(", ")})` : g.places.join(", ")}:</strong> {g.text}</span>
           ))}
         </div>

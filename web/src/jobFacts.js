@@ -209,18 +209,6 @@ export function salaryBox(d, activeCities = []) {
       const sub = [period, scope].filter(Boolean).join(" · ") || null;
       return { label: LABELS.salary, value: g.amount, sub };
     }
-    if (groups.length > 1) {
-      return {
-        label: LABELS.salary,
-        value: `${groups.length} location bands`,
-        sub: null,
-        bands: groups.map((g) => ({
-          key: g.key,
-          label: g.zone_label ? `${g.zone_label} (${g.places.join(", ")})` : g.places.join(", "),
-          value: g.text,
-        })),
-      };
-    }
   }
   const text = salaryText(d.facts);
   return { label: LABELS.salary, value: text || NOT_SPECIFIED, sub: text ? PERIODS[d.facts.salary_period] || null : null };

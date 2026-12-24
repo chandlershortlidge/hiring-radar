@@ -4,7 +4,7 @@
   "title": "Machine Learning Engineer",
   "location": "Munich, Germany; Amsterdam, Netherlands",
   "bug": "HIR-926",
-  "visitor_sees": "A Machine Learning Engineer job at Kestrel Labs, listed in both Munich and Amsterdam. The posting gives one pay band for Europe (€70k–90k) and a higher one for Munich (€80k–100k), so under HIR-1288 the job shows both per-city bands (2 location bands) rather than hiding pay or showing Munich's band for Amsterdam.",
+  "visitor_sees": "A Machine Learning Engineer job at Kestrel Labs, listed in both Munich and Amsterdam. The posting gives one pay band for Europe and a higher one for Munich, so no single salary fits both cities and the job shows no salary. Munich's band must not be shown for the Amsterdam job too.",
   "expect": {
     "listed": true,
     "cities": [
@@ -12,7 +12,7 @@
       "Amsterdam"
     ],
     "track": "ml-engineer",
-    "salary": "2 location bands",
+    "salary": null,
     "company": "Kestrel Labs",
     "required": [
       "PyTorch",
