@@ -1007,3 +1007,70 @@ def test_hir655_bare_multi_city_footer_adds_no_cities():
     # A labelled footer still counts.
     labelled = text.replace("Berlin | Hamburg | München", "Standorte: Berlin | Hamburg | München")
     assert geo.work_cities(labelled) == ["Berlin", "Hamburg", "Munich"]
+
+
+# --- HIR-443: required office days are never Remote (EU) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You will work from our London office at least three days a week.",  # job 1327 shape
+        "You are expected to work from our United Kingdom office at least 3 days per week.",
+        "Hybrid: 2 days per week in the office.",
+        "Hybrid: 2 days a week on-site.",
+        "Hybrid: 2–3 days/week in-office.",
+        "This is a hybrid role with 3 office days a week in Berlin.",
+        "We require 2–3 on-site days per week.",
+        "This role includes 2 in-office days every week.",
+        "This role requires 3 office days/week.",
+        "We expect you on-site four days a week.",
+        "We expect you on-site at least 3 days per week.",
+        "Work together in-office at least 2 days a week.",
+        "Work 3 days per week from our United Kingdom office.",
+    ],
+)
+@pytest.mark.parametrize("location", ["Remote", "Remote (EU)", "Remote - EMEA", ""])
+def test_hir443_required_office_days_are_never_remote_eu(location, text):
+    assert geo.required_office_time(text) is True
+    assert geo.is_remote_eu(location, "Applied AI Engineer", text) is False
+    assert REMOTE_EU not in geo.places_of(location, "Applied AI Engineer", text)
+
+
+def test_hir443_bjak_1327_with_london_location_keeps_london_only():
+    text = (
+        "This is a fully remote role for candidates based in Europe.\n"
+        "You will work from our London office at least three days a week."
+    )
+    assert geo.required_office_time(text) is True
+    assert geo.remote_open_to_europe(text) is False
+    assert geo.places_of("London", "Applied AI Engineer", text) == ["London"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fully remote across Europe; 0 office days a week.",
+        "Remote across Europe. You can work from our Berlin office 3 days a week if you like.",
+        "Remote across Europe. Optional: 2 office days a week.",
+        "Remote across Europe. Up to 2 office days per week.",
+        "Remote across Europe. We meet on-site 3 days a quarter.",
+        "Remote across Europe. We have a London office and a Berlin office.",
+        "Fully remote position for candidates based in the UK or Europe.",
+    ],
+)
+def test_hir443_genuinely_remote_postings_keep_remote_eu(text):
+    assert geo.required_office_time(text) is False
+    assert geo.is_remote_eu("Remote (EU)", "Applied AI Engineer", text) is True
+    assert REMOTE_EU in geo.places_of("Remote (EU)", "Applied AI Engineer", text)
+
+
+def test_hir443_optional_london_office_days_is_not_required_office_time():
+    # _NON_EU_EVIDENCE (HIR-534) separately flags "London office ... 3 days"; the
+    # required_office_time rule itself still recognizes "you can ... if you like" as optional.
+    assert (
+        geo.required_office_time(
+            "Remote across Europe. You can work from our London office 3 days a week if you like."
+        )
+        is False
+    )

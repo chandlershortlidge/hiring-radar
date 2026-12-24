@@ -444,9 +444,12 @@ _ONLY = re.compile(r"\bonly\b", re.I)
 _NON_EU_NAME = _TITLE_NON_EU_COUNTRY.pattern
 _UK = r"(?:(?-i:UK|U\.K\.)|United Kingdom|Great Britain|Britain|England|Scotland|London)"
 # HIR-779: "3–4 days" is written with an en dash as often as a hyphen.
-_DAYS = (
-    r"(?:\d|one|two|three|four|five)(?:\s*(?:-|–|—|to|or)\s*(?:\d|two|three|four|five))?\s+days?\b"
+# HIR-443: exclude 0 so "0 office days a week" is never treated as required office time.
+_DAY_COUNT = (
+    r"(?:[1-9]|one|two|three|four|five)(?:\s*(?:-|–|—|to|or)\s*(?:[1-9]|two|three|four|five))?"
 )
+_DAYS = _DAY_COUNT + r"\s+days?\b"
+_AT_LEAST = r"(?:(?:at\s+least|a\s+minimum\s+of|minimum)\s+)?"
 # HIR-700: Tekfortune's "remote or hybrid work in the PST zone … requires USC status", job
 # 3302. Work done in a US time zone (not an overlap with one, which EU teams ask for too),
 # US citizen status ("USC"), and US work authorisation.
@@ -638,11 +641,20 @@ _OFFICE_SHARE = re.compile(
     r"|\b\d{1,3}\s?%(?!\s*(?:remote|home|from\s+home|mobil))[^.\n%]{0,40}?(?<!home )(?<!home-)\b(?:büro|office|zentrale|präsenz)\b"
     r"|\b(?:" + _DAYS + r"|" + _DAYS_DE + r")\s+(?:a|per|each|every|pro|die|je|in\s+der|/)\s*"
     r"(?:week|woche)\b[^.\n]{0,40}?\b(?:in|at|from|on|im|vor|in\s+der|in\s+unserem)\s+"
-    r"(?:the\s+|our\s+|an?\s+|dem\s+|der\s+|unserem\s+)?(?:\w+\s+)?" + _OFFICE_WORD + r"(?!\w)"
-    r"|\b(?:in|at)\s+(?:the|our)\s+(?:\w+\s+)?office\s+" + _DAYS + r"\s+(?:a|per|each)\s+week\b"
+    r"(?:the\s+|our\s+|an?\s+|dem\s+|der\s+|unserem\s+)?(?:\w+\s+){0,2}" + _OFFICE_WORD + r"(?!\w)"
+    # HIR-443: "work from our London/United Kingdom office at least 3 days a week" (bjakcareer).
+    r"|\b(?:in|at|from)\s+(?:the|our)\s+(?:\w+\s+){0,2}(?<!home )(?<!home-)office\s+"
+    + _AT_LEAST
+    + _DAYS
+    + r"\s+(?:a|per|each|every)\s+week\b"
     r"|\b" + _DAYS + r"\s+(?:in[- ]office|on[- ]?site|in\s+the\s+office)\b"
-    # HIR-779: Sonder Health's "work together in-office 3–4 days a week" (job 4096).
-    r"|\bin[- ]office\s+" + _DAYS + r"\s+(?:a|per|each|every)\s+week\b",
+    r"|\b" + _DAYS + r"\s*(?:/\s*|(?:a|per|each|every)\s+)week\s+(?:in[- ]office|on[- ]?site)\b"
+    # HIR-443: "3 office days a week", "2–3 on-site days per week", "2 in-office days every week".
+    r"|\b"
+    + _DAY_COUNT
+    + r"\s+(?:office|in[- ]office|on[- ]?site)\s+days?\s*(?:/\s*|(?:a|per|each|every)\s+)week\b"
+    # HIR-779 / HIR-443: "in-office 3–4 days a week" (job 4096), "on-site four days a week".
+    r"|\b(?:in[- ]office|on[- ]?site)\s+" + _AT_LEAST + _DAYS + r"\s+(?:a|per|each|every)\s+week\b",
     re.I,
 )
 # What makes office time a choice rather than a rule, in the sentence that names it.
@@ -2128,7 +2140,11 @@ def remote_open_to_europe(text: str | None) -> bool:
                 continue
             return True
     for para in text.split("\n"):
-        if _STRONG_REMOTE_TEXT.search(para) and _LIVING_IN_EUROPE.search(para):
+        if (
+            not required_office_time(text)
+            and _STRONG_REMOTE_TEXT.search(para)
+            and _LIVING_IN_EUROPE.search(para)
+        ):
             return True
         if blocked or not _REMOTE_FIRST_OR_FULL.search(para):
             continue
