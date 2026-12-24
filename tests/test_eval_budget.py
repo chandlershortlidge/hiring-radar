@@ -301,3 +301,22 @@ def test_cmd_drain_stops_when_less_than_two_runs_remain(monkeypatch):
     monkeypatch.setattr(eb, "_remove_queued_label", lambda repo, pr: None)
     assert eb.cmd_drain(Namespace(repo="o/r", today="2026-12-24", dry_run=False)) == 0
     assert dispatched == []
+
+
+def test_cmd_check_blocks_without_two_run_reserve(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(eb, "_fetch_today_runs", lambda repo, today: [])
+    # 9 runs / €4.50 used -> only 1 run / €0.50 left, not enough for worst-case confirmation.
+    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (9, 4.50))
+    rc = eb.cmd_check(Namespace(repo="o/r", today="2026-12-24", output=None))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "allowed=false" in out
+    assert "reserve" in out
+
+    # 8 runs / €4.50 used -> 2 runs left, but only €0.50 EUR left (< €1.00 reserve).
+    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (8, 4.50))
+    rc = eb.cmd_check(Namespace(repo="o/r", today="2026-12-24", output=None))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "allowed=false" in out
+    assert "€1.00" in out

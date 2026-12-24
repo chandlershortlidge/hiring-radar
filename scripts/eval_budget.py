@@ -46,6 +46,7 @@ def check_budget(
     cap_eur: float = DAILY_CAP_EUR,
     max_runs: int = DAILY_MAX_RUNS,
     estimated_eur: float = ESTIMATED_RUN_EUR,
+    min_runs: int = 1,
 ) -> dict:
     """Pure daily budget check returning allowed status, usage, remaining headroom, and reason."""
     runs_today = max(0, int(runs_today))
@@ -58,6 +59,12 @@ def check_budget(
         reason = (
             f"Daily eval run cap reached ({runs_today}/{max_runs} runs today, "
             f"€{spend_today_eur:.2f}/€{cap_eur:.2f})."
+        )
+    elif remaining_runs < min_runs:
+        allowed = False
+        reason = (
+            f"Remaining daily eval runs ({remaining_runs}) is below required reserve "
+            f"({min_runs}; {runs_today}/{max_runs} runs used today)."
         )
     elif spend_today_eur + _EPS >= cap_eur:
         allowed = False
@@ -377,7 +384,12 @@ def cmd_check(args: argparse.Namespace) -> int:
         lambda pr_num: _fetch_pr_comments(args.repo, pr_num),
         exclude_run_id=exclude_run_id,
     )
-    status = check_budget(runs_today, spend_eur)
+    status = check_budget(
+        runs_today,
+        spend_eur,
+        estimated_eur=RESERVE_PER_RUN_EUR,
+        min_runs=CONFIRM_RESERVE_RUNS,
+    )
     text = format_outputs(status)
     print(text)
 
@@ -411,8 +423,13 @@ def cmd_drain(args: argparse.Namespace) -> int:
     # spend and run count stay strictly inside the €5/10-run caps.
     dispatched = 0
     for pr in queued:
-        status = check_budget(runs_today, spend_eur, estimated_eur=RESERVE_PER_RUN_EUR)
-        if not status["allowed"] or status["remaining_runs"] < CONFIRM_RESERVE_RUNS:
+        status = check_budget(
+            runs_today,
+            spend_eur,
+            estimated_eur=RESERVE_PER_RUN_EUR,
+            min_runs=CONFIRM_RESERVE_RUNS,
+        )
+        if not status["allowed"]:
             print(
                 f"Stopping drain: insufficient worst-case budget for 2-run eval "
                 f"({status['remaining_runs']} runs and €{status['remaining_eur']:.2f} remaining)."

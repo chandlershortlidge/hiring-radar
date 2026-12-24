@@ -381,29 +381,22 @@ def _scan_py_line(raw: str, state: dict) -> str:
     - Never treats `f`/`F`-prefixed triple-quoted strings as docstrings (they execute code).
     - Only treats a triple-quoted literal as a docstring when it immediately follows a
       module start (line 1) or a `def`/`async def`/`class` header ending with `:`.
-    - Handles backslash escapes when scanning for closing triple quotes.
+    - Handles same-line backslash escapes when scanning for closing triple quotes without
+      carrying line-continuation backslashes across EOL (in Python a trailing `\\` escapes
+      the newline, never the opening quote of a closing delimiter on the next line).
     """
     out = []
     i = 0
     n = len(raw)
     triple = state["triple"]
     is_docstring = state["is_docstring"]
-    escape_next = state["escape_next"]
     code_seen_before = False
     while i < n:
         if triple is not None:
-            if escape_next:
-                if not is_docstring:
-                    out.append(raw[i])
-                escape_next = False
-                i += 1
-                continue
             ch = raw[i]
             if ch == "\\":
                 if not is_docstring:
                     out.append(raw[i : i + 2])
-                if i + 1 >= n:
-                    escape_next = True
                 i += 2
                 continue
             if raw[i : i + 3] == triple:
@@ -461,7 +454,6 @@ def _scan_py_line(raw: str, state: dict) -> str:
 
     state["triple"] = triple
     state["is_docstring"] = is_docstring
-    state["escape_next"] = escape_next
 
     # Update expect_docstring only when we are outside a triple-quoted string.
     if triple is None:
@@ -489,51 +481,58 @@ def _scan_py_line(raw: str, state: dict) -> str:
 
 
 def _strip_block_comments(raw: str, state: dict) -> str:
-    """Strip inline and multiline `/* ... */` comments while respecting `--` line comments
-    and single-quoted SQL literals (with `''` escapes)."""
+    """Strip inline and multiline `/* ... */` comments while respecting `--` line comments,
+    single-quoted SQL literals (`'...'` with `''` escapes), and SQLite quoted identifiers
+    (`"..."` with `""` escapes, `[...]`, and `` `...` `` with doubled backtick escapes)."""
     out = []
     i = 0
     n = len(raw)
     in_block = state["block"]
-    in_str = state["in_str"]
+    in_quote = state.get("in_quote")
     while i < n:
         if in_block:
             end = raw.find("*/", i)
             if end == -1:
                 state["block"] = True
-                state["in_str"] = False
+                state["in_quote"] = None
                 return "".join(out)
             out.append(" ")
             i = end + 2
             in_block = False
             continue
-        if in_str:
+        if in_quote is not None:
             ch = raw[i]
             out.append(ch)
-            if ch == "'":
-                if i + 1 < n and raw[i + 1] == "'":
-                    out.append("'")
+            if ch == in_quote:
+                if in_quote != "]" and i + 1 < n and raw[i + 1] == in_quote:
+                    out.append(in_quote)
                     i += 2
                     continue
-                in_str = False
+                in_quote = None
             i += 1
             continue
         if raw[i : i + 2] == "--":
             out.append(raw[i:])
             break
-        if raw[i] == "'":
-            out.append("'")
-            in_str = True
+        ch = raw[i]
+        if ch in ("'", '"', "`"):
+            out.append(ch)
+            in_quote = ch
+            i += 1
+            continue
+        if ch == "[":
+            out.append(ch)
+            in_quote = "]"
             i += 1
             continue
         if raw[i : i + 2] == "/*":
             i += 2
             in_block = True
             continue
-        out.append(raw[i])
+        out.append(ch)
         i += 1
     state["block"] = in_block
-    state["in_str"] = in_str
+    state["in_quote"] = in_quote
     return "".join(out)
 
 
@@ -545,8 +544,8 @@ def destructive_sql(path, patch):
     Rule 5 (HIR-1289): ignores test files, pure comment lines, and valid standalone Python
     docstring prose so tests and docs never false-trip, while strictly catching real
     executable SQL (including inside call parens, f-strings, escaped triple quotes, after
-    single-line docstrings, and after SQL `-- /*` or `'/*'`) and `DROP COLUMN` in
-    `app/migrations/*`."""
+    single-line docstrings, and after SQL `-- /*`, `'/*'`, `"/*"`, `[/*]`, or `` `/*` ``)
+    and `DROP COLUMN` in `app/migrations/*`."""
     norm_path = (path or "").strip()
     if norm_path.startswith("./"):
         norm_path = norm_path[2:]
@@ -559,11 +558,10 @@ def destructive_sql(path, patch):
     py_state = {
         "triple": None,
         "is_docstring": False,
-        "escape_next": False,
         "expect_docstring": False,
         "in_header": False,
     }
-    block_state = {"block": False, "in_str": False}
+    block_state = {"block": False, "in_quote": None}
     for line in (patch or "").splitlines():
         if line.startswith("@@ "):
             hm = _HUNK_HEADER_RE.match(line)
@@ -571,11 +569,10 @@ def destructive_sql(path, patch):
             py_state = {
                 "triple": None,
                 "is_docstring": False,
-                "escape_next": False,
                 "expect_docstring": new_start in (0, 1),
                 "in_header": False,
             }
-            block_state = {"block": False, "in_str": False}
+            block_state = {"block": False, "in_quote": None}
             continue
         if line.startswith(("+++", "---", "-")):
             continue

@@ -2940,3 +2940,25 @@ def test_checks_sorts_queued_run_with_empty_started_at_above_older_success(monke
     checks = mr._checks("o/r", "abc")
     assert checks[0] == ("Eval gate", "queued", "")
     assert mr.eval_gate_ok(["app/extract.py"], list(reversed(checks)))[0] is False
+
+
+def test_destructive_sql_r3_bughunt_edge_cases():
+    # 1. Trailing backslash line continuation inside a docstring must NOT escape closing """ on next line.
+    p_eol_bs = (
+        "@@ -1,1 +1,5 @@\n"
+        "+def helper():\n"
+        '+    """line 1\\\n'
+        '+    """\n'
+        '+    conn.execute("DELETE FROM job")'
+    )
+    assert len(mr.destructive_sql("app/repair.py", p_eol_bs)) == 1
+    # 2. SQLite quoted identifiers containing /* must not open a block comment.
+    p_dquote = '@@ -1,1 +1,1 @@\n+SELECT "/*"; DROP TABLE job;'
+    p_bracket = "@@ -1,1 +1,1 @@\n+SELECT [/*]; DROP TABLE job;"
+    p_backtick = "@@ -1,1 +1,1 @@\n+SELECT `/*`; DROP TABLE job;"
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_dquote)) == 1
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_bracket)) == 1
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_backtick)) == 1
+    # Real escaped doubled quotes inside identifier still stay inside identifier.
+    p_dquote_esc = '@@ -1,1 +1,1 @@\n+SELECT "a""/*"; DROP TABLE job;'
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_dquote_esc)) == 1
