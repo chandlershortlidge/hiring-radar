@@ -1,0 +1,39 @@
+{
+  "base_commit": "b3d9ee84dbb42ce117807f6c542c50754f584277",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 500,
+  "duration_s": 67,
+  "effort": null,
+  "ended_at": "2026-12-24T17:15:53Z",
+  "files": [
+    "scripts/show_multi_city_hir520.py",
+    "tests/test_show_multi_city_hir520.py"
+  ],
+  "findings": [],
+  "id": "pr1137-r1-reviewer-pass-171553",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "7c73f7b11de0",
+  "pr": 1137,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-24T17:14:46Z",
+  "tokens": null,
+  "verdict": "pass"
+}
