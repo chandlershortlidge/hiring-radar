@@ -100,9 +100,10 @@ describe("job row and opened job UI", () => {
   it("shows the filtered city zone band on a US job row and Detail card", () => {
     const j = baseJob();
     draw(<Row job={j} open={false} onOpen={() => {}} profile={null} taxonomy={{}} activeCities={["Austin"]} />);
-    expect(box.querySelector(".by").textContent).toContain("$180k–220k (Zone 2)");
+    expect(box.querySelector(".by-pay").textContent).toBe(" · $180k–220k (Zone 2)");
+    expect(box.querySelector(".by-pay").getAttribute("title")).toBe("$180k–220k (Zone 2)");
+    expect(box.querySelector(".by-rest").textContent).toMatch(/^ · .+ ago$/);
     expect(box.querySelector(".by").textContent).not.toContain("Zone 1");
-    expect(box.querySelector(".by-text").classList.contains("has-multi-band")).toBe(false);
 
     draw(<Detail job={j} d={j} profile={null} taxonomy={{}} cov={null} activeCities={["Austin"]} />);
     const text = box.querySelector(".facts").textContent;
@@ -111,14 +112,28 @@ describe("job row and opened job UI", () => {
     expect(text).not.toContain("Zone 1");
   });
 
-  it("marks multi-band rows compactly with a full tooltip so company name and age fit", () => {
-    const j = baseJob({ company: "A Very Long Company Name Incorporated" });
+  it("renders multi-band and long single-zone pay in a separate truncating .by-pay span so company and age stay intact", () => {
+    const j = baseJob({ company: "AI" });
     draw(<Row job={j} open={false} onOpen={() => {}} profile={null} taxonomy={{}} activeCities={[]} />);
-    expect(box.querySelector(".by-text").classList.contains("has-multi-band")).toBe(true);
-    expect(box.querySelector(".by-rest").textContent).toContain("$180k–270k (2 bands)");
-    expect(box.querySelector(".by-rest").getAttribute("title")).toBe(
+    expect(box.querySelector(".by-co").textContent).toBe("AI");
+    expect(box.querySelector(".by-pay").textContent).toBe(" · $180k–270k (2 bands)");
+    expect(box.querySelector(".by-pay").getAttribute("title")).toBe(
       "Zone 1 (San Francisco, New York): $210k–270k · Zone 2 (Austin): $180k–220k",
     );
+    expect(box.querySelector(".by-rest").textContent).toMatch(/^ · .+ ago$/);
+    expect(box.querySelector(".by-text").classList.contains("has-multi-band")).toBe(false);
+
+    // Single-group long zone_label also gets .by-pay with title tooltip and keeps age in .by-rest.
+    const longZone = baseJob({
+      pay_bands: [
+        { place: "San Francisco", zone_label: "Zone 1 Bay Area High Cost Tier", min: 210000, max: 270000, currency: "USD", period: "year" },
+      ],
+      status: "closed",
+    });
+    draw(<Row job={longZone} open={false} onOpen={() => {}} profile={null} taxonomy={{}} activeCities={["San Francisco"]} />);
+    expect(box.querySelector(".by-pay").textContent).toBe(" · $210k–270k (Zone 1 Bay Area High Cost Tier)");
+    expect(box.querySelector(".by-pay").getAttribute("title")).toBe("$210k–270k (Zone 1 Bay Area High Cost Tier)");
+    expect(box.querySelector(".by-rest").textContent).toMatch(/^ · .+ ago · Closed$/);
   });
 
   it("renders compact zone lines on a multi-city US Detail card", () => {

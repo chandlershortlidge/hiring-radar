@@ -181,12 +181,19 @@ export function rowSalary(j, activeCities = []) {
   return entrySalaryText(j?.salary, true);
 }
 
-// Hover tooltip detailing all distinct bands when rowSalary collapses multiple bands.
+// Hover tooltip detailing the band(s) when rowSalary uses pay_bands (multi-band summary or
+// single-group zone label that may truncate on narrow rows).
 export function rowSalaryTitle(j, activeCities = []) {
   if (!isUS(j, activeCities)) return undefined;
   const groups = groupPayBands(activePayBands(j?.pay_bands, activeCities));
-  if (groups.length <= 1) return undefined;
-  return groups.map((g) => `${g.zone_label ? `${g.zone_label} (${g.places.join(", ")})` : g.places.join(", ")}: ${g.text}`).join(" · ");
+  if (groups.length === 1) {
+    const g = groups[0];
+    return g.zone_label ? `${g.text} (${g.zone_label})` : undefined;
+  }
+  if (groups.length > 1) {
+    return groups.map((g) => `${g.zone_label ? `${g.zone_label} (${g.places.join(", ")})` : g.places.join(", ")}: ${g.text}`).join(" · ");
+  }
+  return undefined;
 }
 
 export function salaryBox(d, activeCities = []) {

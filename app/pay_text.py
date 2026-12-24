@@ -1956,7 +1956,7 @@ _US_STATE_ABBRS = (
     "VT", "VA", "WA", "WV", "WI", "WY",
 )  # fmt: skip
 _US_COMPOUND_PLACE = re.compile(r"\bNew\s+(?:Mexico|England)\b", re.I)
-_US_CITY_WORD = r"(?!(?i:or|and)\b)[A-Za-z][A-Za-z.'-]*"
+_US_CITY_WORD = rf"(?!(?i:or|and)\b)[{_LATIN_ALPHA}][{_LATIN_ALPHA}.'-]*"
 _US_CITY_STATE = re.compile(
     rf"\b(?P<city>{_US_CITY_WORD}(?:[ \t]+{_US_CITY_WORD}){{0,2}}),[ \t]*"
     r"(?:(?i:" + "|".join(re.escape(s) for s in _US_STATE_NAMES) + r")\b"
@@ -1975,7 +1975,7 @@ _ISO2_COLLISION_COUNTRY = {
     "ID": "Indonesia",
 }
 _ISO2_EXTRA_CITIES = {
-    "CA": re.compile(r"\b(?:waterloo|edmonton|winnipeg|quebec|halifax)\b", re.I),
+    "CA": re.compile(r"\b(?:waterloo|edmonton|winnipeg|qu[eé]bec|halifax)\b", re.I),
     "IL": re.compile(r"\b(?:jerusalem|haifa|herzliya|ramat\s+gan|petah\s+tikva)\b", re.I),
     "IN": re.compile(r"\b(?:delhi|new\s+delhi|chennai|gurgaon|gurugram|noida|kolkata)\b", re.I),
     "AR": re.compile(r"\b(?:buenos\s+aires|c[oó]rdoba|rosario)\b", re.I),
@@ -2320,18 +2320,18 @@ def _base_before_bonus_any(sentence: str) -> str | None:
 
 
 def _strip_iso2_country_collisions(m: re.Match[str]) -> str:
-    """Replace ISO-2 colliding `<City>, <Code>` spans with `<City>, <Country>` so foreign
-    cities like 'Toronto, CA', 'Tel Aviv, IL', 'Bangalore, IN', or 'Berlin, DE' never match
-    US state codes (HIR-1080, HIR-1288)."""
+    """Strip colliding ISO-2 `<Code>` suffix (without injecting `<Country>`) so foreign cities
+    like 'Toronto, CA', 'Waterloo, CA', 'Jerusalem, IL', 'Bogotá, CO', or 'Berlin, DE' never
+    match US state codes or widen to the entire country (HIR-1080, HIR-1288)."""
     abbr = m.group("abbr")
     if abbr in _ISO2_COLLISION_COUNTRY:
         city = m.group("city")
         country = _ISO2_COLLISION_COUNTRY[abbr]
         if any(country in _lineage(p) for p in _known_places(city)):
-            return f"{city}, {country}"
+            return city
         extra = _ISO2_EXTRA_CITIES.get(abbr)
         if extra and extra.search(city):
-            return f"{city}, {country}"
+            return city
     return m.group(0)
 
 
@@ -2339,6 +2339,13 @@ def _band_named_places(sentence: str) -> set[str]:
     """Narrowed places in `sentence` with the HIR-1080 ISO-2 collision guard applied."""
     cleaned = _US_CITY_STATE.sub(_strip_iso2_country_collisions, sentence)
     return _narrowest(named_places(cleaned))
+
+
+def _has_iso2_collision(sentence: str) -> bool:
+    """True when `sentence` contains a `<City>, <ISO2>` foreign city stripped by the guard."""
+    return any(
+        _strip_iso2_country_collisions(m) != m.group(0) for m in _US_CITY_STATE.finditer(sentence)
+    )
 
 
 def _read_band_sentence(sentence: str, pay_named: bool):
@@ -2465,7 +2472,9 @@ def read_pay_bands(text: str, places=None, location_raw: str | None = None) -> l
             continue
         unit_named = _band_named_places(sentence)
         block_pay_named = pay_named or (
-            in_pay_block and bool(unit_named) and not _other_money(sentence, found)
+            in_pay_block
+            and (bool(unit_named) or _has_iso2_collision(sentence))
+            and not _other_money(sentence, found)
         )
         r = _read_band_sentence(sentence, block_pay_named)
         if r is None:

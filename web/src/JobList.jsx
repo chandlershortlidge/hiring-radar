@@ -927,8 +927,12 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
   const cov = profile ? fit(profile, j, demand) : null;
   const pill = matchPill(cov, j);
   const extra = [closedMark && j.status && j.status !== "open" ? cap(j.status) : null, notRead(j) ? NOT_READ : null].filter(Boolean);
-  const after = [rowSalary(j, activeCities), timeAgo(j.first_seen), ...extra].filter(Boolean);
+  const pay = rowSalary(j, activeCities);
+  const hasBandPay = Boolean(pay && activePayBands(j?.pay_bands, activeCities).length > 0);
   const payTitle = rowSalaryTitle(j, activeCities);
+  const tail = hasBandPay
+    ? [timeAgo(j.first_seen), ...extra].filter(Boolean)
+    : [pay, timeAgo(j.first_seen), ...extra].filter(Boolean);
   const summary = (j.summary || "").trim();
   return (
     <div className={`row${open ? " open" : ""}${atCursor ? " cursor" : ""}${onArchive ? " can-archive" : ""}`} data-job={j.id} onClick={onOpen} role="button" tabIndex={0} aria-pressed={open}
@@ -944,7 +948,11 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
         {isNew(j.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}{j.title}
       </span>
       <span className="by">
-        <span className={`by-text${payTitle ? " has-multi-band" : ""}`}><span className="by-co">{j.company}</span><span className="by-rest" title={payTitle}>{after.map((x) => ` · ${x}`).join("")}</span></span>
+        <span className="by-text">
+          <span className="by-co">{j.company}</span>
+          {hasBandPay && <span className="by-pay" title={payTitle}>{` · ${pay}`}</span>}
+          {tail.length > 0 && <span className="by-rest">{tail.map((x) => ` · ${x}`).join("")}</span>}
+        </span>
         {pill && <span className={`fit${pill.low ? " low" : ""}`} title={fitTitle(cov, taxonomy)}><MiniRing share={pill.share} />{pill.text}</span>}
       </span>
       {summary && <span className="sum">{summary}</span>}
