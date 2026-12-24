@@ -751,3 +751,70 @@ def test_hir_827_html_dash_normalized_quote_is_dropped_by_parse_facts():
         places=["San Francisco", "New York", "Boston", "Chicago"],
     )
     assert facts.salary_max is None
+
+
+@pytest.mark.parametrize(
+    "text, quote, lo, hi",
+    [
+        (
+            "Zone 1\nBase salary range: 200,000 - 300,000",
+            "Base salary range: 200,000 - 300,000",
+            200000,
+            300000,
+        ),
+        (
+            "Zone 1\nBase salary range:\n200,000 - 300,000",
+            "200,000 - 300,000",
+            200000,
+            300000,
+        ),
+        (
+            "Zone 1\n• $200,000 - $250,000",
+            "$200,000 - $250,000",
+            200000,
+            250000,
+        ),
+        (
+            "Zone 1\n- $200,000 - $250,000",
+            "$200,000 - $250,000",
+            200000,
+            250000,
+        ),
+    ],
+)
+def test_hir_827_r3_unsigned_and_bulleted_zone_dropped_by_parse_facts(text, quote, lo, hi):
+    answer = dict(
+        salary_min=lo,
+        salary_max=hi,
+        salary_currency="USD",
+        salary_period="year",
+        salary_signal=quote,
+    )
+    facts = job_facts.parse_facts(
+        {**ANSWER, **answer},
+        text,
+        places=["San Francisco", "Boston"],
+    )
+    assert facts.salary_max is None, (text, quote)
+
+
+def test_hir_827_r3_named_bulleted_zone_kept_by_parse_facts():
+    text = "Zone 1 (San Francisco)\n• $200,000 - $250,000"
+    answer = dict(
+        salary_min=200000,
+        salary_max=250000,
+        salary_currency="USD",
+        salary_period="year",
+        salary_signal="$200,000 - $250,000",
+    )
+    facts = job_facts.parse_facts(
+        {**ANSWER, **answer},
+        text,
+        places=["San Francisco"],
+    )
+    assert (facts.salary_min, facts.salary_max, facts.salary_currency, facts.salary_period) == (
+        200000,
+        250000,
+        "USD",
+        "year",
+    )

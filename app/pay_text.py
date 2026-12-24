@@ -1556,7 +1556,7 @@ def _units(text: str):
         if (
             label(i)
             and (fig := _figures_only(line(i + 1)))
-            and (not _LEADING_BULLET.match(line(i + 1)) or pay_heading(i))
+            and (not _LEADING_BULLET.match(line(i + 1)) or pay_heading(i) or zone_heading(i))
         ):
             # "Minimum <x>" + figure, then "Maximum <x>" + figure: one range
             lo_m = _MIN_LABEL.fullmatch(line(i))
@@ -2372,22 +2372,31 @@ def states_floor(quote: str | None, value: int | None, text: str | None = None) 
 
 
 def states_unnamed_zone(text: str | None, quote: str | None, places=None) -> bool:
-    """True when the pay `quote` (or every unit of `text` holding it) labels the salary with
-    a pay zone ("Zone 1 Pay Range", "Zone A:", "US Zone 1", HIR-827) without naming cities or
-    US states that cover every one of `places`. Checking the surrounding unit(s) in `text`
-    first handles both an over-short quote ("$219,765—$302,220 USD" under "Zone 1 Pay Range")
-    and a short quote cut inside a sentence that did name the zone's cities."""
+    """True when the pay `quote` (or every unit of `text` holding it, across both `_units`
+    and `_unsigned_units`) labels the salary with a pay zone ("Zone 1 Pay Range", "Zone A:",
+    "US Zone 1", HIR-827) without naming cities or US states that cover every one of
+    `places`. Checking the surrounding unit(s) in `text` first handles both an over-short
+    quote ("$219,765—$302,220 USD" under "Zone 1 Pay Range") and a short quote cut inside a
+    sentence that did name the zone's cities."""
     if not isinstance(quote, str) or not quote.strip():
         return False
     if isinstance(text, str):
         q = quote.strip()
-        units = list(_units(text))
-        matches = [read for read, quoted, _ in units if q in quoted]
-        if not matches:
-            nq = _norm_ws(q)
-            matches = [read for read, quoted, _ in units if nq in _norm_ws(quoted)]
-        if matches:
-            return all(_unnamed_zone(read, places) for read in matches)
+        nq = _norm_ws(q)
+        found_any = False
+        for pairs in (
+            [(read, quoted) for read, quoted, _ in _units(text)],
+            [(u, u) for u in _unsigned_units(text)],
+        ):
+            matches = [read for read, quoted in pairs if q in quoted]
+            if not matches:
+                matches = [read for read, quoted in pairs if nq in _norm_ws(quoted)]
+            if matches:
+                found_any = True
+                if all(_unnamed_zone(read, places) for read in matches):
+                    return True
+        if found_any:
+            return False
     return _unnamed_zone(quote, places)
 
 

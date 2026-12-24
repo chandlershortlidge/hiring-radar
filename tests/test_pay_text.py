@@ -3196,3 +3196,60 @@ def test_bug_hunter_r2_named_zone_three_line_and_unsigned_still_read_hir_827():
         "USD",
         "year",
     )
+
+
+@pytest.mark.parametrize(
+    "text, quote, places",
+    [
+        # Unsigned salary under a zone heading (2-line and 3-line)
+        (
+            "Zone 1\nBase salary range: 200,000 - 300,000",
+            "Base salary range: 200,000 - 300,000",
+            ["San Francisco", "Boston"],
+        ),
+        (
+            "Zone 1\nBase salary range:\n200,000 - 300,000",
+            "Base salary range:\n200,000 - 300,000",
+            ["San Francisco", "Boston"],
+        ),
+        (
+            "Zone 1\nBase salary range:\n200,000 - 300,000",
+            "200,000 - 300,000",
+            ["San Francisco", "Boston"],
+        ),
+        # Bulleted figures-only line under a zone heading
+        (
+            "Zone 1\n• $200,000 - $250,000",
+            "$200,000 - $250,000",
+            ["San Francisco", "Boston"],
+        ),
+        (
+            "Zone 1\n- $200,000 - $250,000",
+            "$200,000 - $250,000",
+            ["San Francisco", "Boston"],
+        ),
+    ],
+)
+def test_bug_hunter_r3_unsigned_and_bulleted_zone_parity_hir_827(text, quote, places):
+    from app.pay_text import states_unnamed_zone
+
+    assert read_pay(text, places) is None, (text, places)
+    assert states_unnamed_zone(text, quote, places), (text, quote, places)
+
+
+def test_bug_hunter_r3_named_zone_bulleted_and_unsigned_stay_allowed_hir_827():
+    from app.pay_text import states_unnamed_zone
+
+    bulleted_named = "Zone 1 (San Francisco)\n• $200,000 - $250,000"
+    assert not states_unnamed_zone(bulleted_named, "$200,000 - $250,000", ["San Francisco"])
+    assert states_unnamed_zone(bulleted_named, "$200,000 - $250,000", ["San Francisco", "Boston"])
+
+    bulleted_pay = "Zone 1 (San Francisco) Pay Range\n• $200,000 - $250,000"
+    pay = read_pay(bulleted_pay, ["San Francisco"])
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == (200000, 250000, "USD", "year")
+
+    unsigned_named = "Zone 1 (San Francisco)\nBase salary range: 200,000 - 300,000"
+    assert not states_unnamed_zone(
+        unsigned_named, "Base salary range: 200,000 - 300,000", ["San Francisco"]
+    )
