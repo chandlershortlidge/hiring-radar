@@ -1,0 +1,35 @@
+{
+  "base_commit": "f46a85f6f141128e4cc2359e4c38c9d0b6f809b8",
+  "bug_memory": null,
+  "diff_loc": 1050,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T21:10:53Z",
+  "files": [
+    "app/extract.py",
+    "app/flags.py",
+    "scripts/reparse_dropped_quotes_hir1144.py",
+    "tests/test_extract.py",
+    "tests/test_flags.py",
+    "tests/test_reparse_dropped_quotes_hir1144.py"
+  ],
+  "findings": [],
+  "id": "pr1151-r1-reviewer-pass-211053",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1151,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
