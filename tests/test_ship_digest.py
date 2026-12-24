@@ -14,8 +14,9 @@ import ship_digest as sd  # noqa: E402
 
 def test_constants_match_linear_project():
     assert sd.DIGEST_TITLE == "Ship Digest"
-    assert sd.TEAM_ID == "536d7e60-8726-44aa-9e3a-b273910d72d5"
-    assert sd.PROJECT_ID == "8d3f9ae9-c441-43ef-9714-3fbc2bbbebcf"
+    assert sd.DIGEST_LABEL == "ship-digest"
+    assert not hasattr(sd, "TEAM_ID")
+    assert not hasattr(sd, "PROJECT_ID")
 
 
 def test_classify_pr_bug_ui_and_internal():
@@ -105,9 +106,10 @@ def test_ship_digest_workflow_schedule_and_full_clone():
     job = wf["jobs"]["digest"]
     checkout = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout"))
     assert checkout["with"]["fetch-depth"] == 0
-    assert "LINEAR_API_KEY" in job["env"]
+    assert "LINEAR_API_KEY" not in job["env"]
     assert "GH_TOKEN" in job["env"]
-    assert wf["permissions"]["issues"] == "read"
+    assert wf["permissions"]["issues"] == "write"
+    assert wf["permissions"]["pull-requests"] == "read"
 
 
 def test_classify_pr_excludes_test_files_from_ui():
@@ -119,3 +121,93 @@ def test_classify_pr_excludes_test_files_from_ui():
 def test_extract_screenshot_urls_preserves_balanced_parens():
     comments = [{"body": "Shot: ![after](https://example.com/pr-evidence/shot(1).png)"}]
     assert sd.extract_screenshot_urls(comments) == ["https://example.com/pr-evidence/shot(1).png"]
+
+
+def test_post_digest_reuses_existing_open_issue_and_ignores_prs(monkeypatch):
+    calls = []
+
+    def fake_get(endpoint, *, paginate=False):
+        calls.append(("GET", endpoint))
+        if "labels=ship-digest" in endpoint:
+            return [[{"number": 50, "title": "Ship Digest", "pull_request": {}}]]
+        return [
+            [
+                {"number": 51, "title": "Ship Digest", "pull_request": {}},
+                {"number": 77, "title": "Ship Digest", "node_id": "I_77"},
+            ]
+        ]
+
+    def fake_post(endpoint, payload):
+        calls.append(("POST", endpoint, payload))
+        return {"id": 1}
+
+    monkeypatch.setattr(sd, "_gh_api_json", fake_get)
+    monkeypatch.setattr(sd, "_gh_api_post", fake_post)
+
+    assert sd.post_digest("o/r", "digest body") == 77
+    assert calls[-1] == ("POST", "repos/o/r/issues/77/comments", {"body": "digest body"})
+    assert all(not (c[0] == "POST" and c[1].endswith("/issues")) for c in calls)
+
+
+def test_post_digest_creates_label_issue_and_pins_when_missing(monkeypatch):
+    import subprocess
+
+    posted = []
+    graphql_cmds = []
+
+    monkeypatch.setattr(sd, "_gh_api_json", lambda endpoint, *, paginate=False: [[]])
+
+    def fake_post(endpoint, payload):
+        posted.append((endpoint, payload))
+        if endpoint.endswith("/labels"):
+            raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 422: already_exists")
+        if endpoint.endswith("/issues"):
+            return {"number": 88, "node_id": "I_kwDO_88"}
+        return {"id": 999}
+
+    def fake_run(cmd, **kwargs):
+        graphql_cmds.append(cmd)
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout='{"data":{"pinIssue":{"issue":{"id":"I_kwDO_88","number":88}}}}'
+        )
+
+    monkeypatch.setattr(sd, "_gh_api_post", fake_post)
+    monkeypatch.setattr(sd.subprocess, "run", fake_run)
+
+    assert sd.post_digest("o/r", "hello digest") == 88
+    assert posted[0][0] == "repos/o/r/labels"
+    assert posted[1] == (
+        "repos/o/r/issues",
+        {
+            "title": "Ship Digest",
+            "body": sd.DIGEST_DESCRIPTION,
+            "labels": ["ship-digest"],
+        },
+    )
+    assert posted[2] == ("repos/o/r/issues/88/comments", {"body": "hello digest"})
+    assert len(graphql_cmds) == 1
+    assert "pinIssue" in " ".join(graphql_cmds[0])
+    assert "issueId=I_kwDO_88" in graphql_cmds[0]
+
+
+def test_post_digest_warns_gracefully_when_pin_fails_and_still_posts_comment(monkeypatch, capsys):
+    import subprocess
+
+    posted = []
+    monkeypatch.setattr(sd, "_gh_api_json", lambda endpoint, *, paginate=False: [[]])
+
+    def fake_post(endpoint, payload):
+        posted.append((endpoint, payload))
+        if endpoint.endswith("/issues"):
+            return {"number": 91, "node_id": "I_kwDO_91"}
+        return {"id": 1001}
+
+    def failing_run(cmd, **kwargs):
+        raise subprocess.CalledProcessError(1, cmd, stderr="Issue is already pinned")
+
+    monkeypatch.setattr(sd, "_gh_api_post", fake_post)
+    monkeypatch.setattr(sd.subprocess, "run", failing_run)
+
+    assert sd.post_digest("o/r", "still posted") == 91
+    assert posted[-1] == ("repos/o/r/issues/91/comments", {"body": "still posted"})
+    assert "Warning: could not pin Ship Digest issue" in capsys.readouterr().err

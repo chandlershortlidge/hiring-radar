@@ -1,7 +1,7 @@
 name: Ship Digest
 
-# Plain-English Ship Digest posted to the Linear issue "Ship Digest" on Mondays and
-# Thursdays at 18:00 UTC (HIR-1289, Rule 6). Zero LLM calls.
+# Plain-English Ship Digest posted to the rolling pinned GitHub Issue "Ship Digest" on
+# Mondays and Thursdays at 18:00 UTC (HIR-1289, Rule 6). Zero LLM calls.
 
 on:
   schedule:
@@ -14,14 +14,14 @@ on:
         type: string
         default: "4"
       dry_run:
-        description: Print the digest without posting to Linear
+        description: Print the digest without posting to GitHub
         required: false
         type: boolean
         default: false
 
 permissions:
   contents: read
-  issues: read
+  issues: write
   pull-requests: read
 
 jobs:
@@ -32,7 +32,6 @@ jobs:
     env:
       REPO: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:

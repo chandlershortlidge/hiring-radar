@@ -1,9 +1,10 @@
-"""Plain-English Ship Digest posted twice a week to Linear (HIR-1289, Rule 6).
+"""Plain-English Ship Digest posted twice a week to GitHub (HIR-1289, Rule 6).
 
 Reads `merge/pr-*` git tags within `--since-days` (default 4), fetches PR labels, changed
 files, and comments via `gh api` (extracting any `pr-evidence` / Playwright screenshot URLs),
 groups PRs under `## Bug Fix`, `## UI`, and `## Internal`, and posts one plain-English
-digest comment on the open Linear issue titled **Ship Digest** (creating it once if missing).
+digest comment on the single rolling pinned GitHub Issue titled **Ship Digest** (creating,
+labeling, and pinning it once if missing).
 
 Zero LLM calls. Uses `gh api` (never `gh pr ...`). Standard library only.
 """
@@ -12,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -20,14 +20,15 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from merge_log import Linear, TAG_PREFIX, parse_tag_message  # noqa: E402
+from merge_log import TAG_PREFIX, parse_tag_message  # noqa: E402
 
 DIGEST_TITLE = "Ship Digest"
-TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"
-PROJECT_ID = "8d3f9ae9-c441-43ef-9714-3fbc2bbbebcf"
+DIGEST_LABEL = "ship-digest"
+DIGEST_LABEL_COLOR = "0e8a16"
 DIGEST_DESCRIPTION = (
-    "Plain-English summary of recently merged pull requests, posted Mondays and Thursdays "
-    "at 18:00 UTC by `.github/workflows/ship-digest.yml` (HIR-1289, Rule 6). Zero LLM calls."
+    "Rolling plain-English summary of recently merged pull requests, posted Mondays and "
+    "Thursdays at 18:00 UTC by `.github/workflows/ship-digest.yml` (HIR-1289, Rule 6). "
+    "Zero LLM calls."
 )
 
 CATEGORIES = ("Bug Fix", "UI", "Internal")
@@ -247,21 +248,132 @@ def _fetch_pr_details(repo: str, pr_num: int) -> dict:
     }
 
 
-def post_digest(body: str, key: str | None = None) -> None:
-    """Post `body` as a comment on the open Linear issue titled `Ship Digest`."""
-    api_key = key or os.environ.get("LINEAR_API_KEY")
-    if not api_key:
-        raise RuntimeError("LINEAR_API_KEY is not set")
-    linear = Linear(api_key)
-    issue_id = linear.issue_for(DIGEST_TITLE, DIGEST_DESCRIPTION)
-    linear._comment(issue_id, body)
+_PIN_ISSUE_MUTATION = (
+    "mutation($issueId: ID!) { pinIssue(input: { issueId: $issueId }) { issue { id number } } }"
+)
+
+
+def _gh_api_post(endpoint: str, payload: dict) -> dict:
+    out = subprocess.run(
+        ["gh", "api", "-X", "POST", endpoint, "--input", "-"],
+        input=json.dumps(payload),
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return json.loads(out) if out.strip() else {}
+
+
+def _ensure_label(repo: str, name: str = DIGEST_LABEL) -> None:
+    try:
+        _gh_api_post(
+            f"repos/{repo}/labels",
+            {
+                "name": name,
+                "color": DIGEST_LABEL_COLOR,
+                "description": "Rolling Ship Digest issue",
+            },
+        )
+    except subprocess.CalledProcessError as exc:
+        detail = f"{exc.stderr or ''}\n{exc.stdout or ''}".lower()
+        if "already_exists" in detail or "422" in detail:
+            return
+        raise
+
+
+def _flatten_pages(pages) -> list[dict]:
+    if isinstance(pages, list) and pages and isinstance(pages[0], dict):
+        return pages
+    items: list[dict] = []
+    for page in pages or ():
+        if isinstance(page, list):
+            items.extend(item for item in page if isinstance(item, dict))
+    return items
+
+
+def _find_digest_issue(repo: str) -> dict | None:
+    """Return the open non-PR GitHub Issue titled `Ship Digest`, or `None`."""
+    endpoints = (
+        f"repos/{repo}/issues?state=open&labels={DIGEST_LABEL}&per_page=100",
+        f"repos/{repo}/issues?state=open&per_page=100",
+    )
+    for endpoint in endpoints:
+        pages = _gh_api_json(endpoint, paginate=True)
+        for item in _flatten_pages(pages):
+            if "pull_request" in item:
+                continue
+            if item.get("title") == DIGEST_TITLE:
+                return item
+    return None
+
+
+def _pin_issue(node_id: str) -> bool:
+    """Pin `node_id` via GitHub GraphQL `pinIssue`, warning gracefully on failure."""
+    try:
+        out = subprocess.run(
+            [
+                "gh",
+                "api",
+                "graphql",
+                "-f",
+                f"query={_PIN_ISSUE_MUTATION}",
+                "-f",
+                f"issueId={node_id}",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "").strip()
+        print(f"Warning: could not pin Ship Digest issue ({node_id}): {detail}", file=sys.stderr)
+        return False
+    if out.strip():
+        try:
+            data = json.loads(out)
+        except json.JSONDecodeError:
+            return True
+        errors = data.get("errors") if isinstance(data, dict) else None
+        if errors:
+            print(
+                f"Warning: could not pin Ship Digest issue ({node_id}): {errors}",
+                file=sys.stderr,
+            )
+            return False
+    return True
+
+
+def _ensure_digest_issue(repo: str) -> int:
+    existing = _find_digest_issue(repo)
+    if existing and existing.get("number"):
+        return int(existing["number"])
+    _ensure_label(repo, DIGEST_LABEL)
+    created = _gh_api_post(
+        f"repos/{repo}/issues",
+        {
+            "title": DIGEST_TITLE,
+            "body": DIGEST_DESCRIPTION,
+            "labels": [DIGEST_LABEL],
+        },
+    )
+    node_id = created.get("node_id")
+    if node_id:
+        _pin_issue(node_id)
+    return int(created["number"])
+
+
+def post_digest(repo: str, body: str) -> int:
+    """Post `body` as a comment on the single rolling pinned GitHub Issue `Ship Digest`."""
+    issue_num = _ensure_digest_issue(repo)
+    _gh_api_post(f"repos/{repo}/issues/{issue_num}/comments", {"body": body})
+    return issue_num
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", required=True, help="OWNER/REPO")
     ap.add_argument("--since-days", type=int, default=4, help="Window length in days (default: 4)")
-    ap.add_argument("--dry-run", action="store_true", help="Print digest without posting to Linear")
+    ap.add_argument("--dry-run", action="store_true", help="Print digest without posting to GitHub")
     args = ap.parse_args(argv)
 
     now = datetime.now(timezone.utc)
@@ -285,8 +397,10 @@ def main(argv: list[str] | None = None) -> int:
     print(body)
     if args.dry_run:
         return 0
-    post_digest(body)
-    print(f"Posted digest with {len(entries)} PR(s) to Linear issue '{DIGEST_TITLE}'.")
+    issue_num = post_digest(args.repo, body)
+    print(
+        f"Posted digest with {len(entries)} PR(s) to GitHub issue #{issue_num} ('{DIGEST_TITLE}')."
+    )
     return 0
 
 
