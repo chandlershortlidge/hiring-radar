@@ -1,0 +1,114 @@
+{
+  "base_commit": "d2c4b38397483e42a144ede3d18d557e1180fc3e",
+  "bug_memory": {
+    "loaded": [
+      "HIR-783",
+      "HIR-786",
+      "HIR-717"
+    ],
+    "used": [
+      "HIR-783"
+    ]
+  },
+  "diff_loc": 1179,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T17:32:06Z",
+  "files": [
+    "app/job_facts.py",
+    "app/migrations/063_job_pay_bands.sql",
+    "app/pay_text.py",
+    "app/queries.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_kept_answers.py",
+    "tests/test_pay_bands.py",
+    "web/src/JobList.jsx",
+    "web/src/jobFacts.js",
+    "web/src/payBands.test.jsx",
+    "web/src/styles.css"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Where:** `app/job_facts.py:535-559` (and `app/queries.py:1107-1141`, `_pay_bands` does not verify `job_place`)",
+      "file": "app/job_facts.py",
+      "line": 535,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Input / repro (in-memory migrated SQLite DB):**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Seed a job with places `(\"San Francisco\", \"New York\", \"Austin\")` and `Zone 1 (San Francisco, New York): $210,000 - $270,000\\nZone 2 (Austin): $180,000 - $220,000`. Run `job_facts.fill_pay_bands(conn)` \u2192 3 rows with `active = 1`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Delete `New York` and `Austin` from `job_place` (job drops to 1 city) and re-run `job_facts.fill_pay_bands(conn)`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Restore `Austin`, replace `description_text` with text stating no pay bands, and re-run `job_facts.fill_pay_bands(conn)`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Actual:** `fill_pay_bands` hits `continue` on both `len(set(places)) < 2` and `if not bands:`, returning `{}` while leaving `[('Austin', 1), ('New York', 1), ('San Francisco', 1)]` active. `job_detail` then returns `places=['San Francisco', 'Austin']` alongside stale `pay_bands=['Austin', 'San Francisco']`. Separately, re-running `fill_pay_bands` on unchanged rows unconditionally updates `active = 0` then upserts back to `active = 1`, bumping `data_version` on no-op runs (`13 -> 18 -> 22`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Expected:** Stale active rows must be soft-cleared (`active = 0`) when a previously-banded job drops to `< 2` places or yields `[]`, and unchanged bands should not churn `data_version`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix & test:** Query or track jobs with active rows in `job_pay_band` and call `store_pay_bands(conn, job_id, [])` when `len(set(places)) < 2` or `bands == []`; skip writing when active rows already equal `bands`. Add tests in `tests/test_pay_bands.py` for both dropping to 1 city and losing bands in `description_text`.",
+      "file": "tests/test_pay_bands.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1141-r1-reviewer-sent_back-173206",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1141,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
