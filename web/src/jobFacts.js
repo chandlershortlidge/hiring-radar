@@ -209,6 +209,7 @@ export function salaryBox(d, activeCities = []) {
       const sub = [period, scope].filter(Boolean).join(" · ") || null;
       return { label: LABELS.salary, value: g.amount, sub };
     }
+    if (groups.length > 1) return { label: LABELS.salary, value: NOT_SPECIFIED, sub: null };
   }
   const text = salaryText(d.facts);
   return { label: LABELS.salary, value: text || NOT_SPECIFIED, sub: text ? PERIODS[d.facts.salary_period] || null : null };

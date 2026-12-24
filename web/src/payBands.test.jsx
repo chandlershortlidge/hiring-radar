@@ -72,6 +72,22 @@ describe("per-city and per-zone salary helpers", () => {
       value: "Not specified",
       sub: null,
     });
+    const withStaleFacts = baseJob({
+      facts: {
+        summary: "Builds AI tools.",
+        duties: [],
+        work_mode: "hybrid",
+        salary_min: 210000,
+        salary_max: 270000,
+        salary_currency: "USD",
+        salary_period: "year",
+      },
+    });
+    expect(salaryBox(withStaleFacts, [])).toEqual({
+      label: "Salary",
+      value: "Not specified",
+      sub: null,
+    });
   });
 
   it("stays identical when pay_bands is empty or absent", () => {
