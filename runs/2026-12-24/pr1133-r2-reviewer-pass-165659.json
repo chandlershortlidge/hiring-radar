@@ -1,0 +1,32 @@
+{
+  "base_commit": "753ceef19da4365c9a544a532317740f550f0557",
+  "bug_memory": null,
+  "diff_loc": 221,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T16:56:59Z",
+  "files": [
+    "app/job_facts.py",
+    "testbench/cases/two-city-job-with-a-munich-band/case.json",
+    "tests/test_job_facts.py"
+  ],
+  "findings": [],
+  "id": "pr1133-r2-reviewer-pass-165659",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1133,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
