@@ -85,28 +85,69 @@ _ALL_LEVELS_LOW, _ALL_LEVELS_HIGH = 1, 10
 # Checked only in the range's own sentence, so a pay line that says "depending on level"
 # does not silence the requirements (HIR-643).
 _DEPENDS_ON_LEVEL = re.compile(r"depending\s+on\s+(?:the\s+)?(?:seniority|level)", re.I)
-# Full-sentence boundaries for the level-is-None text fallback (HIR-913).
-# Decimal points (3.12), leading dots (.NET), and common abbreviations (mind., e.g.) do not split.
-_SENTENCE_BREAK = re.compile(r"(?<!\s)\.(?!\d)|[!?\n;•✓]")
-_ABBREV = re.compile(
-    r"\b(?:e\.g|i\.e|z\.b|d\.h|u\.a|mind|min|max|ca|approx|bzw|inkl|incl|ggf|evtl)\.",
+# Bounded full-sentence context for the level-is-None text fallback (HIR-913).
+_SENTENCE_WINDOW = 200
+_SENTENCE_BREAK = re.compile(r"[.!?\n;•✓]")
+# Dots inside common abbreviations, tech names, and versions do not split sentences.
+_NON_BREAK_TOKEN = re.compile(
+    r"\b(?:e\.g|i\.e|z\.b|d\.h|u\.a|b\.sc|m\.sc|ph\.d|u\.s"
+    r"|mind|min|max|ca|approx|bzw|inkl|incl|ggf|evtl|etc|vs|dr)\."
+    r"|\b(?:node|next|vue)\.js\b|\basp\.net\b|(?<!\w)\.net\b"
+    r"|\b\d+\.(?:\d+|x)\b",
     re.I,
 )
-# A range in the posting text only sets seniority when its sentence is about role experience (HIR-913).
+# Positive evidence of role experience, after removing non-role phrases (e.g. UX, medical Praxis).
 _EXPERIENCE_CONTEXT = re.compile(
     r"\bexperience\b|erfahrung(?:en)?\b|berufspraxis\b|\bpraxis\b|ervaring\b"
     r"|\bbackground\b(?!\s+check)",
     re.I,
 )
-_NON_EXPERIENCE_CONTEXT = re.compile(
-    r"\bfixed[\s-]term\b|\bcontract\s+(?:length|duration|term|period|for|of)\b"
-    r"|\bbefristet\w*\b|\bvertrag(?:slaufzeit)?\s+(?:für|von|über)\b|\blaufzeit\b"
-    r"|\bages?\s+\d|\baged\s+(?:\d|between\b)|\balter\s+(?:zwischen|von)\b"
-    r"|\bfounded\b|\bgegründet\b|\bover\s+the\s+(?:past|last)\s+\d"
-    r"|\b(?:in\s+den|über\s+die)\s+letzten\b|\b(?:familien)?unternehmen\s+mit\b"
-    r"|\byears?\s+ago\b|\bjahren?\s+alt\b"
-    r"|\bgrow\s+into\b|\bwithin\s+\d|\binnerhalb\s+von\b"
-    r"|\b(?:over|in)\s+the\s+next\s+\d|\bin\s+den\s+nächsten\b",
+_NON_ROLE_TERM = re.compile(
+    r"\b(?:user|customer|developer|candidate|employee|patient|guest)\s+experience\b"
+    r"|\b(?:arzt|zahnarzt|facharzt|tierarzt|medizinische\w*|ärztliche\w*|klinische\w*)"
+    r"[\s-]*praxis\b|\bmedical\s+praxis\b"
+    r"|\b(?:in|bei|aus)\s+(?:unserer|der|einer|seiner)\s+praxis\b",
+    re.I,
+)
+_QUAL = (
+    r"(?:(?:over|more\s+than|at\s+least|up\s+to|approx\.?|about|around|roughly|combined"
+    r"|a|an|ca\.?|etwa|mind\.?|über|mehr\s+als|bis\s+zu|rund)\s+){0,2}"
+)
+# Reject ranges immediately introduced by contract, age, company-history, or horizon wording.
+_NON_EXP_BEFORE = re.compile(
+    r"(?:"
+    # Contract length
+    r"\b(?:contract(?:\s+is)?(?:\s+(?:for|of|length|duration|term|period)|:)"
+    r"|fixed[\s-]term(?:\s+(?:contract|position|role))?(?:\s+(?:for|of))?"
+    r"|vertrag(?:slaufzeit)?(?:\s+(?:für|von|über|auf)|:)"
+    r"|(?:projekt)?laufzeit(?:\s+(?:von|für|über|ist|beträgt)|:)?"
+    r"|befristet\w*(?:\s+(?:vertrag|stelle|position))?(?:\s+(?:für|von|über|auf))?)"
+    # Age
+    r"|\b(?:ages?|aged(?:\s+between)?|alter\s+(?:zwischen|von))"
+    # Company / team / past history
+    r"|\b(?:founded|gegründet|seit|track\s+record\s+of"
+    r"|(?:over|in|during)\s+the\s+(?:past|last)"
+    r"|in\s+den\s+(?:letzten|vergangenen)|über\s+die\s+letzten"
+    r"|(?:company|firm|team|familienunternehmen|unternehmen)\s+(?:with|mit)"
+    r"|(?:we|our\s+(?:team|company|firm|founders|org(?:anization)?)"
+    r"|unser(?:e|er)?\s+(?:team|firma|unternehmen)|wir)"
+    r"\s+(?:already\s+|collectively\s+|combined\s+)?"
+    r"(?:have|has|brings?|had|verfügt\s+über|verfügen\s+über|haben))"
+    # Career-path / future horizon
+    r"|\b(?:within|innerhalb\s+von|(?:over|in|for)\s+the\s+next|in\s+den\s+nächsten"
+    r"|(?:grow|reach|become|advance|progress|promote\w*|entwickel\w*)\b[^.,;]{0,25}\bin)"
+    r")\s+" + _QUAL + r"$",
+    re.I,
+)
+# Reject ranges immediately followed by contract, age, or "ago" wording.
+_NON_EXP_AFTER = re.compile(
+    r"^\s*(?:"
+    r"(?:[,:]?\s*(?:e\.g\.?|i\.e\.?|z\.b\.?|such\s+as)?\s*)?(?:\(\s*)?"
+    r"(?:fixed[\s-]term\s+)?(?:contract|vertrag)\b"
+    r"|dauernd\w*\s+vertrag\b"
+    r"|(?:\(\s*)?(?:fixed[\s-]term|befristet\w*)\b"
+    r"|(?:old|ago|alt(?:e[rn]?|es)?)\b"
+    r")",
     re.I,
 )
 _INTERNAL = re.compile(r"\binternal\b", re.I)
@@ -178,18 +219,13 @@ def title_level(title: str | None) -> tuple[str, str] | None:
 
 
 def _range_level(signal: str | None) -> tuple[str, str] | None:
-    text = signal or ""
-    m = _YEARS_RANGE.search(text)
+    m = _YEARS_RANGE.search(signal or "")
     if not m:
         return None
-    return _range_level_for_match(text, m)
-
-
-def _range_level_for_match(text: str, m: re.Match) -> tuple[str, str] | None:
     low, high = int(m.group(1)), int(m.group(2))
     if high < low or (low <= _ALL_LEVELS_LOW and high >= _ALL_LEVELS_HIGH):
         return None
-    if _DEPENDS_ON_LEVEL.search(_sentence_from(text, m)):
+    if _DEPENDS_ON_LEVEL.search(_sentence_from(signal or "", m)):
         return None
     return _level_of_years((low + high) / 2), m.group(0)
 
@@ -200,24 +236,38 @@ def _sentence_from(text: str, m: re.Match) -> str:
     return text[m.start() : m.end() + end.start()] if end else text[m.start() :]
 
 
-def _sentence_around(text: str, m: re.Match) -> str:
-    """The full sentence (or bullet line) containing match m (HIR-913)."""
-    abbrev_spans = [a.span() for a in _ABBREV.finditer(text, 0, m.start())]
+def _sentence_around(text: str, m: re.Match) -> tuple[str, str]:
+    """(before, after) for m inside a bounded window of its sentence/bullet (HIR-913)."""
+    lo = max(0, m.start() - _SENTENCE_WINDOW)
+    hi = min(len(text), m.end() + _SENTENCE_WINDOW)
+    win = text[lo:hi]
+    rel_start, rel_end = m.start() - lo, m.end() - lo
+    non_breaks = [t.span() for t in _NON_BREAK_TOKEN.finditer(win)]
+
+    def is_break(b: re.Match) -> bool:
+        if b.group(0) != ".":
+            return True
+        pos = b.start()
+        return not any(s <= pos < e for s, e in non_breaks)
+
     start = 0
-    for b in _SENTENCE_BREAK.finditer(text, 0, m.start()):
-        if b.group(0) == "." and any(s <= b.start() < e for s, e in abbrev_spans):
-            continue
-        start = b.end()
-    end_m = _SENTENCE_BREAK.search(text, m.end())
-    end = end_m.start() if end_m else len(text)
-    return text[start:end]
+    for b in _SENTENCE_BREAK.finditer(win, 0, rel_start):
+        if is_break(b):
+            start = b.end()
+    end = len(win)
+    for b in _SENTENCE_BREAK.finditer(win, rel_end):
+        if is_break(b):
+            end = b.start()
+            break
+    return win[start:rel_start], win[rel_end:end]
 
 
-def _is_experience_range(sentence: str) -> bool:
-    """True when the range's sentence is about role experience, not contract/age/history/path."""
-    return bool(
-        _EXPERIENCE_CONTEXT.search(sentence) and not _NON_EXPERIENCE_CONTEXT.search(sentence)
-    )
+def _is_experience_range(before: str, after: str) -> bool:
+    """True when m's immediate context is about role experience, not contract/age/history/path."""
+    if _NON_EXP_BEFORE.search(before) or _NON_EXP_AFTER.search(after):
+        return False
+    cleaned = _NON_ROLE_TERM.sub(" ", f"{before} {after}")
+    return bool(_EXPERIENCE_CONTEXT.search(cleaned))
 
 
 def settle(
@@ -239,15 +289,27 @@ def settle(
             return ranged[0], "inferred", signal
     if level is None:
         t = text or ""
-        found = {
-            m.group(0): m
-            for m in _YEARS_RANGE.finditer(t)
-            if _is_experience_range(_sentence_around(t, m))
-        }
+        found: dict[tuple[int, int], tuple[str, bool]] = {}
+        for m in _YEARS_RANGE.finditer(t):
+            before, after = _sentence_around(t, m)
+            if not _is_experience_range(before, after):
+                continue
+            key = (int(m.group(1)), int(m.group(2)))
+            depends = bool(_DEPENDS_ON_LEVEL.search(_sentence_from(t, m)))
+            if key in found:
+                # Any level-dependent occurrence silences that range regardless of order.
+                prev_raw, prev_depends = found[key]
+                found[key] = (prev_raw, prev_depends or depends)
+            else:
+                found[key] = (m.group(0), depends)
         if len(found) == 1:
-            ranged = _range_level_for_match(t, next(iter(found.values())))
-            if ranged:
-                return ranged[0], "inferred", ranged[1]
+            (low, high), (raw, depends) = next(iter(found.items()))
+            if (
+                not depends
+                and high >= low
+                and not (low <= _ALL_LEVELS_LOW and high >= _ALL_LEVELS_HIGH)
+            ):
+                return _level_of_years((low + high) / 2), "inferred", raw
     if level == "junior" and signal and _INTERNAL.search(signal) and not _JUNIOR.search(signal):
         return None, None, None
     if level == "senior" and basis == "stated" and signal and _SENIOR_ASSOCIATE.search(signal):

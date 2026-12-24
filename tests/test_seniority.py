@@ -512,6 +512,22 @@ def test_414_stays_blank_because_its_range_depends_on_the_level():
         "Ein Familienunternehmen mit 10–15 Jahren Erfahrung.",
         "Our customers are aged 18-25 years; we require experience in B2C.",
         "2-4 years of experience (depending on seniority level)",
+        # Bug Hunter regressions: anchored context rejects non-role ranges even with "experience"
+        "We have 5-7 years of experience serving enterprises.",
+        "Our team brings 10-15 years of combined experience.",
+        "Our founders have 10-15 years of experience in AI.",
+        "Seit 5-10 Jahren entwickeln wir Software mit Erfahrung in KI.",
+        "In den vergangenen 5-10 Jahren haben wir viel Erfahrung gesammelt.",
+        "A 1-2 years contract with opportunity to gain experience.",
+        "Grow your career in 2-3 years with hands-on experience.",
+        "Your experience helping 3-5 years old startups scale.",
+        "Building user experience products for 3-5 years.",
+        "Our experience includes 1-2 years, e.g. fixed-term contract.",
+        "Opening a new medical Praxis in 3-5 years.",
+        "1-2 Jahre dauernder Vertrag mit Erfahrung.",
+        "Projektlaufzeit 1-2 Jahre mit Erfahrung in Python.",
+        "2-4 years of experience (depending on seniority level). 2-4 years of experience in Python.",
+        "2-4 years of experience in Python. 2-4 years of experience (depending on seniority level).",
     ],
 )
 def test_non_experience_ranges_in_text_leave_null_reading_empty(text):
@@ -535,6 +551,51 @@ def test_non_experience_ranges_in_text_leave_null_reading_empty(text):
         ("Experience, e.g. 2-4 years.", ("mid", "inferred", "2-4 years")),
         ("Experience with Python 3.12 (2-4 years).", ("mid", "inferred", "2-4 years")),
         ("Experience with .NET (2-4 years).", ("mid", "inferred", "2-4 years")),
+        # Bug Hunter regressions: legitimate experience near unrelated non-experience phrases
+        (
+            "Founded in 2015, we need 3-5 years of experience.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "2-4 years of experience with a fixed-term contract.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        (
+            "We offer a fixed-term contract and require 2-4 years of experience.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        (
+            "3-5 years of experience working with children aged 6-12.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "3-5 years of experience and the chance to grow into a Tech Lead.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "3-5 years of experience, ideally starting within 4 weeks.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "3-5 years of experience in den nächsten Projekten.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "3-5 years of experience in the next 6 months.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        ("Experience with Node.js (2-4 years)", ("mid", "inferred", "2-4 years")),
+        ("Experience with ASP.NET (2-4 years)", ("mid", "inferred", "2-4 years")),
+        ("Experience with Python 3.x (2-4 years)", ("mid", "inferred", "2-4 years")),
+        ("2-4 years of e.g. Python experience", ("mid", "inferred", "2-4 years")),
+        (
+            "2-4 years of experience. 2–4 years of experience.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        (
+            "We require between 2-4 years of experience.",
+            ("mid", "inferred", "2-4 years"),
+        ),
     ],
 )
 def test_experience_ranges_in_text_still_set_level(text, want):
