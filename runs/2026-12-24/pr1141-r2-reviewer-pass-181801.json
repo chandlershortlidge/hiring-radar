@@ -1,0 +1,40 @@
+{
+  "base_commit": "d2c4b38397483e42a144ede3d18d557e1180fc3e",
+  "bug_memory": null,
+  "diff_loc": 1519,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T18:18:01Z",
+  "files": [
+    "app/job_facts.py",
+    "app/migrations/063_job_pay_bands.sql",
+    "app/pay_text.py",
+    "app/queries.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_kept_answers.py",
+    "tests/test_pay_bands.py",
+    "web/src/JobList.jsx",
+    "web/src/jobFacts.js",
+    "web/src/payBands.test.jsx",
+    "web/src/styles.css"
+  ],
+  "findings": [],
+  "id": "pr1141-r2-reviewer-pass-181801",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1141,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
