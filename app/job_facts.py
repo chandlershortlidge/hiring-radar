@@ -442,6 +442,22 @@ class SalaryFill:
         )
 
 
+def _places_for(conn: sqlite3.Connection, job_id: int, fallback_city: str | None) -> list[str]:
+    """Every stored place for a job, or `[fallback_city]` when `job_place` has none.
+    Keeps `fallback_city` first when it is still in `job_place`, then the rest sorted."""
+    places = [
+        p["place"]
+        for p in conn.execute(
+            "SELECT place FROM job_place WHERE job_id = ? ORDER BY place", (job_id,)
+        )
+    ]
+    if not places:
+        return [fallback_city] if fallback_city else []
+    if fallback_city and fallback_city in places:
+        return [fallback_city, *(p for p in places if p != fallback_city)]
+    return places
+
+
 def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
     """Give every stored job with no salary the one its posting states, as the rule-based
     pay reader reads it (app/pay_text.py). Only jobs the public site serves (open or closed;
@@ -462,10 +478,7 @@ def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
     ).fetchall()
     out = []
     for r in rows:
-        places = [
-            p["place"]
-            for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
-        ] or ([r["city"]] if r["city"] else [])
+        places = _places_for(conn, r["id"], r["city"])
         pay = read_pay(
             _shown_text(r["title"], r["description_text"]),
             places,
@@ -542,10 +555,7 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
         # A quote taken from the markup itself is not in the shown text: judge it where it is.
         text = shown if quote and _quote(quote, shown) else raw
         stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
-        places = [
-            p["place"]
-            for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
-        ] or ([r["city"]] if r["city"] else [])
+        places = _places_for(conn, r["id"], r["city"])
         floor = stored[0] == stored[1] and states_floor(r["salary_signal"], stored[1], text)
         small = too_small_for_a_year(stored[0], stored[1], stored[3]) or too_big_for_period(
             stored[0], stored[1], stored[3]
@@ -607,10 +617,7 @@ def repair_wrong_period_salaries(conn: sqlite3.Connection) -> list[PeriodRepair]
             continue
         pay = None
         if r["description_text"] is not None:
-            places = [
-                p["place"]
-                for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
-            ] or ([r["city"]] if r["city"] else [])
+            places = _places_for(conn, r["id"], r["city"])
             pay = read_pay(
                 _shown_text(r["title"], r["description_text"]),
                 places,
@@ -758,7 +765,7 @@ def _apply(conn, row, response_or_exc, version, model, report, batch, log):
         facts = facts_from_message(
             response_or_exc,
             extraction_input(row["title"], row["description_text"]),
-            [row["city"]] if row["city"] else [],
+            _places_for(conn, row["id"], row["city"]),
             location_raw=row["location_raw"],
         )
     except FactsError as e:
@@ -808,7 +815,12 @@ def read_pending(
         report.skipped_over_cap = len(rows)
         return report
     requests = {
-        str(r["id"]): build_request(r["title"], r["description_text"], r["city"], model)
+        str(r["id"]): build_request(
+            r["title"],
+            r["description_text"],
+            ", ".join(_places_for(conn, r["id"], r["city"])) or None,
+            model,
+        )
         for r in rows
     }
     if batch:
