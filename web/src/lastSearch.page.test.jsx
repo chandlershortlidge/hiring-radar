@@ -141,7 +141,7 @@ describe("a link to a page", () => {
 
 describe("a search brought in from another device after the page opened", () => {
   const munich = { path: "/munich", menus: { seniorities: ["senior"], german: "not_required", degree: "any", production: "any", window: "open", text: "" },
-    from: { seniorities: ["junior", "mid", "unstated"], german: "not_required", degree: "any", production: "any", window: "open", text: "" }, query: "", sort: null, at: 5 };
+    from: { seniorities: ["junior", "mid", "unstated"], german: "any", degree: "any", production: "any", window: "open", text: "" }, query: "", sort: null, at: 5 };
   const arrive = async () => { act(() => { writeSearch(munich); window.dispatchEvent(new Event(LAST_SEARCH)); }); await settle(); };
 
   it("replaces the home page the visitor has not touched yet", async () => {

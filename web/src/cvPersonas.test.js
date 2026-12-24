@@ -12,13 +12,13 @@ const cv = (name) => readFileSync(new URL(`./fixtures/persona-cvs/${name}.txt`, 
 const taxonomy = JSON.parse(readFileSync(new URL("../../taxonomy/skills.json", import.meta.url), "utf8")).skills;
 const skills = (name) => matchCvSkills(cv(name), taxonomy).ids;
 
-// What each CV states. German: does the profile count them as speaking it? A2 does not
-// (HIR-790), and "No German" does not.
+// What each CV states. German: does the profile list German? Levels are ignored (HIR-1143),
+// so "German (A2)" lists German; "No German" still adds nothing.
 const STATED = {
   lena: { degree: "master", germanSpoken: true },       // Erstes Staatsexamen
   arjun: { degree: "master", germanSpoken: false },     // M.Tech; "No German"
   sophie: { degree: "master", germanSpoken: true },     // MSc Statistics; German (native)
-  kofi: { degree: "master", germanSpoken: false },      // MSc Data Science; German (A2)
+  kofi: { degree: "master", germanSpoken: true },       // MSc Data Science; German (A2)
   mia: { degree: "", germanSpoken: true },              // Bachelor's expected 03/2027: not finished
   daniel: { degree: "bachelor", germanSpoken: true },   // B.Sc.; German (B2)
 };

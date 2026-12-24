@@ -18,12 +18,13 @@ describe("the filters a profile sets", () => {
     expect(profileFilters(profile({ seniority: [] }), DEFAULT).seniorities).toEqual([]);
   });
 
-  it("hide German-required jobs unless German is on the profile", () => {
-    expect(profileFilters(profile({ languages: ["English"] }), DEFAULT).german).toBe("not_required");
+  it("never hides German-required jobs, whatever languages are on the profile (HIR-1143)", () => {
+    expect(profileFilters(profile({ languages: ["English"] }), DEFAULT).german).toBe("any");
     expect(profileFilters(profile({ languages: ["English", "german "] }), DEFAULT).german).toBe("any");
-    expect(profileFilters(profile({ languages: [] }), DEFAULT).german).toBe("not_required");
-    expect(profileFilters(profile({ languages: ["English", "Deutsch"] }), DEFAULT).german).toBe("any");   // HIR-841
+    expect(profileFilters(profile({ languages: [] }), DEFAULT).german).toBe("any");
+    expect(profileFilters(profile({ languages: ["English", "Deutsch"] }), DEFAULT).german).toBe("any");
     expect(profileFilters(profile({ languages: ["German (C1)"] }), DEFAULT).german).toBe("any");
+    expect(profileFilters(profile({ languages: ["No German"] }), DEFAULT).german).toBe("any");
   });
 
   it("never narrow by degree or production experience, whatever the profile says", () => {
@@ -50,10 +51,12 @@ describe("a change on the page", () => {
     expect(readVisit(base, WINDOWS).seniorities).toEqual(["senior"]);
   });
 
-  it("is dropped once a different profile is saved", () => {
-    writeVisit(base, { ...base, seniorities: ["senior"] });
+  it("is dropped once a different seniority profile is saved, but kept when only languages change", () => {
+    writeVisit(base, { ...base, seniorities: ["senior"], german: "not_required" });
     const withGerman = profileFilters(profile({ seniority: ["junior"], languages: ["English", "German"] }), DEFAULT);
-    expect(readVisit(withGerman, WINDOWS)).toBeNull();
+    expect(readVisit(withGerman, WINDOWS).german).toBe("not_required");
+    const senior = profileFilters(profile({ seniority: ["senior"], languages: ["English"] }), DEFAULT);
+    expect(readVisit(senior, WINDOWS)).toBeNull();
   });
 
   it("never brings back a value the server would refuse", () => {
@@ -82,23 +85,25 @@ describe("the chip words", () => {
     expect(toggleLevel([], "mid")).toEqual(["mid"]);
   });
 
-  it("name the profile's languages while the menu is as the profile set it", () => {
-    const p = profile({ languages: ["English", "German"] });
-    expect(languageLabel("any", p, true)).toBe("English, German");
-    expect(languageLabel("not_required", p, false)).toBe("No German required");
-    expect(languageLabel("any", null, false)).toBe("Any language");
+  it("describe only the German switch, never the profile's languages (HIR-1143)", () => {
+    expect(languageLabel("any")).toBe("Any language");
+    expect(languageLabel("not_required")).toBe("No German required");
+    expect(languageLabel("required")).toBe("German: required");
   });
 });
 
 // HIR-790: a profile saved during the visit moves only the menus the visitor left alone.
+// HIR-1143: the German filter is never moved by a profile.
 describe("followProfile", () => {
   const none = profileFilters(null, DEFAULT);
   const juniorMid = profileFilters(profile({ seniority: ["junior", "mid"], languages: ["English", "German"] }), DEFAULT);
 
-  it("moves every untouched menu the new profile sets differently", () => {
+  it("moves untouched seniority but never moves german", () => {
     expect(followProfile({ ...DEFAULT, ...none }, none, juniorMid)).toEqual({ seniorities: ["junior", "mid", "unstated"] });
     const english = profileFilters(profile({ languages: ["English"] }), DEFAULT);
-    expect(followProfile({ ...DEFAULT, ...none }, none, english)).toEqual({ german: "not_required" });
+    expect(followProfile({ ...DEFAULT, ...none }, none, english)).toEqual({});
+    // Even if a caller passes differing german values directly, followProfile skips german.
+    expect(followProfile({ ...DEFAULT, ...none }, { ...none, german: "any" }, { ...none, german: "not_required" })).toEqual({});
   });
 
   it("never moves a menu the visitor set by hand", () => {

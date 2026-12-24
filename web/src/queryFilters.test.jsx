@@ -40,17 +40,17 @@ afterEach(() => { act(() => root.unmount()); host.remove(); });
 describe("the chips, set from a Junior + Mid, English-only profile", () => {
   beforeEach(() => draw(juniorMid));
 
-  it("read the profile's values and are filled plum", () => {
+  it("read the profile's seniority as filled plum and leave Language plain on Any language (HIR-1143)", () => {
     expect(chip("Seniority").textContent).toBe("Junior + Mid▾");
     expect(chip("Seniority").className).toBe("qchip mine");
-    expect(chip("Language").textContent).toBe("English▾");
-    expect(chip("Language").className).toBe("qchip mine");
+    expect(chip("Language").textContent).toBe("Any language▾");
+    expect(chip("Language").className).toBe("qchip");
     expect(chip("More filters").textContent).toBe("More▾");
     expect(chip("More filters").className).toBe("qchip");
   });
 
-  it("hide German-required jobs and keep jobs that name no level", () => {
-    expect(page.filters.german).toBe("not_required");
+  it("keep German-required jobs shown by default and keep jobs that name no level", () => {
+    expect(page.filters.german).toBe("any");
     expect(page.filters.seniorities).toEqual(["junior", "mid", "unstated"]);
     expect(page.filters.degree).toBe("any");
     expect(page.filters.production).toBe("any");
@@ -71,16 +71,18 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     expect(chip("Seniority").textContent).toBe("Any level▾");
   });
 
-  it("say the change leaves the profile alone and put the profile's values back on Reset", async () => {
+  it("say the change leaves the profile alone and switch Language back to Any language on Reset", async () => {
     await open("Language");
-    await act(async () => option("Show jobs that require German").click());
-    expect(page.filters.german).toBe("any");
-    expect(chip("Language").textContent).toBe("Any language▾");
+    await act(async () => option("Hide jobs that require German").click());
+    expect(page.filters.german).toBe("not_required");
+    expect(chip("Language").textContent).toBe("No German required▾");
+    expect(chip("Language").className).toBe("qchip on");
     const foot = host.querySelector(".qmenu-note");
     expect(foot.textContent).toBe("Not saved to your profile · Reset to my profile");
     await act(async () => foot.querySelector("button").click());
-    expect(page.filters.german).toBe("not_required");
-    expect(chip("Language").textContent).toBe("English▾");
+    expect(page.filters.german).toBe("any");
+    expect(chip("Language").textContent).toBe("Any language▾");
+    expect(chip("Language").className).toBe("qchip");
   });
 
   // HIR-1163: Reset a moment after typing a word left the box's text as it was ("" before
@@ -271,8 +273,8 @@ describe("on a phone", () => {
     phone(true);
     await draw(juniorMid);
     await open("Language");
-    await act(async () => option("Show jobs that require German").click());
-    expect(page.filters.german).toBe("any");
+    await act(async () => option("Hide jobs that require German").click());
+    expect(page.filters.german).toBe("not_required");
     expect(pop()).toBeNull();
   });
 

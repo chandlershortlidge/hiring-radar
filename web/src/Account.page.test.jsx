@@ -683,7 +683,7 @@ describe("the Account page signed out", () => {
 // HIR-793: the last search follows the account from device to device.
 describe("signed in, the last search", () => {
   const MENUS = { seniorities: ["junior"], german: "not_required", degree: "any", production: "any", window: "open", text: "" };
-  const FROM = { seniorities: [], german: "not_required", degree: "any", production: "any", window: "open", text: "" };
+  const FROM = { seniorities: [], german: "any", degree: "any", production: "any", window: "open", text: "" };
   const laptop = { path: "/berlin/ai-engineer/market", menus: MENUS, from: FROM, query: "", sort: null, at: Date.now() - 60_000 };
   const wait = () => act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
   beforeEach(() => {
@@ -730,7 +730,7 @@ describe("signed in, the last search", () => {
 // again with the current time, so it outranked the next person's own and replaced it.
 describe("after a session ends, the last search", () => {
   const MENUS = { seniorities: ["junior"], german: "not_required", degree: "any", production: "any", window: "open", text: "" };
-  const FROM = { seniorities: [], german: "not_required", degree: "any", production: "any", window: "open", text: "" };
+  const FROM = { seniorities: [], german: "any", degree: "any", production: "any", window: "open", text: "" };
   const adas = { path: "/berlin/ai-engineer/market", menus: MENUS, from: FROM, query: "", sort: null, at: Date.now() - 3_600_000 };
   // Bob's own search, made a minute ago on another device, with no profile.
   const NONE = { ...FROM, german: "any" };
@@ -738,7 +738,7 @@ describe("after a session ends, the last search", () => {
   const BOB = { email: "bob@example.com", methods: ["github"] };
   const wait = () => act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
   beforeEach(() => {
-    // Ada's copy: a profile that sets the German menu, and her search with Junior chosen by hand.
+    // Ada's copy: her profile, and her search with Junior and No German chosen by hand.
     localStorage.setItem(MARK, "ada@example.com");
     localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...PROFILE, seniority: [] }));
     localStorage.setItem(SEARCH_KEY, JSON.stringify(adas));

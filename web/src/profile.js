@@ -132,10 +132,10 @@ export function jobSeniority(job) {
 
 // Does the profile list German among its languages? A language counts when any word of
 // it is a name the CV reader knows for German, in any case: "German", "Deutsch",
-// "German (C1)", "Deutsch (Muttersprache)", "Alemán". "+ Add a language" stores what the
-// visitor typed, so the check has to read it as typed (HIR-841). An entry that says the
-// visitor doesn't speak it or is a beginner ("No German", "German (A2)", "basic German")
-// does not count, by the CV reader's own rule (HIR-960).
+// "German (A2)", "German (not very fluent)", "Deutsch (Muttersprache)", "Alemán".
+// "+ Add a language" stores what the visitor typed, so the check has to read it as typed
+// (HIR-841). Levels are ignored; only explicit negations ("No German",
+// "keine Deutschkenntnisse", "German: none") do not count (HIR-1143).
 export const speaksGerman = (profile) =>
   strings(profile?.languages).some((l) => typedLanguages(l).includes("German"));
 

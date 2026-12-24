@@ -164,9 +164,10 @@ describe("visitFilters.js pure filter normalization invariants", () => {
     );
   });
 
-  it("followProfile never overwrites a menu key the visitor changed away from before", () => {
+  it("followProfile never overwrites a menu key the visitor changed away from before, and never moves german", () => {
     check(fc.property(menuArb, menuArb, menuArb, (current, before, after) => {
       const patch = followProfile(current, before, after);
+      expect("german" in patch).toBe(false);
       for (const key of MENU_KEYS) {
         if (key in patch) {
           expect(sameMenus({ ...before, [key]: current[key] }, before)).toBe(true);

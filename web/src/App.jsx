@@ -230,9 +230,10 @@ export default function App() {
     }
   }
   // A profile saved or cleared during the visit (the drawer, another tab) moves the menus
-  // the visitor has not set by hand to what it sets: adding German to the profile shows the
-  // German-required jobs. A menu set by hand stays (HIR-790), and when the profile does move
-  // one, the query row says so (beside the job count) until the visitor next changes a filter.
+  // the visitor has not set by hand to what it sets (seniority). A menu set by hand stays
+  // (HIR-790), and the German filter is never moved by a profile (HIR-1143). When the
+  // profile does move one, the query row says so (beside the job count) until the visitor
+  // next changes a filter.
   const mineKey = JSON.stringify(mine);
   const mineAt = useRef(mineKey);
   const mineWas = useRef(mine);
