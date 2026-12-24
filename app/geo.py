@@ -647,9 +647,11 @@ _OFFICE_SHARE = re.compile(
     r"|\b\d{1,3}\s?%(?!\s*(?:remote|home|from\s+home|mobil))[^.\n%]{0,40}?(?<!home )(?<!home-)\b(?:büro|office|zentrale|präsenz)\b"
     r"|\b(?:" + _DAYS + r"|" + _DAYS_DE + r")" + _PER_WEEK_ANY + r"[^.\n]{0,40}?"
     r"\b(?:in|at|from|on|im|vor|in\s+der|in\s+unserem)\s+"
-    r"(?:the\s+|our\s+|an?\s+|dem\s+|der\s+|unserem\s+)?(?:\w+\s+){0,2}" + _OFFICE_WORD + r"(?!\w)"
+    r"(?:the\s+|our\s+|an?\s+|dem\s+|der\s+|unserem\s+)?(?:[\w/-]+\s+){0,2}"
+    + _OFFICE_WORD
+    + r"(?!\w)"
     # HIR-443: "work from our London/United Kingdom office at least 3 days a week" (bjakcareer).
-    r"|\b(?:in|at|from)\s+(?:the|our)\s+(?:\w+\s+){0,2}(?<!home )(?<!home-)office\s+"
+    r"|\b(?:in|at|from)\s+(?:the|our)\s+(?:[\w/-]+\s+){0,2}(?<!home )(?<!home-)office\s+"
     + _FOR_AT_LEAST
     + _DAYS
     + _PER_WEEK_EN
@@ -685,11 +687,16 @@ _OFFICE_OPTIONAL = re.compile(
 _OFFICE_NEGATED_BEFORE = re.compile(
     r"(?:"
     r"\bno\s+(?:required|mandatory)\s+"
-    r"(?:office\s+days?|in[- ]office\s+days?|on[- ]?site\s+days?|attendance|presence)"
-    r"\s*(?:[-–—:]\s*)?"
+    r"(?:(?:office\s+days?|in[- ]office\s+days?|on[- ]?site(?:\s+days?)?|attendance|presence)"
+    r"\s*(?:[-–—:]\s*)?)?"
     r"|\bnot\s+required\s*:\s*"
-    r"|\b(?:do|does)\s+not\s+(?:require|have)\s+(?:any\s+|mandatory\s+|required\s+)?"
-    r"|\b(?:don|doesn)['’]t\s+(?:require|have)\s+(?:any\s+|mandatory\s+|required\s+)?"
+    r"|\b(?:(?:do|does)\s+not|(?:don|doesn)['’]t)\s+(?:require|have)"
+    r"(?::\s*"
+    r"|\s+(?:any\s+|mandatory\s+|required\s+)?"
+    r"(?:(?:office\s+days?|in[- ]office\s+days?|on[- ]?site(?:\s+days?)?|attendance|presence)"
+    r"\s*[-–—:]\s*"
+    r"|(?:at\s+least|a\s+minimum\s+of|minimum)\s+)?"
+    r")"
     r"|\b(?:office\s+days?|attendance|presence)\s+(?:is|are)\s+not\s+required\s*(?:[-–—:]\s*)?"
     r")$",
     re.I,
@@ -697,11 +704,13 @@ _OFFICE_NEGATED_BEFORE = re.compile(
 # HIR-443: trailing qualifiers only when they clearly qualify the office-time phrase itself
 # (not unrelated optional perks like "(optional lunch provided)" or "(optionally 4 days ...)").
 _OFFICE_OPTIONAL_AFTER = re.compile(
-    r"^\s*(?:\(|[,:\-–—]\s*)?"
+    r"^\s*(?:\(\s*|[,;:\-–—]\s*)?"
     r"(?:"
     r"(?:(?:is|are)\s+)?(?:only\s+|completely\s+|totally\s+|entirely\s+|strictly\s+)?"
     r"(?:optional|not\s+required|not\s+mandatory)"
-    r"(?:\s+(?:only|for|if|when)\b|\s*(?:[).,;!\n]|$))"
+    r"(?:\s+(?:only|for|if|when|but|and)\b|\s*(?:[).,;!\n]|$))"
+    r"|(?:is|are)n['’]t\s+(?:required|mandatory)"
+    r"(?:\s+(?:only|for|if|when|but|and)\b|\s*(?:[).,;!\n]|$))"
     r"|(?:only\s+)?if\s+you\s+(?:want|like|prefer|wish)(?=\s*(?:[).,;!\n]|$))"
     r")",
     re.I,
