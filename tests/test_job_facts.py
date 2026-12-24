@@ -856,3 +856,180 @@ def test_hir_827_r4_zone_heading_above_bare_figures_parse_facts():
         "USD",
         "year",
     )
+
+
+# HIR-912: the full facts reading must pass all job_place cities (not just job.city)
+# to both the model prompt and the rule-based pay reader / zone check.
+_EMPTY_SALARY = {
+    "salary_min": None,
+    "salary_max": None,
+    "salary_currency": None,
+    "salary_period": None,
+    "salary_signal": None,
+}
+
+
+_HIR_912_BODY = (
+    " You will collaborate with product engineers, researchers, and infrastructure teams "
+    "to take ideas from prototype to reliable production service, review design documents, "
+    "mentor teammates, and measure real-world model quality with careful offline and online "
+    "evaluation. We value clear writing, pragmatic engineering trade-offs, and ownership."
+)
+
+
+def test_hir_912_multi_city_job_reads_pay_naming_second_city_and_tells_model_all_cities(conn):
+    text = (
+        "We build distributed search systems for enterprise teams across the US. "
+        "The base salary range for this role in New York is $180,000 - $220,000 per year. "
+        "You will design, build, and evaluate production ML pipelines." + _HIR_912_BODY
+    )
+    job = add(conn, "hir912_ny", text=text, city="San Francisco")
+    conn.execute("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)", (job, "New York"))
+
+    # Salary-only fill sees all job_place cities and stores the New York band.
+    filled = job_facts.fill_stated_salaries(conn)
+    assert len(filled) == 1 and filled[0].job_id == job
+    fill_values = (
+        filled[0].min,
+        filled[0].max,
+        filled[0].currency,
+        filled[0].period,
+        filled[0].quote,
+    )
+    assert fill_values[:4] == (180000, 220000, "USD", "year")
+
+    # The full facts reading replaces the salary-only row and must keep the exact same pay.
+    sent = []
+
+    def call(request):
+        sent.append(request)
+        return message(
+            {
+                **ANSWER,
+                **_EMPTY_SALARY,
+                "work_mode_signal": None,
+                "years_signal": None,
+                "education_signal": None,
+            }
+        )
+
+    report = job_facts.read_pending(conn, call_fn=call, log=lambda *_: None)
+    assert (report.attempted, report.succeeded, report.failed) == (1, 1, [])
+    assert "The job's location: San Francisco, New York." in sent[0]["messages"][0]["content"]
+
+    facts = job_facts.facts_for(conn, job)
+    assert (
+        facts["salary_min"],
+        facts["salary_max"],
+        facts["salary_currency"],
+        facts["salary_period"],
+        facts["salary_signal"],
+    ) == fill_values
+
+
+def test_hir_912_multi_city_job_with_conflicting_city_bands_stores_no_salary(conn):
+    text = (
+        "We build collision-avoidance software for delivery drones and operate across Europe. "
+        "You will train perception models on embedded hardware and run simulation tests. "
+        "Base salary in Europe: €70,000 – €90,000. Base salary in Munich: €80,000 – €100,000."
+        + _HIR_912_BODY
+    )
+    job = add(conn, "hir912_muc_ams", text=text, city="Munich")
+    conn.execute(
+        "INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)", (job, "Amsterdam")
+    )
+
+    # Neither salary-only fill nor full facts reading should show Munich's band for both cities.
+    assert job_facts.fill_stated_salaries(conn) == []
+
+    sent = []
+
+    def call(request):
+        sent.append(request)
+        return message(
+            {
+                **ANSWER,
+                **_EMPTY_SALARY,
+                "work_mode_signal": None,
+                "years_signal": None,
+                "education_signal": None,
+            }
+        )
+
+    report = job_facts.read_pending(conn, call_fn=call, log=lambda *_: None)
+    assert (report.attempted, report.succeeded, report.failed) == (1, 1, [])
+    assert "The job's location: Munich, Amsterdam." in sent[0]["messages"][0]["content"]
+
+    facts = job_facts.facts_for(conn, job)
+    assert facts["salary_min"] is None
+    assert facts["salary_max"] is None
+    assert facts["salary_currency"] is None
+    assert facts["salary_period"] is None
+    assert facts["salary_signal"] is None
+
+
+def test_hir_912_single_city_job_passes_only_that_city(conn):
+    text = (
+        "We build search systems for European legal teams with modern language models. "
+        "The base salary range for this role in Berlin is €80,000 - €95,000 per year. "
+        "You will build retrieval pipelines and evaluate ranking quality." + _HIR_912_BODY
+    )
+    job = add(conn, "hir912_ber", text=text, city="Berlin")
+
+    sent = []
+
+    def call(request):
+        sent.append(request)
+        return message(
+            {
+                **ANSWER,
+                **_EMPTY_SALARY,
+                "work_mode_signal": None,
+                "years_signal": None,
+                "education_signal": None,
+            }
+        )
+
+    report = job_facts.read_pending(conn, call_fn=call, log=lambda *_: None)
+    assert (report.attempted, report.succeeded, report.failed) == (1, 1, [])
+    assert "The job's location: Berlin." in sent[0]["messages"][0]["content"]
+
+    facts = job_facts.facts_for(conn, job)
+    assert (
+        facts["salary_min"],
+        facts["salary_max"],
+        facts["salary_currency"],
+        facts["salary_period"],
+    ) == (80000, 95000, "EUR", "year")
+
+
+def test_hir_912_removed_fallback_city_is_not_readded_from_job_city(conn):
+    text = (
+        "We build distributed search systems for enterprise teams across the US. "
+        "The base salary range for this role in San Francisco is $190,000 - $230,000 per year. "
+        "You will design, build, and evaluate production ML pipelines." + _HIR_912_BODY
+    )
+    job = add(conn, "hir912_removed", text=text, city="San Francisco")
+    conn.execute(
+        "UPDATE job_place SET place = ? WHERE job_id = ? AND place = ?",
+        ("New York", job, "San Francisco"),
+    )
+
+    sent = []
+
+    def call(request):
+        sent.append(request)
+        return message(
+            {
+                **ANSWER,
+                **_EMPTY_SALARY,
+                "work_mode_signal": None,
+                "years_signal": None,
+                "education_signal": None,
+            }
+        )
+
+    report = job_facts.read_pending(conn, call_fn=call, log=lambda *_: None)
+    assert (report.attempted, report.succeeded, report.failed) == (1, 1, [])
+    assert "The job's location: New York." in sent[0]["messages"][0]["content"]
+    assert job_facts.facts_for(conn, job)["salary_max"] is None
