@@ -143,6 +143,20 @@ You extract the technical skills a job description asks candidates to have.
      "nice_to_have", whatever the heading says. The broad skill the ask names, if any,
      keeps the ask's label.
    - A skill the posting also asks for on its own elsewhere keeps that ask's label.
+   - Separate tracks are sets too. A posting that hires into several tracks or roles, of
+     which the candidate joins one, asks for a track's skills only of those who pick that
+     track. Example: "Junior Engineer (TypeScript / Python / DevOps / AI / Data)", whose
+     text then lists the skills of each track (TypeScript, Node and React for one; Python,
+     ML and LLMs for another; SQL and data pipelines for a third), and asks the candidate
+     to choose one. Each track's skills form one set: 1 for the first track, 2 for the
+     next. A skill the posting asks of every track (in a part common to all, or under each
+     track) is in no set and keeps its own label. A skill named under several tracks but
+     not all goes in the set of the first track that names it. A track that names only one
+     skill leaves that skill "nice_to_have": the candidate can qualify through another
+     track. Several roles in a title are a hint, not the signal: the text must offer them
+     as separate tracks ("choose one", "one of our tracks", "you'll join one of these
+     teams", "either ... or"). A title that lists the stack of one role ("Backend Engineer
+     (Python / AWS)") is not tracks.
 
 Also report the seniority the posting targets:
 - "junior", "mid", or "senior". Intern, working student, graduate, entry-level, and "(Junior)"
