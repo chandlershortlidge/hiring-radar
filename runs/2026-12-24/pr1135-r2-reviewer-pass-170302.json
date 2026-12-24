@@ -1,0 +1,65 @@
+{
+  "base_commit": "753ceef19da4365c9a544a532317740f550f0557",
+  "bug_memory": {
+    "loaded": [
+      "HIR-625",
+      "HIR-393",
+      "HIR-154"
+    ],
+    "used": []
+  },
+  "diff_loc": 293,
+  "duration_s": 102,
+  "effort": null,
+  "ended_at": "2026-12-24T17:03:02Z",
+  "files": [
+    "web/src/Account.page.test.jsx",
+    "web/src/App.jsx",
+    "web/src/QueryFilters.jsx",
+    "web/src/cvPersonas.test.js",
+    "web/src/cvProfile.js",
+    "web/src/cvProfile.test.js",
+    "web/src/guardrailState.property.test.js",
+    "web/src/lastSearch.page.test.jsx",
+    "web/src/profile.js",
+    "web/src/profile.test.js",
+    "web/src/profileFilters.page.test.jsx",
+    "web/src/queryFilters.test.jsx",
+    "web/src/visitFilters.js",
+    "web/src/visitFilters.test.js"
+  ],
+  "findings": [],
+  "id": "pr1135-r2-reviewer-pass-170302",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "decision_record",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt_comment",
+    "paperwork_check",
+    "rules_gate_log"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "antigravity-reviewer",
+  "playbook_version": "7c73f7b11de0",
+  "pr": 1135,
+  "previous_findings": [
+    {
+      "claim": "Include common CV item separators (|, /, \u2022, \u00b7, \u2013, \u2014, -, !) in NOT_SPOKEN_AFTER's trailing lookahead and add regression assertions in web/src/cvProfile.test.js covering at least |, /, \u2022, and - after German: not spoken / German: not at all.",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2026-12-24T17:01:20Z",
+  "tokens": null,
+  "verdict": "pass"
+}
