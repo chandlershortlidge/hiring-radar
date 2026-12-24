@@ -117,7 +117,7 @@ _QUAL = (
 _NON_EXP_BEFORE = re.compile(
     r"(?:"
     # Contract length
-    r"\b(?:contract(?:\s+(?:lasts|lasting)|\s+(?:is\s+)?(?:for|of|length|duration|term|period)"
+    r"\b(?:contract(?:\s+(?:lasts|lasting)(?:\s+(?:for|of))?|\s+(?:is\s+)?(?:for|of|length|duration|term|period)"
     r"|(?:\s+is)?\s*:)"
     r"|fixed[\s-]term(?:\s+(?:contract|position|role))?(?:\s+(?:for|of))?"
     r"|vertrag(?:slaufzeit)?(?:\s+(?:läuft(?:\s+(?:für|über|auf))?|für|von|über|auf)|:)"
@@ -142,21 +142,22 @@ _NON_EXP_BEFORE = re.compile(
     r")\s+" + _QUAL + r"$",
     re.I,
 )
-# Inviting a candidate to join/support a company with X years of experience is a role requirement.
+# Inviting a candidate to join/support our company with X years of experience is a role requirement.
 _JOIN_COMPANY = re.compile(
     r"\b(?:join|support|help|strengthen|verstärke\w*|unterstütze\w*)"
-    r"\s+(?:(?:our|the|an?|this|unser(?:e|en|er)?|ein(?:e|en|er)?|das|die)\s+)?"
+    r"\s+(?:our|unser(?:e|en|er)?)\s+"
     r"(?:company|firm|familienunternehmen|unternehmen)\s+(?:with|mit)\s+" + _QUAL + r"$",
     re.I,
 )
-_AFTER_INTRO = r"(?:[,:]?\s*(?:e\.g\.?|i\.e\.?|z\.b\.?|such\s+as)?\s*)?(?:\(\s*)?"
+_AFTER_INTRO = r"(?:[,:]\s*)?(?:(?:e\.g\.?|i\.e\.?|z\.b\.?|such\s+as),?\s+)?(?:\(\s*)?"
 # Reject ranges immediately followed by contract, age, or "ago" wording.
 _NON_EXP_AFTER = re.compile(
     r"^\s*(?:"
     + _AFTER_INTRO
-    + r"(?:fixed[\s-]term\s+)?(?:contract\b(?!\s+(?:management|negotiation|administration"
+    + r"(?:(?:fixed[\s-]term\s+)?(?:contract\b(?![\s-]+(?:management|negotiation|administration"
     r"|drafting|review|law|operations|lifecycle)\b)|vertrag\b)"
-    r"|dauernd\w*\s+vertrag\b|" + _AFTER_INTRO + r"(?:fixed[\s-]term|befristet\w*)\b"
+    r"|(?:fixed[\s-]term|befristet\w*)\b)"
+    r"|dauernd\w*\s+vertrag\b"
     r"|(?:old|ago|alt(?:e[rn]?|es)?)\b"
     r")",
     re.I,

@@ -541,6 +541,11 @@ def test_414_stays_blank_because_its_range_depends_on_the_level():
         "2-4 years of experience in Node.js (depending on seniority level).",
         "Our experience includes 1-2 years, e.g. fixed-term.",
         "Unsere Erfahrung: 1-2 Jahre, z.B. befristeter Vertrag.",
+        # Bug Hunter R3 regressions
+        "Join a company with 10-15 years of experience.",
+        "Verstärke ein Unternehmen mit 10-15 Jahren Erfahrung.",
+        "The contract lasts for 1-2 years with great experience.",
+        "Our experience includes 1-2 years, e.g., fixed-term.",
     ],
 )
 def test_non_experience_ranges_in_text_leave_null_reading_empty(text):
@@ -631,6 +636,7 @@ def test_non_experience_ranges_in_text_leave_null_reading_empty(text):
             ("mid", "inferred", "2-4 years"),
         ),
         ("2-4 years contract management experience", ("mid", "inferred", "2-4 years")),
+        ("2-4 years contract-management experience", ("mid", "inferred", "2-4 years")),
         ("Experience with React.js (2-4 years)", ("mid", "inferred", "2-4 years")),
         ("U.K. experience: 2-4 years", ("mid", "inferred", "2-4 years")),
     ],
