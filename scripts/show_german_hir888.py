@@ -49,16 +49,24 @@ from app.queries import open_clause  # noqa: E402
 
 TARGET_IDS = (1178, 1680, 4624, 4622)
 GERMAN_RE = re.compile(
-    r"german|deutsch|\b(?:c1|b2)\b|muttersprach|verhandlungssicher|fluent|flie[ßs]end",
+    r"german|deutsch|\b(?:c1|b2)\b|muttersprach|verhandlungssicher|\bfluent|flie[ßs]end",
     re.IGNORECASE,
 )
-HTML_TAG_RE = re.compile(r"</?[a-zA-Z][a-zA-Z0-9]*(?:\s[^<>]*)?/?>")
+_BLOCK_TAG_NAMES = (
+    "br|p|div|li|ul|ol|h[1-6]|tr|td|th|table|tbody|thead|tfoot|section|article"
+    "|header|footer|blockquote|pre|main|nav|aside|figure|figcaption|details|summary"
+)
+_INLINE_TAG_NAMES = (
+    "span|strong|em|b|i|u|a|font|mark|small|ins|del|sub|sup|abbr|cite|q|kbd|samp|var|time|data"
+)
+_TD_TH_TAG_RE = re.compile(r"</?(?:td|th)\b[^<>\n]*>", re.IGNORECASE)
+_BLOCK_TAG_RE = re.compile(rf"</?(?:{_BLOCK_TAG_NAMES})\b[^<>\n]*>", re.IGNORECASE)
+_INLINE_TAG_RE = re.compile(rf"</?(?:{_INLINE_TAG_NAMES})\b[^<>\n]*>", re.IGNORECASE)
+HTML_TAG_RE = re.compile(
+    rf"</?(?:{_BLOCK_TAG_NAMES}|{_INLINE_TAG_NAMES})\b[^<>\n]*>",
+    re.IGNORECASE,
+)
 HTML_ENTITY_RE = re.compile(r"&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);")
-_BLOCK_TAG_RE = re.compile(
-    r"</?(?:br|p|div|li|ul|ol|h[1-6]|tr|td|th|section|article|header|footer|blockquote|pre)\b[^>]*>",
-    re.IGNORECASE,
-)
-_ANY_TAG_RE = re.compile(r"<[a-zA-Z/][^>]*>")
 CONTEXT_CHARS = 80
 MERGE_GAP = 20
 MAX_SNIPPETS = 8
@@ -101,13 +109,20 @@ def _html_report(text: str) -> tuple[bool, str]:
 
 
 def strip_html_diagnostic(text: str) -> str:
-    """Strip HTML tags (including escaped/single/non-_TAG markup) and unescape entities."""
-    cleaned = html.unescape(clean_posting_text(text))
+    """Strip allowlisted HTML tags (no _SKIP deletion) and unescape entities once."""
+    cleaned = _TD_TH_TAG_RE.sub(" ", text)
+    did_parse = looks_like_markup(cleaned)
+    cleaned = clean_posting_text(cleaned)
     if has_tag(cleaned):
         cleaned = html_to_text(cleaned)
-    cleaned = _BLOCK_TAG_RE.sub(" ", cleaned)
-    cleaned = _ANY_TAG_RE.sub("", cleaned)
-    return html.unescape(cleaned)
+        did_parse = True
+    if not did_parse:
+        cleaned = html.unescape(cleaned)
+    block_stripped = _BLOCK_TAG_RE.sub(" ", cleaned)
+    if block_stripped != cleaned:
+        cleaned = re.sub(r"[ \t]+", " ", block_stripped).strip()
+    cleaned = _INLINE_TAG_RE.sub("", cleaned)
+    return cleaned
 
 
 def german_snippets(text: str) -> tuple[list[str], int]:

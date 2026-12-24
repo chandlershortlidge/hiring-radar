@@ -451,3 +451,66 @@ def test_empty_env_db_and_delimiter_only_ids(tmp_path, monkeypatch, capsys):
 
     assert script.main(["--db", str(p), "--ids", ",,,"]) == 2
     assert "invalid job id" in capsys.readouterr().out
+
+
+def test_strip_html_and_confluent_regressions(tmp_path, capsys):
+    # Escaped <script> must NOT trigger _SKIP truncation
+    escaped_script = "Defend against &lt;script&gt; XSS. Fluent German required."
+    assert (
+        script.strip_html_diagnostic(escaped_script)
+        == "Defend against <script> XSS. Fluent German required."
+    )
+
+    # Table cells become space-separated
+    assert (
+        script.strip_html_diagnostic("<table><tr><td>German</td><td>required</td></tr></table>")
+        == "German required"
+    )
+
+    # Double-escaped entity unescapes only once
+    assert (
+        script.strip_html_diagnostic("German &amp;amp; English required")
+        == "German &amp; English required"
+    )
+    assert (
+        script.strip_html_diagnostic("<p>German &amp;amp; English required</p>")
+        == "German &amp; English required"
+    )
+
+    # Confluent must NOT match GERMAN_RE, while fluent/fluently still do
+    snippets, total = script.german_snippets("Confluent Kafka experience required; English only.")
+    assert total == 0
+    assert snippets == []
+    assert script.german_snippets("You speak fluently with clients.")[1] == 1
+
+    # C++ generic <int> must NOT trigger desc_has_html or quote_check_dropped_html
+    cpp_text = "C++ std::vector<int> and fluent German required."
+    has_html, summary = script._html_report(cpp_text)
+    assert has_html is False
+    assert summary == "no"
+    assert script.strip_html_diagnostic(cpp_text) == cpp_text
+
+    p = tmp_path / "cpp.sqlite"
+    c = db.connect(str(p))
+    db.migrate(c)
+    _insert_job(c, job_id=8001, text=cpp_text)
+    _insert_log(
+        c,
+        job_id=8001,
+        text=cpp_text,
+        raw_output=json.dumps(
+            {
+                "german": "required",
+                "german_basis": "stated",
+                "german_signal": "fluent German is mandatory",
+            }
+        ),
+    )
+    c.commit()
+    c.close()
+
+    assert script.main(["--db", str(p), "--ids", "8001"]) == 0
+    out = capsys.readouterr().out
+    assert "description_text has HTML/entities: no" in out
+    assert "root_cause: quote_check_dropped_other" in out
+    assert "quote_check_dropped_html" not in out
