@@ -48,7 +48,7 @@ def _input_sha256(text: str) -> str:
 
 
 def _parse_raw_output(raw_output: str | None) -> dict | None:
-    if raw_output is None or not str(raw_output).strip():
+    if not isinstance(raw_output, str) or not raw_output.strip():
         return None
     try:
         parsed = json.loads(raw_output)

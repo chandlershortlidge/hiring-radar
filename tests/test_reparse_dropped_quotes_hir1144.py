@@ -383,3 +383,23 @@ def test_dry_run_and_apply_repair_only_dropped_degree_and_german(tmp_path):
         assert stats2["german_repaired"] == 0
     finally:
         check.close()
+
+
+def test_parse_raw_output_rejects_non_utf8_bytes(tmp_path):
+    assert script._parse_raw_output(b"\xff\xfe") is None  # type: ignore[arg-type]
+    assert script._parse_raw_output(b'{"degree": "master"}') is None  # type: ignore[arg-type]
+
+    db_path = tmp_path / "blob.db"
+    conn = _setup_db(db_path)
+    text = "Requirements: Master\u2019s degree in CS."
+    _insert_job(conn, job_id=9100, title="Blob Job", text=text)
+    _insert_log(conn, job_id=9100, raw_output=b"\xff\xfe", sha=_sha("Blob Job", text))  # type: ignore[arg-type]
+    conn.commit()
+    try:
+        _, stats = script.repair(
+            conn, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), apply=False
+        )
+        assert stats["skipped_bad_log"] == 1
+        assert stats["degree_repaired"] == 0
+    finally:
+        conn.close()

@@ -674,7 +674,10 @@ def _quoted(signal, jd_text: str) -> str | None:
     def _quote_norm(s: str) -> str:
         return _norm(s.translate(quote_trans).replace("**", ""))
 
-    return signal if _quote_norm(signal) in _quote_norm(jd_text) else None
+    norm_signal = _quote_norm(signal)
+    if not norm_signal or not any(ch.isalnum() for ch in norm_signal):
+        return None
+    return signal if norm_signal in _quote_norm(jd_text) else None
 
 
 def parse_german(data: dict, jd_text: str, rejected: list | None = None) -> German:
@@ -850,9 +853,10 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
     shape, so a batched reading is validated exactly like a direct one."""
     data = _tool_input(response)
     mentions, proposed, rejected = parse_skills(data["skills"], tax, jd_text)
+    attr_rejected: list[dict] = []
     seniority = parse_seniority(data, jd_text)
-    german = parse_german(data, jd_text, rejected=rejected)
-    degree = parse_degree(data, jd_text, rejected=rejected)
+    german = parse_german(data, jd_text, rejected=attr_rejected)
+    degree = parse_degree(data, jd_text, rejected=attr_rejected)
     production = parse_production(data, jd_text)
     if not (mentions or proposed or rejected) and (
         (seniority, german, degree, production)
@@ -869,7 +873,7 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
         production=production,
         mentions=mentions,
         proposed=proposed,
-        rejected=rejected,
+        rejected=[*rejected, *attr_rejected],
         extractor_version=extractor_version(tax, model),
         taxonomy_version=tax.version,
         usage=_usage(response),

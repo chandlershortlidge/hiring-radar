@@ -541,3 +541,44 @@ def test_the_flags_command_prints_the_report_and_fixed_closes_a_flag(conn, monke
     assert (
         json.loads(conn.execute("SELECT job FROM job_flag").fetchone()[0])["seniority"] == "junior"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "quote"),
+    [
+        # #4526-style markdown bold
+        (
+            "Anforderungen: **Studium (B.Sc./M.Sc.)** in Informatik oder vergleichbar.",
+            "Studium (B.Sc./M.Sc.) in Informatik",
+        ),
+        # #3266-style curly apostrophes
+        (
+            "Requirements: Bachelor\u2019s or Master\u2019s degree in Computer Science.",
+            "Bachelor's or Master's degree in Computer Science",
+        ),
+        # #3764-style curly apostrophe on Master's
+        (
+            "Requirements: Master\u2019s degree in a relevant technical field.",
+            "Master's degree in a relevant technical field.",
+        ),
+        # #2999-style curly quotes / modifier apostrophes
+        (
+            "Experience with \u201cLLM systems\u201d and a Master\u02bcs degree.",
+            'Experience with "LLM systems" and a Master\'s degree.',
+        ),
+    ],
+)
+def test_flags_quoted_matches_normalized_quotes_and_markdown_bold(text, quote):
+    assert flags._quoted(text, quote) is True
+
+
+@pytest.mark.parametrize("quote", ["   ", "**", "****", " ** ** ", "*****", "---"])
+def test_flags_quoted_returns_false_for_empty_or_non_alnum_quotes(quote):
+    assert flags._quoted("Some posting **text** --- *", quote) is False
+
+
+def test_flags_quoted_returns_none_when_missing_input():
+    assert flags._quoted(None, "Master's degree") is None
+    assert flags._quoted("Master's degree", None) is None
+    assert flags._quoted("", "Master's degree") is None
+    assert flags._quoted("Master's degree", "") is None

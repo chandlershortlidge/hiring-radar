@@ -1358,6 +1358,14 @@ def test_quoted_does_not_strip_single_asterisk_or_underscore():
     assert ex._quoted("Computer Science", "Degree in Computer_Science.") is None
 
 
+@pytest.mark.parametrize(
+    "signal",
+    ["", "   ", "**", "****", " ** ** ", "*****", "...", "—", "()"],
+)
+def test_quoted_rejects_empty_after_norm_and_non_alnum_signals(signal):
+    assert ex._quoted(signal, "Build **ML** systems... — (B.Sc.) *") is None
+
+
 def test_seniority_uses_quote_normalization():
     s = ex.parse_seniority(
         {
@@ -1476,6 +1484,33 @@ def test_required_german_and_degree_quote_failures_are_recorded():
     ]
 
 
+def test_attr_quote_not_found_does_not_suppress_empty_extraction_error(tax):
+    jd = "Build production systems in Python."
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={
+            "skills": [],
+            "seniority": None,
+            "seniority_basis": None,
+            "seniority_signal": None,
+            "german": '"required"',
+            "german_basis": '"stated"',
+            "german_signal": "   ",
+            "degree": "bachelor",
+            "degree_requirement": "required",
+            "degree_or_equivalent": False,
+            "degree_signal": "B.Sc. in Computer Science",
+            "production": None,
+            "production_basis": None,
+            "production_signal": None,
+        },
+    )
+    resp = SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)
+    with pytest.raises(ex.EmptyExtractionError):
+        ex.extraction_from_message(resp, tax, jd, model="m")
+
+
 def test_quote_not_found_rejects_flow_into_store_extraction(tax, tmp_path):
     import json
     from app import db, pipeline
@@ -1485,7 +1520,7 @@ def test_quote_not_found_rejects_flow_into_store_extraction(tax, tmp_path):
         type="tool_use",
         name="record_skills",
         input={
-            "skills": [],
+            "skills": [item("python", "Python")],
             "seniority": None,
             "seniority_basis": None,
             "seniority_signal": None,
