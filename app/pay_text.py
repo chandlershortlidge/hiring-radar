@@ -2091,6 +2091,10 @@ def _unsigned_units(text: str) -> list[str]:
                 out.append(text[spans[i][0] : spans[i + 2][1]].strip())
                 i += 3
                 continue
+            if bare_figures_line(i + 1):
+                out.append(text[spans[i][0] : spans[i + 1][1]].strip())
+                i += 2
+                continue
             nxt = line(i + 1)
             nxt_ranges = _unsigned_ranges(nxt)
             if nxt_ranges and any(

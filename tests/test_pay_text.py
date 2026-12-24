@@ -3253,3 +3253,30 @@ def test_bug_hunter_r3_named_zone_bulleted_and_unsigned_stay_allowed_hir_827():
     assert not states_unnamed_zone(
         unsigned_named, "Base salary range: 200,000 - 300,000", ["San Francisco"]
     )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Zone 1 Base Salary Range:\n200,000 - 300,000",
+        "Zone 1 Pay Range:\n200,000 - 300,000",
+        "Zone 1\n200,000 - 300,000",
+    ],
+)
+def test_bug_hunter_r4_zone_heading_above_bare_figures_stays_empty_hir_827(text):
+    from app.pay_text import states_unnamed_zone
+
+    places = ["San Francisco", "Boston"]
+    assert read_pay(text, places) is None, text
+    assert states_unnamed_zone(text, "200,000 - 300,000", places), text
+
+
+def test_bug_hunter_r4_named_zone_heading_above_bare_figures_reads_hir_827():
+    from app.pay_text import states_unnamed_zone
+
+    text = "Zone 1 (San Francisco, Boston) Base Salary Range:\n200,000 - 300,000"
+    places = ["San Francisco", "Boston"]
+    pay = read_pay(text, places)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == (200000, 300000, "USD", "year")
+    assert not states_unnamed_zone(text, "200,000 - 300,000", places)
