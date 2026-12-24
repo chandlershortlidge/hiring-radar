@@ -529,17 +529,6 @@ def _count_blank_read(
         ]
 
 
-def _drop_job_in_tx(conn: sqlite3.Connection, job_id: int, version: str) -> None:
-    manual = registry.MANUAL_SOURCES
-    conn.execute(
-        "INSERT OR REPLACE INTO dropped_posting (source, source_job_id, extractor_version, dropped_at)"
-        " SELECT source, source_job_id, ?, ? FROM job_source"
-        f" WHERE job_id = ? AND source_job_id IS NOT NULL AND source NOT IN ({','.join('?' * len(manual))})",
-        (version, now_iso(), job_id, *manual),
-    )
-    conn.execute("DELETE FROM job WHERE id = ?", (job_id,))
-
-
 def _record_blank_read(
     conn: sqlite3.Connection,
     job_id: int,
@@ -567,12 +556,7 @@ def _record_blank_read(
         blanks = row[0]
         dropped = blanks >= BLANK_READ_LIMIT
         if dropped:
-            if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
-                raise RuntimeError(
-                    "foreign keys are off: dropping a job would orphan its rows. "
-                    "Open the database with app.db.connect."
-                )
-            _drop_job_in_tx(conn, job_id, version)
+            _drop_job(conn, job_id, version, expected_input_hash=expected_input_hash)
         return blanks, dropped
 
 
@@ -595,10 +579,11 @@ def _drop_job(
             "foreign keys are off: dropping a job would orphan its rows. "
             "Open the database with app.db.connect."
         )
-    with conn:
-        if expected_input_hash is not None and not conn.in_transaction:
-            conn.execute("BEGIN IMMEDIATE")
+    manual = registry.MANUAL_SOURCES
+    with contextlib.nullcontext() if conn.in_transaction else conn:
         if expected_input_hash is not None:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
             if not _job_input_matches(conn, job_id, expected_input_hash):
                 return False
             row = conn.execute(
@@ -606,7 +591,13 @@ def _drop_job(
             ).fetchone()
             if row is None or row["blank_extractions"] < BLANK_READ_LIMIT:
                 return False
-        _drop_job_in_tx(conn, job_id, version)
+        conn.execute(
+            "INSERT OR REPLACE INTO dropped_posting (source, source_job_id, extractor_version, dropped_at)"
+            " SELECT source, source_job_id, ?, ? FROM job_source"
+            f" WHERE job_id = ? AND source_job_id IS NOT NULL AND source NOT IN ({','.join('?' * len(manual))})",
+            (version, now_iso(), job_id, *manual),
+        )
+        conn.execute("DELETE FROM job WHERE id = ?", (job_id,))
     return True
 
 
