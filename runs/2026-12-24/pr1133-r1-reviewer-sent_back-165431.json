@@ -1,0 +1,55 @@
+{
+  "base_commit": "753ceef19da4365c9a544a532317740f550f0557",
+  "bug_memory": {
+    "loaded": [
+      "HIR-642",
+      "HIR-643"
+    ],
+    "used": [
+      "HIR-642"
+    ]
+  },
+  "diff_loc": 219,
+  "duration_s": 69,
+  "effort": null,
+  "ended_at": "2026-12-24T16:54:31Z",
+  "files": [
+    "app/job_facts.py",
+    "testbench/cases/two-city-job-with-a-munich-band/case.json",
+    "tests/test_job_facts.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Replace DELETE FROM job_place + INSERT INTO job_place with UPDATE job_place SET place = ? WHERE job_id = ? AND place = ? so Paperwork and path_stops stop flagging the in-memory test setup as deleting stored jobs.",
+      "file": "tests/test_job_facts.py",
+      "line": 1013,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1133-r1-reviewer-sent_back-165431",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt_comment",
+    "paperwork_ci_log"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "7c73f7b11de0",
+  "pr": 1133,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-24T16:53:22Z",
+  "tokens": null,
+  "verdict": "sent_back"
+}
