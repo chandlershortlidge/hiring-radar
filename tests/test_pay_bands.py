@@ -161,17 +161,24 @@ def test_iso2_country_code_collisions_do_not_match_us_states():
         assert [(b.place, b.min, b.max) for b in read_pay_bands(txt, targets)] == [
             ("Austin", 180000, 220000)
         ], foreign
-    # Accented ISO-2 foreign cities must also be guarded.
+    # Accented ISO-2 foreign cities must also be guarded (NFC and NFD, mixed-case and uppercase).
+    import unicodedata
+
     for foreign, targets in (
         ("Bogotá, CO", ["Denver", "Austin"]),
         ("Medellín, CO", ["Denver", "Austin"]),
         ("Montréal, CA", ["San Francisco", "Austin"]),
         ("Québec, CA", ["San Francisco", "Austin"]),
     ):
-        txt = f"Compensation:\n- {foreign}: $120,000 - $150,000\n- Austin, TX: $180,000 - $220,000"
-        assert [(b.place, b.min, b.max) for b in read_pay_bands(txt, targets)] == [
-            ("Austin", 180000, 220000)
-        ], foreign
+        for variant in (
+            foreign,
+            unicodedata.normalize("NFD", foreign),
+            unicodedata.normalize("NFD", foreign.upper()),
+        ):
+            txt = f"Compensation:\n- {variant}: $120,000 - $150,000\n- Austin, TX: $180,000 - $220,000"
+            assert [(b.place, b.min, b.max) for b in read_pay_bands(txt, targets)] == [
+                ("Austin", 180000, 220000)
+            ], (foreign, variant)
 
 
 def test_unnamed_zones_stay_blank_hir_827():

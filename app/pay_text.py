@@ -87,6 +87,7 @@ Invariants (tests/test_pay_text_properties.py):
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 CURRENCY = {"€": "EUR", "EUR": "EUR", "$": "USD", "USD": "USD", "US$": "USD", "£": "GBP",
@@ -2337,14 +2338,17 @@ def _strip_iso2_country_collisions(m: re.Match[str]) -> str:
 
 def _band_named_places(sentence: str) -> set[str]:
     """Narrowed places in `sentence` with the HIR-1080 ISO-2 collision guard applied."""
-    cleaned = _US_CITY_STATE.sub(_strip_iso2_country_collisions, sentence)
+    cleaned = _US_CITY_STATE.sub(
+        _strip_iso2_country_collisions, unicodedata.normalize("NFC", sentence)
+    )
     return _narrowest(named_places(cleaned))
 
 
 def _has_iso2_collision(sentence: str) -> bool:
     """True when `sentence` contains a `<City>, <ISO2>` foreign city stripped by the guard."""
+    normalized = unicodedata.normalize("NFC", sentence)
     return any(
-        _strip_iso2_country_collisions(m) != m.group(0) for m in _US_CITY_STATE.finditer(sentence)
+        _strip_iso2_country_collisions(m) != m.group(0) for m in _US_CITY_STATE.finditer(normalized)
     )
 
 
