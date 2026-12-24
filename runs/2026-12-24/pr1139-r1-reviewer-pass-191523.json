@@ -1,0 +1,41 @@
+{
+  "base_commit": "4ee70340632f7d098fb71c50a5bde08dee89692e",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 51,
+  "duration_s": 6694,
+  "effort": null,
+  "ended_at": "2026-12-24T19:15:23Z",
+  "files": [
+    "README.md"
+  ],
+  "findings": [],
+  "id": "pr1139-r1-reviewer-pass-191523",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunter",
+    "repo_files",
+    "eval_results",
+    "chat_authorization"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "7c73f7b11de0",
+  "pr": 1139,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-24T17:23:49Z",
+  "tokens": null,
+  "verdict": "pass"
+}
