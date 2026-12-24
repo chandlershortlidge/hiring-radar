@@ -185,7 +185,7 @@ function hasLevelNextTo(text, at, len) {
 // "Grundkenntnisse", "not very fluent", "Muttersprache") is ignored — the name is kept.
 const NOT_SPOKEN = new Set(["no", "none", "nil", "without", "kein", "keine", "keinerlei", "ohne", "nein"]);
 const isNegatedWord = (w) => NOT_SPOKEN.has(w.toLowerCase());
-const NOT_SPOKEN_AFTER = /^\s*not(?:\s+(?:spoken|at\s+all))?(?=\s*$|\s*[,;.)\n])/iu;
+const NOT_SPOKEN_AFTER = /^\s*not(?:\s+(?:spoken|at\s+all))?(?=\s*$|\s*[,;.)!|/•·–—\n]|\s+-)/iu;
 const NEGATED_BEFORE = new RegExp(`(?<!${L})(?:${[...NOT_SPOKEN, "not"].map(esc).join("|")})` +
   "\\s+(?:(?:knowledge|kenntnisse|skills)\\s+(?:of|in)\\s+)?$", "iu");
 

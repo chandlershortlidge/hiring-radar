@@ -147,6 +147,16 @@ describe("findLanguages", () => {
     expect(findLanguages("Languages: English (native), German (no)")).toEqual(["English"]);
     expect(findLanguages("Languages: English (native), German: not spoken")).toEqual(["English"]);
     expect(findLanguages("Languages: English (native), German (not at all)")).toEqual(["English"]);
+    // Single-line CV list separators after "not spoken" / "not at all" (PR #1135 review fix).
+    expect(findLanguages("Languages: English (C2) | German: not spoken | French (B1)")).toEqual(["English", "French"]);
+    expect(findLanguages("Languages: English (C2) | German: not at all | French (B1)")).toEqual(["English", "French"]);
+    expect(findLanguages("Languages: English (C2) / German: not spoken / French (B1)")).toEqual(["English", "French"]);
+    expect(findLanguages("Languages: English (C2) • German: not spoken • French (B1)")).toEqual(["English", "French"]);
+    expect(findLanguages("Languages: English (C2) · German: not spoken · French (B1)")).toEqual(["English", "French"]);
+    expect(findLanguages("Languages: English (C2) - German: not spoken - French (B1)")).toEqual(["English", "French"]);
+    expect(findLanguages("Languages: English (C2), German: not spoken! French (B1)")).toEqual(["English", "French"]);
+    expect(findLanguages("Languages: English (C2) – German: not spoken – French (B1)")).toEqual(["English", "French"]);
+    expect(findLanguages("Languages: English (C2) — German: not at all — French (B1)")).toEqual(["English", "French"]);
   });
 
   it("keeps language names regardless of level written beside them (HIR-1143)", () => {
@@ -161,6 +171,9 @@ describe("findLanguages", () => {
     expect(findLanguages("Deutsch Muttersprache")).toEqual(["German"]);
     expect(findLanguages("Languages: German")).toEqual(["German"]);
     expect(findLanguages("Languages: English (native), German (not at B2)")).toEqual(["English", "German"]);
+    expect(findLanguages("Languages: English (native), German - not native")).toEqual(["English", "German"]);
+    expect(findLanguages("Languages: English (native), German (not business fluent)")).toEqual(["English", "German"]);
+    expect(findLanguages("Languages: English (native), German (not-so-fluent)")).toEqual(["English", "German"]);
     expect(findLanguages("Languages: English (native), German (B1)")).toEqual(["English", "German"]);
     expect(findLanguages("Languages English Hindi Basic German")).toEqual(["English", "Hindi", "German"]);
     expect(findLanguages("Languages: Spanish (basic), German (C1)")).toEqual(["Spanish", "German"]);
