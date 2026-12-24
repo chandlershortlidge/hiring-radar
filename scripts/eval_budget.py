@@ -24,7 +24,10 @@ from pathlib import Path
 DAILY_CAP_EUR = 5.0
 DAILY_MAX_RUNS = 10
 ESTIMATED_RUN_EUR = 0.50
+CONFIRM_RESERVE_RUNS = 2
+RESERVE_PER_RUN_EUR = CONFIRM_RESERVE_RUNS * ESTIMATED_RUN_EUR
 QUEUED_LABEL = "eval-queued"
+_IN_FLIGHT_STATUSES = frozenset({"queued", "in_progress", "waiting", "pending", "requested"})
 
 EVAL_WORKFLOW = "eval-run.yml"
 RUN_STEP_NAME = "Run the dev eval"
@@ -152,12 +155,15 @@ def usage_for_runs(
     fetch_jobs,
     fetch_pr_comments,
     estimated_eur: float = ESTIMATED_RUN_EUR,
+    exclude_run_id: int | None = None,
 ) -> tuple[int, float]:
     """Compute `(runs_today, spend_today_eur)` for workflow runs created on `today` UTC.
 
     Counts runs that executed `Run the dev eval`, counting confirmation 2nd runs as 2 runs / 2x
     estimated cost, and prefers actual EUR cost parsed from `<!-- eval-run -->` PR comments
     matching `today` when available (avoiding double-counting one comment across runs).
+    In-flight (`queued`/`in_progress`) runs other than `exclude_run_id` conservatively reserve
+    `CONFIRM_RESERVE_RUNS` (2 runs / 2x `estimated_eur`) to prevent concurrent burst overspend.
     """
     runs_today = 0
     spend_eur = 0.0
@@ -170,6 +176,15 @@ def usage_for_runs(
             continue
         run_id = run.get("id")
         if run_id is None:
+            continue
+        if exclude_run_id is not None and run_id == exclude_run_id:
+            continue
+        if str(run.get("event") or "").lower() == "schedule":
+            continue
+        run_status = str(run.get("status") or "").lower()
+        if run_status in _IN_FLIGHT_STATUSES:
+            runs_today += CONFIRM_RESERVE_RUNS
+            spend_eur += CONFIRM_RESERVE_RUNS * estimated_eur
             continue
         units = count_run_units(fetch_jobs(run_id))
         if units == 0:
@@ -349,12 +364,18 @@ def _today_utc() -> str:
 
 def cmd_check(args: argparse.Namespace) -> int:
     today = args.today or _today_utc()
+    exclude_run_id = getattr(args, "exclude_run_id", None)
+    if exclude_run_id is None:
+        raw_rid = os.environ.get("GITHUB_RUN_ID", "").strip()
+        if raw_rid.isdigit():
+            exclude_run_id = int(raw_rid)
     runs = _fetch_today_runs(args.repo, today)
     runs_today, spend_eur = usage_for_runs(
         runs,
         today,
         lambda rid: _fetch_run_jobs(args.repo, rid),
         lambda pr_num: _fetch_pr_comments(args.repo, pr_num),
+        exclude_run_id=exclude_run_id,
     )
     status = check_budget(runs_today, spend_eur)
     text = format_outputs(status)
@@ -374,23 +395,28 @@ def cmd_drain(args: argparse.Namespace) -> int:
         print(f"No open PRs carrying '{QUEUED_LABEL}'.")
         return 0
 
+    raw_rid = os.environ.get("GITHUB_RUN_ID", "").strip()
+    exclude_run_id = int(raw_rid) if raw_rid.isdigit() else None
     runs = _fetch_today_runs(args.repo, today)
     runs_today, spend_eur = usage_for_runs(
         runs,
         today,
         lambda rid: _fetch_run_jobs(args.repo, rid),
         lambda pr_num: _fetch_pr_comments(args.repo, pr_num),
+        exclude_run_id=exclude_run_id,
     )
 
-    # Conservatively reserve 1 run + ESTIMATED_RUN_EUR per dispatched PR as we loop
-    # (confirmation runs count as 2 units in usage_for_runs once they execute, and each
-    # job re-checks budget before starting `Run the dev eval`). Stop once remaining budget
-    # drops below ESTIMATED_RUN_EUR or remaining_runs hits 0.
+    # Conservatively reserve CONFIRM_RESERVE_RUNS (2 runs) + RESERVE_PER_RUN_EUR (€1.00)
+    # per dispatched PR so even if every PR triggers a 2-run confirmation, total daily
+    # spend and run count stay strictly inside the €5/10-run caps.
     dispatched = 0
     for pr in queued:
-        status = check_budget(runs_today, spend_eur)
-        if not status["allowed"]:
-            print(f"Stopping drain: {status['reason']}")
+        status = check_budget(runs_today, spend_eur, estimated_eur=RESERVE_PER_RUN_EUR)
+        if not status["allowed"] or status["remaining_runs"] < CONFIRM_RESERVE_RUNS:
+            print(
+                f"Stopping drain: insufficient worst-case budget for 2-run eval "
+                f"({status['remaining_runs']} runs and €{status['remaining_eur']:.2f} remaining)."
+            )
             break
         pr_num = pr["number"]
         if args.dry_run:
@@ -406,8 +432,8 @@ def cmd_drain(args: argparse.Namespace) -> int:
                 break
             _remove_queued_label(args.repo, pr_num)
             print(f"Dispatched eval and removed '{QUEUED_LABEL}' for PR #{pr_num}.")
-        runs_today += 1
-        spend_eur = round(spend_eur + ESTIMATED_RUN_EUR, 4)
+        runs_today += CONFIRM_RESERVE_RUNS
+        spend_eur = round(spend_eur + RESERVE_PER_RUN_EUR, 4)
         dispatched += 1
 
     print(f"Drained {dispatched}/{len(queued)} queued PR(s).")

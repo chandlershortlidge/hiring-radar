@@ -2868,3 +2868,75 @@ def test_merge_reviewed_workflow_triggers_on_eval_run():
 
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text())
     assert "Eval run" in wf[True]["workflow_run"]["workflows"]
+    assert "github.event.workflow_run.name == 'Eval run'" in wf["jobs"]["merge"]["if"]
+
+
+def test_destructive_sql_r2_bughunt_bypasses_are_caught():
+    # 1. Multiline triple-quoted SQL inside call parens.
+    p_call = '@@ -50,1 +50,5 @@\n+conn.execute(\n+    """\n+    DELETE FROM job\n+    """\n+)'
+    assert len(mr.destructive_sql("app/repair.py", p_call)) == 1
+    # 2. Multiline triple-quoted SQL inside sql = (...).
+    p_paren = '@@ -50,1 +50,5 @@\n+sql = (\n+    """\n+    DELETE FROM job\n+    """\n+)'
+    assert len(mr.destructive_sql("app/repair.py", p_paren)) == 1
+    # 3. Triple-quoted f-strings (f""" and fr""").
+    p_fstr = '@@ -50,1 +50,1 @@\n+f"""{conn.execute("DELETE FROM job")}"""'
+    p_frstr = '@@ -50,1 +50,1 @@\n+fr"""{conn.execute("DELETE FROM job")}"""'
+    assert len(mr.destructive_sql("app/repair.py", p_fstr)) == 1
+    assert len(mr.destructive_sql("app/repair.py", p_frstr)) == 1
+    # 4. Escaped triple-quote inside a multiline assignment.
+    p_esc = '@@ -50,1 +50,4 @@\n+x = """\n+foo\\"""\n+"""\n+conn.execute("DELETE FROM job")'
+    assert len(mr.destructive_sql("app/repair.py", p_esc)) == 1
+    # 5. Hunk context closing triple-quote must not swallow added SQL line.
+    p_ctx = '@@ -50,2 +50,3 @@\n SELECT 1\n """\n+conn.execute("DELETE FROM job")'
+    assert len(mr.destructive_sql("app/repair.py", p_ctx)) == 1
+    # 6. SQL -- /* line comment and '/*' string literal must not swallow DROP TABLE job.
+    p_sql_line = "@@ -1,1 +1,2 @@\n+-- /*\n+DROP TABLE job;"
+    p_sql_str = "@@ -1,1 +1,2 @@\n+SELECT '/*';\n+DROP TABLE job;"
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_sql_line)) == 1
+    assert len(mr.destructive_sql("app/migrations/099.sql", p_sql_str)) == 1
+    # Valid function docstring immediately after def ...: is still safely ignored.
+    p_def_doc = '@@ -50,1 +50,3 @@\n def helper():\n+    """\n+    Never run DELETE FROM job here.\n+    """'
+    assert mr.destructive_sql("app/repair.py", p_def_doc) == []
+
+
+def test_renames_not_double_counted_in_scope_creep_but_hard_stops_still_fire(monkeypatch):
+    def fake_gh(*args):
+        entries = [
+            {
+                "filename": f"app/new_{i}.py",
+                "previous_filename": f"app/old_{i}.py",
+                "patch": "",
+            }
+            for i in range(6)
+        ] + [
+            {
+                "filename": "scripts/renamed_merger.py",
+                "previous_filename": "scripts/merge_reviewed.py",
+                "patch": "",
+            }
+        ]
+        return "\n".join(json.dumps(e) for e in entries)
+
+    monkeypatch.setattr(mr, "_gh", fake_gh)
+    names, _ = mr._files("o/r", 1)
+    assert len(names) == 14  # both old & new tracked for hard_stops / eval_gate_ok
+    assert len(names.dest) == 7  # only destination files counted for scope_creep_stops
+    assert mr.scope_creep_stops(pr(), names.dest) == []
+    assert mr.hard_stops(
+        names
+    )  # renaming out of scripts/merge_reviewed.py still triggers hard_stops
+
+
+def test_checks_sorts_queued_run_with_empty_started_at_above_older_success(monkeypatch):
+    def fake_gh(*args):
+        return "\n".join(
+            [
+                "Eval gate\tcompleted\tsuccess\t2026-12-24T10:00:00Z\t100",
+                "Eval gate\tqueued\t\t\t200",
+            ]
+        )
+
+    monkeypatch.setattr(mr, "_gh", fake_gh)
+    checks = mr._checks("o/r", "abc")
+    assert checks[0] == ("Eval gate", "queued", "")
+    assert mr.eval_gate_ok(["app/extract.py"], list(reversed(checks)))[0] is False

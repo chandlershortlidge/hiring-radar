@@ -370,30 +370,52 @@ def _is_job_table(name):
 
 
 _TEST_FILE = re.compile(r"(^|/)tests/.*|(^|/)test_[^/]*\.py$|_test\.py$|\.(test|spec)\.[jt]sx?$")
+_PY_DEF_CLASS_RE = re.compile(r"^(?:async\s+)?(?:def|class)\b")
+_HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def _scan_py_line(raw: str, state: dict) -> str:
-    """Return executable code portions of a Python line, masking standalone docstrings and # comments."""
+    """Return executable code portions of a Python line, masking valid standalone docstrings
+    and `#` comments.
+
+    - Never treats `f`/`F`-prefixed triple-quoted strings as docstrings (they execute code).
+    - Only treats a triple-quoted literal as a docstring when it immediately follows a
+      module start (line 1) or a `def`/`async def`/`class` header ending with `:`.
+    - Handles backslash escapes when scanning for closing triple quotes.
+    """
     out = []
     i = 0
     n = len(raw)
     triple = state["triple"]
     is_docstring = state["is_docstring"]
+    escape_next = state["escape_next"]
     code_seen_before = False
     while i < n:
         if triple is not None:
-            end = raw.find(triple, i)
-            if end == -1:
+            if escape_next:
                 if not is_docstring:
-                    out.append(raw[i:])
-                state["triple"] = triple
-                state["is_docstring"] = is_docstring
-                return "".join(out)
+                    out.append(raw[i])
+                escape_next = False
+                i += 1
+                continue
+            ch = raw[i]
+            if ch == "\\":
+                if not is_docstring:
+                    out.append(raw[i : i + 2])
+                if i + 1 >= n:
+                    escape_next = True
+                i += 2
+                continue
+            if raw[i : i + 3] == triple:
+                if not is_docstring:
+                    out.append(raw[i : i + 3])
+                i += 3
+                triple = None
+                is_docstring = False
+                continue
             if not is_docstring:
-                out.append(raw[i : end + 3])
-            i = end + 3
-            triple = None
-            is_docstring = False
+                out.append(ch)
+            i += 1
             continue
         ch = raw[i]
         if ch == "#":
@@ -405,9 +427,13 @@ def _scan_py_line(raw: str, state: dict) -> str:
         prefix_len = 0
         while i + prefix_len < n and raw[i + prefix_len] in "rRuUbBfF" and prefix_len < 2:
             prefix_len += 1
+        prefix = raw[i : i + prefix_len]
         if i + prefix_len + 3 <= n and raw[i + prefix_len : i + prefix_len + 3] in ('"""', "'''"):
             q = raw[i + prefix_len : i + prefix_len + 3]
-            is_doc = not code_seen_before
+            is_fstring = "f" in prefix.lower()
+            is_doc = not code_seen_before and not is_fstring and state["expect_docstring"]
+            if not code_seen_before:
+                state["expect_docstring"] = False
             if not is_doc:
                 out.append(raw[i : i + prefix_len + 3])
             i += prefix_len + 3
@@ -432,35 +458,82 @@ def _scan_py_line(raw: str, state: dict) -> str:
         out.append(ch)
         code_seen_before = True
         i += 1
+
     state["triple"] = triple
     state["is_docstring"] = is_docstring
+    state["escape_next"] = escape_next
+
+    # Update expect_docstring only when we are outside a triple-quoted string.
+    if triple is None:
+        stripped = "".join(out).strip()
+        if stripped:
+            if _PY_DEF_CLASS_RE.match(stripped):
+                if stripped.endswith(":"):
+                    state["in_header"] = False
+                    state["expect_docstring"] = True
+                else:
+                    state["in_header"] = True
+                    state["expect_docstring"] = False
+            elif state["in_header"]:
+                if stripped.endswith(":"):
+                    state["in_header"] = False
+                    state["expect_docstring"] = True
+            elif not code_seen_before:
+                pass
+            elif raw.lstrip().startswith(('"""', "'''")) and not stripped:
+                # Just closed a standalone docstring; expect_docstring already cleared.
+                state["expect_docstring"] = False
+            else:
+                state["expect_docstring"] = False
     return "".join(out)
 
 
 def _strip_block_comments(raw: str, state: dict) -> str:
-    """Strip inline and multiline /* ... */ comments while preserving code outside them."""
+    """Strip inline and multiline `/* ... */` comments while respecting `--` line comments
+    and single-quoted SQL literals (with `''` escapes)."""
     out = []
     i = 0
     n = len(raw)
     in_block = state["block"]
+    in_str = state["in_str"]
     while i < n:
         if in_block:
             end = raw.find("*/", i)
             if end == -1:
                 state["block"] = True
+                state["in_str"] = False
                 return "".join(out)
             out.append(" ")
             i = end + 2
             in_block = False
             continue
-        start = raw.find("/*", i)
-        if start == -1:
+        if in_str:
+            ch = raw[i]
+            out.append(ch)
+            if ch == "'":
+                if i + 1 < n and raw[i + 1] == "'":
+                    out.append("'")
+                    i += 2
+                    continue
+                in_str = False
+            i += 1
+            continue
+        if raw[i : i + 2] == "--":
             out.append(raw[i:])
             break
-        out.append(raw[i:start])
-        i = start + 2
-        in_block = True
+        if raw[i] == "'":
+            out.append("'")
+            in_str = True
+            i += 1
+            continue
+        if raw[i : i + 2] == "/*":
+            i += 2
+            in_block = True
+            continue
+        out.append(raw[i])
+        i += 1
     state["block"] = in_block
+    state["in_str"] = in_str
     return "".join(out)
 
 
@@ -469,10 +542,11 @@ def destructive_sql(path, patch):
     table; [] when none. A table named only at run time (`{table}`, `%s`, `?`) counts: it
     could be one of them, and the merger cannot tell.
 
-    Rule 5 (HIR-1289): ignores test files, pure comment lines, and standalone Python
-    docstring prose so tests and docs never false-trip, while still strictly catching real
-    executable SQL (including after single-line docstrings, multiline triple-quoted string
-    assignments, and inline /* ... */ comments) and `DROP COLUMN` in `app/migrations/*`."""
+    Rule 5 (HIR-1289): ignores test files, pure comment lines, and valid standalone Python
+    docstring prose so tests and docs never false-trip, while strictly catching real
+    executable SQL (including inside call parens, f-strings, escaped triple quotes, after
+    single-line docstrings, and after SQL `-- /*` or `'/*'`) and `DROP COLUMN` in
+    `app/migrations/*`."""
     norm_path = (path or "").strip()
     if norm_path.startswith("./"):
         norm_path = norm_path[2:]
@@ -482,12 +556,26 @@ def destructive_sql(path, patch):
     is_migration = norm_path.startswith("app/migrations/")
 
     findings = []
-    py_state = {"triple": None, "is_docstring": False}
-    block_state = {"block": False}
+    py_state = {
+        "triple": None,
+        "is_docstring": False,
+        "escape_next": False,
+        "expect_docstring": False,
+        "in_header": False,
+    }
+    block_state = {"block": False, "in_str": False}
     for line in (patch or "").splitlines():
         if line.startswith("@@ "):
-            py_state = {"triple": None, "is_docstring": False}
-            block_state = {"block": False}
+            hm = _HUNK_HEADER_RE.match(line)
+            new_start = int(hm.group(3)) if hm else 0
+            py_state = {
+                "triple": None,
+                "is_docstring": False,
+                "escape_next": False,
+                "expect_docstring": new_start in (0, 1),
+                "in_header": False,
+            }
+            block_state = {"block": False, "in_str": False}
             continue
         if line.startswith(("+++", "---", "-")):
             continue
@@ -1384,11 +1472,21 @@ def _api(path):
     return json.loads(_gh("api", path))
 
 
+class _FileList(list):
+    """List of changed paths (including `previous_filename` for renames) plus `.dest`
+    holding only destination `filename` values so `scope_creep_stops` never double-counts."""
+
+    def __init__(self, names, dest):
+        super().__init__(names)
+        self.dest = list(dest)
+
+
 def _files(repo, n):
     """(names, patches) for the PR: GitHub's file list, with each file's diff. Includes
     `previous_filename` for renames so renaming out of a protected path cannot bypass
-    `hard_stops` or `eval_gate_ok` (HIR-1289). A file whose diff GitHub did not send
-    (too large, or binary) maps to None."""
+    `hard_stops` or `eval_gate_ok` (HIR-1289). `names.dest` holds only destination
+    `filename` values so `scope_creep_stops` does not double-count renames. A file whose
+    diff GitHub did not send (too large, or binary) maps to None."""
     out = _gh(
         "api",
         f"repos/{repo}/pulls/{n}/files",
@@ -1396,13 +1494,16 @@ def _files(repo, n):
         "--jq",
         ".[] | {filename, previous_filename, patch} | tojson",
     )
-    names, patches = [], {}
-    seen = set()
+    names, dest, patches = [], [], {}
+    seen, seen_dest = set(), set()
     for line in out.splitlines():
         if not line.strip():
             continue
         f = json.loads(line)
         fname = f["filename"]
+        if fname not in seen_dest:
+            dest.append(fname)
+            seen_dest.add(fname)
         if fname not in seen:
             names.append(fname)
             seen.add(fname)
@@ -1411,7 +1512,7 @@ def _files(repo, n):
             names.append(prev)
             seen.add(prev)
         patches[fname] = f.get("patch")
-    return names, patches
+    return _FileList(names, dest), patches
 
 
 def _base_source(pr, path):
@@ -1517,6 +1618,7 @@ def _checks(repo, sha):
         '.check_runs[] | [.name, .status, .conclusion // "", .started_at // "", (.id // 0 | tostring)] | @tsv',
     )
     rows = []
+    has_ids = False
     has_meta = False
     for line in out.splitlines():
         if not line.strip():
@@ -1524,11 +1626,13 @@ def _checks(repo, sha):
         parts = line.split("\t")
         padded = (parts + ["", "", "", ""])[:5]
         started_at, rid = padded[3], int(padded[4]) if padded[4].isdigit() else 0
+        if rid:
+            has_ids = True
         if started_at or rid:
             has_meta = True
         rows.append((padded[0], padded[1], padded[2], started_at, rid))
     if has_meta:
-        rows.sort(key=lambda r: (r[3], r[4]), reverse=True)
+        rows.sort(key=lambda r: (r[4], r[3]) if has_ids else (r[3], r[4]), reverse=True)
     return [(r[0], r[1], r[2]) for r in rows]
 
 
@@ -1692,9 +1796,10 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
     hstops = hard_stops(files)
     stops = _stops(repo, pr, files, patches)
-    tlabels = _ticket_labels(pr) if FEATURE_MAP_PATH in files else ()
+    scope_files = getattr(files, "dest", files)
+    tlabels = _ticket_labels(pr) if FEATURE_MAP_PATH in scope_files else ()
     clean_undo = is_clean_undo(pr, clean)
-    scope_stops = scope_creep_stops(pr, files, patches, tlabels, clean_undo=clean_undo)
+    scope_stops = scope_creep_stops(pr, scope_files, patches, tlabels, clean_undo=clean_undo)
     seen_head = pr["head"]["sha"]
     # Chandler's approval ahead of time (HIR-656): asked when there is a non-hard stop or
     # scope-creep tripwire. Hard stops are NEVER bypassed by approval (HIR-1289, Rule 5).
@@ -1749,9 +1854,12 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
             clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
             hstops = hard_stops(files)
             stops = _stops(repo, pr, files, patches)
-            tlabels = _ticket_labels(pr) if FEATURE_MAP_PATH in files else ()
+            scope_files = getattr(files, "dest", files)
+            tlabels = _ticket_labels(pr) if FEATURE_MAP_PATH in scope_files else ()
             clean_undo = is_clean_undo(pr, clean)
-            scope_stops = scope_creep_stops(pr, files, patches, tlabels, clean_undo=clean_undo)
+            scope_stops = scope_creep_stops(
+                pr, scope_files, patches, tlabels, clean_undo=clean_undo
+            )
             seen_head = pr["head"]["sha"]
             need_approval = bool(stops or scope_stops)
             ticket, ok, unknown = _approval_state(pr) if need_approval else (None, False, None)
@@ -2176,8 +2284,30 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     n = args.pr
-    if n is None and args.branch:
+    if n is None and args.branch and args.branch != "main":
         n = _pr_for_branch(args.repo, args.branch)
+    if n is None and args.branch == "main":
+        try:
+            checked = 0
+            for pr_num in _reviewed_open_prs(args.repo):
+                pr_files = _files(args.repo, pr_num)[0]
+                if any(
+                    (
+                        (f or "").strip()[2:]
+                        if (f or "").strip().startswith("./")
+                        else (f or "").strip()
+                    )
+                    in EVAL_GATED_FILES
+                    for f in pr_files
+                ):
+                    checked += 1
+                    run(args.repo, pr_num)
+            if checked == 0:
+                print("No open reviewed eval-gated PR for this main workflow_run. Nothing to do.")
+        except subprocess.CalledProcessError as e:
+            print(f"GitHub call failed: {' '.join(e.cmd)}\n{e.stderr}", file=sys.stderr)
+            return 1
+        return 0
     if n is None:
         print("No open PR for this event. Nothing to do.")
         return 0

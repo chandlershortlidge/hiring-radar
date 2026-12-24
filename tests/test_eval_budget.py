@@ -193,8 +193,8 @@ def test_cmd_drain_dispatches_oldest_first_within_budget(monkeypatch, capsys):
     removed, dispatched = [], []
     monkeypatch.setattr(eb, "_list_queued_prs", lambda repo: queued)
     monkeypatch.setattr(eb, "_fetch_today_runs", lambda repo, today: [])
-    # Start at 9 runs already used -> only 1 more fits today.
-    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (9, 4.50))
+    # Start at 8 runs / €4.00 used -> 2 runs / €1.00 left, enough for exactly 1 worst-case PR.
+    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (8, 4.00))
     monkeypatch.setattr(eb, "_remove_queued_label", lambda repo, pr: removed.append(pr))
     monkeypatch.setattr(eb, "_dispatch_eval", lambda repo, pr: dispatched.append(pr))
 
@@ -265,3 +265,39 @@ def test_format_outputs_sanitizes_newlines():
     lines = out.splitlines()
     assert len(lines) == 6
     assert lines[-1] == "reason=ok injected=evil line"
+
+
+def test_usage_for_runs_reserves_two_runs_for_in_flight_and_excludes_self():
+    today = "2026-12-24"
+    runs = [
+        {"id": 10, "created_at": "2026-12-24T01:00:00Z", "status": "queued"},
+        {"id": 11, "created_at": "2026-12-24T02:00:00Z", "status": "in_progress"},
+        {
+            "id": 12,
+            "created_at": "2026-12-24T02:05:00Z",
+            "status": "in_progress",
+            "event": "schedule",
+        },
+        {"id": 99, "created_at": "2026-12-24T03:00:00Z", "status": "in_progress"},
+    ]
+    count, spend = eb.usage_for_runs(
+        runs,
+        today,
+        lambda rid: [],
+        lambda pr: [],
+        exclude_run_id=99,
+    )
+    assert count == 4  # 2 + 2; schedule run 12 and self run 99 excluded
+    assert spend == 2.00
+
+
+def test_cmd_drain_stops_when_less_than_two_runs_remain(monkeypatch):
+    queued = [{"number": 201, "created_at": "2026-12-23T01:00:00Z"}]
+    dispatched = []
+    monkeypatch.setattr(eb, "_list_queued_prs", lambda repo: queued)
+    monkeypatch.setattr(eb, "_fetch_today_runs", lambda repo, today: [])
+    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (9, 4.50))
+    monkeypatch.setattr(eb, "_dispatch_eval", lambda repo, pr: dispatched.append(pr))
+    monkeypatch.setattr(eb, "_remove_queued_label", lambda repo, pr: None)
+    assert eb.cmd_drain(Namespace(repo="o/r", today="2026-12-24", dry_run=False)) == 0
+    assert dispatched == []
