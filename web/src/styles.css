@@ -472,6 +472,7 @@ select.sel { padding-right: 28px; }
    `pre` keeps the leading space a flex item would otherwise drop. */
 .row .by-text { display: flex; min-width: 0; white-space: nowrap; overflow: hidden; }
 .row .by-co { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.row .by-pay { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .row .by-rest { flex-shrink: 0; white-space: pre; }
 .row .by .fit { margin-left: auto; flex-shrink: 0; }
 .row .sum { font-size: 13px; color: var(--text); opacity: .82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -555,6 +556,8 @@ button.ring { cursor: pointer; }
 .detail .fact .s { font-size: 12px; color: var(--text-quiet); overflow-wrap: anywhere; }
 /* The visitor's own degree under the Education ask (HIR-673): a thin divider, then near-black. */
 .detail .fact .you { margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+.detail .pay-bands { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--text-quiet); padding: 8px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.detail .pay-bands strong { color: var(--text); font-weight: 600; }
 .detail .sec { display: flex; flex-direction: column; gap: 8px; }
 .detail .duties { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 4px; }
 /* The skills box: light grey, Required then Nice to have, no counts and no percentages */

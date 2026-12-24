@@ -194,6 +194,7 @@ KEPT_READ_TABLES = {
     "job_place",
     "job_source",
     "job_facts",
+    "job_pay_band",  # per-city and per-zone salary bands (HIR-1288, migration 063)
     "job_flag",
     "posting_check",
     "job_place_removed",  # a job a cleanup left with no place is hidden (HIR-653, migration 054)

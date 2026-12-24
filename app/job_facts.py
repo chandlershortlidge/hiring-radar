@@ -46,7 +46,9 @@ from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
 from app.html_text import clean_posting_text
 from app.ingest import now_iso
 from app.pay_text import (
+    PayBand,
     read_pay,
+    read_pay_bands,
     states_floor,
     states_total_pay,
     states_unnamed_zone,
@@ -377,7 +379,62 @@ def pending_jobs(
     return conn.execute(sql, params).fetchall()
 
 
-def store(conn: sqlite3.Connection, job_id: int, facts: Facts, version: str, model: str) -> None:
+def store_pay_bands(conn: sqlite3.Connection, job_id: int, bands: list[PayBand]) -> bool:
+    """Replace a job's active per-city/zone salary bands without deleting rows.
+
+    Returns True if any row was inserted or updated, False when active rows already match
+    `bands` (avoids bumping `data_version` on no-op reruns).
+    """
+    existing = {
+        r["place"]: (
+            r["zone_label"],
+            r["salary_min"],
+            r["salary_max"],
+            r["salary_currency"],
+            r["salary_period"],
+            r["salary_signal"],
+        )
+        for r in conn.execute(
+            "SELECT place, zone_label, salary_min, salary_max, salary_currency,"
+            " salary_period, salary_signal FROM job_pay_band"
+            " WHERE job_id = ? AND active = 1",
+            (job_id,),
+        )
+    }
+    desired = {b.place: (b.zone_label, b.min, b.max, b.currency, b.period, b.quote) for b in bands}
+    if existing == desired:
+        return False
+    for place in existing:
+        if place not in desired:
+            conn.execute(
+                "UPDATE job_pay_band SET active = 0 WHERE job_id = ? AND place = ? AND active = 1",
+                (job_id, place),
+            )
+    for b in bands:
+        if existing.get(b.place) == desired[b.place]:
+            continue
+        conn.execute(
+            "INSERT INTO job_pay_band (job_id, place, zone_label, salary_min, salary_max,"
+            " salary_currency, salary_period, salary_signal, active)"
+            " VALUES (?,?,?,?,?,?,?,?,1)"
+            " ON CONFLICT(job_id, place) DO UPDATE SET"
+            " zone_label = excluded.zone_label, salary_min = excluded.salary_min,"
+            " salary_max = excluded.salary_max, salary_currency = excluded.salary_currency,"
+            " salary_period = excluded.salary_period, salary_signal = excluded.salary_signal,"
+            " active = 1",
+            (job_id, b.place, b.zone_label, b.min, b.max, b.currency, b.period, b.quote),
+        )
+    return True
+
+
+def store(
+    conn: sqlite3.Connection,
+    job_id: int,
+    facts: Facts,
+    version: str,
+    model: str,
+    pay_bands: list[PayBand] | None = None,
+) -> None:
     with conn:
         conn.execute(
             "INSERT OR REPLACE INTO job_facts (job_id, facts_version, model, read_at, summary, duties,"
@@ -406,6 +463,8 @@ def store(conn: sqlite3.Connection, job_id: int, facts: Facts, version: str, mod
                 json.dumps(facts.usage),
             ),
         )
+        if pay_bands is not None:
+            store_pay_bands(conn, job_id, pay_bands)
 
 
 # The version a row carries when only its salary was written, by the rule-based pay reader
@@ -501,6 +560,48 @@ def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
                 (*values, r["id"]),
             )
         out.append(SalaryFill(r["id"], *values, new_row=r["has_row"] is None))
+    return out
+
+
+def fill_pay_bands(conn: sqlite3.Connection) -> dict[int, list[PayBand]]:
+    """Populate `job_pay_band` for every public multi-city job whose posting explicitly maps
+    cities or named zones to salary bands (HIR-1288). Soft-clears stale active bands when a
+    job drops below 2 places, loses its bands, or leaves the public set. Skips unchanged rows
+    so no-op reruns do not bump `data_version`. Never touches `job_facts` or deletes rows.
+    Does not commit: the caller decides."""
+    active_job_ids = {
+        r[0] for r in conn.execute("SELECT DISTINCT job_id FROM job_pay_band WHERE active = 1")
+    }
+    public_rule, public_params = public_clause()
+    rows = conn.execute(
+        "SELECT j.id, j.title, j.description_text, j.city, j.location_raw FROM job j"
+        f" WHERE {public_rule} AND j.description_text IS NOT NULL ORDER BY j.id",
+        public_params,
+    ).fetchall()
+    out: dict[int, list[PayBand]] = {}
+    for r in rows:
+        job_id = r["id"]
+        places = _places_for(conn, job_id, r["city"])
+        if len(set(places)) < 2:
+            if job_id in active_job_ids:
+                store_pay_bands(conn, job_id, [])
+                active_job_ids.discard(job_id)
+            continue
+        bands = read_pay_bands(
+            _shown_text(r["title"], r["description_text"]),
+            places,
+            location_raw=r["location_raw"],
+        )
+        if not bands:
+            if job_id in active_job_ids:
+                store_pay_bands(conn, job_id, [])
+                active_job_ids.discard(job_id)
+            continue
+        active_job_ids.discard(job_id)
+        if store_pay_bands(conn, job_id, bands):
+            out[job_id] = bands
+    for stale_id in active_job_ids:
+        store_pay_bands(conn, stale_id, [])
     return out
 
 
@@ -761,18 +862,24 @@ def _apply(conn, row, response_or_exc, version, model, report, batch, log):
         report.failed.append((row["id"], str(response_or_exc)))
         log(f"  facts failed for job {row['id']}: {response_or_exc}")
         return
+    places = _places_for(conn, row["id"], row["city"])
     try:
         facts = facts_from_message(
             response_or_exc,
             extraction_input(row["title"], row["description_text"]),
-            _places_for(conn, row["id"], row["city"]),
+            places,
             location_raw=row["location_raw"],
         )
     except FactsError as e:
         report.failed.append((row["id"], str(e)))
         log(f"  facts failed for job {row['id']}: {e}")
         return
-    store(conn, row["id"], facts, version, model)
+    bands = read_pay_bands(
+        _shown_text(row["title"], row["description_text"]),
+        places,
+        location_raw=row["location_raw"],
+    )
+    store(conn, row["id"], facts, version, model, pay_bands=bands)
     report.succeeded += 1
     if facts.usage:
         t = _tokens(facts.usage)
