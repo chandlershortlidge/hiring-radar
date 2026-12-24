@@ -1,0 +1,307 @@
+"""Tests for scripts/show_german_hir888.py (HIR-888): read-only German diagnostic."""
+
+import hashlib
+import json
+from datetime import datetime, timedelta, timezone
+
+from app import db
+from app.extract import extraction_input
+from scripts import merge_reviewed, repair_guard
+from scripts import show_german_hir888 as script
+
+
+def _ago(days: int) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _insert_job(
+    conn,
+    *,
+    job_id: int,
+    company: str = "Acme GmbH",
+    title: str = "AI Engineer",
+    text: str,
+    german: str | None = None,
+    german_basis: str | None = None,
+    german_signal: str | None = None,
+    extracted_version: str | None = "x2-test",
+    read_version: str | None = "x2-test",
+    days: int = 1,
+    duplicate_of: int | None = None,
+):
+    conn.execute(
+        "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+        " first_seen, last_seen, extracted_version, read_version, duplicate_of,"
+        " german, german_basis, german_signal)"
+        " VALUES (?, ?, ?, ?, 'Berlin', 'Berlin', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            job_id,
+            company,
+            title,
+            title.lower(),
+            text,
+            _ago(days + 2),
+            _ago(days),
+            extracted_version,
+            read_version,
+            duplicate_of,
+            german,
+            german_basis,
+            german_signal,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, 'jsearch', ?, ?, ?, ?)",
+        (job_id, f"src-{job_id}", f"https://example.com/{job_id}", _ago(days + 2), _ago(days)),
+    )
+
+
+def _insert_log(
+    conn,
+    *,
+    job_id: int,
+    raw_output: str,
+    title: str = "AI Engineer",
+    text: str = "",
+    extractor_version: str = "x2-test",
+    model: str = "claude-haiku-5-5",
+    created_at: str | None = None,
+    input_sha256: str | None = None,
+):
+    sha = (
+        input_sha256
+        if input_sha256 is not None
+        else hashlib.sha256(extraction_input(title, text).encode("utf-8")).hexdigest()
+    )
+    conn.execute(
+        "INSERT INTO extraction_log"
+        " (job_id, extractor_version, taxonomy_version, model, created_at, raw_output, usage, input_sha256)"
+        " VALUES (?, ?, 1, ?, ?, ?, '{}', ?)",
+        (job_id, extractor_version, model, created_at or _ago(0), raw_output, sha),
+    )
+
+
+def _snapshot(path) -> tuple[str, list[tuple], list[tuple]]:
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    conn = db.connect_readonly(path)
+    try:
+        jobs = [
+            tuple(r)
+            for r in conn.execute(
+                "SELECT id, german, german_basis, german_signal FROM job ORDER BY id"
+            )
+        ]
+        logs = [
+            tuple(r)
+            for r in conn.execute("SELECT id, job_id, raw_output FROM extraction_log ORDER BY id")
+        ]
+    finally:
+        conn.close()
+    return digest, jobs, logs
+
+
+def _build_db(tmp_path):
+    p = tmp_path / "hir888.sqlite"
+    c = db.connect(str(p))
+    db.migrate(c)
+
+    # 1178: model returned not mentioned (german=null) despite German text
+    text_1178 = "We are hiring an AI Engineer. Verhandlungssichere Deutschkenntnisse (C1) sind Voraussetzung."
+    _insert_job(c, job_id=1178, company="Alpha AG", title="AI Engineer", text=text_1178)
+    _insert_log(
+        c,
+        job_id=1178,
+        title="AI Engineer",
+        text=text_1178,
+        extractor_version="x2-old",
+        created_at="2026-12-01T10:00:00Z",
+        raw_output=json.dumps(
+            {
+                "german": "nice_to_have",
+                "german_basis": "stated",
+                "german_signal": "Deutschkenntnisse",
+            }
+        ),
+    )
+    _insert_log(
+        c,
+        job_id=1178,
+        title="AI Engineer",
+        text=text_1178,
+        extractor_version="x2-mid",
+        created_at="2026-12-10T10:00:00Z",
+        raw_output=json.dumps({"german": None, "german_basis": None, "german_signal": None}),
+    )
+    _insert_log(
+        c,
+        job_id=1178,
+        title="AI Engineer",
+        text=text_1178,
+        extractor_version="x2-new",
+        created_at="2026-12-20T10:00:00Z",
+        raw_output=json.dumps({"german": None, "german_basis": None, "german_signal": None}),
+    )
+
+    # 1680: HTML tag splits quoted German phrase
+    text_1680 = "<p><strong>Fluency in German</strong> and English is required.</p>"
+    _insert_job(c, job_id=1680, company="Beta GmbH", title="ML Engineer", text=text_1680)
+    _insert_log(
+        c,
+        job_id=1680,
+        title="ML Engineer",
+        text=text_1680,
+        raw_output=json.dumps(
+            {
+                "german": "required",
+                "german_basis": "stated",
+                "german_signal": "Fluency in German and English is required.",
+            }
+        ),
+    )
+
+    # 4624: paraphrased/mismatched quote dropped for non-HTML reason
+    text_4624 = "Candidates must speak German at C1 level with customers."
+    _insert_job(c, job_id=4624, company="Gamma SE", title="Data Scientist", text=text_4624)
+    _insert_log(
+        c,
+        job_id=4624,
+        title="Data Scientist",
+        text=text_4624,
+        raw_output=json.dumps(
+            {
+                "german": "required",
+                "german_basis": "stated",
+                "german_signal": "Fluent German is required for client calls.",
+            }
+        ),
+    )
+
+    # 4622: already stored as required
+    text_4622 = "German (B2/C1) is required for this role."
+    _insert_job(
+        c,
+        job_id=4622,
+        company="Delta GmbH",
+        title="Backend AI Engineer",
+        text=text_4622,
+        german="required",
+        german_basis="stated",
+        german_signal="German (B2/C1) is required",
+    )
+    _insert_log(
+        c,
+        job_id=4622,
+        title="Backend AI Engineer",
+        text=text_4622,
+        raw_output=json.dumps(
+            {
+                "german": "required",
+                "german_basis": "stated",
+                "german_signal": "German (B2/C1) is required",
+            }
+        ),
+    )
+
+    # 9001: malformed JSON raw_output
+    text_9001 = "Fluent German required."
+    _insert_job(c, job_id=9001, company="Epsilon", title="AI Dev", text=text_9001)
+    _insert_log(c, job_id=9001, title="AI Dev", text=text_9001, raw_output="{not valid json")
+
+    # 9002: no extraction_log rows
+    _insert_job(
+        c, job_id=9002, company="Zeta", title="NLP Engineer", text="Muttersprachliches Deutsch."
+    )
+
+    c.commit()
+    c.close()
+    return p
+
+
+def test_classifies_all_default_target_jobs_and_caps_logs(tmp_path, capsys):
+    p = _build_db(tmp_path)
+    before = _snapshot(p)
+
+    assert script.main(["--db", str(p)]) == 0
+    out = capsys.readouterr().out
+
+    # 1178: model_returned_not_mentioned, only latest 2 logs shown
+    assert "== #1178: Alpha AG · AI Engineer [open]" in out
+    assert "root_cause: model_returned_not_mentioned" in out
+    assert "x2-new" in out
+    assert "x2-mid" in out
+    assert "x2-old" not in out
+    assert "Verhandlungssichere Deutschkenntnisse (C1)" in out
+
+    # 1680: HTML tag splits quoted German phrase -> quote_check_dropped_html
+    assert "== #1680: Beta GmbH · ML Engineer [open]" in out
+    assert "description_text has HTML/entities: yes" in out
+    assert "<strong>" in out
+    assert "root_cause: quote_check_dropped_html" in out
+    assert "parse_german(extraction_input): None (not mentioned)" in out
+    assert "parse_german(stripped_text):    requirement='required'" in out
+
+    # 4624: paraphrased quote -> quote_check_dropped_other
+    assert "== #4624: Gamma SE · Data Scientist [open]" in out
+    assert "description_text has HTML/entities: no" in out
+    assert "root_cause: quote_check_dropped_other" in out
+
+    # 4622: already_required
+    assert "== #4622: Delta GmbH · Backend AI Engineer [open]" in out
+    assert "stored german: 'required'" in out
+    assert "root_cause: already_required" in out
+
+    assert out.strip().endswith("read only: nothing was changed")
+    assert _snapshot(p) == before
+
+
+def test_missing_job_malformed_log_and_no_log(tmp_path, capsys):
+    p = _build_db(tmp_path)
+    assert script.main(["--db", str(p), "--ids", "999999", "9001", "9002"]) == 0
+    out = capsys.readouterr().out
+
+    assert "== #999999: not in the database" in out
+    assert "root_cause: missing_job" in out
+
+    assert "== #9001: Epsilon · AI Dev [open]" in out
+    assert "malformed JSON" in out
+    assert "root_cause: invalid_log" in out
+
+    assert "== #9002: Zeta · NLP Engineer [open]" in out
+    assert "extraction_log: (none)" in out
+    assert "root_cause: no_log" in out
+
+    assert out.strip().endswith("read only: nothing was changed")
+
+
+def test_apply_is_readonly_noop_and_comma_ids(tmp_path, monkeypatch, capsys):
+    p = _build_db(tmp_path)
+    monkeypatch.setenv("HIRING_RADAR_DB", str(p))
+    before = _snapshot(p)
+
+    assert script.main(["--apply"]) == 0
+    out = capsys.readouterr().out
+    assert out.strip() == "read only: nothing was changed"
+    assert _snapshot(p) == before
+
+    assert script.main(["--ids", "1680,4622"]) == 0
+    out = capsys.readouterr().out
+    assert "== #1680:" in out
+    assert "== #4622:" in out
+    assert "== #1178:" not in out
+    assert _snapshot(p) == before
+
+
+def test_missing_db_exits_2(tmp_path, capsys):
+    assert script.main(["--db", str(tmp_path / "does-not-exist.sqlite")]) == 2
+    assert "no database" in capsys.readouterr().out
+
+
+def test_repair_guard_and_path_stops_accept_it():
+    assert repair_guard.check("show_german_hir888.py") is None
+    assert (
+        merge_reviewed.path_stops(
+            ["scripts/show_german_hir888.py", "tests/test_show_german_hir888.py"]
+        )
+        == []
+    )
