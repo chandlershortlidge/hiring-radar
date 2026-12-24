@@ -23,9 +23,14 @@ testing"). Neither sets a per-input deadline: a slow CI machine is not a failed 
 """
 
 import os
+import sqlite3
+import threading
+from pathlib import Path
 
 import pytest
 from hypothesis import settings
+
+from app import db as _db
 
 settings.register_profile("ci", derandomize=True, max_examples=50, deadline=None)
 settings.register_profile("nightly", derandomize=False, max_examples=500, deadline=None)
@@ -36,6 +41,67 @@ _fuzz_profile = (
     else os.environ.get("HYPOTHESIS_PROFILE", "ci")
 )
 settings.load_profile(_fuzz_profile)
+
+# Test-only SQLite speedup (HIR-1290): production app/db.py keeps default synchronous=FULL
+# and runs every migration transaction on disk, but 146 test files create fresh tmp_path DBs
+# and pay ~59 fsyncs per DB. Here we keep WAL mode, foreign keys, triggers and schema intact
+# while turning off crash-recovery fsyncs on ephemeral test files and populating empty fresh
+# DBs from one per-process migrated in-memory template via SQLite's backup API. Custom
+# migration folders, monkeypatched pending_migrations, partial/non-empty DBs and open
+# transactions still run the real db.migrate().
+_ORIG_CONNECT = _db.connect
+_ORIG_MIGRATE = _db.migrate
+_ORIG_PENDING_MIGRATIONS = _db.pending_migrations
+_ORIG_MIGRATIONS_DIR = _db.MIGRATIONS_DIR
+_TEMPLATE_LOCK = threading.Lock()
+_TEMPLATE_CONN: sqlite3.Connection | None = None
+_TEMPLATE_VERSIONS: tuple[int, ...] = ()
+
+
+def _migrated_template() -> tuple[sqlite3.Connection, list[int]]:
+    global _TEMPLATE_CONN, _TEMPLATE_VERSIONS
+    if _TEMPLATE_CONN is None:
+        conn = _ORIG_CONNECT(":memory:", same_thread=False, setup_wal=False)
+        versions = _ORIG_MIGRATE(conn, _ORIG_MIGRATIONS_DIR)
+        conn.commit()
+        _TEMPLATE_CONN = conn
+        _TEMPLATE_VERSIONS = tuple(versions)
+    return _TEMPLATE_CONN, list(_TEMPLATE_VERSIONS)
+
+
+def _fast_test_connect(
+    path: str | Path, same_thread: bool = True, *, setup_wal: bool = True
+) -> sqlite3.Connection:
+    if str(path) == ":memory:":
+        return _ORIG_CONNECT(path, same_thread=same_thread, setup_wal=setup_wal)
+    conn = _ORIG_CONNECT(path, same_thread=same_thread, setup_wal=False)
+    # Set synchronous=OFF before enabling WAL so the initial WAL header write skips fsync.
+    conn.execute("PRAGMA synchronous = OFF")
+    if setup_wal:
+        conn.execute("PRAGMA journal_mode = WAL")
+    return conn
+
+
+def _fast_test_migrate(
+    conn: sqlite3.Connection, migrations_dir: Path = _ORIG_MIGRATIONS_DIR
+) -> list[int]:
+    if (
+        migrations_dir == _ORIG_MIGRATIONS_DIR
+        and _db.MIGRATIONS_DIR == _ORIG_MIGRATIONS_DIR
+        and _db.pending_migrations is _ORIG_PENDING_MIGRATIONS
+        and not conn.in_transaction
+    ):
+        has_objects = conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        if has_objects is None:
+            with _TEMPLATE_LOCK:
+                template, versions = _migrated_template()
+                template.backup(conn)
+            return versions
+    return _ORIG_MIGRATE(conn, migrations_dir)
+
+
+_db.connect = _fast_test_connect
+_db.migrate = _fast_test_migrate
 
 LANGSMITH_VARS = (
     "LANGSMITH_API_KEY",
