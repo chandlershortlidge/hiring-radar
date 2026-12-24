@@ -493,3 +493,158 @@ def test_414_stays_blank_because_its_range_depends_on_the_level():
     text = " - Minimum 2-6 years of experience on relevant projects (depending on seniority level)"
     title = "Member of Technical Staff (AI Researcher)"
     assert settle(title, None, None, None, text) == (None, None, None)
+
+
+# --- HIR-913: only experience-related ranges in the text fallback set a level -------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This is a fixed-term contract for 1-2 years.",
+        "Our customers are aged 18-25 years.",
+        "You will grow into a lead role within 2-3 years.",
+        "We have grown rapidly over the past 3-5 years.",
+        "Founded 8-10 years ago",
+        "Befristeter Vertrag für 1-2 Jahre.",
+        "This is a fixed-term contract for 1-2 years. We value experience.",
+        "We have grown rapidly over the past 3-5 years, building deep experience in AI.",
+        "Ein Familienunternehmen mit 10–15 Jahren Erfahrung.",
+        "Our customers are aged 18-25 years; we require experience in B2C.",
+        "2-4 years of experience (depending on seniority level)",
+        # Bug Hunter regressions: anchored context rejects non-role ranges even with "experience"
+        "We have 5-7 years of experience serving enterprises.",
+        "Our team brings 10-15 years of combined experience.",
+        "Our founders have 10-15 years of experience in AI.",
+        "Seit 5-10 Jahren entwickeln wir Software mit Erfahrung in KI.",
+        "In den vergangenen 5-10 Jahren haben wir viel Erfahrung gesammelt.",
+        "A 1-2 years contract with opportunity to gain experience.",
+        "Grow your career in 2-3 years with hands-on experience.",
+        "Your experience helping 3-5 years old startups scale.",
+        "Building user experience products for 3-5 years.",
+        "Our experience includes 1-2 years, e.g. fixed-term contract.",
+        "Opening a new medical Praxis in 3-5 years.",
+        "1-2 Jahre dauernder Vertrag mit Erfahrung.",
+        "Projektlaufzeit 1-2 Jahre mit Erfahrung in Python.",
+        "2-4 years of experience (depending on seniority level). 2-4 years of experience in Python.",
+        "2-4 years of experience in Python. 2-4 years of experience (depending on seniority level).",
+        # Bug Hunter R2 regressions
+        "We have between 5-10 years of experience.",
+        "Our team has between 5-10 years of combined experience.",
+        "Fixed-term contract of between 1-2 years with great experience.",
+        "Our engineering team has 5-10 years of experience.",
+        "Wir bringen 5-10 Jahre Erfahrung mit.",
+        "Unsere Gründer haben 10-15 Jahre Erfahrung.",
+        "The startup has 5-10 years of experience.",
+        "The contract lasts 1-2 years with great experience.",
+        "Der Vertrag läuft 1-2 Jahre mit Erfahrung.",
+        "2-4 years of experience in Node.js (depending on seniority level).",
+        "Our experience includes 1-2 years, e.g. fixed-term.",
+        "Unsere Erfahrung: 1-2 Jahre, z.B. befristeter Vertrag.",
+        # Bug Hunter R3 regressions
+        "Join a company with 10-15 years of experience.",
+        "Verstärke ein Unternehmen mit 10-15 Jahren Erfahrung.",
+        "The contract lasts for 1-2 years with great experience.",
+        "Our experience includes 1-2 years, e.g., fixed-term.",
+    ],
+)
+def test_non_experience_ranges_in_text_leave_null_reading_empty(text):
+    assert settle("AI Engineer", None, None, None, text) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        ("2-4 years of experience", ("mid", "inferred", "2-4 years")),
+        # job 4556: 3–5+ midpoint is 4.0 -> mid
+        (
+            "3–5+ years of experience in AI/ML engineering or software development",
+            ("mid", "inferred", "3–5+ years"),
+        ),
+        ("Experience: 5-7 years", ("senior", "inferred", "5-7 years")),
+        ("2–4 Jahre Berufserfahrung", ("mid", "inferred", "2–4 Jahre")),
+        ("2–4 Jahre Berufspraxis in Python", ("mid", "inferred", "2–4 Jahre")),
+        ("2-4 years background in software engineering", ("mid", "inferred", "2-4 years")),
+        ("Berufserfahrung: mind. 2–4 Jahre", ("mid", "inferred", "2–4 Jahre")),
+        ("Experience, e.g. 2-4 years.", ("mid", "inferred", "2-4 years")),
+        ("Experience with Python 3.12 (2-4 years).", ("mid", "inferred", "2-4 years")),
+        ("Experience with .NET (2-4 years).", ("mid", "inferred", "2-4 years")),
+        # Bug Hunter regressions: legitimate experience near unrelated non-experience phrases
+        (
+            "Founded in 2015, we need 3-5 years of experience.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "2-4 years of experience with a fixed-term contract.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        (
+            "We offer a fixed-term contract and require 2-4 years of experience.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        (
+            "3-5 years of experience working with children aged 6-12.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "3-5 years of experience and the chance to grow into a Tech Lead.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "3-5 years of experience, ideally starting within 4 weeks.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "3-5 years of experience in den nächsten Projekten.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "3-5 years of experience in the next 6 months.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        ("Experience with Node.js (2-4 years)", ("mid", "inferred", "2-4 years")),
+        ("Experience with ASP.NET (2-4 years)", ("mid", "inferred", "2-4 years")),
+        ("Experience with Python 3.x (2-4 years)", ("mid", "inferred", "2-4 years")),
+        ("2-4 years of e.g. Python experience", ("mid", "inferred", "2-4 years")),
+        (
+            "2-4 years of experience. 2–4 years of experience.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        (
+            "We require between 2-4 years of experience.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        # Bug Hunter R2 regressions
+        (
+            "2-4 years of experience; salary is 60-80k depending on level.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        (
+            "Join our team with 2-4 years of experience in Python.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        (
+            "Support our team with 3-5 years of experience in ML.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "Verstärke unser Team mit 3-5 Jahren Erfahrung in Python.",
+            ("mid", "inferred", "3-5 Jahren"),
+        ),
+        (
+            "Join our company with 2-4 years of experience in Python.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        ("2-4 years contract management experience", ("mid", "inferred", "2-4 years")),
+        ("2-4 years contract-management experience", ("mid", "inferred", "2-4 years")),
+        ("Experience with React.js (2-4 years)", ("mid", "inferred", "2-4 years")),
+        ("U.K. experience: 2-4 years", ("mid", "inferred", "2-4 years")),
+    ],
+)
+def test_experience_ranges_in_text_still_set_level(text, want):
+    assert settle("AI Engineer", None, None, None, text) == want
+
+
+def test_non_experience_range_does_not_silence_single_experience_range():
+    text = "This is a fixed-term contract for 1-2 years. You bring 3-5 years of experience."
+    assert settle("AI Engineer", None, None, None, text) == ("mid", "inferred", "3-5 years")

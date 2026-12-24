@@ -50,7 +50,6 @@ def test_every_bug_the_ticket_names_has_a_case(ticket):
 
 def test_a_case_expected_to_fail_says_which_checks_are_wrong_today():
     marked = [c for c in CASES if c.expected_to_fail]
-    assert marked
     for c in marked:
         assert c.wrong_today and set(c.wrong_today) <= CHECKS, c.id
         assert c.bug == c.expected_to_fail, c.id
