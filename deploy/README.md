@@ -455,6 +455,50 @@ for p in /llms.txt /mcp/server-card /.well-known/ai-catalog.json /.well-known/mc
 curl -sI https://hiringradar.app/ | grep -i '^link:'                              # the Link header (on the 401 before HIR-519, the 200 after)
 ```
 
+## Cloudflare proxy (orange cloud, HIR-471)
+
+`hiringradar.app` is configured to sit behind Cloudflare's proxy (orange cloud) without
+collapsing every visitor into one rate-limit bucket
+(`decisions/2026-12-24-hir-471-cloudflare-proxy-and-trusted-client-ip.md`):
+
+- **Caddy (`deploy/Caddyfile`, Caddy 2.6.2):** strips `CF-Connecting-IP` on any connection
+  outside Cloudflare's published IPv4/IPv6 ranges (`@not_cloudflare`) and sets
+  `trusted_proxies` to those same ranges on every `reverse_proxy` block. Safe to deploy
+  while DNS is still grey cloud.
+- **App (`app/client_ip.py`):** outermost ASGI middleware checks the same CIDR list before
+  reading `CF-Connecting-IP` into `scope["client"]`, so `/api/*`, `/mcp`, and
+  `/api/auth/email` rate limits count per real visitor and ignore spoofed headers.
+
+### Turning the proxy on (in order)
+
+1. Confirm the `HIR-471` PR is deployed and green (`Deploy and watch`).
+2. In **Cloudflare → SSL/TLS → Overview**, set encryption mode to **Full (strict)** so
+   Cloudflare validates Caddy's Let's Encrypt certificate end to end.
+3. In **Cloudflare → DNS → Records**, switch both `@` (`A`) and `www` (`CNAME`) from
+   **DNS only** (grey cloud) to **Proxied** (orange cloud).
+4. Verify the live site loads over HTTPS, `/mcp` responds, and the GitHub Actions
+   **Site watch** robot visitor is green.
+5. Close the direct IP side door so ports 80/443 on `34.159.223.190` only accept
+   Cloudflare's IPv4 ranges (run from a machine authenticated to GCP project
+   `hiring-radar-512318`; SSH via IAP on port 22 and local VM checks are unaffected):
+
+```bash
+gcloud compute firewall-rules update allow-web \
+  --project=hiring-radar-512318 \
+  --source-ranges=173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22
+```
+
+Confirm direct access is refused: `curl -sI --max-time 5 http://34.159.223.190` times out,
+while `curl -sI https://hiringradar.app` answers `200`.
+
+Undo the firewall change if needed (reopen 80/443, then switch DNS back to grey cloud):
+
+```bash
+gcloud compute firewall-rules update allow-web \
+  --project=hiring-radar-512318 \
+  --source-ranges=0.0.0.0/0
+```
+
 ## Open the dashboard for reading (HIR-519): once, after its deploy
 
 History: this was run once, before deploys applied the Caddyfile (HIR-473). The site becomes public for reading; the admin page and flagging keep the password. The
