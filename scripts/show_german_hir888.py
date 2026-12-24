@@ -49,17 +49,26 @@ from app.queries import open_clause  # noqa: E402
 
 TARGET_IDS = (1178, 1680, 4624, 4622)
 GERMAN_RE = re.compile(
-    r"german|deutsch|c1|b2|muttersprach|verhandlungssicher|fluent|flie[ßs]end",
+    r"german|deutsch|\b(?:c1|b2)\b|muttersprach|verhandlungssicher|fluent|flie[ßs]end",
     re.IGNORECASE,
 )
 HTML_TAG_RE = re.compile(r"</?[a-zA-Z][a-zA-Z0-9]*(?:\s[^<>]*)?/?>")
 HTML_ENTITY_RE = re.compile(r"&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);")
+_BLOCK_TAG_RE = re.compile(
+    r"</?(?:br|p|div|li|ul|ol|h[1-6]|tr|td|th|section|article|header|footer|blockquote|pre)\b[^>]*>",
+    re.IGNORECASE,
+)
+_ANY_TAG_RE = re.compile(r"<[a-zA-Z/][^>]*>")
 CONTEXT_CHARS = 80
 MERGE_GAP = 20
 MAX_SNIPPETS = 8
 MAX_HTML_SAMPLES = 6
 LOG_LIMIT = 2
 READ_ONLY_LINE = "read only: nothing was changed"
+
+
+def _one_line(value: str | None) -> str:
+    return " ".join(str(value).splitlines()) if value is not None else ""
 
 
 def _open_ids(conn: sqlite3.Connection, now: str) -> set[int]:
@@ -92,10 +101,12 @@ def _html_report(text: str) -> tuple[bool, str]:
 
 
 def strip_html_diagnostic(text: str) -> str:
-    """Strip HTML tags (even single tags) and unescape entities for comparison."""
-    cleaned = clean_posting_text(text)
+    """Strip HTML tags (including escaped/single/non-_TAG markup) and unescape entities."""
+    cleaned = html.unescape(clean_posting_text(text))
     if has_tag(cleaned):
         cleaned = html_to_text(cleaned)
+    cleaned = _BLOCK_TAG_RE.sub(" ", cleaned)
+    cleaned = _ANY_TAG_RE.sub("", cleaned)
     return html.unescape(cleaned)
 
 
@@ -147,6 +158,7 @@ def classify_german(
     ext_in: str,
     stripped_ext_in: str,
     desc_has_html: bool,
+    input_matches: bool | None = None,
 ) -> tuple[str, str]:
     """Classify why a job is or is not stored as requiring German."""
     if job_row is None:
@@ -165,6 +177,28 @@ def classify_german(
     raw_basis = latest_parsed.get("german_basis")
     raw_signal = latest_parsed.get("german_signal")
 
+    if input_matches is False:
+        if raw_req in REQUIREMENT_LEVELS and raw_basis == "stated":
+            if parse_german(latest_parsed, ext_in).requirement is not None:
+                note = "old signal matches current extraction_input"
+            elif (
+                desc_has_html
+                and parse_german(latest_parsed, stripped_ext_in).requirement is not None
+            ):
+                note = "old signal matches HTML-stripped current text"
+            else:
+                note = "old signal does not match current text"
+            return (
+                "input_changed_since_log",
+                f"latest log input_sha256 differs from current extraction_input; "
+                f"raw german={raw_req!r} ({note})",
+            )
+        return (
+            "input_changed_since_log",
+            f"latest log input_sha256 differs from current extraction_input; "
+            f"raw german={raw_req!r}, basis={raw_basis!r}",
+        )
+
     if raw_req not in REQUIREMENT_LEVELS:
         if job_row["german"] == "nice_to_have":
             return (
@@ -175,8 +209,8 @@ def classify_german(
 
     if raw_basis != "stated":
         return (
-            "quote_check_dropped_other",
-            f"latest log german={raw_req!r} but german_basis={raw_basis!r} != 'stated'",
+            "non_stated_basis",
+            f"latest log german={raw_req!r} with german_basis={raw_basis!r} != 'stated'",
         )
 
     parsed_ext = parse_german(latest_parsed, ext_in)
@@ -242,7 +276,7 @@ def inspect_job(conn: sqlite3.Connection, job_id: int, open_ids: set[int]) -> li
     stripped_ext_in = extraction_input(title, stripped_desc)
 
     lines = [
-        f"== #{row['id']}: {row['company']} · {title} [{status}]",
+        f"== #{row['id']}: {_one_line(row['company'])} · {_one_line(title)} [{status}]",
         f"  extracted_version: {row['extracted_version']!r} · read_version: {row['read_version']!r}",
         f"  stored german: {row['german']!r} · german_basis: {row['german_basis']!r}"
         f" · german_signal: {row['german_signal']!r}",
@@ -270,12 +304,20 @@ def inspect_job(conn: sqlite3.Connection, job_id: int, open_ids: set[int]) -> li
         return lines
 
     latest_parsed: dict | None = None
+    latest_input_matches: bool | None = None
     for idx, log in enumerate(logs):
-        sha_match = (
-            "matches current extraction_input"
-            if log["input_sha256"] == ext_sha
-            else f"MISMATCH (log={log['input_sha256'][:12]}… vs current={ext_sha[:12]}…)"
-        )
+        log_sha = log["input_sha256"]
+        if not log_sha:
+            input_matches = None
+            sha_match = "(missing)"
+        elif log_sha == ext_sha:
+            input_matches = True
+            sha_match = "matches current extraction_input"
+        else:
+            input_matches = False
+            sha_match = f"MISMATCH (log={log_sha[:12]}… vs current={ext_sha[:12]}…)"
+        if idx == 0:
+            latest_input_matches = input_matches
         lines.append(
             f"  log #{log['id']} ({log['created_at']}) model={log['model']!r}"
             f" extractor_version={log['extractor_version']!r} input_sha256={sha_match}"
@@ -314,7 +356,13 @@ def inspect_job(conn: sqlite3.Connection, job_id: int, open_ids: set[int]) -> li
                 )
 
     cause, detail = classify_german(
-        row, latest_parsed, True, ext_in, stripped_ext_in, desc_has_html
+        row,
+        latest_parsed,
+        True,
+        ext_in,
+        stripped_ext_in,
+        desc_has_html,
+        input_matches=latest_input_matches,
     )
     lines.append(f"  root_cause: {cause} ({detail})")
     return lines
@@ -335,15 +383,16 @@ def report(conn: sqlite3.Connection, job_ids: tuple[int, ...] | list[int], now: 
 
 
 def _parse_ids(args: argparse.Namespace) -> list[int]:
-    if args.ids:
+    if args.ids is not None:
         out: list[int] = []
         for token in args.ids:
             for part in token.split(","):
                 part = part.strip()
                 if part:
                     out.append(int(part))
-        if out:
-            return out
+        if not out:
+            raise ValueError("no job ids given in --ids")
+        return out
     if args.pos_ids:
         return list(args.pos_ids)
     return list(TARGET_IDS)
@@ -373,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"invalid job id: {exc}")
         return 2
-    path = args.db or os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db")
+    path = args.db or os.environ.get("HIRING_RADAR_DB") or "data/hiring-radar.db"
     if not Path(path).exists():
         print(f"no database at {path}; nothing read")
         return 2

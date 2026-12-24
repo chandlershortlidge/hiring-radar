@@ -305,3 +305,149 @@ def test_repair_guard_and_path_stops_accept_it():
         )
         == []
     )
+
+
+def test_german_re_ignores_b2b_b2c_ec1_rc1_noise():
+    noise = " ".join(f"We build B2B B2C EC1 RC1 platform {i}." for i in range(10))
+    text = f"{noise} Strong Deutschkenntnisse (B2/C1) required."
+    snippets, total = script.german_snippets(text)
+    assert total == 1
+    assert len(snippets) == 1
+    assert "Deutschkenntnisse (B2/C1)" in snippets[0]
+    assert "B2B platform 0" not in snippets[0]
+    assert "EC1 RC1 platform 0" not in snippets[0]
+
+
+def test_input_sha_mismatch_escaped_tags_mark_non_stated_and_sanitization(tmp_path, capsys):
+    p = tmp_path / "extra.sqlite"
+    c = db.connect(str(p))
+    db.migrate(c)
+
+    # 7001: input_sha256 mismatch with old signal matching current text
+    text_7001 = "Fluent German required."
+    _insert_job(c, job_id=7001, company="Old\nCorp", title="AI\nLead", text=text_7001)
+    _insert_log(
+        c,
+        job_id=7001,
+        title="AI\nLead",
+        text=text_7001,
+        input_sha256="deadbeef" * 8,
+        raw_output=json.dumps(
+            {
+                "german": "required",
+                "german_basis": "stated",
+                "german_signal": "Fluent German required.",
+            }
+        ),
+    )
+
+    # 7002: input_sha256 mismatch with old signal NOT matching current text
+    text_7002 = "English only."
+    _insert_job(c, job_id=7002, text=text_7002)
+    _insert_log(
+        c,
+        job_id=7002,
+        text=text_7002,
+        input_sha256="cafebabe" * 8,
+        raw_output=json.dumps(
+            {
+                "german": "required",
+                "german_basis": "stated",
+                "german_signal": "German required.",
+            }
+        ),
+    )
+
+    # 7003: escaped single tag &lt;br&gt;
+    text_7003 = "German &lt;br&gt; required"
+    _insert_job(c, job_id=7003, text=text_7003)
+    _insert_log(
+        c,
+        job_id=7003,
+        text=text_7003,
+        raw_output=json.dumps(
+            {
+                "german": "required",
+                "german_basis": "stated",
+                "german_signal": "German required",
+            }
+        ),
+    )
+
+    # 7004: non-_TAG <mark> tag
+    text_7004 = "<mark>Fluency in German</mark> is required."
+    _insert_job(c, job_id=7004, text=text_7004)
+    _insert_log(
+        c,
+        job_id=7004,
+        text=text_7004,
+        raw_output=json.dumps(
+            {
+                "german": "required",
+                "german_basis": "stated",
+                "german_signal": "Fluency in German is required.",
+            }
+        ),
+    )
+
+    # 7005: legacy non-stated basis ('inferred')
+    text_7005 = "Wir entwickeln KI-Systeme in Berlin."
+    _insert_job(c, job_id=7005, text=text_7005)
+    _insert_log(
+        c,
+        job_id=7005,
+        text=text_7005,
+        raw_output=json.dumps(
+            {"german": "required", "german_basis": "inferred", "german_signal": None}
+        ),
+    )
+
+    # 7006: empty input_sha256 guarded cleanly
+    text_7006 = "Fluent German required."
+    _insert_job(c, job_id=7006, text=text_7006)
+    _insert_log(
+        c,
+        job_id=7006,
+        text=text_7006,
+        input_sha256="",
+        raw_output=json.dumps({"german": None, "german_basis": None, "german_signal": None}),
+    )
+
+    c.commit()
+    c.close()
+
+    assert (
+        script.main(["--db", str(p), "--ids", "7001", "7002", "7003", "7004", "7005", "7006"]) == 0
+    )
+    out = capsys.readouterr().out
+
+    assert "== #7001: Old Corp · AI Lead [open]" in out
+    assert "old signal matches current extraction_input" in out
+    assert "old signal does not match current text" in out
+    assert out.count("root_cause: input_changed_since_log") == 2
+
+    assert "== #7003:" in out
+    assert "== #7004:" in out
+    assert out.count("root_cause: quote_check_dropped_html") == 2
+
+    assert "== #7005:" in out
+    assert "root_cause: non_stated_basis" in out
+
+    assert "== #7006:" in out
+    assert "input_sha256=(missing)" in out
+    assert "root_cause: model_returned_not_mentioned" in out
+
+
+def test_empty_env_db_and_delimiter_only_ids(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HIRING_RADAR_DB", "")
+    assert script.main([]) == 2
+    assert "no database at data/hiring-radar.db" in capsys.readouterr().out
+
+    p = tmp_path / "db.sqlite"
+    c = db.connect(str(p))
+    db.migrate(c)
+    c.commit()
+    c.close()
+
+    assert script.main(["--db", str(p), "--ids", ",,,"]) == 2
+    assert "invalid job id" in capsys.readouterr().out
