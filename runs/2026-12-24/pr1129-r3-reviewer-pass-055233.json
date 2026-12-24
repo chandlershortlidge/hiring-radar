@@ -1,0 +1,43 @@
+{
+  "base_commit": "9681a09550f0d0f4c38a5d2bdc960da3e8140e1e",
+  "bug_memory": {
+    "loaded": [
+      "HIR-642",
+      "HIR-643"
+    ],
+    "used": []
+  },
+  "diff_loc": 767,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T05:52:33Z",
+  "files": [
+    "app/job_facts.py",
+    "app/pay_text.py",
+    "decisions/2026-12-23-hir-827-single-unnamed-pay-zone-stays-empty.md",
+    "scripts/clear_loose_salary.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_job_facts.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [],
+  "id": "pr1129-r3-reviewer-pass-055233",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1129,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
