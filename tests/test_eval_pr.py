@@ -138,7 +138,7 @@ def test_workflow_never_runs_on_pull_request_target():
     # pull_request_target hands secrets to a run on code a fork controls.
     triggers = _workflow()[True]  # YAML reads the key `on` as True
     assert "pull_request_target" not in triggers
-    assert set(triggers) == {"pull_request", "workflow_dispatch"}
+    assert set(triggers) == {"pull_request", "workflow_dispatch", "schedule"}
 
 
 def test_workflow_refuses_forks_both_ways():
@@ -181,7 +181,7 @@ def _steps():
 
 def test_workflow_runs_the_second_run_only_when_the_first_one_stopped():
     confirm = _steps()["Run the dev eval a second time to confirm the stop"]
-    assert confirm["if"] == "steps.table.outputs.stopped == 'true'"
+    assert confirm["if"] == "steps.table.outputs.needs_confirm == 'true'"
     assert "scripts/run_eval.py" in confirm["run"]
     assert '--confirms "$FIRST"' in confirm["run"]
 
@@ -313,7 +313,10 @@ def test_workflow_runs_the_redteam_set_wherever_the_eval_runs():
     need = _steps()["Does this PR need a run?"]["run"]
     assert "sed 's/^run=/redteam=/'" in need
     rt = _steps()["Run the red-team set (a report, never a stop)"]
-    assert rt["if"] == "steps.need.outputs.redteam == 'true'"
+    assert (
+        rt["if"]
+        == "steps.need.outputs.redteam == 'true' && steps.budget.outputs.allowed != 'false'"
+    )
     assert "scripts/run_redteam.py --reader" in rt["run"]
 
 
@@ -379,3 +382,28 @@ def test_the_first_run_is_kept_as_a_download_before_anything_can_lose_it():
     )
     assert keep["if"].startswith("always()")
     assert keep["with"]["path"] == "evals/results/${{ steps.run.outputs.run_id }}"
+
+
+# ---------------------------------------------------------------- HIR-1289 rules 1 & 2
+
+
+def test_parse_target_metric_reads_pr_body():
+    assert eval_pr.parse_target_metric("Target metric: recall\n") == "recall"
+    assert eval_pr.parse_target_metric("**Target metric:** `precision`") == "precision"
+    assert eval_pr.parse_target_metric("No target declared here") is None
+
+
+def test_workflow_has_schedule_drain_job_and_budget_guard():
+    wf = _workflow()
+    assert wf[True]["schedule"] == [{"cron": "5 0 * * *"}]
+    drain = wf["jobs"]["drain-queued"]
+    assert drain["if"] == "github.event_name == 'schedule'"
+    assert drain["permissions"]["actions"] == "write"
+    assert drain["permissions"]["pull-requests"] == "write"
+    assert "scripts/eval_budget.py drain" in drain["steps"][1]["run"]
+    assert "github.event_name == 'pull_request'" in wf["jobs"]["eval"]["if"]
+    assert "Check daily eval budget" in _steps()
+    assert "Queue eval when daily budget is reached" in _steps()
+    assert "Mark stopped eval PR as needs-chandler" in _steps()
+    stopped = eval_pr.comment_text(TABLE, "RUN1", 0.4, stopped=True)
+    assert "needs-chandler" in stopped and "trade-off decision" in stopped

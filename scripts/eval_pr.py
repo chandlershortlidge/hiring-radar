@@ -45,6 +45,16 @@ import eval_gate  # noqa: E402
 HEADING = "## Eval (dev)"
 REDTEAM_HEADING = "## Red-team (reader)"
 COMMENT_MARK = "<!-- eval-run -->"
+_TARGET_METRIC_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?\*{0,2}Target metric:\*{0,2}\s*`?([a-zA-Z0-9_]+)`?",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def parse_target_metric(body):
+    """Extract declared `Target metric: <name>` from a PR body, or None."""
+    m = _TARGET_METRIC_RE.search(body or "")
+    return m.group(1) if m else None
 
 
 def should_run(changes, version_match, forced=False):
@@ -109,7 +119,8 @@ def comment_text(table, run_id, cost_eur, stopped, sha=None, second_run_id=None)
             "**The score check found a drop past the stop line twice: this pull request "
             "does not merge as it is.** The first run went past a stop line, so the eval "
             "ran a second time on the same code, and the second run showed the same drop. "
-            "The table says which stops were confirmed and which were not."
+            "The table says which stops were confirmed and which were not. "
+            "Marked `needs-chandler` — waiting for Chandler's trade-off decision."
         )
         return f"{COMMENT_MARK}\n{verdict}\n\n{section}"
     if second_run_id:
@@ -122,7 +133,8 @@ def comment_text(table, run_id, cost_eur, stopped, sha=None, second_run_id=None)
     if stopped:
         verdict = (
             "**The score check found a drop past the stop line: this pull request "
-            "does not merge as it is.** The table says which score fell."
+            "does not merge as it is.** The table says which score fell. "
+            "Marked `needs-chandler` — waiting for Chandler's trade-off decision."
         )
     else:
         verdict = "**The score check ran: nothing fell past the stop line.**"
@@ -196,7 +208,17 @@ def main(argv=None):
     t.add_argument("--out-body", required=True)
     t.add_argument("--sha", default=None)
 
+    m = sub.add_parser("target-metric")
+    m.add_argument("--body-file", required=True)
+
     args = ap.parse_args(argv)
+
+    if args.cmd == "target-metric":
+        body = Path(args.body_file).read_text(encoding="utf-8")
+        metric = parse_target_metric(body)
+        if metric:
+            print(metric)
+        return 0
 
     if args.cmd == "decide":
         changes = eval_gate.parse_changes(Path(args.changes_file).read_text(encoding="utf-8"))

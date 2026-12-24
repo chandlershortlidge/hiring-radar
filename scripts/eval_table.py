@@ -90,6 +90,12 @@ RANK_METRICS = ("rank_spearman", "top10_overlap")
 # the model's top ten (app.top_skills, HIR-288), never on its overlap number's drop.
 TOP_TEN_METRIC = "top10_overlap"
 
+# HIR-1289 (Rule 2): micro F1 gets a tighter noise band and a hard pinned floor below
+# current dev F1 (0.935) to prevent slow downward ratchet drift across repeated merges.
+F1_METRIC = "f1"
+F1_NOISE_BAND = 0.005
+F1_FLOOR = 0.930
+
 # Subtracting two means gives float noise in the last bits (0.90 - 0.88 lands at
 # 0.020000000000000018), which would make a drop of exactly the stop line read as "more
 # than" it. The scores have three meaningful decimals; this is far below that.
@@ -329,21 +335,49 @@ def annotate_top_ten(rows: list[dict], top_ten: dict | None) -> list[dict]:
     return rows
 
 
+def _f1_stop_reason(
+    row: dict,
+    f1_floor: float | None = F1_FLOOR,
+    f1_noise_band: float | None = F1_NOISE_BAND,
+    threshold: float = STOP_DROP,
+) -> str | None:
+    """Return the stop reason for an `f1` row, or None if it passes."""
+    cur = row.get("current")
+    delta = row.get("delta")
+    if f1_floor is not None and cur is not None and cur < f1_floor - _EPS:
+        return f"below floor {f1_floor:.3f}"
+    band = f1_noise_band if f1_noise_band is not None else threshold
+    if delta is not None and _is_regression(delta, band):
+        return f"down past noise band {band:.3f}"
+    return None
+
+
 def regressions(
-    rows: list[dict], threshold: float = STOP_DROP, flip_limit: int = STOP_FLIPS
+    rows: list[dict],
+    threshold: float = STOP_DROP,
+    flip_limit: int = STOP_FLIPS,
+    f1_floor: float | None = F1_FLOOR,
+    f1_noise_band: float | None = F1_NOISE_BAND,
 ) -> list[dict]:
     """The rows that stop the merge.
 
     A row carrying flip counts (the per-Golden attributes) is judged on them: more than
     `flip_limit` Goldens going right -> wrong. The ranking scores (`RANK_METRICS`) never
     stop it on their drop; the top-ten row stops it when it carries a skill lost from the
-    model's top ten (HIR-135). Every other row keeps the delta rule, and so does an
-    attribute row whose flips could not be counted.
+    model's top ten (HIR-135). The `f1` row stops when it breaches the hard `f1_floor`
+    OR drops past `f1_noise_band` (HIR-1289). Every other row keeps the delta rule, and
+    so does an attribute row whose flips could not be counted.
     """
     bad = []
     for r in rows:
         if r["metric"] in RANK_METRICS:
             if (r.get("top_ten") or {}).get("lost"):
+                bad.append(r)
+            continue
+        if r["metric"] == F1_METRIC:
+            if _f1_stop_reason(
+                r, f1_floor=f1_floor, f1_noise_band=f1_noise_band, threshold=threshold
+            ):
                 bad.append(r)
             continue
         if r.get("flips") is not None:
@@ -354,6 +388,69 @@ def regressions(
     return bad
 
 
+def needs_confirmation(
+    rows: list[dict],
+    threshold: float = STOP_DROP,
+    flip_limit: int = STOP_FLIPS,
+    f1_floor: float | None = F1_FLOOR,
+    f1_noise_band: float | None = F1_NOISE_BAND,
+) -> bool:
+    """True when a second eval run must run: any stop-line hit OR any negative ΔF1 < 0.
+
+    Closes the ratchet-drift loophole where repeated small dips inside the noise band
+    could slowly erode F1 without triggering confirmation (HIR-1289).
+    """
+    if regressions(rows, threshold, flip_limit, f1_floor=f1_floor, f1_noise_band=f1_noise_band):
+        return True
+    for r in rows:
+        if r["metric"] == F1_METRIC and r.get("delta") is not None and r["delta"] < -_EPS:
+            return True
+    return False
+
+
+def check_target_metric(
+    rows: list[dict],
+    target_metric: str | None,
+    second_rows: list[dict] | None = None,
+) -> dict | None:
+    """Verify a declared `target_metric` strictly improved (delta > 0, or positive mean across 2 runs)."""
+    if not target_metric:
+        return None
+    r1 = next((r for r in rows if r["metric"] == target_metric), None)
+    if r1 is None or r1.get("delta") is None:
+        return {
+            "metric": target_metric,
+            "improved": False,
+            "why": f"declared target metric `{target_metric}` has no delta in the first run",
+        }
+    d1 = r1["delta"]
+    if second_rows is None:
+        ok = d1 > _EPS
+        return {
+            "metric": target_metric,
+            "improved": ok,
+            "why": f"Δ={d1:+.3f}" + (" (improved)" if ok else " (did not improve)"),
+        }
+    r2 = next((r for r in second_rows if r["metric"] == target_metric), None)
+    if r2 is None or r2.get("delta") is None:
+        return {
+            "metric": target_metric,
+            "improved": False,
+            "why": f"declared target metric `{target_metric}` has no delta in the second run",
+        }
+    d2 = r2["delta"]
+    mean_d = (d1 + d2) / 2
+    ok = mean_d > _EPS
+    return {
+        "metric": target_metric,
+        "improved": ok,
+        "why": (
+            f"mean Δ={mean_d:+.3f} across both runs ({d1:+.3f}, {d2:+.3f})"
+            + (" (improved)" if ok else " (did not improve)")
+        ),
+    }
+
+
 # ---------------------------------------------------------------- a second run confirms a stop
 
 
@@ -362,31 +459,88 @@ def confirm(
     second_rows: list[dict],
     threshold: float = STOP_DROP,
     flip_limit: int = STOP_FLIPS,
+    f1_floor: float | None = F1_FLOOR,
+    f1_noise_band: float | None = F1_NOISE_BAND,
+    target_metric: str | None = None,
 ) -> list[dict]:
-    """Which of the first run's stops the second run confirms (HIR-1034).
+    """Which of the first run's stops (or F1 dips) the second run confirms (HIR-1034, HIR-1289).
 
     Both runs are compared with the same baseline (main's newest run made before the first
-    of the two, HIR-1108), never with each other. One entry per row the first run stopped, in its order:
-    {"metric", "confirmed", "why"}.
+    of the two, HIR-1108), never with each other. One entry per row the first run stopped
+    (plus `f1` if ΔF1 < 0 in run 1), in its order: {"metric", "confirmed", "why"}.
 
     - An attribute row judged on flips in both runs is confirmed only when more than
       `flip_limit` of the *same* Goldens went right -> wrong in both: identical requests
       read differently from run to run, so a different three each time is noise.
+    - An `f1` stop or dip is confirmed when BOTH runs breach `f1_floor` / `f1_noise_band`,
+      OR when the mean across both runs falls below `f1_floor` or drops past `f1_noise_band`.
     - Every other row (a skill score, the top-ten check, an attribute whose flips could
       not be counted in one run) is confirmed when the second run's row is past its own
       line too.
-
-    A row past its line in the second run only is not a stop: it was not past it both
-    times. The stop lines themselves are `regressions`', unchanged.
+    - When `target_metric` is provided, requires positive mean delta across both runs.
     """
     second = {r["metric"]: r for r in second_rows}
+    candidates = list(
+        regressions(
+            first_rows, threshold, flip_limit, f1_floor=f1_floor, f1_noise_band=f1_noise_band
+        )
+    )
+    seen = {r["metric"] for r in candidates}
+    if F1_METRIC not in seen:
+        f1_r1 = next((r for r in first_rows if r["metric"] == F1_METRIC), None)
+        if f1_r1 is not None and f1_r1.get("delta") is not None and f1_r1["delta"] < -_EPS:
+            candidates.append(f1_r1)
+            seen.add(F1_METRIC)
+
     out = []
-    for r1 in regressions(first_rows, threshold, flip_limit):
+    for r1 in candidates:
         metric = r1["metric"]
         r2 = second.get(metric)
         ids1 = (r1.get("flips") or {}).get("worse_ids")
         ids2 = ((r2 or {}).get("flips") or {}).get("worse_ids")
-        if ids1 is not None and ids2 is not None:
+        if metric == F1_METRIC:
+            reason1 = _f1_stop_reason(
+                r1, f1_floor=f1_floor, f1_noise_band=f1_noise_band, threshold=threshold
+            )
+            reason2 = (
+                _f1_stop_reason(
+                    r2, f1_floor=f1_floor, f1_noise_band=f1_noise_band, threshold=threshold
+                )
+                if r2 is not None
+                else None
+            )
+            if r2 is None:
+                confirmed = bool(reason1)
+                why = f"first run {_stop_name(r1)}; the second run has no such score"
+            else:
+                both_breach = bool(reason1) and bool(reason2)
+                c1, c2 = r1.get("current"), r2.get("current")
+                d1, d2 = r1.get("delta"), r2.get("delta")
+                mean_cur = (c1 + c2) / 2 if c1 is not None and c2 is not None else None
+                mean_delta = (d1 + d2) / 2 if d1 is not None and d2 is not None else None
+                mean_reason = _f1_stop_reason(
+                    {"metric": F1_METRIC, "current": mean_cur, "delta": mean_delta},
+                    f1_floor=f1_floor,
+                    f1_noise_band=f1_noise_band,
+                    threshold=threshold,
+                )
+                confirmed = both_breach or bool(mean_reason)
+                if both_breach:
+                    why = f"past the line in both runs: first {_stop_name(r1)}, second {_stop_name(r2)}"
+                elif mean_reason:
+                    mean_cur_s = _fmt(mean_cur)
+                    mean_d_s = "—" if mean_delta is None else f"{mean_delta:+.3f}"
+                    why = (
+                        f"mean across both runs is {mean_reason} "
+                        f"(mean f1={mean_cur_s}, mean Δ={mean_d_s}; "
+                        f"first {_row_state(r1)}, second {_row_state(r2)})"
+                    )
+                else:
+                    why = (
+                        f"not confirmed across both runs: first {_row_state(r1)}, "
+                        f"second {_row_state(r2)}"
+                    )
+        elif ids1 is not None and ids2 is not None:
             same = sorted(set(ids1) & set(ids2))
             confirmed = len(same) > flip_limit
             listed = f": {', '.join(same)}" if same else ""
@@ -396,7 +550,11 @@ def confirm(
                 f"more than {flip_limit} stops the change"
             )
         else:
-            confirmed = r2 is not None and bool(regressions([r2], threshold, flip_limit))
+            confirmed = r2 is not None and bool(
+                regressions(
+                    [r2], threshold, flip_limit, f1_floor=f1_floor, f1_noise_band=f1_noise_band
+                )
+            )
             first = _stop_name(r1)
             if r2 is None:
                 why = f"first run {first}; the second run has no such score"
@@ -405,6 +563,18 @@ def confirm(
             else:
                 why = f"past the line in the first run only: first {first}, second {_row_state(r2)}"
         out.append({"metric": metric, "confirmed": confirmed, "why": why})
+
+    if target_metric:
+        tcheck = check_target_metric(first_rows, target_metric, second_rows)
+        if tcheck and not tcheck["improved"]:
+            if not any(o["metric"] == target_metric and o["confirmed"] for o in out):
+                out.append(
+                    {
+                        "metric": target_metric,
+                        "confirmed": True,
+                        "why": f"target metric did not improve: {tcheck['why']}",
+                    }
+                )
     return out
 
 
@@ -509,6 +679,8 @@ def render(
     heading: bool = True,
     verdict: bool = True,
     cutoff: str = "this one",
+    f1_floor: float | None = F1_FLOOR,
+    f1_noise_band: float | None = F1_NOISE_BAND,
 ) -> str:
     """The markdown block that goes in the PR body, verbatim.
 
@@ -543,12 +715,22 @@ def render(
         head = (
             "| metric | baseline | this run | Δ | Goldens worse / better |\n|---|---|---|---|---|"
         )
-        body = [
-            f"| {r['metric']} | {_fmt(r['baseline'])} | {_fmt(r['current'])} | "
-            f"{_fmt_delta(r['delta'], threshold) if _on_delta_rule(r) else _fmt_delta_plain(r['delta'])} | "
-            f"{_fmt_flips(r.get('flips'), flip_limit)} |"
-            for r in rows
-        ]
+        body = []
+        for r in rows:
+            if not _on_delta_rule(r):
+                dcell = _fmt_delta_plain(r["delta"])
+            elif r["metric"] == F1_METRIC:
+                f1_bad = _f1_stop_reason(
+                    r, f1_floor=f1_floor, f1_noise_band=f1_noise_band, threshold=threshold
+                )
+                plain = _fmt_delta_plain(r["delta"])
+                dcell = f"**{plain}** ⚠" if f1_bad else plain
+            else:
+                dcell = _fmt_delta(r["delta"], threshold)
+            body.append(
+                f"| {r['metric']} | {_fmt(r['baseline'])} | {_fmt(r['current'])} | "
+                f"{dcell} | {_fmt_flips(r.get('flips'), flip_limit)} |"
+            )
 
     out += [head, *body, ""]
 
@@ -591,11 +773,14 @@ def render(
                 "",
             ]
 
-    bad = regressions(rows, threshold, flip_limit)
+    bad = regressions(rows, threshold, flip_limit, f1_floor=f1_floor, f1_noise_band=f1_noise_band)
     if not verdict:
         pass
     elif bad:
-        names = ", ".join(_stop_name(r) for r in bad)
+        names = ", ".join(
+            _stop_name(r, f1_floor=f1_floor, f1_noise_band=f1_noise_band, threshold=threshold)
+            for r in bad
+        )
         out += [f"**On the stop list, do not merge:** {names}. Needs Chandler.", ""]
     elif baseline is not None:
         out += [
@@ -626,12 +811,26 @@ def _compared_with(run_id: str, source: str | None, cutoff: str = "this one") ->
     return []
 
 
-def _stop_name(r: dict) -> str:
+def _stop_name(
+    r: dict,
+    f1_floor: float | None = F1_FLOOR,
+    f1_noise_band: float | None = F1_NOISE_BAND,
+    threshold: float = STOP_DROP,
+) -> str:
     if r.get("flips") is not None:
         return f"{r['metric']} ({r['flips']['worse']} Goldens worse)"
     if (r.get("top_ten") or {}).get("lost"):
         skills = ", ".join(e["skill"] for e in r["top_ten"]["lost"])
         return f"{r['metric']} (lost from the top ten: {skills})"
+    if r["metric"] == F1_METRIC:
+        reason = _f1_stop_reason(
+            r, f1_floor=f1_floor, f1_noise_band=f1_noise_band, threshold=threshold
+        )
+        if reason and "floor" in reason:
+            d = "" if r.get("delta") is None else f", Δ={r['delta']:+.3f}"
+            return f"{r['metric']} ({_fmt(r.get('current'))}{d}, {reason})"
+    if r.get("delta") is None:
+        return f"{r['metric']} ({_fmt(r.get('current'))})"
     return f"{r['metric']} ({r['delta']:+.3f})"
 
 
@@ -837,6 +1036,28 @@ def main(argv: list[str] | None = None) -> int:
         f"merge (default {STOP_FLIPS})",
     )
     ap.add_argument(
+        "--f1-floor",
+        type=float,
+        default=F1_FLOOR,
+        help=f"hard minimum dev F1 floor (default {F1_FLOOR})",
+    )
+    ap.add_argument(
+        "--f1-noise-band",
+        type=float,
+        default=F1_NOISE_BAND,
+        help=f"noise band for micro F1 drop (default {F1_NOISE_BAND})",
+    )
+    ap.add_argument(
+        "--target-metric",
+        default=None,
+        help="declared target metric that must strictly improve (delta > 0)",
+    )
+    ap.add_argument(
+        "--needs-confirm-out",
+        default=None,
+        help="optional file to write needs_confirm=true|false (for GITHUB_OUTPUT)",
+    )
+    ap.add_argument(
         "--confirms",
         metavar="FIRST_RUN",
         help="RUN is a second run made because FIRST_RUN went past a stop line: stop only "
@@ -878,10 +1099,52 @@ def main(argv: list[str] | None = None) -> int:
 
 def report(args, workdir: Path) -> int:
     """Print the table (or the confirmation) for `args.run`; the gate's exit code."""
+    f1_floor = getattr(args, "f1_floor", F1_FLOOR)
+    f1_noise_band = getattr(args, "f1_noise_band", F1_NOISE_BAND)
+    target_metric = getattr(args, "target_metric", None)
+    needs_confirm_out = getattr(args, "needs_confirm_out", None)
+
     if not args.confirms:
         run_id, current, baseline, rows, source = assess(args.run, workdir=workdir)
-        print(render(rows, current, baseline, args.threshold, args.flip_limit, source))
-        return 1 if regressions(rows, args.threshold, args.flip_limit) else 0
+        print(
+            render(
+                rows,
+                current,
+                baseline,
+                args.threshold,
+                args.flip_limit,
+                source,
+                f1_floor=f1_floor,
+                f1_noise_band=f1_noise_band,
+            )
+        )
+        bad = regressions(
+            rows,
+            args.threshold,
+            args.flip_limit,
+            f1_floor=f1_floor,
+            f1_noise_band=f1_noise_band,
+        )
+        need = needs_confirmation(
+            rows,
+            args.threshold,
+            args.flip_limit,
+            f1_floor=f1_floor,
+            f1_noise_band=f1_noise_band,
+        )
+        if target_metric:
+            tcheck = check_target_metric(rows, target_metric)
+            if tcheck and not tcheck["improved"]:
+                print(
+                    f"**Target metric not improved:** `{target_metric}` ({tcheck['why']}). "
+                    "Needs Chandler."
+                )
+                bad = [*bad, {"metric": target_metric}]
+                need = True
+        if needs_confirm_out:
+            with Path(needs_confirm_out).open("a", encoding="utf-8") as fh:
+                fh.write(f"needs_confirm={'true' if need else 'false'}\n")
+        return 1 if bad else 0
 
     # HIR-1034: the first run stopped the change; this second run confirms or clears it.
     # Both are measured against the same run: main's newest made before the earlier of the
@@ -894,7 +1157,15 @@ def report(args, workdir: Path) -> int:
     second_id, second, base2, second_rows, src2 = assess(
         args.run, exclude, before=before, workdir=workdir / "second"
     )
-    outcome = confirm(first_rows, second_rows, args.threshold, args.flip_limit)
+    outcome = confirm(
+        first_rows,
+        second_rows,
+        args.threshold,
+        args.flip_limit,
+        f1_floor=f1_floor,
+        f1_noise_band=f1_noise_band,
+        target_metric=target_metric,
+    )
     tables = [
         render(
             r,
@@ -906,6 +1177,8 @@ def report(args, workdir: Path) -> int:
             heading=False,
             verdict=False,
             cutoff=CONFIRMATION_CUTOFF,
+            f1_floor=f1_floor,
+            f1_noise_band=f1_noise_band,
         )
         for r, c, b, src in ((first_rows, first, base1, src1), (second_rows, second, base2, src2))
     ]

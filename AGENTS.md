@@ -78,6 +78,18 @@ open. So, for every worker, every time:
   `merge-reviewed.yml` merges behind branches directly when they share no files with
   `main`, or updates them one at a time in order (HIR-1035, HIR-1100).
 
+### Strict intake & anti-scope-creep (HIR-1289)
+
+- **Only approved work enters the loop:** start only from approved / `autopilot` Linear
+  tickets and deduplicated, verified Sentry crash tickets.
+- **Never bundle opportunistic refactors or tech debt** into an unrelated PR. File them as
+  separate backlog tickets instead.
+- **Automated scope-creep tripwires (`scripts/merge_reviewed.py`):** a PR that adds a new
+  dependency (`pyproject.toml`, `web/package.json`, `uv.lock`, `web/package-lock.json`),
+  changes more than **10** non-test source files, or edits `process/FEATURE_MAP.md` without
+  touching UI/behavior code (and without a `Feature`/`UI` ticket label) has `review-passed`
+  removed and is marked `needs-chandler` unless pre-approved on the ticket.
+
 ## Starting a session
 
 **This is the first action of every session that will commit, before reading any code,

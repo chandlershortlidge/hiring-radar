@@ -157,10 +157,25 @@ DESTRUCTIVE_SQL = re.compile(
     r"(?P<table>[\"'`\[]?[A-Za-z_][A-Za-z0-9_]*[\"'`\]]?|\{[^}]*\}|%s|\?)",
     re.IGNORECASE,
 )
+MIGRATION_DROP_COLUMN = re.compile(r"\bDROP\s+COLUMN(?:\s+IF\s+EXISTS)?\s+", re.IGNORECASE)
 JOB_TABLES = ("job", "jobs", "job_*", "posting", "postings", "skill_mention", "skill_mentions")
+# Hard-stop path groups (HIR-1289, Rule 5): ALWAYS require needs-chandler, NEVER bypassed
+# by a blanket ticket `approved` label.
+GOVERNANCE_PATHS = (
+    "scripts/merge_reviewed.py",
+    "scripts/rules_gate.py",
+    "scripts/guardrail_lint.py",
+    "tests/test_guardrail_lint.py",
+    ".github/workflows/merge-reviewed.yml",
+    ".github/workflows/rules-gate.yml",
+    ".github/workflows/eval-run.yml",
+    ".github/workflows/bug-curator.yml",
+    "AGENTS.md",
+    "process/roles/*",
+    ".claude/*",
+)
 # Stop 2, how the score is measured: the labelling guide and the labeller's instructions,
-# the eval's rules and stop lines, its Goldens (his hand labels), and the marked sections
-# of the extractor (GUARDED_EXTRACTOR below, read hunk by hunk against the merge base).
+# the eval's rules and stop lines, its Goldens (his hand labels), and eval gate/budget scripts.
 # Results under evals/results/ are not on the list: every extractor PR adds one.
 SCORE_PATHS = (
     "evals/LABELING.md",
@@ -168,6 +183,34 @@ SCORE_PATHS = (
     "evals/goldens/*",
     "scripts/eval_table.py",
     "scripts/run_eval.py",
+    "scripts/eval_gate.py",
+    "scripts/eval_budget.py",
+)
+INFRA_BILLING_PATHS = (
+    "deploy/*",
+    "config/github-protections.json",
+    "app/reread_cost.py",
+    "app/run_cost.py",
+    ".github/workflows/deploy.yml",
+    ".github/workflows/resize-server.yml",
+    ".github/workflows/batched-reread.yml",
+    ".github/workflows/agent-factory.yml",
+)
+# Rule 2 (HIR-1289): files that trigger metric-gated auto-merge (require Eval gate green,
+# and Dev eval green when present).
+EVAL_GATED_FILES = ("app/extract.py", "taxonomy/skills.json")
+EVAL_GATE_CHECK = "Eval gate"
+DEV_EVAL_CHECK = "Dev eval"
+# Rule 4 (HIR-1289): anti-scope-creep tripwire thresholds.
+SCOPE_MAX_SOURCE_FILES = 10
+FEATURE_MAP_PATH = "process/FEATURE_MAP.md"
+FEATURE_BEHAVIOR_PATHS = (
+    "web/src/",
+    "web/index.html",
+    "web/public/",
+    "app/api.py",
+    "app/queries.py",
+    "app/mcp_server.py",
 )
 EXTRACTOR = "app/extract.py"
 # The extractor's instructions, by the names of its top-level definitions (AGENTS.md "What
@@ -326,15 +369,69 @@ def _is_job_table(name):
     return any(fnmatch.fnmatchcase(n, pat) for pat in JOB_TABLES)
 
 
+_TEST_FILE = re.compile(r"(^|/)tests/.*|(^|/)test_[^/]*\.py$|_test\.py$|\.(test|spec)\.[jt]sx?$")
+_PY_DOCSTRING_OPEN = re.compile(r"^[rRuUbBfF]{0,2}(?P<q>\"\"\"|''')")
+
+
 def destructive_sql(path, patch):
     """Plain-words findings for lines added in `patch` that delete, drop or empty a jobs
     table; [] when none. A table named only at run time (`{table}`, `%s`, `?`) counts: it
-    could be one of them, and the merger cannot tell."""
+    could be one of them, and the merger cannot tell.
+
+    Rule 5 (HIR-1289): ignores test files, pure comment lines, and standalone Python
+    docstring prose so tests and docs never false-trip, while still strictly catching real
+    executable SQL and `DROP COLUMN` in `app/migrations/*`."""
+    norm_path = (path or "").strip()
+    if norm_path.startswith("./"):
+        norm_path = norm_path[2:]
+    if _TEST_FILE.search(norm_path):
+        return []
+    is_py = norm_path.endswith(".py")
+    is_migration = norm_path.startswith("app/migrations/")
+
     findings = []
+    in_docstring = False
+    docstring_delim = None
     for line in (patch or "").splitlines():
-        if not line.startswith("+") or line.startswith("+++"):
+        if line.startswith("@@ "):
+            in_docstring = False
+            docstring_delim = None
             continue
-        for m in DESTRUCTIVE_SQL.finditer(line[1:]):
+        if line.startswith(("+++", "---")):
+            continue
+        if line.startswith("-"):
+            continue
+        is_added = line.startswith("+")
+        raw = line[1:] if is_added or line.startswith(" ") else line
+        stripped = raw.strip()
+
+        scan_text = raw
+        if is_py:
+            if in_docstring:
+                end_idx = raw.find(docstring_delim)
+                if end_idx == -1:
+                    continue
+                in_docstring = False
+                scan_text = raw[end_idx + len(docstring_delim) :]
+                stripped = scan_text.strip()
+                if not stripped:
+                    continue
+            else:
+                m_doc = _PY_DOCSTRING_OPEN.match(stripped)
+                if m_doc:
+                    q = m_doc.group("q")
+                    after = stripped[m_doc.end() :]
+                    close_idx = after.find(q)
+                    if close_idx == -1:
+                        in_docstring = True
+                        docstring_delim = q
+                    continue
+
+        if not is_added:
+            continue
+        if stripped.startswith(("#", "--", "//", "/*", "*")):
+            continue
+        for m in DESTRUCTIVE_SQL.finditer(scan_text):
             table = m.group("table")
             if table[0] in "{%?":
                 findings.append(
@@ -343,6 +440,8 @@ def destructive_sql(path, patch):
                 )
             elif _is_job_table(table):
                 findings.append(f"{path} runs '{m.group(0)}' on a jobs table")
+        if is_migration and MIGRATION_DROP_COLUMN.search(scan_text):
+            findings.append(f"{path} runs 'DROP COLUMN' in a migration")
     return findings
 
 
@@ -634,17 +733,47 @@ def _guarded_file_status(patch, base_source, names, follow_except):
     return None
 
 
+def _match_patterns(names, patterns):
+    matched = []
+    for n in names:
+        norm = n[2:] if n.startswith("./") else n
+        if any(fnmatch.fnmatchcase(norm, pat) for pat in patterns):
+            matched.append(n)
+    return matched
+
+
+def hard_stops(files):
+    """Hard-stop path groups (HIR-1289, Rule 5): ALWAYS require needs-chandler, NEVER
+    bypassed by a blanket ticket `approved` label."""
+    names = sorted({f.strip() for f in files if f and f.strip()})
+    stops = []
+    gov = _match_patterns(names, GOVERNANCE_PATHS)
+    if gov:
+        stops.append("it changes governance or agent-rule enforcement paths: " + ", ".join(gov))
+    score = _match_patterns(names, SCORE_PATHS)
+    if score:
+        stops.append(
+            "it changes how the score is measured (the labelling guide, the eval's rules or "
+            "stop lines, or the Goldens): " + ", ".join(score)
+        )
+    infra = _match_patterns(names, INFRA_BILLING_PATHS)
+    if infra:
+        stops.append(
+            "it changes deploy, protection, or billing/cost-control paths: " + ", ".join(infra)
+        )
+    return stops
+
+
 def path_stops(files, patches=None, extract_source=None, pipeline_source=None):
     """The plain-words reasons this PR is Chandler's merge, whatever its labels; [] when
-    it is not (HIR-610). `files` is the changed-file list; `patches` maps a file to its
-    diff as GitHub sends it (None for a file too large to send); `extract_source` and
-    `pipeline_source` are the merge base's copies of app/extract.py and app/pipeline.py,
-    needed only when those files are in the list.
+    it is not (HIR-610, HIR-1289). `files` is the changed-file list; `patches` maps a file
+    to its diff as GitHub sends it (None for a file too large to send).
 
-    Stop 1 reads every file's added lines for destructive SQL on a jobs table. Stop 2 is a
-    path list, plus the extractor's instructions and the daily batch builder read hunk by
-    hunk against both the merge base and the patched file: a diff the script cannot read
-    (no patch, no source, unparseable) stops, because in doubt it is his.
+    Stop 1 reads every non-test file's added executable lines for destructive SQL on a jobs
+    table (and `DROP COLUMN` in `app/migrations/*`). Stop 2 checks `SCORE_PATHS`. The manual
+    1-click pause on `GUARDED_EXTRACTOR` and `GUARDED_PIPELINE` is removed in favor of
+    metric-gated auto-merge (Rule 2, HIR-1289): PRs touching `app/extract.py` or
+    `taxonomy/skills.json` require `Eval gate` (and `Dev eval` when present) to succeed.
     """
     patches = patches or {}
     names = sorted({f.strip() for f in files if f.strip()})
@@ -657,37 +786,223 @@ def path_stops(files, patches=None, extract_source=None, pipeline_source=None):
             )
             continue
         stops.extend(destructive_sql(name, patch))
-    score = [n for n in names if any(fnmatch.fnmatchcase(n, pat) for pat in SCORE_PATHS)]
+    score = _match_patterns(names, SCORE_PATHS)
     if score:
         stops.append(
             "it changes how the score is measured (the labelling guide, the eval's rules or "
             "stop lines, or the Goldens): " + ", ".join(score)
         )
-    if EXTRACTOR in names:
-        status = _guarded_file_status(
-            patches.get(EXTRACTOR), extract_source, GUARDED_EXTRACTOR, NOT_SENT_TO_THE_MODEL
+    return stops
+
+
+def eval_gate_ok(files, checks):
+    """Rule 2 (HIR-1289): if a PR touches `app/extract.py` or `taxonomy/skills.json`, require
+    `Eval gate` completed/success AND if `Dev eval` exists on the commit require it
+    completed/success. Returns `(ok, reason_or_none)`."""
+    if not any((f or "").strip() in EVAL_GATED_FILES for f in files or ()):
+        return True, None
+    latest = {}
+    for name, status, conclusion in checks or ():
+        latest.setdefault(name, (status, conclusion))
+    gate = latest.get(EVAL_GATE_CHECK)
+    if gate is None or gate != ("completed", "success"):
+        state = "missing" if gate is None else f"{gate[0]}/{gate[1]}"
+        return False, f"'{EVAL_GATE_CHECK}' has not passed on the newest commit ({state})"
+    dev_eval = latest.get(DEV_EVAL_CHECK)
+    if dev_eval is not None and dev_eval != ("completed", "success"):
+        return (
+            False,
+            f"'{DEV_EVAL_CHECK}' has not passed on the newest commit ({dev_eval[0]}/{dev_eval[1]})",
         )
-        if status == "unreadable":
-            stops.append(
-                "it changes the extractor and the diff could not be read against its instructions, "
-                "so it is treated as changing them"
-            )
-        elif status == "touched":
-            stops.append(
-                "it changes the extractor's instructions (its principles, prompt, tool schema, model, "
-                "or the question asked of a short job-board summary)"
-            )
-    if PIPELINE in names:
-        status = _guarded_file_status(
-            patches.get(PIPELINE), pipeline_source, GUARDED_PIPELINE, None
+    return True, None
+
+
+_SCOPE_EXCLUDED_PREFIXES = (
+    "tests/",
+    "evals/results/",
+    "evals/redteam/results/",
+    "bug-memory/drafts/",
+)
+_SCOPE_EXCLUDED_FILE_RE = re.compile(r"\.(test|spec)\.[A-Za-z0-9]+$")
+_TOML_SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
+_TOML_DEP_LINE_RE = re.compile(r"""^\s*['"][A-Za-z0-9_.\-\[\]]+""")
+_JSON_DEP_KEY_RE = re.compile(r"""^\s*"(dependencies|devDependencies)"\s*:\s*\{""")
+_JSON_PKG_LINE_RE = re.compile(r"""^\s*"(?:@[^"/]+/)?[^"]+"\s*:\s*"[^"]+"\s*,?\s*$""")
+_LOCK_NODE_MOD_RE = re.compile(r"""^\s*"node_modules/[^"]+"\s*:\s*\{""")
+
+
+def _is_non_test_source_file(path):
+    norm = (path or "").strip()
+    if norm.startswith("./"):
+        norm = norm[2:]
+    if not norm:
+        return False
+    if norm == "tests/fixtures/migration_sha256.json":
+        return False
+    if any(norm.startswith(p) for p in _SCOPE_EXCLUDED_PREFIXES):
+        return False
+    if _SCOPE_EXCLUDED_FILE_RE.search(norm):
+        return False
+    return True
+
+
+def _added_dep_in_pyproject(patch):
+    if not patch:
+        return False
+    section = ""
+    in_dep_array = False
+    for line in patch.splitlines():
+        if line.startswith(("+++", "---")):
+            continue
+        if line.startswith("@@ "):
+            section = ""
+            in_dep_array = False
+            continue
+        is_added = line.startswith("+")
+        raw = line[1:] if is_added or line.startswith((" ", "-")) else line
+        if line.startswith("-"):
+            continue
+        m_sec = _TOML_SECTION_RE.match(raw)
+        if m_sec:
+            section = m_sec.group(1).strip().lower()
+            in_dep_array = False
+            continue
+        stripped = raw.strip()
+        if section in ("project.optional-dependencies", "dependency-groups"):
+            if "=" in stripped and "[" in stripped:
+                in_dep_array = "]" not in stripped.split("[", 1)[1]
+                if is_added and _TOML_DEP_LINE_RE.search(stripped.split("[", 1)[1]):
+                    return True
+                continue
+            if in_dep_array:
+                if is_added and _TOML_DEP_LINE_RE.match(stripped):
+                    return True
+                if "]" in stripped:
+                    in_dep_array = False
+                continue
+        elif section == "project":
+            if re.match(r"^dependencies\s*=\s*\[", stripped):
+                rhs = stripped.split("[", 1)[1]
+                if is_added and _TOML_DEP_LINE_RE.search(rhs):
+                    return True
+                in_dep_array = "]" not in rhs
+                continue
+            if in_dep_array:
+                if is_added and _TOML_DEP_LINE_RE.match(stripped):
+                    return True
+                if "]" in stripped:
+                    in_dep_array = False
+                continue
+        elif section == "project.dependencies":
+            if is_added and _TOML_DEP_LINE_RE.match(stripped):
+                return True
+        # Fallback for hunk snippets starting inside a dependencies array
+        elif is_added and not section and re.match(r"^dependencies\s*=\s*\[", stripped):
+            rhs = stripped.split("[", 1)[1]
+            if _TOML_DEP_LINE_RE.search(rhs):
+                return True
+    return False
+
+
+def _added_dep_in_package_json(patch):
+    if not patch:
+        return False
+    in_deps = False
+    for line in patch.splitlines():
+        if line.startswith(("+++", "---", "-")):
+            continue
+        if line.startswith("@@ "):
+            in_deps = False
+            continue
+        is_added = line.startswith("+")
+        raw = line[1:] if is_added or line.startswith(" ") else line
+        if _JSON_DEP_KEY_RE.match(raw):
+            in_deps = True
+            continue
+        if in_deps:
+            if "}" in raw:
+                in_deps = False
+                continue
+            if is_added and _JSON_PKG_LINE_RE.match(raw):
+                return True
+    return False
+
+
+def _added_dependencies(files, patches):
+    """Return list of manifest/lock files where a new dependency entry was added."""
+    hits = []
+    for path in sorted({f.strip() for f in files if f and f.strip()}):
+        norm = path[2:] if path.startswith("./") else path
+        patch = (patches or {}).get(path)
+        if not patch:
+            continue
+        if norm == "pyproject.toml" and _added_dep_in_pyproject(patch):
+            hits.append(norm)
+        elif norm == "web/package.json" and _added_dep_in_package_json(patch):
+            hits.append(norm)
+        elif norm == "uv.lock":
+            if any(
+                line.startswith("+")
+                and not line.startswith("+++")
+                and line[1:].strip() == "[[package]]"
+                for line in patch.splitlines()
+            ):
+                hits.append(norm)
+        elif norm == "web/package-lock.json":
+            if any(
+                line.startswith("+")
+                and not line.startswith("+++")
+                and _LOCK_NODE_MOD_RE.match(line[1:])
+                for line in patch.splitlines()
+            ):
+                hits.append(norm)
+    return hits
+
+
+def scope_creep_stops(pr, files, patches=None, ticket_labels=()):
+    """Rule 4 (HIR-1289): anti-scope-creep tripwires.
+
+    Skipped for clean undo PRs and `bug-memory/` draft PRs. Checks:
+    1. New dependency added in pyproject.toml, web/package.json, uv.lock, or web/package-lock.json.
+    2. More than 10 non-test source files changed.
+    3. `process/FEATURE_MAP.md` touched without UI/behavior source files and without `Feature`/`UI` ticket label.
+    """
+    pr = pr or {}
+    labels = {lbl.get("name") for lbl in pr.get("labels", []) if isinstance(lbl, dict)}
+    head_ref = (pr.get("head") or {}).get("ref") or ""
+    if (
+        UNDO in labels
+        and UNDO_TITLE.match(pr.get("title") or "")
+        and head_ref.startswith("undo/pr-")
+    ):
+        return []
+    if is_bug_memory_draft_pr(pr, files):
+        return []
+
+    stops = []
+    dep_hits = _added_dependencies(files, patches or {})
+    if dep_hits:
+        stops.append("new dependency added in " + ", ".join(dep_hits))
+
+    source_files = sorted({f for f in files if _is_non_test_source_file(f)})
+    if len(source_files) > SCOPE_MAX_SOURCE_FILES:
+        stops.append(
+            f"touches {len(source_files)} non-test source files (limit is {SCOPE_MAX_SOURCE_FILES})"
         )
-        if status == "unreadable":
+
+    norm_files = {f[2:] if f.startswith("./") else f for f in files}
+    if FEATURE_MAP_PATH in norm_files:
+        touches_behavior = any(
+            f == p or (p.endswith("/") and f.startswith(p))
+            for f in norm_files
+            for p in FEATURE_BEHAVIOR_PATHS
+        )
+        tlabels = {(lbl or "").strip().lower() for lbl in ticket_labels or ()}
+        has_feature_label = bool(tlabels & {"feature", "ui"})
+        if not touches_behavior and not has_feature_label:
             stops.append(
-                "it changes the batch pipeline and the diff could not be read against its batch "
-                "builder, so it is treated as changing what is sent to the model"
+                f"{FEATURE_MAP_PATH} changed without a UI/behavior file or Feature/UI ticket label"
             )
-        elif status == "touched":
-            stops.append("it changes how the daily batch builds or submits requests to the model")
     return stops
 
 
@@ -753,20 +1068,15 @@ def decide(
     approved_by=None,
     shares_with_main=False,
     stale_pass_ok=True,
+    hard_stop_reasons=(),
+    eval_ok=True,
+    eval_reason=None,
 ):
     """(merge, reason) for a PR as the REST API returns it and its changed-file list.
 
-    `own_check_only`: this script's own check is the only thing on the head commit that is
-    not green (`_held_only_by_own_check`), so 'unstable' stands for 'clean'.
-    `fixes_only`: the mode is on today (HIR-341), so only a PR labelled `fix` merges.
-    `clean_revert`: the PR's tree equals a fresh `git revert -m 1` of the merge it names
-    (HIR-597); with the `undo` label and the bot as author it stands in for `review-passed`.
-    `stops`: what `path_stops` found (HIR-610); anything there is Chandler's merge,
-    unless `approved_by` names the ticket that carries his approval (HIR-656).
-    `shares_with_main`: the PR is behind main and changes a file main changed since it
-    branched off (HIR-1035), so it is brought up to date and re-checked before it merges.
-    `stale_pass_ok`: `Drop review pass on new work` on the head commit either did not need
-    to run or finished with `success` (HIR-1205).
+    `hard_stop_reasons`: what `hard_stops` found (HIR-1289, Rule 5); ALWAYS Chandler's
+    merge and NEVER bypassed by `approved_by`.
+    `eval_ok`/`eval_reason`: result of `eval_gate_ok` (HIR-1289, Rule 2).
     """
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
     if pr.get("state") != "open":
@@ -784,8 +1094,12 @@ def decide(
         return False, f"no '{PASSED}' label: the reviewer has not passed it"
     if STOP in labels:
         return False, f"labelled '{STOP}': it waits for Chandler"
+    if hard_stop_reasons:
+        return False, "it is a hard stop (always Chandler's merge): " + "; ".join(hard_stop_reasons)
     if stops and not approved_by:
         return False, "it is Chandler's merge: " + "; ".join(stops)
+    if not eval_ok:
+        return False, eval_reason or f"'{EVAL_GATE_CHECK}' has not passed on the newest commit"
     if fixes_only and fixes.PR_LABEL not in labels:
         return False, (
             f"fixes-only mode is on and it has no '{fixes.PR_LABEL}' label: only repairs "
@@ -972,10 +1286,27 @@ def _base_source(pr, path):
 
 
 def _stops(repo, pr, names, patches):
-    """`path_stops` for this PR, with guarded files' base sources fetched only when needed."""
-    extract_source = _base_source(pr, EXTRACTOR) if EXTRACTOR in names else None
-    pipeline_source = _base_source(pr, PIPELINE) if PIPELINE in names else None
-    return path_stops(names, patches, extract_source, pipeline_source)
+    """`path_stops` for this PR (extractor/pipeline are metric-gated since HIR-1289)."""
+    return path_stops(names, patches)
+
+
+def _ticket_labels(pr):
+    """Best-effort fetch of Linear ticket labels for FEATURE_MAP scope-creep check."""
+    ticket = ticket_of(pr)
+    key = os.environ.get("LINEAR_API_KEY")
+    if not ticket or not key:
+        return ()
+    try:
+        issue = Linear(key).issue(ticket)
+    except Exception:  # noqa: BLE001 — fall back to empty labels if Linear is unreachable
+        return ()
+    if not issue:
+        return ()
+    return tuple(
+        (n.get("name") or "")
+        for n in ((issue.get("labels") or {}).get("nodes") or ())
+        if isinstance(n, dict)
+    )
 
 
 def _mark_stopped(repo, n, labels, stops):
@@ -987,6 +1318,27 @@ def _mark_stopped(repo, n, labels, stops):
         "**Waits for Chandler** (the merger, HIR-610): this pull request is his merge, whatever "
         "the review said, because " + "; ".join(stops) + ". It keeps the `needs-chandler` label "
         "until he merges it or removes the label."
+    )
+    _gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={STOP}")
+    _gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/comments", "-f", f"body={body}")
+
+
+def _mark_scope_creep(repo, n, labels, scope_stops):
+    """Remove `review-passed` if present, apply `needs-chandler`, and post tripwire comment."""
+    if PASSED in labels:
+        subprocess.run(
+            ["gh", "api", "-X", "DELETE", f"repos/{repo}/issues/{n}/labels/{PASSED}"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    if STOP in labels:
+        return
+    body = (
+        "**Scope-creep tripwire triggered** (the merger, HIR-1289 Rule 4): "
+        + "; ".join(scope_stops)
+        + ". Removed `review-passed` (if present) and added `needs-chandler` "
+        "until Chandler approves or the PR is split."
     )
     _gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={STOP}")
     _gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/comments", "-f", f"body={body}")
@@ -1079,7 +1431,13 @@ def _pr(repo, n, sleep):
 
 
 def _only_waiting_on_checks(
-    pr, files, fixes_only=False, clean_revert=False, stops=(), approved_by=None
+    pr,
+    files,
+    fixes_only=False,
+    clean_revert=False,
+    stops=(),
+    approved_by=None,
+    hard_stop_reasons=(),
 ):
     """True when the PR is 'unstable' and would merge if GitHub said 'clean' instead."""
     return (
@@ -1091,6 +1449,7 @@ def _only_waiting_on_checks(
             clean_revert=clean_revert,
             stops=stops,
             approved_by=approved_by,
+            hard_stop_reasons=hard_stop_reasons,
         )[0]
     )
 
@@ -1148,6 +1507,17 @@ def _fixes_only_now():
     return fixes.is_on(fixes.load(), fixes.today_berlin())
 
 
+def _combine_reasons(*groups):
+    seen = set()
+    out = []
+    for group in groups:
+        for item in group:
+            if item not in seen:
+                seen.add(item)
+                out.append(item)
+    return out
+
+
 def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     """Look at PR #n once and merge it if every condition holds. `nested`: started by
     `_advance_line` right after another merge (HIR-1035), so it neither waits for running
@@ -1163,11 +1533,20 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     files, patches = _files(repo, n)
     # An undo PR's proof is the revert computed here, for the head this look saw (HIR-597).
     clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
+    hstops = hard_stops(files)
     stops = _stops(repo, pr, files, patches)
+    tlabels = _ticket_labels(pr) if FEATURE_MAP_PATH in files else ()
+    scope_stops = (
+        []
+        if is_clean_undo(pr, clean) or is_bug_memory_draft_pr(pr, files)
+        else scope_creep_stops(pr, files, patches, tlabels)
+    )
     seen_head = pr["head"]["sha"]
-    # Chandler's approval ahead of time (HIR-656), asked only when there is a stop.
-    ticket, ok, unknown = _approval_state(pr) if stops else (None, False, None)
-    if stops and ok is None:
+    # Chandler's approval ahead of time (HIR-656): asked when there is a non-hard stop or
+    # scope-creep tripwire. Hard stops are NEVER bypassed by approval (HIR-1289, Rule 5).
+    need_approval = bool(stops or scope_stops)
+    ticket, ok, unknown = _approval_state(pr) if need_approval else (None, False, None)
+    if need_approval and ok is None and not hstops:
         print(f"{unknown}; not merging PR #{n}, and not labelling it.")
         return False
     approved_by = ticket if ok else None
@@ -1177,7 +1556,8 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     checks_sha, checks = None, None
     while (
         not nested
-        and _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by)
+        and not scope_stops
+        and _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by, hstops)
         and waited < PENDING_MAX_WAIT_S
     ):
         sha = pr["head"]["sha"]
@@ -1213,10 +1593,18 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
         if pr["head"]["sha"] != seen_head:
             # A push while we waited: the revert proof and the stops were for the old head.
             clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
+            hstops = hard_stops(files)
             stops = _stops(repo, pr, files, patches)
+            tlabels = _ticket_labels(pr) if FEATURE_MAP_PATH in files else ()
+            scope_stops = (
+                []
+                if is_clean_undo(pr, clean) or is_bug_memory_draft_pr(pr, files)
+                else scope_creep_stops(pr, files, patches, tlabels)
+            )
             seen_head = pr["head"]["sha"]
-            ticket, ok, unknown = _approval_state(pr) if stops else (None, False, None)
-            if stops and ok is None:
+            need_approval = bool(stops or scope_stops)
+            ticket, ok, unknown = _approval_state(pr) if need_approval else (None, False, None)
+            if need_approval and ok is None and not hstops:
                 print(f"{unknown}; not merging PR #{n}, and not labelling it.")
                 return False
             approved_by = ticket if ok else None
@@ -1224,30 +1612,40 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     # A nested look does not wait, but it reads 'unstable' exactly as a top-level look
     # would (HIR-1035, review of #898): every required check green and nothing else failing
     # but checks that are not required, or the merger's own, stands for 'clean' (HIR-624).
-    # Otherwise a PR held only by a red screenshots check would never merge once nudged.
-    if nested and _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by):
+    if nested and _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by, hstops):
         sha = pr["head"]["sha"]
         checks_sha, checks = sha, _checks(repo, sha)
         own_check_only = _held_only_by_own_check(repo, sha, checks)
 
-    # A path stop is labelled and explained whatever else holds (HIR-610): the label is
-    # what keeps it from merging after someone removes it by mistake, and the comment is
-    # how Chandler learns why it waits. Not when he approved the ticket ahead (HIR-656).
-    if stops and not approved_by and pr.get("state") == "open" and not pr.get("draft"):
-        _mark_stopped(repo, n, {lbl["name"] for lbl in pr.get("labels", [])}, stops)
+    labels = {lbl["name"] for lbl in pr.get("labels", [])}
+    # A hard stop or non-approved path stop is labelled and explained whatever else holds.
+    blocking_stops = _combine_reasons(hstops, () if approved_by else stops)
+    if blocking_stops and pr.get("state") == "open" and not pr.get("draft"):
+        _mark_stopped(repo, n, labels, blocking_stops)
 
-    # HIR-1205: if `Drop review pass on new work` ran on this commit, it must have finished
-    # with `success` (not failed in checkout, cancelled, or still running) before we merge.
-    # Asked only when the PR would otherwise merge on `review-passed` (not an undo PR).
+    # Rule 4 (HIR-1289): anti-scope-creep tripwire.
+    if scope_stops and not approved_by and pr.get("state") == "open" and not pr.get("draft"):
+        _mark_scope_creep(repo, n, labels, scope_stops)
+        print(f"PR #{n} not merged: scope-creep tripwire ({'; '.join(scope_stops)}).")
+        return False
+
+    # HIR-1205 & HIR-1289 Rule 2: check `Drop review pass on new work` and `Eval gate` /
+    # `Dev eval` (when touching app/extract.py or taxonomy/skills.json) on this commit.
     stale_pass_ok = True
+    eval_ok, eval_reason = True, None
+    touches_eval = any((f or "").strip() in EVAL_GATED_FILES for f in files)
     if (
         not is_clean_undo(pr, clean)
-        and decide(pr, files, own_check_only, frozen, clean, stops, approved_by)[0]
+        and decide(
+            pr, files, own_check_only, frozen, clean, stops, approved_by, hard_stop_reasons=hstops
+        )[0]
     ):
         sha = pr["head"]["sha"]
         if checks_sha != sha:
             checks_sha, checks = sha, _checks(repo, sha)
         stale_pass_ok = stale_pass_check_ok(checks)
+        if touches_eval:
+            eval_ok, eval_reason = eval_gate_ok(files, checks)
 
     # A PR behind main merges as it is only when it shares no file with what main changed
     # since it branched off, and only once main no longer requires an up-to-date branch
@@ -1265,6 +1663,9 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
             stops,
             approved_by,
             stale_pass_ok=stale_pass_ok,
+            hard_stop_reasons=hstops,
+            eval_ok=eval_ok,
+            eval_reason=eval_reason,
         )[0]
     ):
         moved, main_files = _moved_on_main(repo, pr)
@@ -1274,7 +1675,18 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     # `pr` here is the same look the checks were read for; --match-head-commit below
     # refuses the merge if the head has moved since.
     merge, reason = decide(
-        pr, files, own_check_only, frozen, clean, stops, approved_by, shares, stale_pass_ok
+        pr,
+        files,
+        own_check_only,
+        frozen,
+        clean,
+        stops,
+        approved_by,
+        shares,
+        stale_pass_ok,
+        hard_stop_reasons=hstops,
+        eval_ok=eval_ok,
+        eval_reason=eval_reason,
     )
     if not merge:
         would_merge = decide(
@@ -1285,6 +1697,9 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
             stops=stops,
             approved_by=approved_by,
             stale_pass_ok=stale_pass_ok,
+            hard_stop_reasons=hstops,
+            eval_ok=eval_ok,
+            eval_reason=eval_reason,
         )[0]
         labels = {lbl["name"] for lbl in pr.get("labels", [])}
         clean_undo_only = is_clean_undo(pr, clean) and PASSED not in labels
