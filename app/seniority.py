@@ -25,7 +25,8 @@ Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signa
      A range from 0 or 1 to 10 or more years ("0 to 10+ years"), or one whose own sentence
      says it depends on the seniority level, welcomes every level and decides nothing.
      From the model's own quoted signal when it inferred the level from years; or, when the
-     model gave no level, from the posting text when it holds exactly one such range.
+     model gave no level, from the posting text when it holds exactly one such range about
+     role experience (HIR-913).
   3. "Internal" is not "intern": a junior reading whose only signal is the word "internal"
      is dropped to no level.
   4. An Associate is never senior in the posting text either: a senior reading the model
@@ -84,6 +85,30 @@ _ALL_LEVELS_LOW, _ALL_LEVELS_HIGH = 1, 10
 # Checked only in the range's own sentence, so a pay line that says "depending on level"
 # does not silence the requirements (HIR-643).
 _DEPENDS_ON_LEVEL = re.compile(r"depending\s+on\s+(?:the\s+)?(?:seniority|level)", re.I)
+# Full-sentence boundaries for the level-is-None text fallback (HIR-913).
+# Decimal points (3.12), leading dots (.NET), and common abbreviations (mind., e.g.) do not split.
+_SENTENCE_BREAK = re.compile(r"(?<!\s)\.(?!\d)|[!?\n;•✓]")
+_ABBREV = re.compile(
+    r"\b(?:e\.g|i\.e|z\.b|d\.h|u\.a|mind|min|max|ca|approx|bzw|inkl|incl|ggf|evtl)\.",
+    re.I,
+)
+# A range in the posting text only sets seniority when its sentence is about role experience (HIR-913).
+_EXPERIENCE_CONTEXT = re.compile(
+    r"\bexperience\b|erfahrung(?:en)?\b|berufspraxis\b|\bpraxis\b|ervaring\b"
+    r"|\bbackground\b(?!\s+check)",
+    re.I,
+)
+_NON_EXPERIENCE_CONTEXT = re.compile(
+    r"\bfixed[\s-]term\b|\bcontract\s+(?:length|duration|term|period|for|of)\b"
+    r"|\bbefristet\w*\b|\bvertrag(?:slaufzeit)?\s+(?:für|von|über)\b|\blaufzeit\b"
+    r"|\bages?\s+\d|\baged\s+(?:\d|between\b)|\balter\s+(?:zwischen|von)\b"
+    r"|\bfounded\b|\bgegründet\b|\bover\s+the\s+(?:past|last)\s+\d"
+    r"|\b(?:in\s+den|über\s+die)\s+letzten\b|\b(?:familien)?unternehmen\s+mit\b"
+    r"|\byears?\s+ago\b|\bjahren?\s+alt\b"
+    r"|\bgrow\s+into\b|\bwithin\s+\d|\binnerhalb\s+von\b"
+    r"|\b(?:over|in)\s+the\s+next\s+\d|\bin\s+den\s+nächsten\b",
+    re.I,
+)
 _INTERNAL = re.compile(r"\binternal\b", re.I)
 # Where a title's "/" alternatives end: a spaced dash, bar or colon, a comma, a bracket.
 _CHUNK = re.compile(r"\s[-|:]\s|[,()\[\]|–—]")
@@ -153,13 +178,18 @@ def title_level(title: str | None) -> tuple[str, str] | None:
 
 
 def _range_level(signal: str | None) -> tuple[str, str] | None:
-    m = _YEARS_RANGE.search(signal or "")
+    text = signal or ""
+    m = _YEARS_RANGE.search(text)
     if not m:
         return None
+    return _range_level_for_match(text, m)
+
+
+def _range_level_for_match(text: str, m: re.Match) -> tuple[str, str] | None:
     low, high = int(m.group(1)), int(m.group(2))
     if high < low or (low <= _ALL_LEVELS_LOW and high >= _ALL_LEVELS_HIGH):
         return None
-    if _DEPENDS_ON_LEVEL.search(_sentence_from(signal or "", m)):
+    if _DEPENDS_ON_LEVEL.search(_sentence_from(text, m)):
         return None
     return _level_of_years((low + high) / 2), m.group(0)
 
@@ -168,6 +198,26 @@ def _sentence_from(text: str, m: re.Match) -> str:
     """The range and the rest of its sentence: up to the next full stop or line break."""
     end = re.search(r"[.\n]", text[m.end() :])
     return text[m.start() : m.end() + end.start()] if end else text[m.start() :]
+
+
+def _sentence_around(text: str, m: re.Match) -> str:
+    """The full sentence (or bullet line) containing match m (HIR-913)."""
+    abbrev_spans = [a.span() for a in _ABBREV.finditer(text, 0, m.start())]
+    start = 0
+    for b in _SENTENCE_BREAK.finditer(text, 0, m.start()):
+        if b.group(0) == "." and any(s <= b.start() < e for s, e in abbrev_spans):
+            continue
+        start = b.end()
+    end_m = _SENTENCE_BREAK.search(text, m.end())
+    end = end_m.start() if end_m else len(text)
+    return text[start:end]
+
+
+def _is_experience_range(sentence: str) -> bool:
+    """True when the range's sentence is about role experience, not contract/age/history/path."""
+    return bool(
+        _EXPERIENCE_CONTEXT.search(sentence) and not _NON_EXPERIENCE_CONTEXT.search(sentence)
+    )
 
 
 def settle(
@@ -189,9 +239,13 @@ def settle(
             return ranged[0], "inferred", signal
     if level is None:
         t = text or ""
-        found = {m.group(0): _sentence_from(t, m) for m in _YEARS_RANGE.finditer(t)}
+        found = {
+            m.group(0): m
+            for m in _YEARS_RANGE.finditer(t)
+            if _is_experience_range(_sentence_around(t, m))
+        }
         if len(found) == 1:
-            ranged = _range_level(next(iter(found.values())))
+            ranged = _range_level_for_match(t, next(iter(found.values())))
             if ranged:
                 return ranged[0], "inferred", ranged[1]
     if level == "junior" and signal and _INTERNAL.search(signal) and not _JUNIOR.search(signal):

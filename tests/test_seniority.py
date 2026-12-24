@@ -493,3 +493,54 @@ def test_414_stays_blank_because_its_range_depends_on_the_level():
     text = " - Minimum 2-6 years of experience on relevant projects (depending on seniority level)"
     title = "Member of Technical Staff (AI Researcher)"
     assert settle(title, None, None, None, text) == (None, None, None)
+
+
+# --- HIR-913: only experience-related ranges in the text fallback set a level -------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This is a fixed-term contract for 1-2 years.",
+        "Our customers are aged 18-25 years.",
+        "You will grow into a lead role within 2-3 years.",
+        "We have grown rapidly over the past 3-5 years.",
+        "Founded 8-10 years ago",
+        "Befristeter Vertrag für 1-2 Jahre.",
+        "This is a fixed-term contract for 1-2 years. We value experience.",
+        "We have grown rapidly over the past 3-5 years, building deep experience in AI.",
+        "Ein Familienunternehmen mit 10–15 Jahren Erfahrung.",
+        "Our customers are aged 18-25 years; we require experience in B2C.",
+        "2-4 years of experience (depending on seniority level)",
+    ],
+)
+def test_non_experience_ranges_in_text_leave_null_reading_empty(text):
+    assert settle("AI Engineer", None, None, None, text) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        ("2-4 years of experience", ("mid", "inferred", "2-4 years")),
+        # job 4556: 3–5+ midpoint is 4.0 -> mid
+        (
+            "3–5+ years of experience in AI/ML engineering or software development",
+            ("mid", "inferred", "3–5+ years"),
+        ),
+        ("Experience: 5-7 years", ("senior", "inferred", "5-7 years")),
+        ("2–4 Jahre Berufserfahrung", ("mid", "inferred", "2–4 Jahre")),
+        ("2–4 Jahre Berufspraxis in Python", ("mid", "inferred", "2–4 Jahre")),
+        ("2-4 years background in software engineering", ("mid", "inferred", "2-4 years")),
+        ("Berufserfahrung: mind. 2–4 Jahre", ("mid", "inferred", "2–4 Jahre")),
+        ("Experience, e.g. 2-4 years.", ("mid", "inferred", "2-4 years")),
+        ("Experience with Python 3.12 (2-4 years).", ("mid", "inferred", "2-4 years")),
+        ("Experience with .NET (2-4 years).", ("mid", "inferred", "2-4 years")),
+    ],
+)
+def test_experience_ranges_in_text_still_set_level(text, want):
+    assert settle("AI Engineer", None, None, None, text) == want
+
+
+def test_non_experience_range_does_not_silence_single_experience_range():
+    text = "This is a fixed-term contract for 1-2 years. You bring 3-5 years of experience."
+    assert settle("AI Engineer", None, None, None, text) == ("mid", "inferred", "3-5 years")
