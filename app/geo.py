@@ -450,6 +450,9 @@ _DAY_COUNT = (
 )
 _DAYS = _DAY_COUNT + r"\s+days?\b"
 _AT_LEAST = r"(?:(?:at\s+least|a\s+minimum\s+of|minimum)\s+)?"
+_FOR_AT_LEAST = r"(?:for\s+)?" + _AT_LEAST
+_PER_WEEK_EN = r"\s*(?:/\s*|(?:a|per|each|every)\s+)week\b"
+_PER_WEEK_ANY = r"(?:\s*/\s*|\s+(?:a|per|each|every|pro|die|je|in\s+der)\s+)(?:week|woche)\b"
 # HIR-700: Tekfortune's "remote or hybrid work in the PST zone … requires USC status", job
 # 3302. Work done in a US time zone (not an overlap with one, which EU teams ask for too),
 # US citizen status ("USC"), and US work authorisation.
@@ -639,47 +642,83 @@ _OFFICE_SHARE = re.compile(
     r"\b(?:mindest-?\s?präsenz|präsenzpflicht|anwesenheitspflicht|präsenztage?)\b"
     r"|\bminimum\s+(?:office\s+)?(?:presence|attendance)\b"
     r"|\b\d{1,3}\s?%(?!\s*(?:remote|home|from\s+home|mobil))[^.\n%]{0,40}?(?<!home )(?<!home-)\b(?:büro|office|zentrale|präsenz)\b"
-    r"|\b(?:" + _DAYS + r"|" + _DAYS_DE + r")\s+(?:a|per|each|every|pro|die|je|in\s+der|/)\s*"
-    r"(?:week|woche)\b[^.\n]{0,40}?\b(?:in|at|from|on|im|vor|in\s+der|in\s+unserem)\s+"
+    r"|\b(?:" + _DAYS + r"|" + _DAYS_DE + r")" + _PER_WEEK_ANY + r"[^.\n]{0,40}?"
+    r"\b(?:in|at|from|on|im|vor|in\s+der|in\s+unserem)\s+"
     r"(?:the\s+|our\s+|an?\s+|dem\s+|der\s+|unserem\s+)?(?:\w+\s+){0,2}" + _OFFICE_WORD + r"(?!\w)"
     # HIR-443: "work from our London/United Kingdom office at least 3 days a week" (bjakcareer).
     r"|\b(?:in|at|from)\s+(?:the|our)\s+(?:\w+\s+){0,2}(?<!home )(?<!home-)office\s+"
-    + _AT_LEAST
+    + _FOR_AT_LEAST
     + _DAYS
-    + r"\s+(?:a|per|each|every)\s+week\b"
-    r"|\b" + _DAYS + r"\s+(?:in[- ]office|on[- ]?site|in\s+the\s+office)\b"
-    r"|\b" + _DAYS + r"\s*(?:/\s*|(?:a|per|each|every)\s+)week\s+(?:in[- ]office|on[- ]?site)\b"
+    + _PER_WEEK_EN
+    + r"|\b"
+    + _DAYS
+    + r"\s+(?:in[- ]office|on[- ]?site|in\s+the\s+office)\b"
+    + r"|\b"
+    + _DAYS
+    + _PER_WEEK_EN
+    + r"\s+(?:in[- ]office|on[- ]?site)\b"
     # HIR-443: "3 office days a week", "2–3 on-site days per week", "2 in-office days every week".
-    r"|\b"
+    + r"|\b"
     + _DAY_COUNT
-    + r"\s+(?:office|in[- ]office|on[- ]?site)\s+days?\s*(?:/\s*|(?:a|per|each|every)\s+)week\b"
+    + r"\s+(?:office|in[- ]office|on[- ]?site)\s+days?"
+    + _PER_WEEK_EN
     # HIR-779 / HIR-443: "in-office 3–4 days a week" (job 4096), "on-site four days a week".
-    r"|\b(?:in[- ]office|on[- ]?site)\s+" + _AT_LEAST + _DAYS + r"\s+(?:a|per|each|every)\s+week\b",
+    + r"|\b(?:in[- ]office|on[- ]?site)\s+"
+    + _FOR_AT_LEAST
+    + _DAYS
+    + _PER_WEEK_EN,
     re.I,
 )
 # What makes office time a choice rather than a rule, in the sentence that names it.
 _OFFICE_OPTIONAL = re.compile(
     r"\b(?:optional\w*|option|if\s+you\s+(?:want|like|prefer|wish)|you\s+(?:can|may|could)"
-    r"|welcome\s+to|up\s+to|bis\s+zu|kann|kannst|können|möglich\w*|freiwillig\w*|travel\w*|reise\w*)\b"
+    r"|welcome\s+to|up\s+to|bis\s+zu|kann|kannst|können|möglich\w*|freiwillig\w*|travel\w*|reise\w*"
+    r"|no\s+(?:required|mandatory)"
+    r"|(?:do|does)\s+not\s+(?:require|have)|(?:don|doesn)['’]t\s+(?:require|have)"
+    r"|not\s+required\s*:|(?:office\s+days?|attendance|presence)\s+(?:is|are)\s+not\s+required)\b"
     r"|\bhome[- ]?office\b",
     re.I,
 )
+_OFFICE_OPTIONAL_AFTER = re.compile(
+    r"^\s*(?:\(|[-–—:]\s*)?(?:(?:is|are)\s+)?(?:only\s+)?"
+    r"(?:optional\w*|if\s+you\s+(?:want|like|prefer|wish))\b",
+    re.I,
+)
+# HIR-443: "0-2 office days a week", "0 to 2 office days", "0–2 Tage/Woche" start at zero
+# and must never match their upper bound alone.
+_ZERO_RANGE_BEFORE = re.compile(r"(?<!\d)0\s*(?:-|–|—|to|or|bis|oder)\s*$", re.I)
+_ZERO_RANGE_INSIDE = re.compile(r"(?<!\d)0\s*(?:-|–|—|to|or|bis|oder)\s*\d", re.I)
+
+
+def _office_time_match(text: str | None) -> re.Match[str] | None:
+    """First non-optional, non-zero-range `_OFFICE_SHARE` match in `text`, or None."""
+    text = text or ""
+    for m in _OFFICE_SHARE.finditer(text):
+        start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
+        ends = [i for i in (text.find(".", m.end()), text.find("\n", m.end())) if i != -1]
+        # Only what sits before the requirement can make it optional ("50% remote, 50%
+        # office" names home work beside the office share, which is the hybrid itself), plus
+        # explicit trailing optional qualifiers like "(optional)" or "— only if you want".
+        before = text[start : m.start()]
+        inside = m.group(0)
+        after = text[m.end() : min(ends) if ends else len(text)]
+        if _ZERO_RANGE_BEFORE.search(before) or _ZERO_RANGE_INSIDE.search(inside):
+            continue
+        if (
+            _OFFICE_OPTIONAL.search(before)
+            or _OFFICE_OPTIONAL.search(inside)
+            or _OFFICE_OPTIONAL_AFTER.match(after)
+        ):
+            continue
+        return m
+    return None
 
 
 def required_office_time(text: str | None) -> bool:
     """Does the posting require set time in an office (HIR-743)? True for a share of time, a
     number of days a week in an office or on site, or a minimum presence, in a sentence that
     does not make it optional."""
-    for m in _OFFICE_SHARE.finditer(text or ""):
-        start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
-        # Only what sits before the requirement can make it optional: "50% remote, 50%
-        # office" names home work beside the office share, which is the hybrid itself.
-        before = text[start : m.start()]
-        inside = m.group(0)
-        if _OFFICE_OPTIONAL.search(before) or _OFFICE_OPTIONAL.search(inside):
-            continue
-        return True
-    return False
+    return _office_time_match(text) is not None
 
 
 # A Workday-style "Primary Work Location" with a street (BD's "DEU Heidelberg -

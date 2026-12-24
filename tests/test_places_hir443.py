@@ -122,7 +122,7 @@ def conn(tmp_path):
         "ZeroCo",
         "AI Engineer",
         "Remote (EU)",
-        "Fully remote across Europe; 0 office days a week.",
+        "Fully remote across Europe; 0-2 office days a week.",
         [R],
         source="ashby",
     )
@@ -146,6 +146,10 @@ def test_office_time_snippet_matches_required_office_time():
         "We expect you on-site four days a week.",
         "Fully remote across Europe. Optional: 2 office days a week.",
         "Fully remote across Europe; 0 office days a week.",
+        "Fully remote across Europe; 0-2 office days a week.",
+        "Remote across Europe. 2-3 office days a week (optional).",
+        "Remote across Europe. We do not have 3 office days a week.",
+        "On-site 3 days/week.",
         "You can work from our London office 3 days a week if you like.",
         "Plain remote role across the EU.",
     ]

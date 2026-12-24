@@ -1028,6 +1028,16 @@ def test_hir655_bare_multi_city_footer_adds_no_cities():
         "We expect you on-site at least 3 days per week.",
         "Work together in-office at least 2 days a week.",
         "Work 3 days per week from our United Kingdom office.",
+        "You will work from our Berlin office at least 3 days/week.",
+        "You will work from our office 3 days/week.",
+        "We expect you on-site 3 days/week.",
+        "We expect you in-office at least 2 days/week.",
+        "In-office 3–4 days/week.",
+        "2 days/week in our Berlin office.",
+        "mindestens 3 Tage/Woche im Büro",
+        "in our Berlin office for at least 3 days a week",
+        "on-site for 3 days a week",
+        "in-office for 2 days per week",
     ],
 )
 @pytest.mark.parametrize("location", ["Remote", "Remote (EU)", "Remote - EMEA", ""])
@@ -1037,23 +1047,45 @@ def test_hir443_required_office_days_are_never_remote_eu(location, text):
     assert REMOTE_EU not in geo.places_of(location, "Applied AI Engineer", text)
 
 
-def test_hir443_bjak_1327_with_london_location_keeps_london_only():
-    text = (
+@pytest.mark.parametrize(
+    "text",
+    [
         "This is a fully remote role for candidates based in Europe.\n"
-        "You will work from our London office at least three days a week."
-    )
+        "You will work from our London office at least three days a week.",
+        "Fully remote for candidates based in Europe.\nOn-site 3 days/week.",
+    ],
+)
+def test_hir443_city_with_europe_and_office_days_keeps_city_only(text):
     assert geo.required_office_time(text) is True
     assert geo.remote_open_to_europe(text) is False
-    assert geo.places_of("London", "Applied AI Engineer", text) == ["London"]
+    city = "London" if "London" in text else "Berlin"
+    assert geo.places_of(city, "Applied AI Engineer", text) == [city]
 
 
 @pytest.mark.parametrize(
     "text",
     [
         "Fully remote across Europe; 0 office days a week.",
+        "Fully remote across Europe; 0-2 office days a week.",
+        "0–3 office days per week",
+        "0 to 2 office days a week",
+        "0 or 2 office days a week",
+        "0-2 days/week in-office",
+        "0-2 days/week on-site",
+        "0-2 days per week on-site",
+        "0-2 days a week in our Berlin office",
+        "0–2 Tage/Woche im Büro",
+        "in our Berlin office 0-2 days a week",
+        "in-office 0-2 days a week",
+        "on-site 0–3 days per week",
         "Remote across Europe. You can work from our Berlin office 3 days a week if you like.",
         "Remote across Europe. Optional: 2 office days a week.",
         "Remote across Europe. Up to 2 office days per week.",
+        "Remote across Europe. 2-3 office days a week (optional).",
+        "Remote across Europe. 3 days/week on-site (optional).",
+        "Remote across Europe. 2-3 office days a week — only if you want.",
+        "Remote across Europe. No required office days — 2 office days a week.",
+        "Remote across Europe. We do not have 3 office days a week.",
         "Remote across Europe. We meet on-site 3 days a quarter.",
         "Remote across Europe. We have a London office and a Berlin office.",
         "Fully remote position for candidates based in the UK or Europe.",

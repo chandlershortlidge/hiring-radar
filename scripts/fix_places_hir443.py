@@ -55,17 +55,10 @@ def _city_order(place: str) -> int:
 def office_time_snippet(text: str | None) -> str | None:
     """Return the matched non-optional office-time phrase, or None.
 
-    Mirrors `geo.required_office_time` exactly so the reported reason matches the rule.
+    Delegates to `geo._office_time_match` so the reported reason always matches the rule.
     """
-    text = text or ""
-    for m in geo._OFFICE_SHARE.finditer(text):
-        start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
-        before = text[start : m.start()]
-        inside = m.group(0)
-        if geo._OFFICE_OPTIONAL.search(before) or geo._OFFICE_OPTIONAL.search(inside):
-            continue
-        return " ".join(inside.split())[:80]
-    return None
+    m = geo._office_time_match(text)
+    return " ".join(m.group(0).split())[:80] if m else None
 
 
 def _places_for(conn: sqlite3.Connection, job_id: int) -> list[str]:
