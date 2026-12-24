@@ -212,3 +212,56 @@ def test_format_queued_comment_is_idempotent_and_names_cap():
     assert "00:05 UTC" in text
     assert eb.QUEUED_LABEL in text
     assert "€5.00/day" in text and "10 runs/day" in text
+
+
+def test_check_budget_blocks_when_remaining_eur_below_estimated_run_cost():
+    status = eb.check_budget(runs_today=0, spend_today_eur=4.99)
+    assert status["allowed"] is False
+    assert "€0.01" in status["reason"]
+    assert "€0.50" in status["reason"]
+
+
+def test_cmd_drain_dispatches_before_removing_label_and_keeps_label_on_error(monkeypatch):
+    events = []
+    queued = [{"number": 101, "created_at": "2026-12-23T01:00:00Z"}]
+    monkeypatch.setattr(eb, "_list_queued_prs", lambda repo: queued)
+    monkeypatch.setattr(eb, "_fetch_today_runs", lambda repo, today: [])
+    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (0, 0.0))
+
+    def fake_dispatch(repo, pr):
+        events.append(("dispatch", pr))
+
+    def fake_remove(repo, pr):
+        events.append(("remove", pr))
+
+    monkeypatch.setattr(eb, "_dispatch_eval", fake_dispatch)
+    monkeypatch.setattr(eb, "_remove_queued_label", fake_remove)
+    assert eb.cmd_drain(Namespace(repo="o/r", today="2026-12-24", dry_run=False)) == 0
+    assert events == [("dispatch", 101), ("remove", 101)]
+
+    # When dispatch fails, eval-queued label must NOT be removed.
+    events.clear()
+
+    def failing_dispatch(repo, pr):
+        events.append(("dispatch-fail", pr))
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(eb, "_dispatch_eval", failing_dispatch)
+    assert eb.cmd_drain(Namespace(repo="o/r", today="2026-12-24", dry_run=False)) == 0
+    assert events == [("dispatch-fail", 101)]
+
+
+def test_format_outputs_sanitizes_newlines():
+    out = eb.format_outputs(
+        {
+            "allowed": True,
+            "runs_today": 1,
+            "spend_today_eur": 0.5,
+            "remaining_runs": 9,
+            "remaining_eur": 4.5,
+            "reason": "ok\ninjected=evil\rline",
+        }
+    )
+    lines = out.splitlines()
+    assert len(lines) == 6
+    assert lines[-1] == "reason=ok injected=evil line"

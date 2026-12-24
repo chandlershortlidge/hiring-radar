@@ -1097,3 +1097,13 @@ def test_check_target_metric_requires_positive_improvement():
     assert eval_table.check_target_metric(r1_up, "recall")["improved"] is True
     outcome = eval_table.confirm(r1_same, r1_same, target_metric="recall")
     assert any(o["metric"] == "recall" and o["confirmed"] for o in outcome)
+
+
+def test_confirm_deduplicates_target_metric_already_in_run1_regressions():
+    base = summary(precision=0.95)
+    first = eval_table.compare(summary(precision=0.90), base)
+    second = eval_table.compare(summary(precision=0.94), base)
+    outcome = eval_table.confirm(first, second, target_metric="precision")
+    assert [o["metric"] for o in outcome] == ["precision"]
+    assert outcome[0]["confirmed"] is True
+    assert "target metric did not improve" in outcome[0]["why"]

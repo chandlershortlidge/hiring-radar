@@ -42,6 +42,7 @@ def check_budget(
     spend_today_eur: float,
     cap_eur: float = DAILY_CAP_EUR,
     max_runs: int = DAILY_MAX_RUNS,
+    estimated_eur: float = ESTIMATED_RUN_EUR,
 ) -> dict:
     """Pure daily budget check returning allowed status, usage, remaining headroom, and reason."""
     runs_today = max(0, int(runs_today))
@@ -60,6 +61,12 @@ def check_budget(
         reason = (
             f"Daily eval spend cap reached (€{spend_today_eur:.2f}/€{cap_eur:.2f} today, "
             f"{runs_today}/{max_runs} runs)."
+        )
+    elif remaining_eur + _EPS < estimated_eur:
+        allowed = False
+        reason = (
+            f"Remaining daily eval budget (€{remaining_eur:.2f}) is below estimated run cost "
+            f"(€{estimated_eur:.2f}; €{spend_today_eur:.2f}/€{cap_eur:.2f} used today)."
         )
     else:
         allowed = True
@@ -199,16 +206,20 @@ def usage_for_runs(
     return runs_today, round(spend_eur, 4)
 
 
+def _clean_output_value(val: object) -> str:
+    return str(val).replace("\r", " ").replace("\n", " ").strip()
+
+
 def format_outputs(status: dict) -> str:
-    """Format `check_budget` result as `key=value` lines for stdout / GITHUB_OUTPUT."""
+    """Format `check_budget` result as single-line `key=value` entries for GITHUB_OUTPUT."""
     return "\n".join(
         [
             f"allowed={'true' if status['allowed'] else 'false'}",
-            f"runs_today={status['runs_today']}",
+            f"runs_today={_clean_output_value(status['runs_today'])}",
             f"spend_today_eur={status['spend_today_eur']:.2f}",
-            f"remaining_runs={status['remaining_runs']}",
+            f"remaining_runs={_clean_output_value(status['remaining_runs'])}",
             f"remaining_eur={status['remaining_eur']:.2f}",
-            f"reason={status['reason']}",
+            f"reason={_clean_output_value(status['reason'])}",
         ]
     )
 
@@ -371,6 +382,10 @@ def cmd_drain(args: argparse.Namespace) -> int:
         lambda pr_num: _fetch_pr_comments(args.repo, pr_num),
     )
 
+    # Conservatively reserve 1 run + ESTIMATED_RUN_EUR per dispatched PR as we loop
+    # (confirmation runs count as 2 units in usage_for_runs once they execute, and each
+    # job re-checks budget before starting `Run the dev eval`). Stop once remaining budget
+    # drops below ESTIMATED_RUN_EUR or remaining_runs hits 0.
     dispatched = 0
     for pr in queued:
         status = check_budget(runs_today, spend_eur)
@@ -379,11 +394,18 @@ def cmd_drain(args: argparse.Namespace) -> int:
             break
         pr_num = pr["number"]
         if args.dry_run:
-            print(f"[dry-run] Would remove '{QUEUED_LABEL}' and dispatch eval for PR #{pr_num}.")
+            print(f"[dry-run] Would dispatch eval and remove '{QUEUED_LABEL}' for PR #{pr_num}.")
         else:
+            try:
+                _dispatch_eval(args.repo, pr_num)
+            except Exception as exc:  # noqa: BLE001 — keep eval-queued label so PR is never dropped
+                print(
+                    f"Failed to dispatch eval for PR #{pr_num}; keeping '{QUEUED_LABEL}': {exc}",
+                    file=sys.stderr,
+                )
+                break
             _remove_queued_label(args.repo, pr_num)
-            _dispatch_eval(args.repo, pr_num)
-            print(f"Removed '{QUEUED_LABEL}' and dispatched eval for PR #{pr_num}.")
+            print(f"Dispatched eval and removed '{QUEUED_LABEL}' for PR #{pr_num}.")
         runs_today += 1
         spend_eur = round(spend_eur + ESTIMATED_RUN_EUR, 4)
         dispatched += 1

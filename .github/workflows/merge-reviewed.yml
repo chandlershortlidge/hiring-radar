@@ -34,7 +34,7 @@ on:
   pull_request_target:
     types: [labeled]
   workflow_run:
-    workflows: [CI, Rules gate, Drop a stale review pass]
+    workflows: [CI, Rules gate, Drop a stale review pass, Eval run]
     types: [completed]
   workflow_dispatch:
     inputs:

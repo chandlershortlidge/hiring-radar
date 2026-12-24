@@ -397,16 +397,29 @@ def launch_first_reading(conn, new_job_ids, city):
 def cmd_extract(args):
     conn = open_db()
     print_held(conn)
+    stale_ids = None
     if args.stale_only:
-        from app.pipeline import pending_count
+        from app.pipeline import pending_jobs
 
-        if pending_count(conn, current_version(), stale_only=True) == 0:
+        stale_rows = pending_jobs(conn, current_version(), stale_only=True)
+        if not stale_rows:
             print("re-reads: none waiting")
             return
+        stale_ids = [r["id"] for r in stale_rows]
     if args.cap is not None:
         from app import reread_cost as rc
 
-        cost = rc.reread_cost(conn)
+        if stale_ids is not None:
+            n_jobs = len(stale_ids)
+        else:
+            from app.pipeline import pending_count
+
+            n_jobs = pending_count(conn, current_version(), stale_only=False)
+        cost = rc.cost_of_reading(conn, n_jobs)
+        print(
+            f"Queued jobs to read: {cost.jobs} "
+            f"(estimated €{cost.eur_total:.2f} at €{cost.eur_per_reading:.4f}/reading)."
+        )
         for line in rc.report_lines(cost):
             print(line)
         if cost.eur_total > args.cap:
@@ -416,7 +429,12 @@ def cmd_extract(args):
             )
             sys.exit(2)
     run_extraction(
-        conn, args.limit, run_kind=langsmith_live.REREAD, batch=True, cost_kind=run_cost.REREAD
+        conn,
+        args.limit,
+        job_ids=stale_ids,
+        run_kind=langsmith_live.REREAD,
+        batch=True,
+        cost_kind=run_cost.REREAD,
     )
 
 

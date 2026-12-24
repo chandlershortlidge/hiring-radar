@@ -43,11 +43,12 @@ _CONVENTIONAL_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _PR_NUM_RE = re.compile(r"^#(\d+)\b")
-_MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\((https://[^)\s]+)\)")
-_URL_RE = re.compile(r"https://[^\s)<>\"']+")
+_MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\((https://(?:[^\s()]|\([^\s()]*\))+)\)")
+_URL_RE = re.compile(r"https://(?:[^\s()<>\"']|\([^\s()<>\"']*\))+")
 _EVIDENCE_HINT_RE = re.compile(
     r"(pr-evidence|playwright|screenshot|\.(?:png|jpe?g|webp)(?:\?|$))", re.IGNORECASE
 )
+_TEST_FILE_RE = re.compile(r"(^|/)__tests__/|(^|/)tests/|\.(test|spec)\.[A-Za-z0-9]+$")
 
 
 def classify_pr(title: str, files: list[str], labels: list[str] | tuple[str, ...]) -> str:
@@ -59,6 +60,8 @@ def classify_pr(title: str, files: list[str], labels: list[str] | tuple[str, ...
         norm = (f or "").strip()
         if norm.startswith("./"):
             norm = norm[2:]
+        if _TEST_FILE_RE.search(norm):
+            continue
         if norm in UI_EXACT or any(norm.startswith(p) for p in UI_PREFIXES):
             return "UI"
     return "Internal"

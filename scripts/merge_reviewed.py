@@ -370,7 +370,98 @@ def _is_job_table(name):
 
 
 _TEST_FILE = re.compile(r"(^|/)tests/.*|(^|/)test_[^/]*\.py$|_test\.py$|\.(test|spec)\.[jt]sx?$")
-_PY_DOCSTRING_OPEN = re.compile(r"^[rRuUbBfF]{0,2}(?P<q>\"\"\"|''')")
+
+
+def _scan_py_line(raw: str, state: dict) -> str:
+    """Return executable code portions of a Python line, masking standalone docstrings and # comments."""
+    out = []
+    i = 0
+    n = len(raw)
+    triple = state["triple"]
+    is_docstring = state["is_docstring"]
+    code_seen_before = False
+    while i < n:
+        if triple is not None:
+            end = raw.find(triple, i)
+            if end == -1:
+                if not is_docstring:
+                    out.append(raw[i:])
+                state["triple"] = triple
+                state["is_docstring"] = is_docstring
+                return "".join(out)
+            if not is_docstring:
+                out.append(raw[i : end + 3])
+            i = end + 3
+            triple = None
+            is_docstring = False
+            continue
+        ch = raw[i]
+        if ch == "#":
+            break
+        if ch in (" ", "\t"):
+            out.append(ch)
+            i += 1
+            continue
+        prefix_len = 0
+        while i + prefix_len < n and raw[i + prefix_len] in "rRuUbBfF" and prefix_len < 2:
+            prefix_len += 1
+        if i + prefix_len + 3 <= n and raw[i + prefix_len : i + prefix_len + 3] in ('"""', "'''"):
+            q = raw[i + prefix_len : i + prefix_len + 3]
+            is_doc = not code_seen_before
+            if not is_doc:
+                out.append(raw[i : i + prefix_len + 3])
+            i += prefix_len + 3
+            triple = q
+            is_docstring = is_doc
+            code_seen_before = True
+            continue
+        if ch in ('"', "'"):
+            j = i + 1
+            while j < n:
+                if raw[j] == "\\":
+                    j += 2
+                    continue
+                if raw[j] == ch:
+                    j += 1
+                    break
+                j += 1
+            out.append(raw[i:j])
+            i = j
+            code_seen_before = True
+            continue
+        out.append(ch)
+        code_seen_before = True
+        i += 1
+    state["triple"] = triple
+    state["is_docstring"] = is_docstring
+    return "".join(out)
+
+
+def _strip_block_comments(raw: str, state: dict) -> str:
+    """Strip inline and multiline /* ... */ comments while preserving code outside them."""
+    out = []
+    i = 0
+    n = len(raw)
+    in_block = state["block"]
+    while i < n:
+        if in_block:
+            end = raw.find("*/", i)
+            if end == -1:
+                state["block"] = True
+                return "".join(out)
+            out.append(" ")
+            i = end + 2
+            in_block = False
+            continue
+        start = raw.find("/*", i)
+        if start == -1:
+            out.append(raw[i:])
+            break
+        out.append(raw[i:start])
+        i = start + 2
+        in_block = True
+    state["block"] = in_block
+    return "".join(out)
 
 
 def destructive_sql(path, patch):
@@ -380,7 +471,8 @@ def destructive_sql(path, patch):
 
     Rule 5 (HIR-1289): ignores test files, pure comment lines, and standalone Python
     docstring prose so tests and docs never false-trip, while still strictly catching real
-    executable SQL and `DROP COLUMN` in `app/migrations/*`."""
+    executable SQL (including after single-line docstrings, multiline triple-quoted string
+    assignments, and inline /* ... */ comments) and `DROP COLUMN` in `app/migrations/*`."""
     norm_path = (path or "").strip()
     if norm_path.startswith("./"):
         norm_path = norm_path[2:]
@@ -390,46 +482,29 @@ def destructive_sql(path, patch):
     is_migration = norm_path.startswith("app/migrations/")
 
     findings = []
-    in_docstring = False
-    docstring_delim = None
+    py_state = {"triple": None, "is_docstring": False}
+    block_state = {"block": False}
     for line in (patch or "").splitlines():
         if line.startswith("@@ "):
-            in_docstring = False
-            docstring_delim = None
+            py_state = {"triple": None, "is_docstring": False}
+            block_state = {"block": False}
             continue
-        if line.startswith(("+++", "---")):
-            continue
-        if line.startswith("-"):
+        if line.startswith(("+++", "---", "-")):
             continue
         is_added = line.startswith("+")
         raw = line[1:] if is_added or line.startswith(" ") else line
-        stripped = raw.strip()
 
-        scan_text = raw
         if is_py:
-            if in_docstring:
-                end_idx = raw.find(docstring_delim)
-                if end_idx == -1:
-                    continue
-                in_docstring = False
-                scan_text = raw[end_idx + len(docstring_delim) :]
-                stripped = scan_text.strip()
-                if not stripped:
-                    continue
-            else:
-                m_doc = _PY_DOCSTRING_OPEN.match(stripped)
-                if m_doc:
-                    q = m_doc.group("q")
-                    after = stripped[m_doc.end() :]
-                    close_idx = after.find(q)
-                    if close_idx == -1:
-                        in_docstring = True
-                        docstring_delim = q
-                    continue
+            scan_text = _scan_py_line(raw, py_state)
+        else:
+            scan_text = _strip_block_comments(raw, block_state)
 
         if not is_added:
             continue
-        if stripped.startswith(("#", "--", "//", "/*", "*")):
+        stripped = scan_text.strip()
+        if not stripped or stripped.startswith(("#", "--", "//")):
+            continue
+        if not is_py and stripped.startswith("*"):
             continue
         for m in DESTRUCTIVE_SQL.finditer(scan_text):
             table = m.group("table")
@@ -799,11 +874,16 @@ def eval_gate_ok(files, checks):
     """Rule 2 (HIR-1289): if a PR touches `app/extract.py` or `taxonomy/skills.json`, require
     `Eval gate` completed/success AND if `Dev eval` exists on the commit require it
     completed/success. Returns `(ok, reason_or_none)`."""
-    if not any((f or "").strip() in EVAL_GATED_FILES for f in files or ()):
+    if not any(
+        ((f or "").strip()[2:] if (f or "").strip().startswith("./") else (f or "").strip())
+        in EVAL_GATED_FILES
+        for f in files or ()
+    ):
         return True, None
     latest = {}
-    for name, status, conclusion in checks or ():
-        latest.setdefault(name, (status, conclusion))
+    for entry in checks or ():
+        name, status, conclusion = entry[0], entry[1], entry[2]
+        latest[name] = (status, conclusion)
     gate = latest.get(EVAL_GATE_CHECK)
     if gate is None or gate != ("completed", "success"):
         state = "missing" if gate is None else f"{gate[0]}/{gate[1]}"
@@ -825,10 +905,15 @@ _SCOPE_EXCLUDED_PREFIXES = (
 )
 _SCOPE_EXCLUDED_FILE_RE = re.compile(r"\.(test|spec)\.[A-Za-z0-9]+$")
 _TOML_SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
-_TOML_DEP_LINE_RE = re.compile(r"""^\s*['"][A-Za-z0-9_.\-\[\]]+""")
+_TOML_DEP_NAME_RE = re.compile(r"""['"]([A-Za-z0-9_.\-]+)""")
 _JSON_DEP_KEY_RE = re.compile(r"""^\s*"(dependencies|devDependencies)"\s*:\s*\{""")
-_JSON_PKG_LINE_RE = re.compile(r"""^\s*"(?:@[^"/]+/)?[^"]+"\s*:\s*"[^"]+"\s*,?\s*$""")
-_LOCK_NODE_MOD_RE = re.compile(r"""^\s*"node_modules/[^"]+"\s*:\s*\{""")
+_JSON_PKG_LINE_RE = re.compile(r"""^\s*"((?:@[^"/]+/)?[^"]+)"\s*:\s*"[^"]+"\s*,?\s*$""")
+_LOCK_NAME_RE = re.compile(r"""^\s*name\s*=\s*"([^"]+)"\s*$""")
+_LOCK_NODE_MOD_RE = re.compile(r"""^\s*"(node_modules/[^"]+)"\s*:\s*\{""")
+
+
+def _norm_py_pkg(name):
+    return re.sub(r"[-_.]+", "-", (name or "").strip()).lower()
 
 
 def _is_non_test_source_file(path):
@@ -847,10 +932,13 @@ def _is_non_test_source_file(path):
 
 
 def _added_dep_in_pyproject(patch):
+    """True only when a new dependency package name is added (ignores version bumps & comments)."""
     if not patch:
         return False
     section = ""
     in_dep_array = False
+    added_pkgs = set()
+    removed_pkgs = set()
     for line in patch.splitlines():
         if line.startswith(("+++", "---")):
             continue
@@ -859,73 +947,137 @@ def _added_dep_in_pyproject(patch):
             in_dep_array = False
             continue
         is_added = line.startswith("+")
-        raw = line[1:] if is_added or line.startswith((" ", "-")) else line
-        if line.startswith("-"):
+        is_removed = line.startswith("-")
+        raw = line[1:] if is_added or is_removed or line.startswith(" ") else line
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
             continue
         m_sec = _TOML_SECTION_RE.match(raw)
         if m_sec:
-            section = m_sec.group(1).strip().lower()
-            in_dep_array = False
+            if not is_removed:
+                section = m_sec.group(1).strip().lower()
+                in_dep_array = False
             continue
-        stripped = raw.strip()
+        target_set = added_pkgs if is_added else (removed_pkgs if is_removed else None)
         if section in ("project.optional-dependencies", "dependency-groups"):
             if "=" in stripped and "[" in stripped:
-                in_dep_array = "]" not in stripped.split("[", 1)[1]
-                if is_added and _TOML_DEP_LINE_RE.search(stripped.split("[", 1)[1]):
-                    return True
+                rhs = stripped.split("[", 1)[1]
+                if not is_removed:
+                    in_dep_array = "]" not in rhs
+                if target_set is not None:
+                    for m in _TOML_DEP_NAME_RE.finditer(rhs.split("#", 1)[0]):
+                        target_set.add(_norm_py_pkg(m.group(1)))
                 continue
             if in_dep_array:
-                if is_added and _TOML_DEP_LINE_RE.match(stripped):
-                    return True
-                if "]" in stripped:
+                if target_set is not None:
+                    m = _TOML_DEP_NAME_RE.match(stripped.split("#", 1)[0])
+                    if m:
+                        target_set.add(_norm_py_pkg(m.group(1)))
+                if not is_removed and "]" in stripped:
                     in_dep_array = False
                 continue
         elif section == "project":
             if re.match(r"^dependencies\s*=\s*\[", stripped):
                 rhs = stripped.split("[", 1)[1]
-                if is_added and _TOML_DEP_LINE_RE.search(rhs):
-                    return True
-                in_dep_array = "]" not in rhs
+                if target_set is not None:
+                    for m in _TOML_DEP_NAME_RE.finditer(rhs.split("#", 1)[0]):
+                        target_set.add(_norm_py_pkg(m.group(1)))
+                if not is_removed:
+                    in_dep_array = "]" not in rhs
                 continue
             if in_dep_array:
-                if is_added and _TOML_DEP_LINE_RE.match(stripped):
-                    return True
-                if "]" in stripped:
+                if target_set is not None:
+                    m = _TOML_DEP_NAME_RE.match(stripped.split("#", 1)[0])
+                    if m:
+                        target_set.add(_norm_py_pkg(m.group(1)))
+                if not is_removed and "]" in stripped:
                     in_dep_array = False
                 continue
         elif section == "project.dependencies":
-            if is_added and _TOML_DEP_LINE_RE.match(stripped):
-                return True
-        # Fallback for hunk snippets starting inside a dependencies array
-        elif is_added and not section and re.match(r"^dependencies\s*=\s*\[", stripped):
+            if target_set is not None:
+                m = _TOML_DEP_NAME_RE.match(stripped.split("#", 1)[0])
+                if m:
+                    target_set.add(_norm_py_pkg(m.group(1)))
+        elif not section and re.match(r"^dependencies\s*=\s*\[", stripped):
             rhs = stripped.split("[", 1)[1]
-            if _TOML_DEP_LINE_RE.search(rhs):
-                return True
-    return False
+            if target_set is not None:
+                for m in _TOML_DEP_NAME_RE.finditer(rhs.split("#", 1)[0]):
+                    target_set.add(_norm_py_pkg(m.group(1)))
+    return bool(added_pkgs - removed_pkgs)
 
 
 def _added_dep_in_package_json(patch):
+    """True only when a new package key is added (ignores version bumps)."""
     if not patch:
         return False
     in_deps = False
+    added_pkgs = set()
+    removed_pkgs = set()
     for line in patch.splitlines():
-        if line.startswith(("+++", "---", "-")):
+        if line.startswith(("+++", "---")):
             continue
         if line.startswith("@@ "):
             in_deps = False
             continue
         is_added = line.startswith("+")
-        raw = line[1:] if is_added or line.startswith(" ") else line
+        is_removed = line.startswith("-")
+        raw = line[1:] if is_added or is_removed or line.startswith(" ") else line
         if _JSON_DEP_KEY_RE.match(raw):
             in_deps = True
             continue
         if in_deps:
-            if "}" in raw:
+            if not is_removed and "}" in raw:
                 in_deps = False
                 continue
-            if is_added and _JSON_PKG_LINE_RE.match(raw):
-                return True
-    return False
+            m = _JSON_PKG_LINE_RE.match(raw)
+            if m:
+                if is_added:
+                    added_pkgs.add(m.group(1))
+                elif is_removed:
+                    removed_pkgs.add(m.group(1))
+    return bool(added_pkgs - removed_pkgs)
+
+
+def _added_dep_in_uv_lock(patch):
+    added_names = set()
+    removed_names = set()
+    added_bare_pkg = 0
+    removed_bare_pkg = 0
+    for line in patch.splitlines():
+        if line.startswith(("+++", "---")):
+            continue
+        if line.startswith("+"):
+            body = line[1:]
+            if body.strip() == "[[package]]":
+                added_bare_pkg += 1
+            elif m := _LOCK_NAME_RE.match(body):
+                added_names.add(_norm_py_pkg(m.group(1)))
+        elif line.startswith("-"):
+            body = line[1:]
+            if body.strip() == "[[package]]":
+                removed_bare_pkg += 1
+            elif m := _LOCK_NAME_RE.match(body):
+                removed_names.add(_norm_py_pkg(m.group(1)))
+    if added_names or removed_names:
+        return bool(added_names - removed_names)
+    return added_bare_pkg > removed_bare_pkg
+
+
+def _added_dep_in_package_lock(patch):
+    added = set()
+    removed = set()
+    for line in patch.splitlines():
+        if line.startswith(("+++", "---")):
+            continue
+        if line.startswith("+"):
+            m = _LOCK_NODE_MOD_RE.match(line[1:])
+            if m:
+                added.add(m.group(1))
+        elif line.startswith("-"):
+            m = _LOCK_NODE_MOD_RE.match(line[1:])
+            if m:
+                removed.add(m.group(1))
+    return bool(added - removed)
 
 
 def _added_dependencies(files, patches):
@@ -940,43 +1092,24 @@ def _added_dependencies(files, patches):
             hits.append(norm)
         elif norm == "web/package.json" and _added_dep_in_package_json(patch):
             hits.append(norm)
-        elif norm == "uv.lock":
-            if any(
-                line.startswith("+")
-                and not line.startswith("+++")
-                and line[1:].strip() == "[[package]]"
-                for line in patch.splitlines()
-            ):
-                hits.append(norm)
-        elif norm == "web/package-lock.json":
-            if any(
-                line.startswith("+")
-                and not line.startswith("+++")
-                and _LOCK_NODE_MOD_RE.match(line[1:])
-                for line in patch.splitlines()
-            ):
-                hits.append(norm)
+        elif norm == "uv.lock" and _added_dep_in_uv_lock(patch):
+            hits.append(norm)
+        elif norm == "web/package-lock.json" and _added_dep_in_package_lock(patch):
+            hits.append(norm)
     return hits
 
 
-def scope_creep_stops(pr, files, patches=None, ticket_labels=()):
+def scope_creep_stops(pr, files, patches=None, ticket_labels=(), clean_undo=False):
     """Rule 4 (HIR-1289): anti-scope-creep tripwires.
 
-    Skipped for clean undo PRs and `bug-memory/` draft PRs. Checks:
+    Skipped for verified clean undo PRs (`clean_undo=True`, computed via `is_clean_undo`)
+    and `bug-memory/` draft PRs. Checks:
     1. New dependency added in pyproject.toml, web/package.json, uv.lock, or web/package-lock.json.
     2. More than 10 non-test source files changed.
     3. `process/FEATURE_MAP.md` touched without UI/behavior source files and without `Feature`/`UI` ticket label.
     """
     pr = pr or {}
-    labels = {lbl.get("name") for lbl in pr.get("labels", []) if isinstance(lbl, dict)}
-    head_ref = (pr.get("head") or {}).get("ref") or ""
-    if (
-        UNDO in labels
-        and UNDO_TITLE.match(pr.get("title") or "")
-        and head_ref.startswith("undo/pr-")
-    ):
-        return []
-    if is_bug_memory_draft_pr(pr, files):
+    if clean_undo or is_bug_memory_draft_pr(pr, files):
         return []
 
     stops = []
@@ -1252,22 +1385,32 @@ def _api(path):
 
 
 def _files(repo, n):
-    """(names, patches) for the PR: GitHub's file list, with each file's diff. A file whose
-    diff GitHub did not send (too large, or binary) maps to None."""
+    """(names, patches) for the PR: GitHub's file list, with each file's diff. Includes
+    `previous_filename` for renames so renaming out of a protected path cannot bypass
+    `hard_stops` or `eval_gate_ok` (HIR-1289). A file whose diff GitHub did not send
+    (too large, or binary) maps to None."""
     out = _gh(
         "api",
         f"repos/{repo}/pulls/{n}/files",
         "--paginate",
         "--jq",
-        ".[] | {filename, patch} | tojson",
+        ".[] | {filename, previous_filename, patch} | tojson",
     )
     names, patches = [], {}
+    seen = set()
     for line in out.splitlines():
         if not line.strip():
             continue
         f = json.loads(line)
-        names.append(f["filename"])
-        patches[f["filename"]] = f.get("patch")
+        fname = f["filename"]
+        if fname not in seen:
+            names.append(fname)
+            seen.add(fname)
+        prev = f.get("previous_filename")
+        if prev and prev not in seen:
+            names.append(prev)
+            seen.add(prev)
+        patches[fname] = f.get("patch")
     return names, patches
 
 
@@ -1364,15 +1507,29 @@ def _pr_for_branch(repo, branch):
 
 
 def _checks(repo, sha):
-    """(name, status, conclusion) for the latest run of every check on a commit."""
+    """(name, status, conclusion) for every check on a commit, sorted newest-first when
+    timestamps/ids are present (compatible with `required_green` and `FakeGh`)."""
     out = _gh(
         "api",
         f"repos/{repo}/commits/{sha}/check-runs?per_page=100",
         "--paginate",
         "--jq",
-        '.check_runs[] | [.name, .status, .conclusion // ""] | @tsv',
+        '.check_runs[] | [.name, .status, .conclusion // "", .started_at // "", (.id // 0 | tostring)] | @tsv',
     )
-    return [tuple((line.split("\t") + ["", ""])[:3]) for line in out.splitlines() if line.strip()]
+    rows = []
+    has_meta = False
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("\t")
+        padded = (parts + ["", "", "", ""])[:5]
+        started_at, rid = padded[3], int(padded[4]) if padded[4].isdigit() else 0
+        if started_at or rid:
+            has_meta = True
+        rows.append((padded[0], padded[1], padded[2], started_at, rid))
+    if has_meta:
+        rows.sort(key=lambda r: (r[3], r[4]), reverse=True)
+    return [(r[0], r[1], r[2]) for r in rows]
 
 
 def _statuses_green(repo, sha):
@@ -1536,11 +1693,8 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     hstops = hard_stops(files)
     stops = _stops(repo, pr, files, patches)
     tlabels = _ticket_labels(pr) if FEATURE_MAP_PATH in files else ()
-    scope_stops = (
-        []
-        if is_clean_undo(pr, clean) or is_bug_memory_draft_pr(pr, files)
-        else scope_creep_stops(pr, files, patches, tlabels)
-    )
+    clean_undo = is_clean_undo(pr, clean)
+    scope_stops = scope_creep_stops(pr, files, patches, tlabels, clean_undo=clean_undo)
     seen_head = pr["head"]["sha"]
     # Chandler's approval ahead of time (HIR-656): asked when there is a non-hard stop or
     # scope-creep tripwire. Hard stops are NEVER bypassed by approval (HIR-1289, Rule 5).
@@ -1596,11 +1750,8 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
             hstops = hard_stops(files)
             stops = _stops(repo, pr, files, patches)
             tlabels = _ticket_labels(pr) if FEATURE_MAP_PATH in files else ()
-            scope_stops = (
-                []
-                if is_clean_undo(pr, clean) or is_bug_memory_draft_pr(pr, files)
-                else scope_creep_stops(pr, files, patches, tlabels)
-            )
+            clean_undo = is_clean_undo(pr, clean)
+            scope_stops = scope_creep_stops(pr, files, patches, tlabels, clean_undo=clean_undo)
             seen_head = pr["head"]["sha"]
             need_approval = bool(stops or scope_stops)
             ticket, ok, unknown = _approval_state(pr) if need_approval else (None, False, None)
@@ -1633,7 +1784,11 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     # `Dev eval` (when touching app/extract.py or taxonomy/skills.json) on this commit.
     stale_pass_ok = True
     eval_ok, eval_reason = True, None
-    touches_eval = any((f or "").strip() in EVAL_GATED_FILES for f in files)
+    touches_eval = any(
+        ((f or "").strip()[2:] if (f or "").strip().startswith("./") else (f or "").strip())
+        in EVAL_GATED_FILES
+        for f in files
+    )
     if (
         not is_clean_undo(pr, clean)
         and decide(
@@ -1645,7 +1800,7 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
             checks_sha, checks = sha, _checks(repo, sha)
         stale_pass_ok = stale_pass_check_ok(checks)
         if touches_eval:
-            eval_ok, eval_reason = eval_gate_ok(files, checks)
+            eval_ok, eval_reason = eval_gate_ok(files, list(reversed(checks)))
 
     # A PR behind main merges as it is only when it shares no file with what main changed
     # since it branched off, and only once main no longer requires an up-to-date branch

@@ -399,7 +399,9 @@ def test_workflow_has_schedule_drain_job_and_budget_guard():
     drain = wf["jobs"]["drain-queued"]
     assert drain["if"] == "github.event_name == 'schedule'"
     assert drain["permissions"]["actions"] == "write"
+    assert drain["permissions"]["issues"] == "write"
     assert drain["permissions"]["pull-requests"] == "write"
+    assert wf["jobs"]["eval"]["permissions"]["issues"] == "write"
     assert "scripts/eval_budget.py drain" in drain["steps"][1]["run"]
     assert "github.event_name == 'pull_request'" in wf["jobs"]["eval"]["if"]
     assert "Check daily eval budget" in _steps()

@@ -68,7 +68,7 @@ jobs:
           CAP: ${{ steps.validate.outputs.cap }}
         run: |
           if [ "$DRY_RUN" = true ]; then
-            bash deploy/vm-ssh.sh "sudo -u hiring-radar env HIRING_RADAR_DB=/var/lib/hiring-radar/hiring-radar.db /opt/hiring-radar/app/.venv/bin/python -m app reread-cost"
+            bash deploy/vm-ssh.sh "sudo -u hiring-radar bash -c 'cd /opt/hiring-radar/app && HIRING_RADAR_DB=/var/lib/hiring-radar/hiring-radar.db /opt/hiring-radar/app/.venv/bin/python -m app reread-cost'"
           else
             bash deploy/vm-ssh.sh "sudo bash -c 'cd /opt/hiring-radar/app && set -a && . /etc/hiring-radar.env && set +a && exec sudo -E -u hiring-radar /opt/hiring-radar/app/.venv/bin/python -m app extract --stale-only --cap $CAP'"
           fi

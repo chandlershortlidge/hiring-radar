@@ -107,3 +107,15 @@ def test_ship_digest_workflow_schedule_and_full_clone():
     assert checkout["with"]["fetch-depth"] == 0
     assert "LINEAR_API_KEY" in job["env"]
     assert "GH_TOKEN" in job["env"]
+    assert wf["permissions"]["issues"] == "read"
+
+
+def test_classify_pr_excludes_test_files_from_ui():
+    assert sd.classify_pr("Add unit tests", ["web/src/App.test.tsx"], []) == "Internal"
+    assert sd.classify_pr("Add spec", ["web/src/App.spec.js"], []) == "Internal"
+    assert sd.classify_pr("Add test helper", ["web/src/__tests__/helper.js"], []) == "Internal"
+
+
+def test_extract_screenshot_urls_preserves_balanced_parens():
+    comments = [{"body": "Shot: ![after](https://example.com/pr-evidence/shot(1).png)"}]
+    assert sd.extract_screenshot_urls(comments) == ["https://example.com/pr-evidence/shot(1).png"]

@@ -2778,3 +2778,93 @@ def test_destructive_sql_skips_tests_comments_and_docstrings_but_catches_real_sq
     assert any(
         "DROP COLUMN" in s for s in mr.destructive_sql("app/migrations/0099_drop.sql", mig_patch)
     )
+
+
+def test_destructive_sql_r1_bughunt_bypasses_are_caught():
+    # 1. Code after a single-line triple-quoted string/docstring on the same line.
+    p1 = patch('+"""x"""; conn.execute("DELETE FROM job")')
+    assert len(mr.destructive_sql("app/repair.py", p1)) == 1
+    # 2. Multiline non-docstring triple-quoted assignment followed by SQL.
+    p2 = patch(
+        '+x = """',
+        "+hello",
+        '+"""',
+        '+conn.execute("DELETE FROM job")',
+    )
+    assert len(mr.destructive_sql("app/repair.py", p2)) == 1
+    # 3. Inline /* comment */ prefix before SQL in a migration.
+    p3 = patch("+/* comment */ DROP TABLE job;")
+    assert len(mr.destructive_sql("app/migrations/099.sql", p3)) == 1
+
+
+def test_scope_creep_version_bumps_comments_and_fake_undo_label():
+    base_pr = pr()
+    # Version bumps and inline comments on existing deps must NOT trigger new-dependency stop.
+    py_bump = '@@ -1,3 +1,3 @@\n [project]\n dependencies = [\n-    "httpx>=0.27",\n+    "httpx>=0.28",\n ]'
+    py_comment = '@@ -1,3 +1,3 @@\n [project]\n dependencies = [\n-    "httpx>=0.27",\n+    "httpx>=0.27",  # pinned\n ]'
+    pkg_bump = '@@ -1,3 +1,3 @@\n   "dependencies": {\n-    "react": "^18.0.0",\n+    "react": "^19.0.0",\n   }'
+    uv_bump = (
+        '@@ -1,3 +1,3 @@\n [[package]]\n name = "httpx"\n-version = "0.27.0"\n+version = "0.28.0"'
+    )
+    assert mr.scope_creep_stops(base_pr, ["pyproject.toml"], {"pyproject.toml": py_bump}) == []
+    assert mr.scope_creep_stops(base_pr, ["pyproject.toml"], {"pyproject.toml": py_comment}) == []
+    assert mr.scope_creep_stops(base_pr, ["web/package.json"], {"web/package.json": pkg_bump}) == []
+    assert mr.scope_creep_stops(base_pr, ["uv.lock"], {"uv.lock": uv_bump}) == []
+
+    # A fake `undo` label / title / branch must NOT bypass scope_creep_stops unless clean_undo=True.
+    fake_undo = {
+        "number": 9,
+        "title": "Undo #5",
+        "labels": [{"name": "undo"}],
+        "head": {"ref": "undo/pr-5", "sha": "abc"},
+    }
+    eleven = [f"app/mod_{i}.py" for i in range(11)]
+    assert mr.scope_creep_stops(fake_undo, eleven) != []
+    assert mr.scope_creep_stops(fake_undo, eleven, clean_undo=True) == []
+
+
+def test_files_includes_previous_filename_for_renames(monkeypatch):
+    def fake_gh(*args):
+        return (
+            json.dumps(
+                {
+                    "filename": "scripts/old.py",
+                    "previous_filename": "scripts/merge_reviewed.py",
+                    "patch": "",
+                }
+            )
+            + "\n"
+        )
+
+    monkeypatch.setattr(mr, "_gh", fake_gh)
+    names, _ = mr._files("o/r", 1)
+    assert "scripts/old.py" in names
+    assert "scripts/merge_reviewed.py" in names
+    assert mr.hard_stops(names)
+
+
+def test_eval_gate_ok_normalizes_dot_slash_and_uses_latest_run():
+    assert mr.eval_gate_ok(["./app/extract.py"], [])[0] is False
+    # Oldest-first list: failure followed by success -> passes.
+    assert (
+        mr.eval_gate_ok(
+            ["./app/extract.py"],
+            [("Eval gate", "completed", "failure"), ("Eval gate", "completed", "success")],
+        )[0]
+        is True
+    )
+    # Success followed by failure -> fails.
+    assert (
+        mr.eval_gate_ok(
+            ["./app/extract.py"],
+            [("Eval gate", "completed", "success"), ("Eval gate", "completed", "failure")],
+        )[0]
+        is False
+    )
+
+
+def test_merge_reviewed_workflow_triggers_on_eval_run():
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text())
+    assert "Eval run" in wf[True]["workflow_run"]["workflows"]

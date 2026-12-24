@@ -567,7 +567,10 @@ def confirm(
     if target_metric:
         tcheck = check_target_metric(first_rows, target_metric, second_rows)
         if tcheck and not tcheck["improved"]:
-            if not any(o["metric"] == target_metric and o["confirmed"] for o in out):
+            existing_idx = next(
+                (i for i, o in enumerate(out) if o["metric"] == target_metric), None
+            )
+            if existing_idx is None:
                 out.append(
                     {
                         "metric": target_metric,
@@ -575,6 +578,13 @@ def confirm(
                         "why": f"target metric did not improve: {tcheck['why']}",
                     }
                 )
+            elif not out[existing_idx]["confirmed"]:
+                prior = out[existing_idx]["why"]
+                out[existing_idx] = {
+                    "metric": target_metric,
+                    "confirmed": True,
+                    "why": f"target metric did not improve: {tcheck['why']} (first run check: {prior})",
+                }
     return out
 
 
