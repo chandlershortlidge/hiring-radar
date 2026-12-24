@@ -1,0 +1,66 @@
+{
+  "base_commit": "753ceef19da4365c9a544a532317740f550f0557",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 396,
+  "duration_s": 95,
+  "effort": null,
+  "ended_at": "2026-12-24T17:12:23Z",
+  "files": [
+    "app/geo.py",
+    "scripts/untag_non_eu_remote.py",
+    "tests/test_geo.py",
+    "tests/test_geo_properties.py",
+    "tests/test_untag_non_eu_remote.py"
+  ],
+  "findings": [],
+  "id": "pr1134-r4-reviewer-pass-171223",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt_comment",
+    "paperwork_check",
+    "rules_gate",
+    "repair_guard",
+    "path_stops",
+    "local_tests"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "7c73f7b11de0",
+  "pr": 1134,
+  "previous_findings": [
+    {
+      "claim": "Slash- and hyphen-separated office qualifiers miss the exact bjakcareer phrase cited in the code comment and PR body (app/geo.py:650-655)",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 3
+    },
+    {
+      "claim": "Contractions, semicolons, and spaced parens still regress in _OFFICE_OPTIONAL_AFTER (app/geo.py:699-708)",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 3
+    },
+    {
+      "claim": "Remaining negation regressions in _OFFICE_NEGATED_BEFORE (app/geo.py:685-696)",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 3
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 4,
+  "source": "reviewer",
+  "started_at": "2026-12-24T17:10:48Z",
+  "tokens": null,
+  "verdict": "pass"
+}
