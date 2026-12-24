@@ -645,49 +645,97 @@ def parse_seniority(data: dict, jd_text: str) -> Seniority:
     """
     level = data.get("seniority")
     basis = data.get("seniority_basis")
-    signal = data.get("seniority_signal")
+    if isinstance(level, str):
+        level = level.strip(" \"'") or None
+    if isinstance(basis, str):
+        basis = basis.strip(" \"'") or None
     if level not in SENIORITY_LEVELS or basis not in ("stated", "inferred"):
         return NO_SENIORITY
-    if isinstance(signal, str):
-        signal = signal.strip() or None
-        if signal and _norm(signal) not in _norm(jd_text):
-            signal = None
-    else:
-        signal = None
+    signal = _quoted(data.get("seniority_signal"), jd_text)
     if basis == "stated" and signal is None:
         return NO_SENIORITY
     return Seniority(level, basis, signal)
 
 
 def _quoted(signal, jd_text: str) -> str | None:
-    """The signal if it is a non-empty string found in the text, else None."""
+    """The signal if it is a non-empty string found in the text, else None.
+
+    Normalizes typographic apostrophes/quotes to ASCII and strips markdown bold markers (`**`)
+    during comparison, while leaving single `*` and `_` intact (HIR-1144).
+    """
     if not isinstance(signal, str):
         return None
     signal = signal.strip()
-    return signal if signal and _norm(signal) in _norm(jd_text) else None
+    if not signal:
+        return None
+    # Map curly/modifier apostrophes and curly double quotes to ASCII before matching.
+    quote_trans = str.maketrans("\u2019\u2018\u02bc\u00b4\u201c\u201d", "''''\"\"")
+
+    def _quote_norm(s: str) -> str:
+        return _norm(s.translate(quote_trans).replace("**", ""))
+
+    return signal if _quote_norm(signal) in _quote_norm(jd_text) else None
 
 
-def parse_german(data: dict, jd_text: str) -> German:
+def parse_german(data: dict, jd_text: str, rejected: list | None = None) -> German:
     """Validate the German fields. A value needs basis "stated" and a quoted signal.
     "inferred" (the posting is written in German) is no longer evidence (HIR-535), so it
     collapses to NO_GERMAN like anything else without a quote."""
     req = data.get("german")
     basis = data.get("german_basis")
+    if isinstance(req, str):
+        req = req.strip(" \"'") or None
+    if isinstance(basis, str):
+        basis = basis.strip(" \"'") or None
     if req not in REQUIREMENT_LEVELS or basis != "stated":
         return NO_GERMAN
     signal = _quoted(data.get("german_signal"), jd_text)
-    return German(req, basis, signal) if signal else NO_GERMAN
+    if signal:
+        return German(req, basis, signal)
+    if req == "required" and rejected is not None:
+        raw = data.get("german_signal")
+        raw_signal = raw.strip() or None if isinstance(raw, str) else None
+        rejected.append(
+            {
+                "item": {
+                    "field": "german",
+                    "value": req,
+                    "basis": basis,
+                    "raw_text": raw_signal,
+                },
+                "reason": "german_quote_not_found",
+            }
+        )
+    return NO_GERMAN
 
 
-def parse_degree(data: dict, jd_text: str) -> Degree:
+def parse_degree(data: dict, jd_text: str, rejected: list | None = None) -> Degree:
     """Validate the degree fields. A degree is always stated, so a level without a quoted
     signal is dropped. or_equivalent is only kept alongside a level."""
     level = data.get("degree")
     req = data.get("degree_requirement")
+    if isinstance(level, str):
+        level = level.strip(" \"'") or None
+    if isinstance(req, str):
+        req = req.strip(" \"'") or None
     if level not in DEGREE_LEVELS or req not in REQUIREMENT_LEVELS:
         return NO_DEGREE
     signal = _quoted(data.get("degree_signal"), jd_text)
     if not signal:
+        if req == "required" and rejected is not None:
+            raw = data.get("degree_signal")
+            raw_signal = raw.strip() or None if isinstance(raw, str) else None
+            rejected.append(
+                {
+                    "item": {
+                        "field": "degree",
+                        "value": level,
+                        "requirement": req,
+                        "raw_text": raw_signal,
+                    },
+                    "reason": "degree_quote_not_found",
+                }
+            )
         return NO_DEGREE
     return Degree(level, req, bool(data.get("degree_or_equivalent")), signal)
 
@@ -696,7 +744,12 @@ def parse_production(data: dict, jd_text: str) -> Production:
     """Validate the production-experience fields. The demand is always visible in the text,
     so a requirement without a quoted signal is dropped; there is no inferred basis."""
     req = data.get("production")
-    if req not in REQUIREMENT_LEVELS or data.get("production_basis") != "stated":
+    basis = data.get("production_basis")
+    if isinstance(req, str):
+        req = req.strip(" \"'") or None
+    if isinstance(basis, str):
+        basis = basis.strip(" \"'") or None
+    if req not in REQUIREMENT_LEVELS or basis != "stated":
         return NO_PRODUCTION
     signal = _quoted(data.get("production_signal"), jd_text)
     return Production(req, "stated", signal) if signal else NO_PRODUCTION
@@ -798,8 +851,8 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
     data = _tool_input(response)
     mentions, proposed, rejected = parse_skills(data["skills"], tax, jd_text)
     seniority = parse_seniority(data, jd_text)
-    german = parse_german(data, jd_text)
-    degree = parse_degree(data, jd_text)
+    german = parse_german(data, jd_text, rejected=rejected)
+    degree = parse_degree(data, jd_text, rejected=rejected)
     production = parse_production(data, jd_text)
     if not (mentions or proposed or rejected) and (
         (seniority, german, degree, production)
