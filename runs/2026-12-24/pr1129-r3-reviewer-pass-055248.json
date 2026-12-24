@@ -1,0 +1,69 @@
+{
+  "base_commit": "9681a09550f0d0f4c38a5d2bdc960da3e8140e1e",
+  "bug_memory": {
+    "loaded": [
+      "HIR-642",
+      "HIR-643"
+    ],
+    "used": []
+  },
+  "diff_loc": 767,
+  "duration_s": 200,
+  "effort": null,
+  "ended_at": "2026-12-24T05:52:48Z",
+  "files": [
+    "app/job_facts.py",
+    "app/pay_text.py",
+    "decisions/2026-12-23-hir-827-single-unnamed-pay-zone-stays-empty.md",
+    "scripts/clear_loose_salary.py",
+    "tests/test_clear_loose_salary_script.py",
+    "tests/test_job_facts.py",
+    "tests/test_pay_text.py",
+    "tests/test_pay_text_properties.py"
+  ],
+  "findings": [],
+  "id": "pr1129-r3-reviewer-pass-055248",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "paperwork_check",
+    "local_tests"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": "58230c748afd",
+  "pr": 1129,
+  "previous_findings": [
+    {
+      "claim": "HTML posting + dash-normalized model quote (\u2014 \u2192 -) bypasses states_unnamed_zone in both parse_facts and clear_loose_salaries",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Three-line zone heading + pay label + figures-only line slips past _units (read_pay and states_unnamed_zone)",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    },
+    {
+      "claim": "Unsigned US salary under a zone heading on the previous line slips past _read_unsigned",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 2
+    }
+  ],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 3,
+  "source": "reviewer",
+  "started_at": "2026-12-24T05:49:28Z",
+  "tokens": null,
+  "verdict": "pass"
+}
