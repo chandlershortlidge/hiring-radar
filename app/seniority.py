@@ -90,9 +90,9 @@ _SENTENCE_WINDOW = 200
 _SENTENCE_BREAK = re.compile(r"[.!?\n;•✓]")
 # Dots inside common abbreviations, tech names, and versions do not split sentences.
 _NON_BREAK_TOKEN = re.compile(
-    r"\b(?:e\.g|i\.e|z\.b|d\.h|u\.a|b\.sc|m\.sc|ph\.d|u\.s"
+    r"\b(?:e\.g|i\.e|z\.b|d\.h|u\.a|b\.sc|m\.sc|ph\.d|u\.s|u\.k"
     r"|mind|min|max|ca|approx|bzw|inkl|incl|ggf|evtl|etc|vs|dr)\."
-    r"|\b(?:node|next|vue)\.js\b|\basp\.net\b|(?<!\w)\.net\b"
+    r"|\b[a-z][a-z0-9]*\.js\b|\basp\.net\b|(?<!\w)\.net\b"
     r"|\b\d+\.(?:\d+|x)\b",
     re.I,
 )
@@ -110,16 +110,17 @@ _NON_ROLE_TERM = re.compile(
     re.I,
 )
 _QUAL = (
-    r"(?:(?:over|more\s+than|at\s+least|up\s+to|approx\.?|about|around|roughly|combined"
+    r"(?:(?:over|more\s+than|at\s+least|up\s+to|between|approx\.?|about|around|roughly|combined"
     r"|a|an|ca\.?|etwa|mind\.?|über|mehr\s+als|bis\s+zu|rund)\s+){0,2}"
 )
 # Reject ranges immediately introduced by contract, age, company-history, or horizon wording.
 _NON_EXP_BEFORE = re.compile(
     r"(?:"
     # Contract length
-    r"\b(?:contract(?:\s+is)?(?:\s+(?:for|of|length|duration|term|period)|:)"
+    r"\b(?:contract(?:\s+(?:lasts|lasting)|\s+(?:is\s+)?(?:for|of|length|duration|term|period)"
+    r"|(?:\s+is)?\s*:)"
     r"|fixed[\s-]term(?:\s+(?:contract|position|role))?(?:\s+(?:for|of))?"
-    r"|vertrag(?:slaufzeit)?(?:\s+(?:für|von|über|auf)|:)"
+    r"|vertrag(?:slaufzeit)?(?:\s+(?:läuft(?:\s+(?:für|über|auf))?|für|von|über|auf)|:)"
     r"|(?:projekt)?laufzeit(?:\s+(?:von|für|über|ist|beträgt)|:)?"
     r"|befristet\w*(?:\s+(?:vertrag|stelle|position))?(?:\s+(?:für|von|über|auf))?)"
     # Age
@@ -128,24 +129,34 @@ _NON_EXP_BEFORE = re.compile(
     r"|\b(?:founded|gegründet|seit|track\s+record\s+of"
     r"|(?:over|in|during)\s+the\s+(?:past|last)"
     r"|in\s+den\s+(?:letzten|vergangenen)|über\s+die\s+letzten"
-    r"|(?:company|firm|team|familienunternehmen|unternehmen)\s+(?:with|mit)"
-    r"|(?:we|our\s+(?:team|company|firm|founders|org(?:anization)?)"
-    r"|unser(?:e|er)?\s+(?:team|firma|unternehmen)|wir)"
+    r"|(?:company|firm|familienunternehmen|unternehmen)\s+(?:with|mit)"
+    r"|(?:we|our\s+(?:(?:\w+\s+)?team|startup|company|firm|founders|org(?:anization)?)"
+    r"|the\s+(?:company|team|firm|startup)"
+    r"|unser(?:e|en|er)?\s+(?:(?:\w+\s+)?team|firma|unternehmen|startup|gründer)"
+    r"|gründer|wir)"
     r"\s+(?:already\s+|collectively\s+|combined\s+)?"
-    r"(?:have|has|brings?|had|verfügt\s+über|verfügen\s+über|haben))"
+    r"(?:have|has|brings?|had|hat|bringt|bringen|verfügt\s+über|verfügen\s+über|haben))"
     # Career-path / future horizon
     r"|\b(?:within|innerhalb\s+von|(?:over|in|for)\s+the\s+next|in\s+den\s+nächsten"
     r"|(?:grow|reach|become|advance|progress|promote\w*|entwickel\w*)\b[^.,;]{0,25}\bin)"
     r")\s+" + _QUAL + r"$",
     re.I,
 )
+# Inviting a candidate to join/support a company with X years of experience is a role requirement.
+_JOIN_COMPANY = re.compile(
+    r"\b(?:join|support|help|strengthen|verstärke\w*|unterstütze\w*)"
+    r"\s+(?:(?:our|the|an?|this|unser(?:e|en|er)?|ein(?:e|en|er)?|das|die)\s+)?"
+    r"(?:company|firm|familienunternehmen|unternehmen)\s+(?:with|mit)\s+" + _QUAL + r"$",
+    re.I,
+)
+_AFTER_INTRO = r"(?:[,:]?\s*(?:e\.g\.?|i\.e\.?|z\.b\.?|such\s+as)?\s*)?(?:\(\s*)?"
 # Reject ranges immediately followed by contract, age, or "ago" wording.
 _NON_EXP_AFTER = re.compile(
     r"^\s*(?:"
-    r"(?:[,:]?\s*(?:e\.g\.?|i\.e\.?|z\.b\.?|such\s+as)?\s*)?(?:\(\s*)?"
-    r"(?:fixed[\s-]term\s+)?(?:contract|vertrag)\b"
-    r"|dauernd\w*\s+vertrag\b"
-    r"|(?:\(\s*)?(?:fixed[\s-]term|befristet\w*)\b"
+    + _AFTER_INTRO
+    + r"(?:fixed[\s-]term\s+)?(?:contract\b(?!\s+(?:management|negotiation|administration"
+    r"|drafting|review|law|operations|lifecycle)\b)|vertrag\b)"
+    r"|dauernd\w*\s+vertrag\b|" + _AFTER_INTRO + r"(?:fixed[\s-]term|befristet\w*)\b"
     r"|(?:old|ago|alt(?:e[rn]?|es)?)\b"
     r")",
     re.I,
@@ -231,9 +242,8 @@ def _range_level(signal: str | None) -> tuple[str, str] | None:
 
 
 def _sentence_from(text: str, m: re.Match) -> str:
-    """The range and the rest of its sentence: up to the next full stop or line break."""
-    end = re.search(r"[.\n]", text[m.end() :])
-    return text[m.start() : m.end() + end.start()] if end else text[m.start() :]
+    """The range and the rest of its sentence, preserving abbreviations and tech dots."""
+    return m.group(0) + _sentence_around(text, m)[1]
 
 
 def _sentence_around(text: str, m: re.Match) -> tuple[str, str]:
@@ -264,7 +274,9 @@ def _sentence_around(text: str, m: re.Match) -> tuple[str, str]:
 
 def _is_experience_range(before: str, after: str) -> bool:
     """True when m's immediate context is about role experience, not contract/age/history/path."""
-    if _NON_EXP_BEFORE.search(before) or _NON_EXP_AFTER.search(after):
+    if (_NON_EXP_BEFORE.search(before) and not _JOIN_COMPANY.search(before)) or (
+        _NON_EXP_AFTER.search(after)
+    ):
         return False
     cleaned = _NON_ROLE_TERM.sub(" ", f"{before} {after}")
     return bool(_EXPERIENCE_CONTEXT.search(cleaned))
@@ -295,7 +307,7 @@ def settle(
             if not _is_experience_range(before, after):
                 continue
             key = (int(m.group(1)), int(m.group(2)))
-            depends = bool(_DEPENDS_ON_LEVEL.search(_sentence_from(t, m)))
+            depends = bool(_DEPENDS_ON_LEVEL.search(after))
             if key in found:
                 # Any level-dependent occurrence silences that range regardless of order.
                 prev_raw, prev_depends = found[key]

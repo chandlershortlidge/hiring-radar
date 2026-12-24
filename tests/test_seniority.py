@@ -528,6 +528,19 @@ def test_414_stays_blank_because_its_range_depends_on_the_level():
         "Projektlaufzeit 1-2 Jahre mit Erfahrung in Python.",
         "2-4 years of experience (depending on seniority level). 2-4 years of experience in Python.",
         "2-4 years of experience in Python. 2-4 years of experience (depending on seniority level).",
+        # Bug Hunter R2 regressions
+        "We have between 5-10 years of experience.",
+        "Our team has between 5-10 years of combined experience.",
+        "Fixed-term contract of between 1-2 years with great experience.",
+        "Our engineering team has 5-10 years of experience.",
+        "Wir bringen 5-10 Jahre Erfahrung mit.",
+        "Unsere Gründer haben 10-15 Jahre Erfahrung.",
+        "The startup has 5-10 years of experience.",
+        "The contract lasts 1-2 years with great experience.",
+        "Der Vertrag läuft 1-2 Jahre mit Erfahrung.",
+        "2-4 years of experience in Node.js (depending on seniority level).",
+        "Our experience includes 1-2 years, e.g. fixed-term.",
+        "Unsere Erfahrung: 1-2 Jahre, z.B. befristeter Vertrag.",
     ],
 )
 def test_non_experience_ranges_in_text_leave_null_reading_empty(text):
@@ -596,6 +609,30 @@ def test_non_experience_ranges_in_text_leave_null_reading_empty(text):
             "We require between 2-4 years of experience.",
             ("mid", "inferred", "2-4 years"),
         ),
+        # Bug Hunter R2 regressions
+        (
+            "2-4 years of experience; salary is 60-80k depending on level.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        (
+            "Join our team with 2-4 years of experience in Python.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        (
+            "Support our team with 3-5 years of experience in ML.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "Verstärke unser Team mit 3-5 Jahren Erfahrung in Python.",
+            ("mid", "inferred", "3-5 Jahren"),
+        ),
+        (
+            "Join our company with 2-4 years of experience in Python.",
+            ("mid", "inferred", "2-4 years"),
+        ),
+        ("2-4 years contract management experience", ("mid", "inferred", "2-4 years")),
+        ("Experience with React.js (2-4 years)", ("mid", "inferred", "2-4 years")),
+        ("U.K. experience: 2-4 years", ("mid", "inferred", "2-4 years")),
     ],
 )
 def test_experience_ranges_in_text_still_set_level(text, want):
