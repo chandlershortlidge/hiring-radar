@@ -1,0 +1,42 @@
+{
+  "base_commit": "d2c4b38397483e42a144ede3d18d557e1180fc3e",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 465,
+  "duration_s": 47,
+  "effort": null,
+  "ended_at": "2026-12-24T17:29:07Z",
+  "files": [
+    "scripts/fix_places_hir655.py",
+    "tests/test_fix_places_hir655.py"
+  ],
+  "findings": [],
+  "id": "pr1140-r1-reviewer-pass-172907",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt_comment",
+    "repair_guard",
+    "rules_gate",
+    "local_tests"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "7c73f7b11de0",
+  "pr": 1140,
+  "previous_findings": [],
+  "prompt_version": "e2795a050113",
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-24T17:28:20Z",
+  "tokens": null,
+  "verdict": "pass"
+}
