@@ -611,3 +611,66 @@ def test_hir_896_heading_layouts_in_html_are_kept_by_cleanup(path):
         assert after[job_id] == before[job_id]
     assert all(after[9204][k] is None for k in SALARY)
     assert listed(run(path)) == set()
+
+
+# HIR-827 (job 2043): a closed Databricks job whose stored salary came from a single
+# "Zone 1 Pay Range" (plain text or HTML, full quote or figures-only quote) is emptied by the
+# clean-up; a zone that explicitly names every city of the job (2045) is kept.
+def test_hir_827_single_unnamed_zone_is_emptied_2043(path):
+    from tests.test_pay_text import DATABRICKS_2043
+
+    c = db.connect(path)
+    posts = {
+        2043: (
+            DATABRICKS_2043,
+            "Zone 1 Pay Range\n$219,765—$302,220 USD",
+            ["San Francisco", "New York", "Boston", "Chicago"],
+        ),
+        2044: (
+            "<h3>Zone 1 Pay Range</h3><p>$219,765&mdash;$302,220 USD</p>",
+            "$219,765—$302,220 USD",
+            ["San Francisco", "New York", "Boston", "Chicago"],
+        ),
+        2046: (
+            "<h3>Zone 1 Pay Range</h3>\n<p>$219,765&mdash;$302,220 USD</p>",
+            "$219,765-$302,220 USD",
+            ["San Francisco", "New York", "Boston", "Chicago"],
+        ),
+        2045: (
+            "Zone 1 (San Francisco) Pay Range: $219,765 - $302,220 USD",
+            "Zone 1 (San Francisco) Pay Range: $219,765 - $302,220 USD",
+            ["San Francisco"],
+        ),
+    }
+    for job_id, (text, quote, places) in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Databricks',"
+            " 'Staff AI Engineer', 'x', ?, ?, ?, 'ai-engineer',"
+            " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, places[0], ", ".join(places), text),
+        )
+        for place in places:
+            c.execute(
+                "INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)", (job_id, place)
+            )
+        facts = job_facts.Facts(
+            summary="Builds AI platforms.",
+            salary_min=219765,
+            salary_max=302220,
+            salary_currency="USD",
+            salary_period="year",
+            salary_signal=quote,
+        )
+        job_facts.store(c, job_id, facts, "f1", "m")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    assert listed(run(path)) == EMPTIED | {2043, 2044, 2046}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    for job_id in (2043, 2044, 2046):
+        assert all(after[job_id][k] is None for k in SALARY)
+        assert after[job_id]["summary"] == before[job_id]["summary"]
+    assert after[2045] == before[2045]
+    assert listed(run(path)) == set()

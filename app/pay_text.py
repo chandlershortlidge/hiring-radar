@@ -32,7 +32,9 @@ Invariants (tests/test_pay_text_properties.py):
   - Base pay only, for this job's place, both ends read (HIR-689 round 1): a sentence that
     says the figure includes variable pay, an incentive or "total cash/compensation" gives
     None; so does one that names a place (city, state, country) none of the job's places
-    is in or contains; and so does one figure whose range goes on past what could be read
+    is in or contains; so does one labelled with a pay zone ("Zone 1 Pay Range", "Zone A:",
+    "US Zone 1", HIR-827) without naming cities or US states that cover every place of the
+    job; and so does one figure whose range goes on past what could be read
     ("$193,461.00 to $1…"): it is never stored as both ends.
   - Extras listed after the figures with "+" or "plus" and no figure of their own (equity,
     stock, options, bonus, benefits: "€80k - €120k base + meaningful equity") come on top
@@ -1084,6 +1086,29 @@ def _fits(named: set[str], places) -> bool:
     return False
 
 
+# A labelled pay/location zone ("Zone 1 Pay Range", "Zone A:", "Zone II", "US Zone 1",
+# HIR-827). Excludes "time zone" and requires a digit or uppercase letter / Roman numeral
+# so prose like "in this time zone a salary of $150,000" never matches.
+_PAY_ZONE = re.compile(
+    r"(?<!\b(?i:time)\s)(?<!\b(?i:time)-)\b(?i:zone)"
+    r"(?:\s*-?\s*\d{1,2}[A-Za-z]?|(?:\s+|-\s*)(?:I{1,3}|IV|V|[A-Z]))\b"
+)
+
+
+def _unnamed_zone(sentence: str, places) -> bool:
+    """True when `sentence` labels pay with a zone ("Zone 1 Pay Range", "Zone A:", HIR-827)
+    without naming sub-country places (cities or US states) that cover every one of the job's
+    places. Naming only a country ("US Zone 1") does not say which cities are in that zone."""
+    if not _PAY_ZONE.search(sentence):
+        return False
+    if not places:
+        return True
+    specific = {
+        p for p in _narrowest(named_places(sentence)) if p in _PARENT and _PARENT[p] != "EU"
+    }
+    return not specific or not _covers_all(specific, places)
+
+
 # The money each of the job's places pays in (HIR-689 follow-up, job 1593). Pay in a
 # currency none of the job's places uses ("250,000 to 300,000 USD per year (or local
 # equivalent)" on a London job) is a band for somewhere else, or one to be converted: it is
@@ -1522,12 +1547,16 @@ def _units(text: str):
         s = line(i)
         return label(i) and bool(_PAY_HEADING.search(s)) and not s.endswith((".", "!", "?"))
 
+    def zone_heading(i):
+        s = line(i)
+        return label(i) and bool(_PAY_ZONE.search(s)) and not s.endswith((".", "!", "?"))
+
     i = 0
     while i < len(spans):
         if (
             label(i)
             and (fig := _figures_only(line(i + 1)))
-            and (not _LEADING_BULLET.match(line(i + 1)) or pay_heading(i))
+            and (not _LEADING_BULLET.match(line(i + 1)) or pay_heading(i) or zone_heading(i))
         ):
             # "Minimum <x>" + figure, then "Maximum <x>" + figure: one range
             lo_m = _MIN_LABEL.fullmatch(line(i))
@@ -1584,6 +1613,32 @@ def _units(text: str):
             ):
                 quote = text[spans[i][0] : spans[i + 1][1]].strip()
                 yield quote, quote, False
+                i += 2
+                continue
+        if (
+            zone_heading(i)
+            and i + 2 < len(spans)
+            and label(i + 1)
+            and (pay_heading(i + 1) or _PAY_SUBLABEL.fullmatch(line(i + 1)))
+            and _figures_only(line(i + 2))
+        ):
+            quote = text[spans[i][0] : spans[i + 2][1]].strip()
+            read = f"{line(i)}\n{line(i + 1)}\n{_LEADING_BULLET.sub('', line(i + 2))}"
+            yield read, quote, False
+            i += 3
+            continue
+        if zone_heading(i) and i + 1 < len(spans):
+            nxt = line(i + 1)
+            nxt_found = _amounts(nxt)
+            if (
+                any(a.currency is not None for a in nxt_found)
+                and PAY_WORDS.search(nxt)
+                and not ONE_OFF.search(nxt)
+                and not _other_money(nxt, nxt_found)
+            ):
+                quote = text[spans[i][0] : spans[i + 1][1]].strip()
+                read = f"{line(i)}\n{_LEADING_BULLET.sub('', nxt)}"
+                yield read, quote, False
                 i += 2
                 continue
         yield line(i), line(i), False
@@ -1838,6 +1893,8 @@ def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word
         return _UNREADABLE
     if not _fits(named_places(sentence), places):
         return _UNREADABLE  # pay for another place than the job's
+    if _unnamed_zone(sentence, places):
+        return _UNREADABLE  # pay labelled for a zone without places covering the job (HIR-827)
     if not _currency_fits(next(iter(readings))[2], places):
         return _UNREADABLE  # pay in money none of the job's places uses
     span = (statements[0][0].start, max(x.end for s in statements for x in s if x is not None))
@@ -1986,7 +2043,8 @@ def _text_location_lines(text: str) -> list[str]:
 def _unsigned_units(text: str) -> list[str]:
     """Sentences of `text` for `_read_unsigned`, joining a short pay label on its own line
     with the line of bare figures right below it ("Base salary range:\\n200,000 - 300,000",
-    HIR-1080)."""
+    HIR-1080), and keeping a preceding zone heading with its unsigned salary line(s)
+    ("Zone 1\\nBase salary range: 200,000 - 300,000", HIR-827)."""
     spans = [(s, e) for s, e in _sentences(text) if text[s:e].strip()]
 
     def line(i):
@@ -1996,28 +2054,61 @@ def _unsigned_units(text: str) -> list[str]:
         before = i == 0 or "\n" in text[spans[i - 1][1] : spans[i][0]]
         return before and i + 1 < len(spans) and "\n" in text[spans[i][1] : spans[i + 1][0]]
 
+    def bare_figures_line(i):
+        nxt = line(i)
+        nxt_amounts = _amounts(nxt)
+        prefix = nxt[: nxt_amounts[0].start] if nxt_amounts else ""
+        return (
+            bool(nxt_amounts)
+            and all(a.currency is None for a in nxt_amounts)
+            and not _UP_TO.sub("", _FLOOR.sub("", prefix)).strip(" ([")
+        )
+
+    def unsigned_label(i):
+        cur = line(i)
+        return (
+            own_line(i)
+            and len(cur) <= _LABEL_MAX
+            and bool(_UNSIGNED_LABEL.search(cur))
+            and not _amounts(cur)
+        )
+
+    def zone_heading(i):
+        s = line(i)
+        return (
+            own_line(i)
+            and len(s) <= _LABEL_MAX
+            and not any(a.currency is not None for a in _amounts(s))
+            and bool(_PAY_ZONE.search(s))
+            and not s.endswith((".", "!", "?"))
+        )
+
     out: list[str] = []
     i = 0
     while i < len(spans):
-        cur = line(i)
-        if (
-            own_line(i)
-            and len(cur) <= _LABEL_MAX
-            and _UNSIGNED_LABEL.search(cur)
-            and not _amounts(cur)
-        ):
+        if zone_heading(i):
+            if i + 2 < len(spans) and unsigned_label(i + 1) and bare_figures_line(i + 2):
+                out.append(text[spans[i][0] : spans[i + 2][1]].strip())
+                i += 3
+                continue
+            if bare_figures_line(i + 1):
+                out.append(text[spans[i][0] : spans[i + 1][1]].strip())
+                i += 2
+                continue
             nxt = line(i + 1)
-            nxt_amounts = _amounts(nxt)
-            prefix = nxt[: nxt_amounts[0].start] if nxt_amounts else ""
-            if (
-                nxt_amounts
-                and all(a.currency is None for a in nxt_amounts)
-                and not _UP_TO.sub("", _FLOOR.sub("", prefix)).strip(" ([")
+            nxt_ranges = _unsigned_ranges(nxt)
+            if nxt_ranges and any(
+                _UNSIGNED_NAMED.match(nxt, b.end) or _UNSIGNED_LABEL.search(nxt[: a.start])
+                for a, b, _, _ in nxt_ranges
             ):
                 out.append(text[spans[i][0] : spans[i + 1][1]].strip())
                 i += 2
                 continue
-        out.append(cur)
+        if unsigned_label(i) and bare_figures_line(i + 1):
+            out.append(text[spans[i][0] : spans[i + 1][1]].strip())
+            i += 2
+            continue
+        out.append(line(i))
         i += 1
     return out
 
@@ -2103,6 +2194,7 @@ def _read_unsigned(text: str, places, location_raw: str | None = None) -> Pay | 
         where = named_places(sentence)
         if (
             not all(_fits(where, [p]) for p in places)
+            or _unnamed_zone(sentence, places)
             or _period(sentence, lo, hi, a.start, b.end) != "year"
         ):
             return None
@@ -2281,6 +2373,35 @@ def states_floor(quote: str | None, value: int | None, text: str | None = None) 
         nq = _norm_ws(q)
         matches = [read for read, quoted, _ in units if nq in _norm_ws(quoted)]
     return bool(matches) and all(_states_floor_in(read, value) for read in matches)
+
+
+def states_unnamed_zone(text: str | None, quote: str | None, places=None) -> bool:
+    """True when the pay `quote` (or every unit of `text` holding it, across both `_units`
+    and `_unsigned_units`) labels the salary with a pay zone ("Zone 1 Pay Range", "Zone A:",
+    "US Zone 1", HIR-827) without naming cities or US states that cover every one of
+    `places`. Checking the surrounding unit(s) in `text` first handles both an over-short
+    quote ("$219,765—$302,220 USD" under "Zone 1 Pay Range") and a short quote cut inside a
+    sentence that did name the zone's cities."""
+    if not isinstance(quote, str) or not quote.strip():
+        return False
+    if isinstance(text, str):
+        q = quote.strip()
+        nq = _norm_ws(q)
+        found_any = False
+        for pairs in (
+            [(read, quoted) for read, quoted, _ in _units(text)],
+            [(u, u) for u in _unsigned_units(text)],
+        ):
+            matches = [read for read, quoted in pairs if q in quoted]
+            if not matches:
+                matches = [read for read, quoted in pairs if nq in _norm_ws(quoted)]
+            if matches:
+                found_any = True
+                if all(_unnamed_zone(read, places) for read in matches):
+                    return True
+        if found_any:
+            return False
+    return _unnamed_zone(quote, places)
 
 
 def _is_floor(words: str, a) -> bool:

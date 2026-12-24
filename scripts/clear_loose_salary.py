@@ -21,7 +21,9 @@ empties any stored single figure whose quote gives it as a floor with no top, "$
 depending on qualifications" (HIR-689, job 3735): it shows a fixed salary the posting never
 states. A range is never touched by this. Also empties any stored yearly salary below
 10,000, "USD 121, per year" (HIR-822, job 4209): the job board cut the figure off. Pay per
-month or per hour is never touched by this. One line per job, then the count. Without --apply
+month or per hour is never touched by this. Also empties any stored salary whose quote labels
+an unnamed pay zone ("Zone 1 Pay Range", HIR-827, job 2043) that does not cover all of the
+job's places. One line per job, then the count. Without --apply
 everything is rolled back: the dry run writes nothing.
 
 Does NOT: delete a job or a row, change any other field, call a model, or touch a salary
