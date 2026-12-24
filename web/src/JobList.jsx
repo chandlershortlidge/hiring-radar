@@ -39,7 +39,7 @@ import { listAsk } from "./format.js";
 import { startTiming } from "./errorReports.js";
 import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, searchedWords, sourceCode, timeAgo } from "./format.js";
-import { NOT_SPECIFIED, activePayBands, factBoxes, groupPayBands, isUS, rowSalary } from "./jobFacts.js";
+import { NOT_SPECIFIED, activePayBands, factBoxes, groupPayBands, isUS, rowSalary, rowSalaryTitle } from "./jobFacts.js";
 import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, skillSides, skillsGiving, speaksGerman } from "./profile.js";
 import { copyLines, jobUrl, sortJobs, useArchived, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
@@ -928,6 +928,7 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
   const pill = matchPill(cov, j);
   const extra = [closedMark && j.status && j.status !== "open" ? cap(j.status) : null, notRead(j) ? NOT_READ : null].filter(Boolean);
   const after = [rowSalary(j, activeCities), timeAgo(j.first_seen), ...extra].filter(Boolean);
+  const payTitle = rowSalaryTitle(j, activeCities);
   const summary = (j.summary || "").trim();
   return (
     <div className={`row${open ? " open" : ""}${atCursor ? " cursor" : ""}${onArchive ? " can-archive" : ""}`} data-job={j.id} onClick={onOpen} role="button" tabIndex={0} aria-pressed={open}
@@ -943,7 +944,7 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
         {isNew(j.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}{j.title}
       </span>
       <span className="by">
-        <span className="by-text"><span className="by-co">{j.company}</span><span className="by-rest">{after.map((x) => ` · ${x}`).join("")}</span></span>
+        <span className={`by-text${payTitle ? " has-multi-band" : ""}`}><span className="by-co">{j.company}</span><span className="by-rest" title={payTitle}>{after.map((x) => ` · ${x}`).join("")}</span></span>
         {pill && <span className={`fit${pill.low ? " low" : ""}`} title={fitTitle(cov, taxonomy)}><MiniRing share={pill.share} />{pill.text}</span>}
       </span>
       {summary && <span className="sum">{summary}</span>}
@@ -1069,7 +1070,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   const nice = d.skills.filter((s) => s.requirement !== "required").map((s) => [s]);
   // "German a plus" is a nice-to-have like any other, ticked when the profile has German
   // (spec §4). Not a taxonomy skill, so it is a chip of its own and never added to the profile.
-  const germanPlus = !isUS(d) && d.german === "nice_to_have";
+  const germanPlus = !isUS(d, activeCities) && d.german === "nice_to_have";
   const niceShown = allNice ? nice : nice.slice(0, NICE_SHOWN);
   const chip = (ms) => {
     // A group of alternatives is one requirement, but its members are shown one by one in
@@ -1107,7 +1108,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       </button>
     );
   };
-  const nonUsBands = !isUS(d) ? groupPayBands(activePayBands(d.pay_bands, activeCities)) : [];
+  const nonUsBands = !isUS(d, activeCities) ? groupPayBands(activePayBands(d.pay_bands, activeCities)) : [];
   return (
     <div className="detail">
       {head}

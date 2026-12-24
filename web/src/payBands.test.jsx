@@ -58,8 +58,15 @@ describe("per-city and per-zone salary helpers", () => {
     });
   });
 
-  it("summarises distinct bands when multiple cities or zones are shown", () => {
-    expect(rowSalary(baseJob(), [])).toBe("Zone 1: $210k–270k · Zone 2: $180k–220k");
+  it("summarises distinct bands compactly on rows and keeps full detail in salaryBox", () => {
+    expect(rowSalary(baseJob(), [])).toBe("$180k–270k (2 bands)");
+    const mixed = baseJob({
+      pay_bands: [
+        { place: "San Francisco", zone_label: null, min: 210000, max: 270000, currency: "USD", period: "year" },
+        { place: "Austin", zone_label: null, min: 90, max: 120, currency: "USD", period: "hour" },
+      ],
+    });
+    expect(rowSalary(mixed, [])).toBe("2 pay bands");
     const box = salaryBox(baseJob(), []);
     expect(box.label).toBe("Salary");
     expect(box.value).toBe("2 location bands");
@@ -95,12 +102,23 @@ describe("job row and opened job UI", () => {
     draw(<Row job={j} open={false} onOpen={() => {}} profile={null} taxonomy={{}} activeCities={["Austin"]} />);
     expect(box.querySelector(".by").textContent).toContain("$180k–220k (Zone 2)");
     expect(box.querySelector(".by").textContent).not.toContain("Zone 1");
+    expect(box.querySelector(".by-text").classList.contains("has-multi-band")).toBe(false);
 
     draw(<Detail job={j} d={j} profile={null} taxonomy={{}} cov={null} activeCities={["Austin"]} />);
     const text = box.querySelector(".facts").textContent;
     expect(text).toContain("$180k–220k");
     expect(text).toContain("per year · Zone 2");
     expect(text).not.toContain("Zone 1");
+  });
+
+  it("marks multi-band rows compactly with a full tooltip so company name and age fit", () => {
+    const j = baseJob({ company: "A Very Long Company Name Incorporated" });
+    draw(<Row job={j} open={false} onOpen={() => {}} profile={null} taxonomy={{}} activeCities={[]} />);
+    expect(box.querySelector(".by-text").classList.contains("has-multi-band")).toBe(true);
+    expect(box.querySelector(".by-rest").textContent).toContain("$180k–270k (2 bands)");
+    expect(box.querySelector(".by-rest").getAttribute("title")).toBe(
+      "Zone 1 (San Francisco, New York): $210k–270k · Zone 2 (Austin): $180k–220k",
+    );
   });
 
   it("renders compact zone lines on a multi-city US Detail card", () => {
@@ -127,5 +145,41 @@ describe("job row and opened job UI", () => {
     const single = baseJob({ city: "Berlin", places: ["Berlin"], region: "eu", pay_bands: [] });
     draw(<Detail job={single} d={single} profile={null} taxonomy={{}} cov={null} activeCities={["Berlin"]} />);
     expect(box.querySelector(".pay-bands")).toBeNull();
+  });
+
+  it("picks the active city's region on cross-region multi-city jobs", () => {
+    const crossBands = [
+      { place: "Berlin", zone_label: null, min: 70000, max: 90000, currency: "EUR", period: "year" },
+      { place: "San Francisco", zone_label: null, min: 180000, max: 220000, currency: "USD", period: "year" },
+    ];
+    // Primary city Berlin, filtered to San Francisco -> US view.
+    const berlinFirst = baseJob({
+      city: "Berlin",
+      places: ["Berlin", "San Francisco"],
+      region: "europe",
+      pay_bands: crossBands,
+      salary: { min: 180000, max: 220000, currency: "USD", period: "year" },
+    });
+    draw(<Row job={berlinFirst} open={false} onOpen={() => {}} profile={null} taxonomy={{}} activeCities={["San Francisco"]} />);
+    expect(box.querySelector(".by").textContent).toContain("$180k–220k");
+    draw(<Detail job={berlinFirst} d={berlinFirst} profile={null} taxonomy={{}} cov={null} activeCities={["San Francisco"]} />);
+    expect(box.querySelector(".facts").textContent).toContain("Salary");
+    expect(box.querySelector(".facts").textContent).toContain("$180k–220k");
+    expect(box.querySelector(".pay-bands")).toBeNull();
+
+    // Primary city San Francisco, filtered to Berlin -> EU view.
+    const sfFirst = baseJob({
+      city: "San Francisco",
+      places: ["San Francisco", "Berlin"],
+      region: "us",
+      pay_bands: crossBands,
+      salary: { min: 70000, max: 90000, currency: "EUR", period: "year" },
+    });
+    draw(<Row job={sfFirst} open={false} onOpen={() => {}} profile={null} taxonomy={{}} activeCities={["Berlin"]} />);
+    expect(box.querySelector(".by").textContent).not.toContain("€");
+    draw(<Detail job={sfFirst} d={sfFirst} profile={null} taxonomy={{}} cov={null} activeCities={["Berlin"]} />);
+    expect(box.querySelector(".facts").textContent).toContain("Language");
+    expect(box.querySelector(".facts").textContent).not.toContain("€");
+    expect(box.querySelector(".pay-bands").textContent).toContain("Berlin: €70k–90k");
   });
 });

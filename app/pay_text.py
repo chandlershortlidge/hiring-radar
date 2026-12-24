@@ -2319,6 +2319,28 @@ def _base_before_bonus_any(sentence: str) -> str | None:
     return m.group("base")
 
 
+def _strip_iso2_country_collisions(m: re.Match[str]) -> str:
+    """Replace ISO-2 colliding `<City>, <Code>` spans with `<City>, <Country>` so foreign
+    cities like 'Toronto, CA', 'Tel Aviv, IL', 'Bangalore, IN', or 'Berlin, DE' never match
+    US state codes (HIR-1080, HIR-1288)."""
+    abbr = m.group("abbr")
+    if abbr in _ISO2_COLLISION_COUNTRY:
+        city = m.group("city")
+        country = _ISO2_COLLISION_COUNTRY[abbr]
+        if any(country in _lineage(p) for p in _known_places(city)):
+            return f"{city}, {country}"
+        extra = _ISO2_EXTRA_CITIES.get(abbr)
+        if extra and extra.search(city):
+            return f"{city}, {country}"
+    return m.group(0)
+
+
+def _band_named_places(sentence: str) -> set[str]:
+    """Narrowed places in `sentence` with the HIR-1080 ISO-2 collision guard applied."""
+    cleaned = _US_CITY_STATE.sub(_strip_iso2_country_collisions, sentence)
+    return _narrowest(named_places(cleaned))
+
+
 def _read_band_sentence(sentence: str, pay_named: bool):
     """Read one sentence/unit for `read_pay_bands` without filtering to a single job place.
     Returns `(reading, span, named, zone)` or `None` (no pay) or `_UNREADABLE`."""
@@ -2334,7 +2356,7 @@ def _read_band_sentence(sentence: str, pay_named: bool):
     if not pay_named and _other_money(sentence, found):
         return None
     zone = _zone_label(sentence)
-    named = _narrowest(named_places(sentence))
+    named = _band_named_places(sentence)
     # A zone line explicitly naming sub-country places (cities/US states) needs no separate
     # "salary" word ("Zone 1 (San Francisco, New York): $210,300 - $273,400").
     specific_zone = zone is not None and any(p in _PARENT and _PARENT[p] != "EU" for p in named)
@@ -2441,7 +2463,7 @@ def read_pay_bands(text: str, places=None, location_raw: str | None = None) -> l
             elif not sentence.strip().endswith(":") and len(sentence.strip()) > 0:
                 in_pay_block = False
             continue
-        unit_named = _narrowest(named_places(sentence))
+        unit_named = _band_named_places(sentence)
         block_pay_named = pay_named or (
             in_pay_block and bool(unit_named) and not _other_money(sentence, found)
         )

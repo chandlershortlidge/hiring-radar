@@ -379,10 +379,40 @@ def pending_jobs(
     return conn.execute(sql, params).fetchall()
 
 
-def store_pay_bands(conn: sqlite3.Connection, job_id: int, bands: list[PayBand]) -> None:
-    """Replace a job's active per-city/zone salary bands without deleting rows."""
-    conn.execute("UPDATE job_pay_band SET active = 0 WHERE job_id = ? AND active = 1", (job_id,))
+def store_pay_bands(conn: sqlite3.Connection, job_id: int, bands: list[PayBand]) -> bool:
+    """Replace a job's active per-city/zone salary bands without deleting rows.
+
+    Returns True if any row was inserted or updated, False when active rows already match
+    `bands` (avoids bumping `data_version` on no-op reruns).
+    """
+    existing = {
+        r["place"]: (
+            r["zone_label"],
+            r["salary_min"],
+            r["salary_max"],
+            r["salary_currency"],
+            r["salary_period"],
+            r["salary_signal"],
+        )
+        for r in conn.execute(
+            "SELECT place, zone_label, salary_min, salary_max, salary_currency,"
+            " salary_period, salary_signal FROM job_pay_band"
+            " WHERE job_id = ? AND active = 1",
+            (job_id,),
+        )
+    }
+    desired = {b.place: (b.zone_label, b.min, b.max, b.currency, b.period, b.quote) for b in bands}
+    if existing == desired:
+        return False
+    for place in existing:
+        if place not in desired:
+            conn.execute(
+                "UPDATE job_pay_band SET active = 0 WHERE job_id = ? AND place = ? AND active = 1",
+                (job_id, place),
+            )
     for b in bands:
+        if existing.get(b.place) == desired[b.place]:
+            continue
         conn.execute(
             "INSERT INTO job_pay_band (job_id, place, zone_label, salary_min, salary_max,"
             " salary_currency, salary_period, salary_signal, active)"
@@ -394,6 +424,7 @@ def store_pay_bands(conn: sqlite3.Connection, job_id: int, bands: list[PayBand])
             " active = 1",
             (job_id, b.place, b.zone_label, b.min, b.max, b.currency, b.period, b.quote),
         )
+    return True
 
 
 def store(
@@ -534,8 +565,13 @@ def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
 
 def fill_pay_bands(conn: sqlite3.Connection) -> dict[int, list[PayBand]]:
     """Populate `job_pay_band` for every public multi-city job whose posting explicitly maps
-    cities or named zones to salary bands (HIR-1288). Never touches `job_facts` or deletes rows.
+    cities or named zones to salary bands (HIR-1288). Soft-clears stale active bands when a
+    job drops below 2 places, loses its bands, or leaves the public set. Skips unchanged rows
+    so no-op reruns do not bump `data_version`. Never touches `job_facts` or deletes rows.
     Does not commit: the caller decides."""
+    active_job_ids = {
+        r[0] for r in conn.execute("SELECT DISTINCT job_id FROM job_pay_band WHERE active = 1")
+    }
     public_rule, public_params = public_clause()
     rows = conn.execute(
         "SELECT j.id, j.title, j.description_text, j.city, j.location_raw FROM job j"
@@ -544,8 +580,12 @@ def fill_pay_bands(conn: sqlite3.Connection) -> dict[int, list[PayBand]]:
     ).fetchall()
     out: dict[int, list[PayBand]] = {}
     for r in rows:
-        places = _places_for(conn, r["id"], r["city"])
+        job_id = r["id"]
+        places = _places_for(conn, job_id, r["city"])
         if len(set(places)) < 2:
+            if job_id in active_job_ids:
+                store_pay_bands(conn, job_id, [])
+                active_job_ids.discard(job_id)
             continue
         bands = read_pay_bands(
             _shown_text(r["title"], r["description_text"]),
@@ -553,9 +593,15 @@ def fill_pay_bands(conn: sqlite3.Connection) -> dict[int, list[PayBand]]:
             location_raw=r["location_raw"],
         )
         if not bands:
+            if job_id in active_job_ids:
+                store_pay_bands(conn, job_id, [])
+                active_job_ids.discard(job_id)
             continue
-        store_pay_bands(conn, r["id"], bands)
-        out[r["id"]] = bands
+        active_job_ids.discard(job_id)
+        if store_pay_bands(conn, job_id, bands):
+            out[job_id] = bands
+    for stale_id in active_job_ids:
+        store_pay_bands(conn, stale_id, [])
     return out
 
 

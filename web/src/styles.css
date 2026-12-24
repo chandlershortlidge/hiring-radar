@@ -473,6 +473,8 @@ select.sel { padding-right: 28px; }
 .row .by-text { display: flex; min-width: 0; white-space: nowrap; overflow: hidden; }
 .row .by-co { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .row .by-rest { flex-shrink: 0; white-space: pre; }
+.row .by-text.has-multi-band .by-co { flex-shrink: 1; min-width: 4.5em; }
+.row .by-text.has-multi-band .by-rest { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .row .by .fit { margin-left: auto; flex-shrink: 0; }
 .row .sum { font-size: 13px; color: var(--text); opacity: .82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Archive (HIR-740): a quiet button in the row's top right corner, grey until pointed at; plum

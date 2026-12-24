@@ -28,7 +28,14 @@ const PERIODS = { year: "per year", month: "per month", hour: "per hour" };
 // The server says which region a job is in; an older response that does not falls back to
 // the job's shown city, so a US job never shows the Europe boxes.
 const US_PLACES = new Set(PLACES.filter((p) => p.group === "United States").map((p) => p.name));
-export const isUS = (d) => (d?.region ? d.region === "us" : US_PLACES.has(d?.city));
+export const isUS = (d, activeCities = []) => {
+  if (Array.isArray(activeCities) && activeCities.length > 0) {
+    const usCount = activeCities.filter((c) => US_PLACES.has(c)).length;
+    if (usCount === activeCities.length) return true;
+    if (usCount === 0) return false;
+  }
+  return d?.region ? d.region === "us" : US_PLACES.has(d?.city);
+};
 
 // "6+ years", "3–5 years", "1 year".
 export function yearsLine(f) {
@@ -139,9 +146,10 @@ export function groupPayBands(bands) {
 // nothing at all when the posting states none. A list job carries its pay as `salary`
 // ({min, max, currency, period}, app/queries.py) and any per-city/zone bands as `pay_bands`.
 // Pay that is not yearly keeps its period ("$65–80 per hour"), which the box shows on its
-// second line, so an hourly figure never reads as a year's pay.
+// second line, so an hourly figure never reads as a year's pay. When multiple distinct bands
+// are shown on one row, return a compact summary so the company name and age never overflow.
 export function rowSalary(j, activeCities = []) {
-  if (!isUS(j)) return null;
+  if (!isUS(j, activeCities)) return null;
   const bands = activePayBands(j?.pay_bands, activeCities);
   if (bands.length === 1) {
     const b = bands[0];
@@ -156,10 +164,29 @@ export function rowSalary(j, activeCities = []) {
       return g.zone_label ? `${g.text} (${g.zone_label})` : g.text;
     }
     if (groups.length > 1) {
-      return groups.map((g) => `${g.zone_label || g.places.join(", ")}: ${g.text}`).join(" · ");
+      const currencies = new Set(groups.map((g) => g.currency));
+      const periods = new Set(groups.map((g) => g.period));
+      if (currencies.size === 1 && periods.size === 1) {
+        const currency = groups[0].currency;
+        const period = groups[0].period;
+        const hasNullMin = groups.some((g) => g.min == null);
+        const minVal = hasNullMin ? null : Math.min(...groups.map((g) => g.min));
+        const maxVal = Math.max(...groups.map((g) => g.max));
+        const range = entrySalaryText({ min: minVal, max: maxVal, currency, period }, true);
+        if (range) return `${range} (${groups.length} bands)`;
+      }
+      return `${groups.length} pay bands`;
     }
   }
   return entrySalaryText(j?.salary, true);
+}
+
+// Hover tooltip detailing all distinct bands when rowSalary collapses multiple bands.
+export function rowSalaryTitle(j, activeCities = []) {
+  if (!isUS(j, activeCities)) return undefined;
+  const groups = groupPayBands(activePayBands(j?.pay_bands, activeCities));
+  if (groups.length <= 1) return undefined;
+  return groups.map((g) => `${g.zone_label ? `${g.zone_label} (${g.places.join(", ")})` : g.places.join(", ")}: ${g.text}`).join(" · ");
 }
 
 export function salaryBox(d, activeCities = []) {
@@ -193,5 +220,5 @@ export function salaryBox(d, activeCities = []) {
 }
 
 export function factBoxes(d, profile = null, activeCities = []) {
-  return [seniorityBox(d), educationBox(d, profile), workModeBox(d), isUS(d) ? salaryBox(d, activeCities) : languageBox(d)];
+  return [seniorityBox(d), educationBox(d, profile), workModeBox(d), isUS(d, activeCities) ? salaryBox(d, activeCities) : languageBox(d)];
 }
