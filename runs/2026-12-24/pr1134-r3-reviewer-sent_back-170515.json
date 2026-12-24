@@ -1,0 +1,110 @@
+{
+  "base_commit": "753ceef19da4365c9a544a532317740f550f0557",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 371,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-24T17:05:15Z",
+  "files": [
+    "app/geo.py",
+    "scripts/untag_non_eu_remote.py",
+    "tests/test_geo.py",
+    "tests/test_geo_properties.py",
+    "tests/test_untag_non_eu_remote.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`\"Remote across Europe. 3 office days a week aren't required.\"` (`snip='3 office days a week'`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"Remote across Europe. 3 office days a week isn't required.\"` (`snip='3 office days a week'`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"Remote across Europe. 3 office days a week isn't mandatory.\"` (`snip='3 office days a week'`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"Remote across Europe. 3 office days a week aren't mandatory.\"` (`snip='3 office days a week'`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"Remote across Europe. 3 office days a week; optional.\"` (`snip='3 office days a week'`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"Remote across Europe. 3 office days a week; not required.\"` (`snip='3 office days a week'`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"Remote across Europe. 3 office days a week ( optional ).\"` (`snip='3 office days a week'`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"Remote across Europe. 3 office days a week, optional but welcome.\"` (`snip='3 office days a week'`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\"Remote across Europe. 3 office days a week, optional and flexible.\"` (`snip='3 office days a week'`)",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1134-r3-reviewer-sent_back-170515",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1134,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
