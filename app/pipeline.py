@@ -246,6 +246,10 @@ def _pending_clause(
         " AND j.extracted_version IS NOT 'legacy'"
     )
     params = [version, *open_params]
+    if scope.HIDDEN_FAMILIES:
+        placeholders = ",".join("?" * len(scope.HIDDEN_FAMILIES))
+        sql += f" AND (j.family IS NULL OR j.family NOT IN ({placeholders}))"
+        params += list(scope.HIDDEN_FAMILIES)
     if not include_held:
         held_sql, held_params = held_clause()
         sql += f" AND NOT {held_sql}"

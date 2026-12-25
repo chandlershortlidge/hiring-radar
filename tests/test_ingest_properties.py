@@ -104,7 +104,7 @@ def test_the_job_after_the_words_ai_or_azure_decides_not_those_words(level, sep,
         f"{level}AI Systems Engineer{sep}Trusted Execution{gender}",
         f"{level}AI Systems Engineer{sep}Secure Execution{sep}{team}{gender}",
     ):
-        assert ingest.family_of(title) == "software-engineer", title
+        assert ingest.family_of(title) == ingest.NOT_AI_FAMILY, title
     for title in (
         f"{level}Azure AI Engineer{sep}{team}{gender}",
         f"{level}Engineer, AI-Powered Release Notes{gender}",
@@ -129,7 +129,7 @@ def test_hardware_data_centre_shop_and_application_security_titles_are_not_ai(
         f"{level}AI Hardware Production Lead{sep}{team}{gender}",
         f"{level}AI Factory Test Infrastructure Engineer{sep}{team}{gender}",
     ):
-        assert ingest.family_of(title) == "software-engineer", title
+        assert ingest.family_of(title) == ingest.NOT_AI_FAMILY, title
     for title in (
         f"{level}AI Application Security Engineer{sep}{team}{gender}",
         f"{level}ML Application Security Engineer{sep}{team}{gender}",

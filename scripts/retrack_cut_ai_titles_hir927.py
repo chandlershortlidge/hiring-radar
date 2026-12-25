@@ -113,7 +113,7 @@ def retrack(conn: sqlite3.Connection, feeds: list[dict], fetch=None) -> list[str
     jobs = conn.execute(
         "SELECT id, company, title, family FROM job WHERE family = ? AND duplicate_of IS NULL"
         " ORDER BY id",
-        (ingest.NOT_AI_FAMILY,),
+        ("software-engineer",),
     ).fetchall()
     by_feed: dict[str, tuple[dict, list]] = {}
     unreadable = 0

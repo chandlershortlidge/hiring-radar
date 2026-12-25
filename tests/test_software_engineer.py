@@ -356,7 +356,8 @@ def test_a_non_ai_title_with_an_ai_word_outside_berlin_and_new_york_is_still_sto
     stored = ingest_one(conn, p, WHEN)
     assert stored.is_new
     assert (
-        conn.execute("SELECT family FROM job WHERE id = ?", (stored.job_id,)).fetchone()[0] == SWE
+        conn.execute("SELECT family FROM job WHERE id = ?", (stored.job_id,)).fetchone()[0]
+        == ingest.NOT_AI_FAMILY
     )
 
 
@@ -387,5 +388,5 @@ def test_a_program_manager_in_forward_deployed_engineering_is_hidden_but_still_c
     p = posting(
         title="Senior Technical Program Manager, Forward Deployed Engineering", location="London"
     )
-    assert ingest.family_of(p.title) == "software-engineer"
+    assert ingest.family_of(p.title) == ingest.NOT_AI_FAMILY
     assert ingest.screen(p) is None

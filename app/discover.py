@@ -146,7 +146,8 @@ def relevant_roles(postings, city: str | None = None, company: str | None = None
     for p in postings:
         asked = replace(p, company=company or NAMED_BY_ITS_ENTRY)
         place = active_place(p.location_raw, p.title, p.description_text, p.url)
-        if not scope.TRACKS[ingest.family_of(p.title)].finds_boards:
+        track = scope.TRACKS.get(ingest.family_of(p.title))
+        if track is None or not track.finds_boards:
             continue
         if ingest.screen(asked) is None and place and (city is None or place == city):
             out.append(f"{p.title} ({place})")
