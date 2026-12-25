@@ -1321,6 +1321,55 @@ def test_hir541_golden_006_senior_level_skills_are_nice_to_have():
     assert [e["skill_id"] for e in g["expected"]] == sorted(by_id)
 
 
+# --- separate tracks, pick one (HIR-468) ---------------------------------------------
+
+TRACKS_JD = """Junior Engineer (React / Python / Data)
+Choose one of our tracks.
+Product track: React and LangChain.
+AI track: Python and LLMs.
+Data track: Rust.
+Everyone: Kubernetes."""
+
+
+def test_hir468_prompt_reads_separate_tracks_as_one_set_each():
+    """A multi-track posting had every track's skills stored as required (Almedia junior
+    engineer). The rule must name the case, give that posting as its example, keep the
+    skills common to every track out of the sets, and not fire on a title alone."""
+    flat = lambda s: " ".join(s.split())  # noqa: E731
+    prompt = flat(ex.PRINCIPLES)
+    assert "Separate tracks are sets too" in prompt
+    assert "Junior Engineer (TypeScript / Python / DevOps / AI / Data)" in prompt
+    assert "Each track's skills form one set" in prompt
+    assert "A skill the posting asks of every track" in prompt and "is in no set" in prompt
+    assert 'A track that names only one skill leaves that skill "nice_to_have"' in prompt
+    assert "Several roles in a title are a hint, not the signal" in prompt
+
+
+def test_hir468_a_two_track_reading_keeps_one_group_per_track(tax):
+    """What the rule asks of the model survives parsing: one group per track, and the
+    skill asked of every track in none. (Rust, the one-skill track, is off this test's
+    skill list, so it is not reported here.)"""
+    m, _, r = ex.parse_skills(
+        [
+            grouped("react", "React", 1),
+            grouped("langchain", "LangChain", 1),
+            grouped("python", "Python", 2),
+            grouped("llms", "LLMs", 2),
+            item("kubernetes", "Kubernetes", "required"),
+        ],
+        tax,
+        TRACKS_JD,
+    )
+    assert r == []
+    assert {x.skill_id: (x.requirement, x.alternative_group) for x in m} == {
+        "react": ("required", 1),
+        "langchain": ("required", 1),
+        "python": ("required", 2),
+        "llms": ("required", 2),
+        "kubernetes": ("required", None),
+    }
+
+
 # --- quote normalization, enum unquoting, non-silent drops (HIR-1144, HIR-888) --------
 
 
