@@ -1,0 +1,210 @@
+name: Auto review
+
+# Autonomous fresh-context bug-hunter + reviewer loop (HIR-1305).
+#
+# Fires automatically whenever CI or Rules gate completes on a pull request (or on manual
+# dispatch). Job 1 (`check`) spends 0 LLM tokens and exits in <5 seconds unless:
+#   - AGENTS PAUSED is closed in Linear,
+#   - GEMINI_API_KEY and LINEAR_API_KEY are set,
+#   - the PR is open, non-draft, from this repository (never a fork),
+#   - it does not already carry `review-passed`, `needs-chandler`, `sent-back`, or `undo`,
+#   - all required checks, Paperwork, Rules gate (and Eval gate when applicable) are green,
+#   - this exact head SHA has not already been reviewed.
+#
+# Job 2 (`review`) runs fresh headless Gemini `bug-hunter` and `reviewer` passes against the
+# exact verified head SHA, applies `review-passed` / `sent-back` / `needs-chandler`, and
+# triggers `merge-reviewed.yml` when `review-passed` is applied so hands-off merges never
+# depend on a chat session.
+
+on:
+  workflow_run:
+    workflows: [CI, Rules gate]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to review
+        required: true
+        type: string
+      tier_override:
+        description: Optional model tier override (empty uses config/models.json strong tier)
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check review eligibility (0 tokens)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      reason: ${{ steps.gate.outputs.reason }}
+      pr: ${{ steps.gate.outputs.pr }}
+      head_sha: ${{ steps.gate.outputs.head_sha }}
+      head_ref: ${{ steps.gate.outputs.head_ref }}
+      ticket: ${{ steps.gate.outputs.ticket }}
+      hunter_model: ${{ steps.gate.outputs.hunter_model }}
+      reviewer_model: ${{ steps.gate.outputs.reviewer_model }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Run 0-token review eligibility check
+        id: gate
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.inputs.pr || github.event.workflow_run.pull_requests[0].number }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TIER_OVERRIDE: ${{ github.event.inputs.tier_override || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${LINEAR_API_KEY}" ] || [ -z "${GEMINI_API_KEY}" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "reason=missing_secrets" >> "$GITHUB_OUTPUT"
+            echo "pr=" >> "$GITHUB_OUTPUT"
+            echo "::notice::Missing LINEAR_API_KEY or GEMINI_API_KEY; skipping auto review."
+            exit 0
+          fi
+          args=(scripts/auto_review_check.py --repo "$REPO" --github-output "$GITHUB_OUTPUT")
+          if [ -n "$PR" ]; then
+            [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a number, got '$PR'"; exit 1; }
+            args+=(--pr "$PR")
+          elif [ -n "$BRANCH" ]; then
+            args+=(--branch "$BRANCH")
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "reason=no_pr_or_branch" >> "$GITHUB_OUTPUT"
+            echo "pr=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -n "$TIER_OVERRIDE" ]; then
+            args+=(--tier-override "$TIER_OVERRIDE")
+          fi
+          python3 "${args[@]}"
+
+  review:
+    name: Bug-hunter & reviewer (PR #${{ needs.check.outputs.pr }})
+    needs: check
+    if: needs.check.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: auto-review-pr-${{ needs.check.outputs.pr }}
+      cancel-in-progress: false
+    env:
+      GEMINI_CLI_TRUST_WORKSPACE: "true"
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.head_sha }}
+          fetch-depth: 0
+          token: ${{ secrets.GH_PAT || github.token }}
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: .gate
+          sparse-checkout: |
+            scripts
+            config
+
+      - name: Re-verify eligibility before spending tokens
+        id: recheck
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ needs.check.outputs.pr }}
+        run: |
+          set -euo pipefail
+          python3 .gate/scripts/auto_review_check.py --repo "$REPO" --pr "$PR" --github-output "$GITHUB_OUTPUT"
+
+      - name: Run fresh headless Gemini bug-hunter
+        if: steps.recheck.outputs.run == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          AGENT_SESSION: "1"
+          HR_AGENT: bug-hunter/PR-${{ needs.check.outputs.pr }}
+          PR_NUM: ${{ needs.check.outputs.pr }}
+          TICKET_ID: ${{ needs.check.outputs.ticket }}
+          HEAD_SHA: ${{ needs.check.outputs.head_sha }}
+          HUNTER_MODEL: ${{ needs.check.outputs.hunter_model }}
+        run: |
+          set -euo pipefail
+          prompt="$(cat <<EOF
+          You are a fresh, independent bug-hunter reviewing PR #${PR_NUM} (commit ${HEAD_SHA}, ticket ${TICKET_ID:-none}) in ${GITHUB_REPOSITORY}.
+          Follow process/roles/bug-hunter.md strictly.
+          Inspect the PR diff, tests, bug-memory/, and guardrail lint output; hunt for real defects, edge cases, and regressions; and post your structured findings as a comment on PR #${PR_NUM}.
+          Do NOT edit code, do NOT merge the PR, and do NOT override needs-chandler or rules_gate.py.
+          EOF
+          )"
+          npx -y @google/gemini-cli --model "${HUNTER_MODEL}" --yolo -p "${prompt}"
+
+      - name: Run fresh headless Gemini reviewer
+        if: steps.recheck.outputs.run == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          AGENT_SESSION: "1"
+          HR_AGENT: reviewer/PR-${{ needs.check.outputs.pr }}
+          PR_NUM: ${{ needs.check.outputs.pr }}
+          TICKET_ID: ${{ needs.check.outputs.ticket }}
+          HEAD_SHA: ${{ needs.check.outputs.head_sha }}
+          REVIEWER_MODEL: ${{ needs.check.outputs.reviewer_model }}
+        run: |
+          set -euo pipefail
+          prompt="$(cat <<EOF
+          You are a fresh, independent reviewer for PR #${PR_NUM} (commit ${HEAD_SHA}, ticket ${TICKET_ID:-none}) in ${GITHUB_REPOSITORY}.
+          Follow process/roles/reviewer.md and AGENTS.md strictly.
+          Verify the PR against the ticket's acceptance criteria, the bug-hunter comment on PR #${PR_NUM}, python3 scripts/paperwork_check.py --repo ${GITHUB_REPOSITORY} --pr ${PR_NUM}, and Chandler's decision list.
+          Post your verdict comment on PR #${PR_NUM} and include this exact HTML marker on its own line at the bottom of your comment:
+          <!-- auto-review-sha: ${HEAD_SHA} -->
+          Apply the appropriate label (review-passed, sent-back, or needs-chandler).
+          Let .github/workflows/merge-reviewed.yml handle merging once CI and review-passed are green.
+          NEVER merge directly and NEVER override needs-chandler or rules_gate.py.
+          EOF
+          )"
+          npx -y @google/gemini-cli --model "${REVIEWER_MODEL}" --yolo -p "${prompt}"
+
+      - name: Trigger auto-merge if review-passed
+        if: steps.recheck.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUM: ${{ needs.check.outputs.pr }}
+        run: |
+          set -euo pipefail
+          labels="$(gh api "repos/${REPO}/issues/${PR_NUM}/labels" --jq '.[].name')"
+          if printf '%s\n' "$labels" | grep -qx 'review-passed'; then
+            echo "PR #${PR_NUM} carries review-passed; dispatching merge-reviewed.yml."
+            gh workflow run merge-reviewed.yml --repo "${REPO}" -f "pr=${PR_NUM}"
+          else
+            echo "PR #${PR_NUM} does not carry review-passed; nothing to dispatch."
+          fi

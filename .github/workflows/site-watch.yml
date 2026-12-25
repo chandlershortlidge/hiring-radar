@@ -423,11 +423,16 @@ jobs:
           # The robot was cut off for time (HIR-969), and whether it reached the site (HIR-1091).
           cutoff=""; [ "$ROBOT" = cancelled ] && cutoff=--robot-cut-off
           r_started=""; [ -n "$cutoff" ] && { [ "$ROBOT_STARTED" = true ] && r_started="--robot-started yes" || r_started="--robot-started no"; }
+          # Alert Chandler directly when a deploy/* change breaks the live health check (HIR-1305).
+          deploy_cfg=""
+          if git diff-tree --no-commit-id --name-only -r --first-parent -m "$SHA" 2>/dev/null | grep -q '^deploy/'; then
+            deploy_cfg=--deploy-config-changed
+          fi
           echo "Filing a '$kind' ticket${failed:+ for a failed deploy}${cutoff:+ for a robot cut off for time}."
           python3 scripts/site_watch_ticket.py --kind "$kind" \
             --report web/watch-out/report.json --recheck-report web/watch-recheck/report.json --results-root web/watch-out/results \
             --evidence-base "https://raw.githubusercontent.com/$REPO/pr-evidence/site-watch/$RUN" \
             --run-url "$RUN_URL" --change "$change" --rolled-back-to "${GOOD:0:7}" \
-            --rollback-problem "$problem" --rollback-why "$WHY" $failed $cutoff $reached $rb_reached $r_started
+            --rollback-problem "$problem" --rollback-why "$WHY" $failed $cutoff $reached $rb_reached $r_started $deploy_cfg
           # A broken site is a red run, whatever happened to the ticket.
           exit 1

@@ -592,7 +592,7 @@ def tickets(args) -> list[dict]:
         # The robot never ran on the new version: its report, if any, is not this deploy's.
         fails = [DEPLOY_FAILED]
         if args.kind == "deploy":
-            return [deploy_failed_ticket(args)]
+            return _maybe_alert_deploy_config(args, [deploy_failed_ticket(args)])
     if args.kind == "uptime":
         return [uptime_ticket(args)]
     if args.kind == "rollback-failed":
@@ -606,7 +606,7 @@ def tickets(args) -> list[dict]:
                 # The per-path tickets are about the rolled-back site; the failed deploy
                 # needs its own (HIR-970).
                 out.insert(0, deploy_failed_ticket(args, still))
-            return out
+            return _maybe_alert_deploy_config(args, out)
         return [rollback_failed_ticket(args, fails, still)]
     if args.kind == "rollback-not-done":
         return [rollback_not_done_ticket(args, fails)]
@@ -621,7 +621,31 @@ def tickets(args) -> list[dict]:
                 "error": f"No failing path in the report ({args.report}); the run log has the cause.",
             }
         ]
-    return [robot_ticket(args.kind, f, args) for f in fails]
+    return _maybe_alert_deploy_config(args, [robot_ticket(args.kind, f, args) for f in fails])
+
+
+def _maybe_alert_deploy_config(args, items: list[dict]) -> list[dict]:
+    """When a `deploy/*` change fails post-deploy verification and rolls back, alert
+    Chandler directly even though rollback succeeded (HIR-1305)."""
+    if not getattr(args, "deploy_config_changed", False) or args.kind not in (
+        "deploy",
+        "rollback-failed",
+    ):
+        return items
+    banner = (
+        "**A `deploy/*` change failed the post-deploy health check and was rolled back.** "
+        "Assigned directly to Chandler (HIR-1305)."
+    )
+    return [
+        {
+            **t,
+            "body": banner + "\n\n" + t["body"],
+            "autopilot": False,
+            "priority": 1,
+            "assignee": CHANDLER_ID,
+        }
+        for t in items
+    ]
 
 
 def main(argv=None, linear=None) -> int:
@@ -656,6 +680,11 @@ def main(argv=None, linear=None) -> int:
         "--deploy-failed",
         action="store_true",
         help="the deploy itself failed, so the robot never ran on the new version (HIR-760)",
+    )
+    ap.add_argument(
+        "--deploy-config-changed",
+        action="store_true",
+        help="the deployed commit changed deploy/*; alert Chandler directly on rollback (HIR-1305)",
     )
     ap.add_argument(
         "--deploy-reached-server",

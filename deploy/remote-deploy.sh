@@ -94,23 +94,33 @@ if ! bash "$APP/deploy/wait-for-app.sh" http://127.0.0.1:8000/api/stats; then
 fi
 
 # A new web server config passed Caddy's own check, but that does not prove the password
-# still guards the admin page or that the MCP server is still open. Ask Caddy itself, on
-# this machine: the admin page must answer 401, /mcp must answer and not with 401. If
-# either fails, the previous config goes back and the deploy is red (HIR-473).
+# still guards the admin page or that the API and MCP server are healthy through Caddy.
+# Ask Caddy itself on every deploy: reject 5xx/000 on /mcp and non-200 on /api/stats;
+# when Caddyfile changed, also verify /admin answers 401 and restore the previous config
+# on any failure (HIR-473, HIR-1305).
+SITE=hiringradar.app
+via_caddy() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+                --resolve "$SITE:443:127.0.0.1" "https://$SITE$1" || true; }
 if [ "$caddy_installed" = yes ]; then
   echo "→ web server check"
-  SITE=hiringradar.app
-  via_caddy() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
-                  --resolve "$SITE:443:127.0.0.1" "https://$SITE$1" || true; }
-  admin=$(via_caddy /admin); mcp=$(via_caddy /mcp)
-  echo "   /admin answers $admin (want 401), /mcp answers $mcp (want anything but 401)"
-  if [ "$admin" != 401 ] || [ "$mcp" = 401 ] || [ "$mcp" = 000 ]; then
-    echo "   ! the new web server config breaks the password or the MCP server; putting the previous one back" >&2
+  admin=$(via_caddy /admin); mcp=$(via_caddy /mcp); stats=$(via_caddy /api/stats)
+  echo "   /admin answers $admin (want 401), /mcp answers $mcp (want non-401/non-5xx), /api/stats answers $stats (want 200)"
+  if [ "$admin" != 401 ] || [ "$mcp" = 401 ] || [ "$mcp" = 000 ] || [[ "$mcp" == 5* ]] || [ "$stats" != 200 ]; then
+    echo "   ! the new web server config breaks the password, /api/stats, or the MCP server; putting the previous one back" >&2
     caddy_checked=yes
     bash "$APP/deploy/install-caddyfile.sh" --restore
     exit 1
   fi
   caddy_checked=yes
+else
+  echo "→ live health check"
+  stats=$(via_caddy /api/stats); mcp=$(via_caddy /mcp)
+  echo "   /api/stats answers $stats (want 200), /mcp answers $mcp (want non-401/non-5xx)"
+  if [ "$stats" != 200 ] || [ "$mcp" = 401 ] || [ "$mcp" = 000 ] || [[ "$mcp" == 5* ]]; then
+    echo "   ! live health check through Caddy failed (/api/stats=$stats, /mcp=$mcp)" >&2
+    journalctl -u hiring-radar -n 30 --no-pager >&2
+    exit 1
+  fi
 fi
 
 echo "✓ deployed $(as_app git -C "$APP" rev-parse --short HEAD)"

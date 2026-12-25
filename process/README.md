@@ -25,17 +25,20 @@ Linear (Todo / Launch blockers) + GitHub (open PRs / CI)
        └─ open PR + run scripts/paperwork_check.py locally
             │
             ▼
-  3. Three-stage verification (fresh context per stage)
+  3. Three-stage verification (fresh context per stage; automatic via auto-review.yml)
      a. CI + Paperwork + Rules gate (.github/workflows/ci.yml, rules-gate.yml from `main`)
-     b. bug-hunter (tier: strong) → adversarial defect hunt + bug-memory matching
+     b. auto-review.yml (0-token check via scripts/auto_review_check.py) →
+        bug-hunter (tier: strong) → adversarial defect hunt + bug-memory matching
      c. reviewer   (tier: strong) → checks ticket "Done when", eval gate, Chandler's list
-                                    → PASS (`review-passed`), SENT BACK (max 2; 2nd fix on `strong`),
-                                      or NEEDS CHANDLER (big calls only)
+                                    → PASS (`review-passed` + dispatches merge-reviewed.yml),
+                                      SENT BACK (max 2; 2nd fix on `strong`),
+                                      or NEEDS CHANDLER (hard stops / unapproved stops / failures)
             │
             ▼
   4. Merge, deploy, watch & safety net (GitHub Actions from `main`)
-     merge-reviewed.yml           → re-checks AGENTS PAUSED & 2 path stops, updates branch, merges
-     deploy.yml + site-watch.yml  → deploys, runs robot visitor, auto-rolls back to `site-good` on fail
+     merge-reviewed.yml           → re-checks AGENTS PAUSED, hard stops & intake approvals, merges
+     deploy.yml + site-watch.yml  → deploys, runs live Caddy health check + robot visitor,
+                                    auto-rolls back to `site-good` & alerts Chandler on deploy/* break
      scripts/merge_log.py         → tags `merge/pr-N`, posts Merge log + same-day Risky merges alert
      undo-merge.yml               → 1-command revert (auto-merges if byte-identical clean revert)
 ```

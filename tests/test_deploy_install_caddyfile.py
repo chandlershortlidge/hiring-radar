@@ -377,3 +377,37 @@ def test_the_three_guides_describe_what_a_deploy_applies():
     agents = (ROOT / "AGENTS.md").read_text()
     assert "a deploy does not apply them" not in agents
     assert "Every deploy applies both the units" in agents
+
+
+def test_mcp_502_fails_web_server_check_and_restores_caddyfile(tmp_path):
+    """HIR-1305: a 5xx response on /mcp through Caddy must fail the deploy and restore Caddyfile."""
+    old = served().replace("lb_try_duration 30s", "lb_try_duration 5s", 1)
+    app_dir, dest, journald_conf, bin_dir = _setup_remote_deploy_env(tmp_path, old)
+
+    p, calls = _run_remote_deploy(
+        tmp_path, app_dir, dest, journald_conf, bin_dir, smoke_exit="0", mcp_code="502"
+    )
+    assert p.returncode == 1
+    assert "→ web server check" in p.stdout
+    assert "restored   Caddyfile" in p.stdout
+    assert dest.read_text() == old
+    assert calls.count("systemctl reload caddy") == 2
+
+
+def test_unchanged_caddyfile_still_runs_live_health_check_and_rejects_mcp_502(tmp_path):
+    """HIR-1305: every deploy runs a live health check through Caddy even when Caddyfile is same."""
+    app_dir, dest, journald_conf, bin_dir = _setup_remote_deploy_env(tmp_path, served())
+
+    p_bad, _ = _run_remote_deploy(
+        tmp_path, app_dir, dest, journald_conf, bin_dir, smoke_exit="0", mcp_code="502"
+    )
+    assert p_bad.returncode == 1
+    assert "→ live health check" in p_bad.stdout
+    assert "live health check through Caddy failed" in p_bad.stderr
+
+    p_ok, _ = _run_remote_deploy(
+        tmp_path, app_dir, dest, journald_conf, bin_dir, smoke_exit="0", mcp_code="200"
+    )
+    assert p_ok.returncode == 0, p_ok.stderr
+    assert "→ live health check" in p_ok.stdout
+    assert "✓ deployed abc1234" in p_ok.stdout

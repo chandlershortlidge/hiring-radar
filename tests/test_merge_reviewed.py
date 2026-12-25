@@ -2726,9 +2726,11 @@ def test_eval_gate_ok_ignores_skipped_dev_eval_without_masking_real_results():
         "scripts/merge_reviewed.py",
         "scripts/rules_gate.py",
         "scripts/guardrail_lint.py",
+        "scripts/auto_review_check.py",
         "tests/test_guardrail_lint.py",
         ".github/workflows/merge-reviewed.yml",
         ".github/workflows/rules-gate.yml",
+        ".github/workflows/auto-review.yml",
         ".github/workflows/eval-run.yml",
         ".github/workflows/bug-curator.yml",
         "AGENTS.md",
@@ -2737,7 +2739,6 @@ def test_eval_gate_ok_ignores_skipped_dev_eval_without_masking_real_results():
         "evals/LABELING.md",
         "scripts/eval_gate.py",
         "scripts/eval_budget.py",
-        "deploy/hiring-radar-reread.service",
         "config/github-protections.json",
         "app/reread_cost.py",
         "app/run_cost.py",
@@ -2753,6 +2754,24 @@ def test_hard_stops_are_never_bypassed_by_approved_by(path):
     merge, reason = mr.decide(pr(), [path], hard_stop_reasons=hs, approved_by="HIR-999")
     assert merge is False
     assert "hard stop" in reason
+
+
+@pytest.mark.parametrize("path", ["deploy/Caddyfile", "deploy/hiring-radar.service"])
+def test_deploy_paths_are_intake_gated_not_hard_stops(path):
+    """HIR-1305: deploy/* is gated at intake (approved + Authorized on ticket), not a hard stop."""
+    assert mr.hard_stops([path]) == []
+    stops = mr.path_stops([path])
+    assert stops and path in stops[0]
+
+    # Without intake approval, still pauses for Chandler.
+    merge_unapproved, reason_unapproved = mr.decide(pr(), [path], stops=stops, approved_by=None)
+    assert merge_unapproved is False
+    assert "Chandler's merge" in reason_unapproved
+
+    # With intake approval (approved + Authorized), auto-merges after CI + review-passed.
+    merge_approved, reason_approved = mr.decide(pr(), [path], stops=stops, approved_by="HIR-1305")
+    assert merge_approved is True
+    assert "approved ahead by Chandler on HIR-1305" in reason_approved
 
 
 def test_scope_creep_detects_deps_file_count_and_feature_map():
