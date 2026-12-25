@@ -151,6 +151,12 @@ TRACKS: dict[str, Track] = {
 }
 
 
+# Hidden non-career-track family for non-AI postings ejected from AI tracks (HIR-1298).
+# Never shown publicly, never queued for LLM reading, never counted as an incubating track.
+NON_AI_FAMILY = "non-ai-other"
+HIDDEN_FAMILIES: tuple[str, ...] = (NON_AI_FAMILY,)
+
+
 def places(state: str | None = None) -> tuple[str, ...]:
     """The collected places, in order; with a state, only the places in that state."""
     return tuple(p for p, s in PLACE_STATE.items() if state is None or s == state)
@@ -159,6 +165,11 @@ def places(state: str | None = None) -> tuple[str, ...]:
 def tracks(state: str | None = None) -> tuple[str, ...]:
     """The collected tracks, in order; with a state, only the tracks in that state."""
     return tuple(t for t, track in TRACKS.items() if state is None or track.state == state)
+
+
+def stored_families() -> tuple[str, ...]:
+    """Every job.family value the database may store: career tracks plus hidden parked families."""
+    return (*tracks(), *HIDDEN_FAMILIES)
 
 
 def live_places() -> tuple[str, ...]:
@@ -183,8 +194,9 @@ def read_later_places() -> tuple[str, ...]:
 
 
 def track_places(name: str) -> tuple[str, ...] | None:
-    """The places a track is limited to, or None when it is collected in every place."""
-    return TRACKS[name].places
+    """The places a track is limited to, or None when it is collected in every place (or is not a track)."""
+    track = TRACKS.get(name)
+    return track.places if track is not None else None
 
 
 def read_later_tracks() -> tuple[str, ...]:

@@ -22,11 +22,11 @@ TRACKED = {
     715: (
         "DevOps Engineer (m/f/d) | Legal AI Tech Scale-up | Full Remote",
         "ai-engineer",
-        "software-engineer",
+        "non-ai-other",
     ),
-    1324: ("Android Software Engineer - AI Finance Agent", "ai-engineer", "software-engineer"),
-    1326: ("Android Developer - AI Finance Agent", "ai-engineer", "software-engineer"),
-    1328: ("Mobile Developer - AI Finance Agent", "ai-engineer", "software-engineer"),
+    1324: ("Android Software Engineer - AI Finance Agent", "ai-engineer", "non-ai-other"),
+    1326: ("Android Developer - AI Finance Agent", "ai-engineer", "non-ai-other"),
+    1328: ("Mobile Developer - AI Finance Agent", "ai-engineer", "non-ai-other"),
     1118: (
         "Solutions Engineer Machine Learning (all genders) - Hybrid, Berlin/Frankfurt",
         "ai-engineer",
@@ -40,7 +40,7 @@ TRACKED = {
     2849: (
         "Staff DevOps Engineer - Platform Engineering (AI Security)",
         "ml-platform",
-        "software-engineer",
+        "non-ai-other",
     ),
 }
 STAYS = (9001, "Senior Machine Learning Engineer", "ml-engineer")
@@ -106,24 +106,24 @@ def test_the_repair_workflow_accepts_the_script():
 # family after the repair), and the suspects that stay because the posting builds AI or
 # the title is an "Applied AI" one, outside the ticket.
 HIR_688_MOVES = {
-    203: ("Operations Engineer (m/w/d) Data & KI-Plattform", "ai-engineer", "software-engineer"),
-    1177: ("Senior Test Engineer - AI Process Automation", "ai-engineer", "software-engineer"),
-    360: ("Azure Plattform Engineer mit AI", "ai-engineer", "software-engineer"),
+    203: ("Operations Engineer (m/w/d) Data & KI-Plattform", "ai-engineer", "non-ai-other"),
+    1177: ("Senior Test Engineer - AI Process Automation", "ai-engineer", "non-ai-other"),
+    360: ("Azure Plattform Engineer mit AI", "ai-engineer", "non-ai-other"),
     304: (
         "Senior Software Engineer (Agentic Search) – Web Rendering (Chromium)",
         "ai-engineer",
-        "software-engineer",
+        "non-ai-other",
     ),
-    1411: ("Helix AI Engineer, Android", "ai-engineer", "software-engineer"),
-    1873: ("AI Dev Ops Engineer", "ai-engineer", "software-engineer"),
-    1318: ("Senior Software Engineer (ML QA)", "ai-engineer", "software-engineer"),
+    1411: ("Helix AI Engineer, Android", "ai-engineer", "non-ai-other"),
+    1873: ("AI Dev Ops Engineer", "ai-engineer", "non-ai-other"),
+    1318: ("Senior Software Engineer (ML QA)", "ai-engineer", "non-ai-other"),
     3150: (
         "Senior ML Acceleration SoC Engineer - HW/SW Co-Design",
         "ai-engineer",
-        "software-engineer",
+        "non-ai-other",
     ),
-    3003: ("Quality Systems Engineer - AI Transformation", "ai-engineer", "software-engineer"),
-    2003: ("AI Security Engineer – Identity", "ai-engineer", "software-engineer"),
+    3003: ("Quality Systems Engineer - AI Transformation", "ai-engineer", "non-ai-other"),
+    2003: ("AI Security Engineer – Identity", "ai-engineer", "non-ai-other"),
     3393: ("ML Ops Engineer, Machine Learning & AI", "ai-engineer", "ml-platform"),
     3471: ("Sovereign AI Infrastructure Reliability Engineer", "ai-engineer", "ml-platform"),
     3233: ("Senior ML Ops Engineer (Experiences)", "ai-engineer", "ml-platform"),
@@ -192,7 +192,8 @@ def test_hir_688_apply_moves_the_ticket_jobs_and_keeps_the_rest(path_688):
 # HIR-701: the jobs the 2026-12-08 audit names, plus the other stored titles that open with
 # "Security Engineer", as stored (id → title, stored family, family after the repair), and
 # stored titles near the new words that stay.
-SWE = "software-engineer"
+# HIR-1298 moved NOT_AI_FAMILY from "software-engineer" to "non-ai-other".
+SWE = "non-ai-other"
 #
 # Follow-up (the 2026-12-08 repair dry run, every posting read): six security titles whose
 # main work is securing AI systems stay in the AI track; 2928 leaves.

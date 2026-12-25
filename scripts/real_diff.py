@@ -82,6 +82,7 @@ TRACK_WORDS = {
     "research": "Research",
     "forward-deployed-engineer": "Forward Deployed Engineer",
     "software-engineer": "Software Engineer",
+    "non-ai-other": "Non-AI (other)",
 }
 ATTRIBUTE_WORDS = {
     "seniority": "level",

@@ -35,7 +35,7 @@ def _columns():
         ("job", "german", extract.REQUIREMENT_LEVELS),
         ("job", "production", extract.REQUIREMENT_LEVELS),
         ("skill_mention", "requirement", extract.REQUIREMENT_LEVELS),
-        ("job", "family", ingest.FAMILIES),
+        ("job", "family", ingest.STORED_FAMILIES),
     ]
 
 
@@ -87,7 +87,7 @@ def test_every_list_matches_its_database_check(conn):
             "REQUIREMENT_LEVELS",
             ["job.degree_requirement", "job.german", "job.production", "skill_mention.requirement"],
         ),
-        (ingest, "FAMILIES", ["job.family"]),
+        (ingest, "STORED_FAMILIES", ["job.family"]),
     ],
 )
 def test_one_extra_value_fails_and_names_the_column(conn, monkeypatch, module, name, columns):

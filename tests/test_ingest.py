@@ -6,8 +6,8 @@ import pytest
 
 from app import db, geo
 from app.ingest import (
-    FAMILIES,
     SCREENED_SOURCES,
+    STORED_FAMILIES,
     Stored,
     agency_name_word,
     check_timestamp,
@@ -600,7 +600,8 @@ FDE_CASES = [
 # jobs the ticket and the 2026-12-04 audit name, one group per keyword group. These rules
 # have no SQL copy (stored jobs move by scripts/refamily_jobs.py), so the migration tests
 # below leave these titles out.
-SWE = "software-engineer"
+# HIR-1298 moved NOT_AI_FAMILY from "software-engineer" to "non-ai-other".
+SWE = "non-ai-other"
 HIR_536_CASES = [
     # forward deployed: solutions engineer / architect
     ("Solutions Engineer Machine Learning (all genders) - Hybrid, Berlin/Frankfurt", FDE),  # 1118
@@ -1262,9 +1263,9 @@ def test_family_of_buckets_the_title(title, family):
 
 
 def test_family_of_only_returns_known_families():
-    assert all(f in FAMILIES for _, f in FAMILY_CASES + FDE_CASES + HIR_536_CASES)
+    assert all(f in STORED_FAMILIES for _, f in FAMILY_CASES + FDE_CASES + HIR_536_CASES)
     assert all(
-        p.values[1] in FAMILIES
+        p.values[1] in STORED_FAMILIES
         for p in HIR_649_CASES
         + HIR_688_CASES
         + HIR_701_CASES

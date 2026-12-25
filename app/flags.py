@@ -189,6 +189,7 @@ FAMILY_LABELS = {
     "research": "Research",
     "forward-deployed-engineer": "Forward Deployed Engineer",
     "software-engineer": "Software Engineer",
+    "non-ai-other": "Non-AI (other)",
 }
 
 # The title's own level word. The same two lists the dashboard's fit badge reads

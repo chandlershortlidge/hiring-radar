@@ -509,6 +509,7 @@ SCREENED_SOURCES = registry.of_kind("feed", "search")
 # by app/migrations/028_forward_deployed_engineer.sql, which holds that rule in SQL; the two
 # HIR-536 rules below have no SQL copy.
 FAMILIES = scope.tracks()
+STORED_FAMILIES = scope.stored_families()
 
 # Punctuation becomes a space before the whole-word `mle` test, so "(MLE)" and "MLE, Berlin"
 # count. The SQL backfill normalises exactly this set of characters.
@@ -769,7 +770,7 @@ _AI_ROLE_NAMED = re.compile(
     r"|\bmle\b|\bdata\s+scien|(?<!security )\bresearch\s+(?:engineer|scientist)",
     re.I,
 )
-NOT_AI_FAMILY = "software-engineer"
+NOT_AI_FAMILY = scope.NON_AI_FAMILY
 
 
 # HIR-744 (audit of 2026-12-10): AI-training gig platforms. They pay people by the hour to
