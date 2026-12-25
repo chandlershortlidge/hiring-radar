@@ -76,7 +76,7 @@ describe("the line under the drawer's title says where the profile is kept", () 
 });
 
 describe("the empty profile drawer", () => {
-  it("opens on the CV upload, then 'or add manually' and the six plain-labelled fields in order", () => {
+  it("opens on the CV upload, then 'or add manually' and the six fields in order, in Chandler's words", () => {
     open();
     expect(box.querySelector(".drawer-head p").textContent).toBe("Saved in this browser.");
     const body = box.querySelector(".drawer-body");
@@ -185,7 +185,7 @@ describe("the skills box", () => {
 });
 
 describe("the drawer after a CV is read", () => {
-  it("shrinks the CV box to one line, counts the CV's skills in the header, and marks only role and seniority", async () => {
+  it("shrinks the CV box to one line, marks the CV's skills, and colours only role and seniority", async () => {
     open();
     await uploadCv("Built pipelines in Python and SQL for five years.");
     const cv = box.querySelector(".cv-box.done");

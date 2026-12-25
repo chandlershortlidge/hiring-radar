@@ -226,7 +226,7 @@ describe("an opened row whose detail request failed", () => {
     expect(html).toContain(">Try again</button>");
     expect(html).not.toContain("Loading…");
   });
-  it("still shows Loading… with a layout-matching skeleton while the request is in flight", () => {
+  it("still shows Loading… while the request is in flight", () => {
     const html = renderToStaticMarkup(<Detail job={j} d={null} failed={false} profile={me} taxonomy={{}} cov={null} />);
     expect(html).toContain("Loading…");
     expect(html).toContain('aria-busy="true"');

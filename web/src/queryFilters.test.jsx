@@ -114,22 +114,22 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
   });
 
   // HIR-833 / HIR-1294: "Not required" holds "Not mentioned at all"; the explanation sits
-  // in an accessible info tooltip on the fieldset legend instead of an inline note wall.
-  it("names the production options apart and explains in its tooltip that Not required holds Not mentioned at all", async () => {
+  // in an accessible info tooltip beside the fieldset legend instead of an inline note wall.
+  it("names the production options apart and says that Not required holds Not mentioned at all", async () => {
     await open("More filters");
     const box = [...host.querySelectorAll(".qmore fieldset")].find((f) => f.querySelector("legend").textContent === "Production experience");
     expect([...box.querySelectorAll(".qopt .t")].map((t) => t.textContent)).toEqual(["Any", "Not required", "Not mentioned at all", "Required"]);
-    const tip = box.querySelector("legend .info-tip").getAttribute("aria-label");
+    const tip = box.querySelector(".info-tip").getAttribute("aria-label");
     expect(tip).toContain("“Not required” includes");
     expect(tip).toContain("“Not mentioned at all”");
   });
 
-  // HIR-875 / HIR-1294: "Open without one" holds "Not mentioned" too; explained in its legend tooltip.
-  it("explains in the degree tooltip that Open without one holds Not mentioned", async () => {
+  // HIR-875 / HIR-1294: "Open without one" holds "Not mentioned" too; explained in its tooltip.
+  it("says under the degree options that Open without one holds Not mentioned", async () => {
     await open("More filters");
     const box = [...host.querySelectorAll(".qmore fieldset")].find((f) => f.querySelector("legend").textContent === "Degree");
     expect([...box.querySelectorAll(".qopt .t")].map((t) => t.textContent)).toEqual(["Any", "Open without one", "Not mentioned", "Degree required"]);
-    const tip = box.querySelector("legend .info-tip").getAttribute("aria-label");
+    const tip = box.querySelector(".info-tip").getAttribute("aria-label");
     expect(tip).toContain("“Open without one” includes");
     expect(tip).toContain("“Not mentioned”");
   });

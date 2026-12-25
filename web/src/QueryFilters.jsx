@@ -154,12 +154,12 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
       <span className="qsep" aria-hidden="true">·</span>
       <Menu name="More filters" label={more ? `More · ${more}` : "More"} state={more ? "on" : ""} footer={footer}>
         <div className="qmore">
-          <fieldset><legend><span>{EXTRA_FILTER_NAMES.degree}</span><InfoTip text={DEGREE_NOTE} /></legend>
+          <fieldset><legend>{EXTRA_FILTER_NAMES.degree}</legend><InfoTip text={DEGREE_NOTE} />
             {Object.entries(DEGREE_FILTERS).map(([k, v]) => (
               <Option key={k} on={filters.degree === k} n={opt.degree?.[k]} onPick={() => set({ degree: k })}>{v}</Option>
             ))}
           </fieldset>
-          <fieldset><legend><span>{EXTRA_FILTER_NAMES.production}</span><InfoTip text={PRODUCTION_NOTE} /></legend>
+          <fieldset><legend>{EXTRA_FILTER_NAMES.production}</legend><InfoTip text={PRODUCTION_NOTE} />
             {Object.entries(PRODUCTION_FILTERS).map(([k, v]) => (
               <Option key={k} on={filters.production === k} n={opt.production?.[k]} onPick={() => set({ production: k })}>{v}</Option>
             ))}

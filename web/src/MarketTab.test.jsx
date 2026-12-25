@@ -81,7 +81,7 @@ describe("the Market tab's own pieces", () => {
     expect(at({ skills: [] })).toBe("Berlin · AI Engineer · 200 jobs");
   });
 
-  it("lists five gaps, makes each row clickable when onSelect is passed, and hides without a profile", () => {
+  it("lists five gaps, and no panel without a profile", () => {
     const html = renderToStaticMarkup(<GapsPanel profile={profile} data={data} onEditProfile={none} onSelect={none} />);
     expect(html.match(/<li/g)).toHaveLength(5);
     expect(html.match(/class="related-row"/g)).toHaveLength(5);
@@ -208,7 +208,7 @@ describe("the tabs, driven as a visitor would", () => {
 
   // HIR-614 / HIR-1294: the chart's count is lower than the job list's, explained in an
   // accessible info tooltip beside the chart note on Skill demand only.
-  it("explains via the chart note's info tooltip why the Jobs tab can list more, on Skill demand only", async () => {
+  it("says under the chart why the Jobs tab can list more, on Skill demand only", async () => {
     const tip = host.querySelector(".chart-note .info-tip");
     expect(tip).not.toBeNull();
     expect(tip.getAttribute("aria-label")).toBe(CHART_LEAVES_OUT);
