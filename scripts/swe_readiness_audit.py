@@ -12,13 +12,12 @@ Does NOT: modify the database, call any model, or change app/scope.py. Compatibl
 
 import argparse
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import admin, scope  # noqa: E402
+from app import admin, db, scope  # noqa: E402
 
 TRACK = "software-engineer"
 
@@ -79,13 +78,10 @@ def main(argv: list[str] | None = None) -> int:
         print("read-only audit: nothing to apply (use dry run output).")
         return 0
     db_path = Path(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    try:
+    with db.readonly(db_path) as conn:
         rows = admin.track_employer_skew(
             conn, args.track, places=scope.places(), max_top3_share=args.max_top3_share
         )
-    finally:
-        conn.close()
     print(format_report(rows, max_top3_share=args.max_top3_share, track=args.track))
     return 0
 

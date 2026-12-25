@@ -205,14 +205,16 @@ def track_employer_skew(
     places: Iterable[str] | None = None,
     max_top3_share: float = MAX_TOP3_EMPLOYER_SHARE,
 ) -> list[EmployerSkew]:
-    """Read non-duplicate stored postings for `track` and compute per-place employer skew."""
+    """Read live (non-duplicate) stored postings for `track` and compute per-place employer skew."""
+    from app.db import live_job_clause
+
     target_places = (
         tuple(places) if places is not None else (scope.track_places(track) or scope.places())
     )
     rows = conn.execute(
         "SELECT jp.place, j.company"
         " FROM job j JOIN job_place jp ON jp.job_id = j.id"
-        " WHERE j.family = ? AND j.duplicate_of IS NULL",
+        f" WHERE j.family = ? AND {live_job_clause()}",
         (track,),
     ).fetchall()
     return employer_concentration(((r[0], r[1]) for r in rows), target_places, max_top3_share)
