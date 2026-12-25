@@ -59,6 +59,7 @@ from mcp.types import ToolAnnotations
 
 from app import db, fit, langsmith_live, mcp_output, mcp_usage, queries as q, scope
 from app.geo import CITIES, REMOTE_EU
+from app.response_cache import ResponseCache, data_version
 from app.taxonomy import Taxonomy, load_added
 
 PATH = "/mcp"
@@ -104,7 +105,10 @@ MAX_TEXT = q.MAX_TEXT
 # The degree a person holds, for match_profile: the dashboard profile's values, with "none"
 # in place of its empty string. tests/test_mcp_server.py checks they stay equal.
 ProfileDegree = Literal["none", "bachelor", "master", "phd"]
-FIT_PAGE = 200  # match_profile reads the jobs to rank this many at a time, as the dashboard does
+# Retained for test compatibility; match_profile now reads all candidates in one lean pass (HIR-1297).
+FIT_PAGE = 200
+# Memory cap for cached open-job ranking snapshots per server process (HIR-1297).
+MATCH_CACHE_MAX_BYTES = 8 * 1024 * 1024
 
 
 class Refused(ToolError):
@@ -455,6 +459,30 @@ def build_server(
 
     def connect():
         return open_db(db_path)
+
+    def _match_snapshot(
+        key: tuple[tuple[str, ...], tuple[str, ...]],
+    ) -> tuple[list[dict[str, Any]], dict[str, int]]:
+        cities, families = key
+        f = q.make_filters(tax.skills, cities=list(cities), families=list(families))
+        at = now()
+        with connect() as conn:
+            # Skill demand only orders missing_required, as the dashboard's skill counts do.
+            demand = {
+                s["skill_id"]: s["count"]
+                for s in q.skill_frequency(conn, f, at, with_places=False)["skills"]
+            }
+            jobs = q.match_candidates(conn, f, at)
+        return jobs, demand
+
+    # Cached open-job ranking snapshots, dropped automatically when job data changes (data_version)
+    # or the UTC hour advances (open/closed cutoffs). Profiles are never cached (HIR-1297).
+    match_cache = ResponseCache(
+        _match_snapshot,
+        lambda: (data_version(db_path), now()[:13]),
+        stale_ok=False,
+        max_bytes=MATCH_CACHE_MAX_BYTES,
+    )
 
     # Every way a skill may be written, lowercased, to the id it means: the id, the display
     # name and each alias (HIR-442). A model usually sends the full name, so a typo in it
@@ -1067,29 +1095,30 @@ def build_server(
         except ValueError as e:
             raise Refused("bad_filter", str(e)) from None
         at = now()
-        with connect() as conn:
-            # Skill demand only orders missing_required, as the dashboard's skill counts do.
-            demand = {
-                s["skill_id"]: s["count"]
-                for s in q.skill_frequency(conn, f, at, with_places=False)["skills"]
-            }
-            # Every open job, newest first as the dashboard's Best match asks for them, page
-            # by page; no age limit, as the site has none since HIR-604 (HIR-1066). Unlike
-            # the dashboard it never stops at 200.
-            jobs = []
-            while True:
-                page = q.list_jobs(conn, f, at, "newest", FIT_PAGE, len(jobs), since=day)
-                jobs.extend(page["jobs"])
-                if not page["jobs"] or len(jobs) >= page["total"]:
-                    break
+        cache_key = (tuple(sorted(f.cities)), tuple(sorted(f.families)))
+        all_jobs, demand = match_cache.get(cache_key)
+        jobs = all_jobs if day is None else [j for j in all_jobs if (j["first_seen"] or "") >= day]
         # A posting not read yet has no skills or hard asks to score: ranked, it would look
         # like a fit with nothing to fail (HIR-484). Left out, and counted.
         not_read = sum(not j["read"] for j in jobs)
         ranked = fit.ranked_fits(profile, (j for j in jobs if j["read"]), demand)
+        top = ranked[:limit]
+        if top:
+            with connect() as conn:
+                hydrated = {
+                    j["id"]: j
+                    for j in q.jobs_by_ids(
+                        conn, [j["id"] for j, _ in top], at, active_cities=f.cities
+                    )
+                }
+        else:
+            hydrated = {}
         return {
             "ranked": len(ranked),
             "not_read_yet": not_read,
-            "jobs": [_match(j, score, profile) for j, score in ranked[:limit]],
+            "jobs": [
+                _match(hydrated[j["id"]], score, profile) for j, score in top if j["id"] in hydrated
+            ],
         }
 
     # --- resources ------------------------------------------------------------------

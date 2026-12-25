@@ -1497,13 +1497,18 @@ _LIST_SELECT = (
 )
 
 
-def jobs_by_ids(conn: sqlite3.Connection, job_ids: list[int], now: str) -> list[dict]:
+def jobs_by_ids(
+    conn: sqlite3.Connection,
+    job_ids: list[int],
+    now: str,
+    active_cities: tuple[str, ...] = (),
+) -> list[dict]:
     """These jobs in the job list's short form (list_jobs's `jobs`), smallest id first.
 
-    For the Saved and Archived views (HIR-869): one request for every kept job instead of
-    one full job each. No filter and no window applies, so a closed or old kept job still
-    comes back; only a job the public may not see, or one that no longer exists, is left
-    out. The browser sorts the set itself."""
+    For the Saved and Archived views (HIR-869) and hydrating match_profile's top results
+    (HIR-1297): one request for every kept job instead of one full job each. No filter and
+    no window applies, so a closed or old kept job still comes back; only a job the public
+    may not see, or one that no longer exists, is left out. The browser sorts the set itself."""
     if not job_ids:
         return []
     public_rule, public_params = public_clause()
@@ -1511,7 +1516,70 @@ def jobs_by_ids(conn: sqlite3.Connection, job_ids: list[int], now: str) -> list[
         f"{_LIST_SELECT} WHERE {public_rule} AND j.id IN (SELECT value FROM json_each(?)) ORDER BY j.id",
         public_params + [json.dumps(list(job_ids))],
     ).fetchall()
-    return _list_rows(conn, rows, now)
+    return _list_rows(conn, rows, now, False, active_cities)
+
+
+def match_candidates(
+    conn: sqlite3.Connection,
+    filters: Filters,
+    now: str,
+    include_incubating: bool = False,
+) -> list[dict]:
+    """Every job matching `filters` with only the fields `fit.ranked_fits` reads (HIR-1297).
+
+    Returns jobs in the same newest-first order as `list_jobs(..., sort='newest')` without
+    paginating with OFFSET or hydrating sources, apply_url, places, salary, summary or
+    nice-to-have skills for jobs outside the top limit."""
+    where_sql, params = _job_list_clause(filters, now, include_incubating)
+    rows = conn.execute(
+        "SELECT j.id, j.title, j.seniority, j.first_seen, j.extracted_version,"
+        " j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production"
+        f" FROM job j WHERE {where_sql} ORDER BY {SORTS['newest']}",
+        params,
+    ).fetchall()
+    if not rows:
+        return []
+    read_ids = [row["id"] for row in rows if row["extracted_version"] is not None]
+    required: dict[int, list[str]] = {job_id: [] for job_id in read_ids}
+    groups: dict[int, dict[int, list[str]]] = {job_id: {} for job_id in read_ids}
+    if read_ids:
+        for mention in conn.execute(
+            "WITH ids AS (SELECT value AS id FROM json_each(?))"
+            " SELECT m.job_id, m.skill_id, m.alternative_group"
+            " FROM ids CROSS JOIN skill_mention m ON m.job_id = ids.id"
+            " WHERE m.requirement = 'required'"
+            " ORDER BY m.job_id, m.skill_id",
+            (json.dumps(read_ids),),
+        ):
+            job_id = mention["job_id"]
+            required[job_id].append(mention["skill_id"])
+            if mention["alternative_group"] is not None:
+                groups[job_id].setdefault(mention["alternative_group"], []).append(
+                    mention["skill_id"]
+                )
+    jobs = []
+    for row in rows:
+        job_id = row["id"]
+        is_read = row["extracted_version"] is not None
+        jobs.append(
+            {
+                "id": job_id,
+                "title": row["title"],
+                "seniority": row["seniority"],
+                "first_seen": row["first_seen"],
+                "read": is_read,
+                "german": row["german"],
+                "degree": row["degree"],
+                "degree_requirement": row["degree_requirement"],
+                "degree_or_equivalent": bool(row["degree_or_equivalent"]),
+                "production": row["production"],
+                "required_skills": required[job_id] if is_read else [],
+                "required_groups": (
+                    [g for _, g in sorted(groups[job_id].items()) if len(g) > 1] if is_read else []
+                ),
+            }
+        )
+    return jobs
 
 
 def _list_rows(
