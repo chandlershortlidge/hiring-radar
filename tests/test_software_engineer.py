@@ -106,11 +106,12 @@ def test_a_title_another_track_holds_stays_there(title, family):
 
 
 def test_it_is_incubating_read_later_in_two_places_and_finds_no_boards():
+    # Widened from two places to all 15 live places in HIR-1299 (name kept for rules_gate).
     track = scope.TRACKS[SWE]
     assert (track.state, track.read, track.places, track.finds_boards) == (
         scope.INCUBATING,
         scope.READ_LATER,
-        ("Berlin", "New York"),
+        None,
         False,
     )
     assert scope.read_later_tracks() == (SWE,) and scope.read_later_places() == ()
@@ -125,11 +126,20 @@ def test_every_track_limited_to_places_names_collected_places():
         )
 
 
-# --- Berlin and New York only ------------------------------------------------------------
+# --- collected across all 15 live places (HIR-1299) ----------------------------------------
 
 
 @pytest.mark.parametrize(
-    "location", ["Berlin", "New York, NY", "Berlin; Munich", "Remote, New York"]
+    "location",
+    [
+        "Berlin",
+        "New York, NY",
+        "Berlin; Munich",
+        "Remote, New York",
+        "Munich",
+        "San Francisco, CA",
+        "London",
+    ],
 )
 def test_stored_when_it_names_berlin_or_new_york(conn, location):
     stored = ingest_one(conn, posting(location=location), WHEN)
@@ -140,7 +150,18 @@ def test_stored_when_it_names_berlin_or_new_york(conn, location):
 
 
 @pytest.mark.parametrize("location", ["Munich", "San Francisco, CA", "Remote (Germany)", "London"])
-def test_passed_over_elsewhere_and_counted_as_such(conn, location):
+def test_passed_over_elsewhere_and_counted_as_such(conn, monkeypatch, location):
+    monkeypatch.setitem(
+        scope.TRACKS,
+        SWE,
+        scope.Track(
+            scope.INCUBATING,
+            scope.SWE_PATTERN,
+            read=scope.READ_LATER,
+            places=("Berlin", "New York"),
+            finds_boards=False,
+        ),
+    )
     p = posting(location=location)
     assert ingest.screen(p) == ingest.SKIPPED_TRACK_PLACE
     report = ingest.ingest(conn, [p], WHEN)
@@ -159,7 +180,18 @@ def test_a_posting_added_by_hand_without_a_city_is_not_stopped(conn):
     assert ingest_one(conn, posting(location="Munich"), WHEN, require_city=False).is_new
 
 
-def test_the_link_checker_says_why_in_words():
+def test_the_link_checker_says_why_in_words(monkeypatch):
+    monkeypatch.setitem(
+        scope.TRACKS,
+        SWE,
+        scope.Track(
+            scope.INCUBATING,
+            scope.SWE_PATTERN,
+            read=scope.READ_LATER,
+            places=("Berlin", "New York"),
+            finds_boards=False,
+        ),
+    )
     assert check._why_stopped(ingest.SKIPPED_TRACK_PLACE, posting(location="Munich")) == (
         "title 'Senior Software Engineer' is the software-engineer track, which is collected only in "
         "Berlin, New York"
@@ -235,12 +267,39 @@ def test_two_google_for_jobs_searches_per_city():
         (Path(__file__).resolve().parent.parent / "config" / "feeds.json").read_text()
     )["feeds"]
     searches = {f["search"] for f in feeds if f["type"] == "jsearch" and f["enabled"]}
-    assert {
+    expected = {
         "software engineer in Berlin",
         "Softwareentwickler in Berlin",
+        "software engineer in Hamburg",
+        "Softwareentwickler in Hamburg",
+        "software engineer in Frankfurt",
+        "Softwareentwickler in Frankfurt",
+        "software engineer in Munich",
+        "Softwareentwickler in München",
+        "remote software engineer",
+        "remote Softwareentwickler",
         "software engineer in New York",
         "software developer in New York",
-    } <= searches
+        "software engineer in San Francisco",
+        "software developer in San Francisco",
+        "software engineer in Austin",
+        "software developer in Austin",
+        "software engineer in Boston",
+        "software developer in Boston",
+        "software engineer in London",
+        "software developer in London",
+        "software engineer in Amsterdam",
+        "software developer in Amsterdam",
+        "software engineer in Seattle",
+        "software developer in Seattle",
+        "software engineer in Los Angeles",
+        "software developer in Los Angeles",
+        "software engineer in Chicago",
+        "software developer in Chicago",
+        "software engineer in San Jose",
+        "software developer in San Jose",
+    }
+    assert expected <= searches
 
 
 # --- the Monday line ------------------------------------------------------------------------
@@ -284,10 +343,7 @@ def test_the_monday_section_carries_it_under_the_tracks_line(conn):
         conn, "2026-11-23T07:00:00Z", week=("2026-11-16", "2026-11-22")
     )
     assert "- software-engineer (career track): 1 posting stored" in text
-    assert (
-        "\n  - Last week (2026-11-16 to 2026-11-22): 1 new posting; a day: Berlin 0.1, New York 0.0;"
-        in text
-    )
+    assert "\n  - Last week (2026-11-16 to 2026-11-22): 1 new posting; a day: Berlin 0.1;" in text
     assert "Last week" not in caretaker_run.incubating_text(conn, "2026-11-23T07:00:00Z")
 
 
@@ -304,11 +360,25 @@ def test_a_non_ai_title_with_an_ai_word_outside_berlin_and_new_york_is_still_sto
     )
 
 
-def test_a_plain_software_engineer_in_london_is_still_skipped(conn):
+def test_a_plain_software_engineer_in_london_is_still_skipped(conn, monkeypatch):
+    # Widened to all 15 live places in HIR-1299: London is now collected by default,
+    # and skipped when a track sets `places` (name kept for rules_gate).
     p = posting(title="Software Engineer", location="London")
+    assert ingest.screen(p) is None
+    assert ingest_one(conn, p, WHEN).is_new
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 1
+    monkeypatch.setitem(
+        scope.TRACKS,
+        SWE,
+        scope.Track(
+            scope.INCUBATING,
+            scope.SWE_PATTERN,
+            read=scope.READ_LATER,
+            places=("Berlin", "New York"),
+            finds_boards=False,
+        ),
+    )
     assert ingest.screen(p) == ingest.SKIPPED_TRACK_PLACE
-    assert not ingest_one(conn, p, WHEN).is_new
-    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 0
 
 
 def test_a_program_manager_in_forward_deployed_engineering_is_hidden_but_still_collected():
