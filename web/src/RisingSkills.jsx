@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, withRetry } from "./api.js";
+import { Info } from "./icons.jsx";
 
-// "What's rising" (HIR-232): the skills required by a larger or smaller share of open jobs
-// in the last 4 weeks than in the 4 weeks before, for one place and job family.
+// "What's rising" (HIR-232, redesigned HIR-1306): the skills required by a larger or smaller
+// share of open jobs in the last 4 weeks than in the 4 weeks before, for one place and job
+// family.
 //
 // A standalone panel on purpose: it makes its own request and takes only the place and the
 // family, so the homepage rework can put it anywhere. The server does all the arithmetic
@@ -13,6 +15,14 @@ import { api, withRetry } from "./api.js";
 // time window) do not narrow it: each period needs as many jobs behind it as it can get.
 
 const pct = (n) => `${Math.round(n)}%`;
+const deltaPts = (s) => Math.round(s.current_share) - Math.round(s.previous_share);
+const formatDelta = (d) => {
+  const n = Math.abs(d);
+  const unit = n === 1 ? "pt" : "pts";
+  if (d > 0) return `+${n} ${unit}`;
+  if (d < 0) return `−${n} ${unit}`;
+  return `0 ${unit}`;
+};
 
 // "2027-01-03" → "3 January". The server sends a calendar day, so it is read as UTC and
 // never shifts by the reader's time zone.
@@ -41,35 +51,55 @@ export function leftOut(data) {
   return `Not yet counted, collected too recently to compare: ${parts.join("; ")}.`;
 }
 
-function Rows({ title, rows, word, total, before, onSelect }) {
+function RowBody({ skill, direction, maxDelta, total, before, clickable }) {
+  const d = deltaPts(skill);
+  const barWidth = Math.max(12, Math.round((Math.abs(d) / maxDelta) * 100));
+  const counts = `${skill.current_count} of ${total} jobs, was ${skill.previous_count} of ${before}`;
   return (
-    <div>
+    <>
+      <span className="rising-name">{skill.display}</span>
+      <span className={`rising-track ${direction}`} aria-hidden="true">
+        <span className={`rising-fill ${direction}`} style={{ width: `${barWidth}%` }} />
+      </span>
+      <span className={`rising-delta ${direction}`}>{formatDelta(d)}</span>
+      <span className="rising-range">
+        {pct(skill.previous_share)} → {pct(skill.current_share)}
+        <span className="sr"> ({counts})</span>
+      </span>
+      {clickable && <span className="rising-chev" aria-hidden="true">›</span>}
+    </>
+  );
+}
+
+function Rows({ title, rows, direction, maxDelta, total, before, onSelect }) {
+  return (
+    <div className="rising-col">
       <h3>{title}</h3>
       {rows.length ? (
-        <ul className="related-list">
-          {rows.map((s) => (
-            <li key={s.skill_id} className={onSelect ? undefined : "rising-row"}>
-              {onSelect ? (
-                <button type="button" className="related-row" onClick={() => onSelect(s.skill_id)}
-                  aria-label={`Filter jobs by ${s.display}`} title={`Filter jobs requiring ${s.display}`}>
-                  <span className="name">{s.display}</span>
-                  <span className="share">
-                    {pct(s.current_share)} <span className="dim">· {word} from {pct(s.previous_share)}</span>
-                    <span className="chev" aria-hidden="true">›</span>
-                    <span className="counts dim">{s.current_count} of {total} jobs, was {s.previous_count} of {before}</span>
-                  </span>
-                </button>
-              ) : (
-                <>
-                  <span className="name">{s.display}</span>
-                  <span className="share">
-                    {pct(s.current_share)} <span className="dim">· {word} from {pct(s.previous_share)}</span>
-                    <span className="counts dim">{s.current_count} of {total} jobs, was {s.previous_count} of {before}</span>
-                  </span>
-                </>
-              )}
-            </li>
-          ))}
+        <ul className="rising-list">
+          {rows.map((s) => {
+            const counts = `${s.current_count} of ${total} jobs, was ${s.previous_count} of ${before}`;
+            const tip = `${s.display}: ${counts}${onSelect ? ". Click to filter jobs." : ""}`;
+            return (
+              <li key={s.skill_id}>
+                {onSelect ? (
+                  <button
+                    type="button"
+                    className="rising-item clickable"
+                    onClick={() => onSelect(s.skill_id)}
+                    aria-label={`Filter jobs by ${s.display}`}
+                    title={tip}
+                  >
+                    <RowBody skill={s} direction={direction} maxDelta={maxDelta} total={total} before={before} clickable />
+                  </button>
+                ) : (
+                  <div className="rising-item" title={tip}>
+                    <RowBody skill={s} direction={direction} maxDelta={maxDelta} total={total} before={before} clickable={false} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : <p className="dim none">None by a point or more.</p>}
     </div>
@@ -80,22 +110,33 @@ function Rows({ title, rows, word, total, before, onSelect }) {
 export function RisingView({ data, place, role, onSelect }) {
   if (!data) return null;
   const ok = data.status === "ok";
+  const excluded = ok ? leftOut(data) : "";
+  const method = `Share of open ${role} requiring each skill. Skills in too few jobs to trust are left out.`;
+  const maxDelta = ok
+    ? Math.max(1, ...data.risers.map((s) => Math.abs(deltaPts(s))), ...data.fallers.map((s) => Math.abs(deltaPts(s))))
+    : 1;
   return (
     <section className="card related rising" aria-labelledby="rising-title">
-      <div className="related-head">
-        <h2 id="rising-title">What’s rising in {place}</h2>
-        {ok ? (
-          <p>
-            Share of open {role} requiring each skill, last 4 weeks against the 4 weeks before.
-            Skills in too few jobs to trust are left out.
-            {leftOut(data) && <span className="dim"> {leftOut(data)}</span>}
-          </p>
-        ) : <p><b>Not enough data yet.</b> {waiting(data, place, role)}</p>}
+      <div className="related-head rising-head">
+        <div className="rising-head-row">
+          <h2 id="rising-title">What’s rising in {place}</h2>
+          {ok && (
+            <p className="rising-meta">
+              Last 4 weeks <span className="num">({data.current.open_jobs} jobs)</span> vs prior 4 weeks{" "}
+              <span className="num">({data.previous.open_jobs})</span>{" "}
+              <span className="info-tip" role="img" tabIndex={0} aria-label={method} data-tip={method} title={method}>
+                <Info size={13} />
+              </span>
+            </p>
+          )}
+        </div>
+        {!ok && <p><b>Not enough data yet.</b> {waiting(data, place, role)}</p>}
+        {excluded && <p className="dim rising-excluded">{excluded}</p>}
       </div>
       {ok && (
         <div className="rising-cols">
-          <Rows title="Rising" rows={data.risers} word="up" total={data.current.open_jobs} before={data.previous.open_jobs} onSelect={onSelect} />
-          <Rows title="Falling" rows={data.fallers} word="down" total={data.current.open_jobs} before={data.previous.open_jobs} onSelect={onSelect} />
+          <Rows title="Rising" rows={data.risers} direction="rise" maxDelta={maxDelta} total={data.current.open_jobs} before={data.previous.open_jobs} onSelect={onSelect} />
+          <Rows title="Falling" rows={data.fallers} direction="fall" maxDelta={maxDelta} total={data.current.open_jobs} before={data.previous.open_jobs} onSelect={onSelect} />
         </div>
       )}
     </section>

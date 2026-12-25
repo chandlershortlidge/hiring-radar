@@ -263,10 +263,33 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--high
 .related-row .share { font: 12.5px var(--mono); color: var(--text); white-space: nowrap; text-align: right; }
 .related-row .counts { display: block; font-size: 11.5px; }
 
-/* what's rising: two short lists side by side, stacked on a phone */
-.rising-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 40px; }
-.rising-cols h3 { margin: 0 0 2px; font-size: 12.5px; font-weight: 600; color: var(--text-quiet); }
+/* what's rising: two short lists side by side with proportional delta bars (HIR-1306), stacked on a phone */
+.rising-head-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.rising-meta .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.rising-excluded { margin-top: 2px; }
+.rising-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.rising-col:first-child { padding-right: 28px; }
+.rising-col + .rising-col { padding-left: 28px; border-left: 1px solid var(--line); }
+.rising-cols h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--text-quiet); letter-spacing: 0.01em; }
 .rising-cols .none { margin: 6px 0 0; font-size: 12.5px; }
+.rising-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.rising-item { width: 100%; display: grid; grid-template-columns: minmax(110px, 1.15fr) minmax(70px, 1fr) 58px 74px; align-items: center; gap: 12px; padding: 8px 6px; border: 0; border-top: 1px solid var(--line); border-radius: 6px; background: transparent; text-align: left; }
+.rising-item.clickable { grid-template-columns: minmax(110px, 1.15fr) minmax(70px, 1fr) 58px 74px 14px; cursor: pointer; }
+.rising-list li:first-child .rising-item { border-top: 0; }
+.rising-item.clickable:hover, .rising-item.clickable:focus-visible { background: var(--fill-hover); }
+.rising-item.clickable:hover .rising-name, .rising-item.clickable:focus-visible .rising-name { color: var(--action); }
+.rising-name { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rising-track { height: 7px; border-radius: 3px; background: var(--grid); overflow: hidden; display: flex; }
+.rising-track.fall { justify-content: flex-end; }
+.rising-fill { height: 100%; border-radius: 3px; }
+.rising-fill.rise { background: var(--data); }
+.rising-fill.fall { background: var(--data-2); }
+.rising-delta { font: 600 12.5px var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; color: var(--text); }
+.rising-delta.fall { color: var(--text-quiet); }
+.rising-range { font: 11.5px var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; color: var(--text-quiet); }
+.rising-chev { text-align: right; font-size: 14px; line-height: 1; color: var(--text-quiet); opacity: .5; }
+.rising-item.clickable:hover .rising-chev, .rising-item.clickable:focus-visible .rising-chev { opacity: 1; color: var(--action); }
+/* non-clickable skill rows in GapsPanel fallback (MarketTab.jsx) */
 .rising-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 0; border-top: 1px solid var(--line); }
 .rising-row:first-child { border-top: 0; }
 .rising-row .name { font-size: 13px; }
@@ -924,11 +947,21 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
 .cmp-row .name small { font-size: 11px; }
 
 
+@media (max-width: 860px) {
+  .rising-cols { grid-template-columns: 1fr; gap: 20px; }
+  .rising-col:first-child { padding-right: 0; }
+  .rising-col + .rising-col { padding-left: 0; border-left: 0; padding-top: 16px; border-top: 1px solid var(--line); }
+}
+
 /* phone */
 @media (max-width: 720px) {
   .btn.read-more { align-self: stretch; justify-content: center; }
   .hdr-in, .main, .acct-note { padding-left: 16px; padding-right: 16px; }
-  .rising-cols { grid-template-columns: 1fr; }
+  .rising { padding: 16px; }
+  .rising-item { grid-template-columns: minmax(0, 1fr) 44px auto auto; gap: 6px; padding: 8px 4px; }
+  .rising-item.clickable { grid-template-columns: minmax(0, 1fr) 44px auto auto 10px; }
+  .rising-delta { font-size: 11.5px; }
+  .rising-range { font-size: 11px; }
   .btn .lbl, .pill .lbl { display: none; }
   .chart { padding: 16px; }
   .bars-head, .bar-row, .chart-skel-row { grid-template-columns: 120px minmax(0,1fr); gap: 10px; }
@@ -1066,7 +1099,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .saved-toggle { height: 44px; }
   .skill-pop .inp { height: 44px; }
   .skill-pop .pop-row { min-height: 44px; align-items: center; }
-  .related-row { min-height: 44px; align-items: center; }
+  .related-row, .rising-item.clickable { min-height: 44px; align-items: center; }
   .row-archive { min-height: 44px; margin-top: -9px; }
   /* HIR-1047: that 44px Archive reaches 45px down the row, past a one-line title and onto
      the match pill, so a tap on the pill archived the job. A row that can be archived keeps
