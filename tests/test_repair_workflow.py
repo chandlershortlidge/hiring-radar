@@ -487,3 +487,39 @@ def test_an_unfinished_run_is_posted_and_ends_red():
         ["bash", "-c", fail["run"]], env={**os.environ, "RC": "unfinished"}, capture_output=True
     )
     assert r.returncode == 1
+
+
+def test_repair_on_vm_runs_scripts_at_lower_cpu_priority(server):
+    """HIR-1296: repair scripts must yield CPU to the live API and MCP workers."""
+    import shutil
+
+    if shutil.which("nice") is None:
+        return
+    probe = (
+        "import argparse, os\n"
+        "ap = argparse.ArgumentParser(); ap.add_argument('--apply', action='store_true')\n"
+        "ap.parse_args()\n"
+        "print(f'NICE={os.nice(0)}')\n"
+    )
+    (server["app"] / "scripts" / "check_nice.py").write_text(probe)
+    base_nice = os.nice(0)
+    r = run(server, script="check_nice.py", mode="dry")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"NICE={min(19, base_nice + 10)}" in r.stdout
+
+
+def test_vm_systemd_units_and_server_logs_hardening():
+    """HIR-1296: API protected from OOM, backup deprioritized, and caddy logs inspectable."""
+    import yaml
+
+    api_unit = (ROOT / "deploy" / "hiring-radar.service").read_text()
+    assert "OOMScoreAdjust=-500" in api_unit
+
+    backup_unit = (ROOT / "deploy" / "hiring-radar-backup.service").read_text()
+    assert "Nice=10" in backup_unit
+    assert "IOSchedulingClass=idle" in backup_unit
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "server-logs.yml").read_text())
+    on_block = wf.get("on") or wf.get(True)
+    options = on_block["workflow_dispatch"]["inputs"]["unit"]["options"]
+    assert "caddy" in options

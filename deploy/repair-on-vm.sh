@@ -57,6 +57,13 @@ FILE="$APP/scripts/$SCRIPT"
 have=$(cd / && git hash-object --no-filters "$FILE")
 [ "$have" = "$BLOB" ] || stop 5 "the server's scripts/$SCRIPT is not the version on main yet (server $have, main $BLOB); wait for the deploy to finish and start again"
 
+# Deprioritize repair work so live dashboard and MCP requests come first (HIR-1296).
+bg_prefix=()
+command -v nice >/dev/null 2>&1 && bg_prefix+=(nice -n 10)
+if command -v ionice >/dev/null 2>&1 && ionice -c 3 true 2>/dev/null; then
+  bg_prefix+=(ionice -c 3)
+fi
+
 # Run the script as the app's user with the app's settings, against the database given.
 run_script() {  # <database> [--apply]
   local db=$1; shift
@@ -65,9 +72,11 @@ run_script() {  # <database> [--apply]
     export HIRING_RADAR_DB="$db" PYTHONUNBUFFERED=1
     cd "$APP"
     if [ -n "$OWNER" ]; then
-      HOME=$(getent passwd "$OWNER" | cut -d: -f6) runuser -u "$OWNER" -- "$PY" "scripts/$SCRIPT" "$@"
+      HOME=$(getent passwd "$OWNER" | cut -d: -f6)
+      export HOME
+      ${bg_prefix[@]+"${bg_prefix[@]}"} runuser -u "$OWNER" -- "$PY" "scripts/$SCRIPT" "$@"
     else
-      "$PY" "scripts/$SCRIPT" "$@"
+      ${bg_prefix[@]+"${bg_prefix[@]}"} "$PY" "scripts/$SCRIPT" "$@"
     fi
   )
 }
@@ -113,7 +122,7 @@ say "backup from $day is in the bucket ($found file(s))"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 copy="$work/copy.db"
-"$PY" - "$DB" "$copy" <<'EOF'
+${bg_prefix[@]+"${bg_prefix[@]}"} "$PY" - "$DB" "$copy" <<'EOF'
 import sqlite3, sys
 src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 dst = sqlite3.connect(sys.argv[2])
