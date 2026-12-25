@@ -238,6 +238,13 @@ class JobSpan:
             ["extraction-failure"] + (["dropped"] if dropped else []),
         )
 
+    def skipped(self, reason: str) -> None:
+        """A job whose reading was skipped without storing or failing (e.g. stale text)."""
+        if self.run_tree is None:
+            return
+        _safe("job outputs", self.run_tree.add_outputs, {"skipped": True, "reason": reason})
+        _safe("job tags", self.run_tree.add_tags, ["skipped-stale"])
+
 
 class Run:
     """One extraction run. `run_tree` is None when tracing is off, and then every method

@@ -135,17 +135,33 @@ export function SearchNote({ query, onClear }) {
   );
 }
 
-export function GapsPanel({ profile, data, onEditProfile }) {
+export function GapsPanel({ profile, data, onEditProfile, onSelect }) {
   if (!hasSkills(profile) || !data?.total) return null;
   const gaps = cityFit(profile, data.skills, data.total).gaps.slice(0, PANEL_GAPS);
   if (!gaps.length) return null;
   return (
     <section className="card related" aria-labelledby="gaps-title">
-      <div className="related-head"><h2 id="gaps-title">Your gaps, ranked by demand</h2></div>
+      <div className="related-head">
+        <div className="related-head-row">
+          <h2 id="gaps-title">Your top gaps</h2>
+          {onSelect && <span className="field-note">Click to filter</span>}
+        </div>
+      </div>
       <ul className="related-list">
         {gaps.map((g) => (
-          <li key={g.id} className="rising-row"><span className="name">{g.name}</span>
-            <span className="share">{g.pct}% <span className="dim">· {g.count} {g.count === 1 ? "job" : "jobs"}</span></span></li>
+          <li key={g.id}>
+            {onSelect ? (
+              <button type="button" className="related-row" onClick={() => onSelect(g.id)}
+                aria-label={`Filter jobs by ${g.name}`} title={`Filter jobs requiring ${g.name}`}>
+                <span className="name">{g.name}</span>
+                <span className="share">{g.pct}% <span className="dim">· {g.count} {g.count === 1 ? "job" : "jobs"}</span>
+                  <span className="chev" aria-hidden="true">›</span></span>
+              </button>
+            ) : (
+              <div className="rising-row"><span className="name">{g.name}</span>
+                <span className="share">{g.pct}% <span className="dim">· {g.count} {g.count === 1 ? "job" : "jobs"}</span></span></div>
+            )}
+          </li>
         ))}
       </ul>
       <button type="button" className="link-btn" onClick={onEditProfile}>Have one of these? Add it to your profile ›</button>

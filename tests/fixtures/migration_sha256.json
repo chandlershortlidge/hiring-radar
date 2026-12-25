@@ -58,5 +58,6 @@
   "060_job_source_folded.sql": "f453c95ea8ced25c5acb18d24ef7f7487281ac32aa0ab51642ec33bd6c75c3f7",
   "061_job_filter_read_version.sql": "8d7f942998328b6c9d5319530a4e4b268cec6adc3919c38caa6057565f197d7a",
   "062_job_freelance.sql": "55b0277718ce84f78125beed2c841f1fc640b9fb5d25a35057a1be625d5e498a",
-  "063_job_pay_bands.sql": "2cb6c5eb68f438d1935879a5d2815820bd6ee1edb8e0afa2555de567b29e677c"
+  "063_job_pay_bands.sql": "2cb6c5eb68f438d1935879a5d2815820bd6ee1edb8e0afa2555de567b29e677c",
+  "064_extraction_batch_input_hashes.sql": "c5d42aaa3424dedccbf05e1e311b2bd82328d558e6c14fd3c870ae1bfcf68119"
 }

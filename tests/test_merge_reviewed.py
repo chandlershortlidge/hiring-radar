@@ -2678,6 +2678,48 @@ def test_eval_gate_ok_requires_eval_gate_and_dev_eval_success():
     assert ok is True
 
 
+def test_eval_gate_ok_ignores_skipped_dev_eval_without_masking_real_results():
+    """Adding `review-passed` re-triggers eval-run.yml, producing a newer `completed/skipped`
+    Dev eval check run. That no-op must not override a passing run or mask a failed/pending run."""
+    ok, why = mr.eval_gate_ok(
+        ["app/extract.py"],
+        [
+            ("Eval gate", "completed", "success"),
+            ("Dev eval", "completed", "success"),
+            ("Dev eval", "completed", "skipped"),
+        ],
+    )
+    assert ok is True and why is None
+    ok, why = mr.eval_gate_ok(
+        ["app/extract.py"],
+        [
+            ("Eval gate", "completed", "success"),
+            ("Dev eval", "completed", "failure"),
+            ("Dev eval", "completed", "skipped"),
+        ],
+    )
+    assert ok is False and "completed/failure" in why
+    ok, why = mr.eval_gate_ok(
+        ["app/extract.py"],
+        [
+            ("Eval gate", "completed", "success"),
+            ("Dev eval", "in_progress", ""),
+            ("Dev eval", "completed", "skipped"),
+        ],
+    )
+    assert ok is False and "in_progress/" in why
+    ok, _ = mr.eval_gate_ok(
+        ["app/extract.py"],
+        [
+            ("Eval gate", "completed", "success"),
+            ("Dev eval", "completed", "failure"),
+            ("Dev eval", "completed", "success"),
+            ("Dev eval", "completed", "skipped"),
+        ],
+    )
+    assert ok is True
+
+
 @pytest.mark.parametrize(
     "path",
     [

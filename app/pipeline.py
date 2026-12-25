@@ -493,31 +493,104 @@ def closed_reread_skips(
     return conn.execute(sql, params).fetchone()[0]
 
 
-def _count_blank_read(conn: sqlite3.Connection, job_id: int) -> int:
+def _input_sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _job_input_matches(conn: sqlite3.Connection, job_id: int, expected_hash: str) -> bool:
+    cur = conn.execute("SELECT title, description_text FROM job WHERE id=?", (job_id,)).fetchone()
+    return (
+        cur is not None
+        and _input_sha256(extraction_input(cur["title"], cur["description_text"])) == expected_hash
+    )
+
+
+def _count_blank_read(
+    conn: sqlite3.Connection, job_id: int, expected_input_hash: str | None = None
+) -> int | None:
     """Record one blank read of this job and return how many it has had in a row.
 
     `store_extraction` sets the count back to 0, so this is a run of consecutive blank reads,
-    not a lifetime tally: a posting we once read successfully starts again from one (HIR-199)."""
+    not a lifetime tally: a posting we once read successfully starts again from one (HIR-199).
+    When `expected_input_hash` is given, returns None without incrementing if the job was
+    deleted or its `extraction_input` hash no longer matches inside the transaction (HIR-897)."""
     with conn:
+        if expected_input_hash is not None and not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        if expected_input_hash is not None and not _job_input_matches(
+            conn, job_id, expected_input_hash
+        ):
+            return None
         conn.execute(
             "UPDATE job SET blank_extractions = blank_extractions + 1 WHERE id = ?", (job_id,)
         )
-    return conn.execute("SELECT blank_extractions FROM job WHERE id = ?", (job_id,)).fetchone()[0]
+        return conn.execute("SELECT blank_extractions FROM job WHERE id = ?", (job_id,)).fetchone()[
+            0
+        ]
 
 
-def _drop_job(conn: sqlite3.Connection, job_id: int, version: str) -> None:
+def _record_blank_read(
+    conn: sqlite3.Connection,
+    job_id: int,
+    version: str,
+    expected_input_hash: str | None = None,
+) -> tuple[int, bool] | None:
+    """Record one blank read and drop the job if it hit BLANK_READ_LIMIT, in one transaction.
+
+    Returns (blanks, dropped), or None without mutating anything if the job was deleted or
+    (when `expected_input_hash` is given) its `extraction_input` hash no longer matches
+    inside the transaction (HIR-897)."""
+    with conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        if expected_input_hash is not None and not _job_input_matches(
+            conn, job_id, expected_input_hash
+        ):
+            return None
+        conn.execute(
+            "UPDATE job SET blank_extractions = blank_extractions + 1 WHERE id = ?", (job_id,)
+        )
+        row = conn.execute("SELECT blank_extractions FROM job WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            return None
+        blanks = row[0]
+        dropped = blanks >= BLANK_READ_LIMIT
+        if dropped:
+            _drop_job(conn, job_id, version, expected_input_hash=expected_input_hash)
+        return blanks, dropped
+
+
+def _drop_job(
+    conn: sqlite3.Connection,
+    job_id: int,
+    version: str,
+    expected_input_hash: str | None = None,
+) -> bool:
     """Delete a posting the model has read as blank twice in a row; its rows cascade with it.
 
     The ids its feeds listed it under are remembered first, in the same transaction, so
     ingest can pass over the feed's next listing of it (HIR-176). Hand-added sightings are
-    not remembered: a person adding the posting again has chosen it."""
+    not remembered: a person adding the posting again has chosen it. When
+    `expected_input_hash` is given, returns False without deleting if the job was deleted,
+    its `extraction_input` hash changed, or `blank_extractions` is below BLANK_READ_LIMIT
+    (HIR-897)."""
     if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
         raise RuntimeError(
             "foreign keys are off: dropping a job would orphan its rows. "
             "Open the database with app.db.connect."
         )
     manual = registry.MANUAL_SOURCES
-    with conn:
+    with contextlib.nullcontext() if conn.in_transaction else conn:
+        if expected_input_hash is not None:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            if not _job_input_matches(conn, job_id, expected_input_hash):
+                return False
+            row = conn.execute(
+                "SELECT blank_extractions FROM job WHERE id = ?", (job_id,)
+            ).fetchone()
+            if row is None or row["blank_extractions"] < BLANK_READ_LIMIT:
+                return False
         conn.execute(
             "INSERT OR REPLACE INTO dropped_posting (source, source_job_id, extractor_version, dropped_at)"
             " SELECT source, source_job_id, ?, ? FROM job_source"
@@ -525,6 +598,7 @@ def _drop_job(conn: sqlite3.Connection, job_id: int, version: str) -> None:
             (version, now_iso(), job_id, *manual),
         )
         conn.execute("DELETE FROM job WHERE id = ?", (job_id,))
+    return True
 
 
 def forget_stale_drops(conn: sqlite3.Connection, version: str) -> int:
@@ -591,13 +665,27 @@ def store_extraction(
     ex: Extraction,
     model: str = "",
     input_text: str | None = None,
-) -> None:
+    expected_input_hash: str | None = None,
+) -> bool:
     """Write the job's current answer, and append the log row when the caller passed what it needs.
 
     `model` and `input_text` default to unset so the seed and legacy-import scripts, which
     build an Extraction by hand rather than from a model call, store an answer without
-    claiming a reading that never happened."""
+    claiming a reading that never happened. When `expected_input_hash` is given, returns False
+    without writing anything if the job was deleted or its `extraction_input` hash no longer
+    matches inside the transaction (HIR-897)."""
     with conn:
+        if expected_input_hash is not None and not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        job = conn.execute(
+            "SELECT title, description_text FROM job WHERE id=?", (job_id,)
+        ).fetchone()
+        if expected_input_hash is not None and (
+            job is None
+            or _input_sha256(extraction_input(job["title"], job["description_text"]))
+            != expected_input_hash
+        ):
+            return False
         conn.execute(
             "DELETE FROM skill_mention WHERE job_id=?", (job_id,)
         )  # one current extraction per job
@@ -647,9 +735,6 @@ def store_extraction(
         sen, ger, deg, prod = ex.seniority, ex.german, ex.degree, ex.production
         # One seniority rule after the reader (HIR-537, app/seniority.py): the title's level,
         # a years range at its midpoint, "internal" is not "intern".
-        job = conn.execute(
-            "SELECT title, description_text FROM job WHERE id=?", (job_id,)
-        ).fetchone()
         sen_level, sen_basis, sen_signal = seniority.settle(
             job["title"] if job else None,
             sen.level,
@@ -692,6 +777,7 @@ def store_extraction(
         # or logged but not stored, is the one outcome this table exists to rule out.
         if input_text is not None:
             log_extraction(conn, job_id, ex, model, input_text)
+    return True
 
 
 def default_extract_fn(client=None):
@@ -775,13 +861,25 @@ def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
 # --- batches written down, so a killed run's batch is collected, not paid twice (HIR-577) ---
 
 
-def record_batch(conn: sqlite3.Connection, batch_id: str, version: str, job_ids: list[int]) -> None:
+def record_batch(
+    conn: sqlite3.Connection,
+    batch_id: str,
+    version: str,
+    job_ids: list[int],
+    input_hashes: dict[int, str] | None = None,
+) -> None:
     """Write a just-submitted batch down, in its own transaction, before anything waits on it."""
+    hashes_json = (
+        json.dumps({str(k): v for k, v in input_hashes.items()})
+        if input_hashes is not None
+        else None
+    )
     with conn:
         conn.execute(
-            "INSERT INTO extraction_batch (batch_id, submitted_at, version, job_ids_json)"
-            " VALUES (?, ?, ?, ?)",
-            (batch_id, now_iso(), version, json.dumps(list(job_ids))),
+            "INSERT INTO extraction_batch"
+            " (batch_id, submitted_at, version, job_ids_json, input_hashes_json)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (batch_id, now_iso(), version, json.dumps(list(job_ids)), hashes_json),
         )
 
 
@@ -797,8 +895,8 @@ def close_batch(conn: sqlite3.Connection, batch_id: str, outcome: str) -> None:
 def open_batches(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Batches submitted but not yet collected, oldest first."""
     return conn.execute(
-        "SELECT batch_id, submitted_at, version, job_ids_json FROM extraction_batch"
-        " WHERE applied_at IS NULL ORDER BY submitted_at, batch_id"
+        "SELECT batch_id, submitted_at, version, job_ids_json, input_hashes_json"
+        " FROM extraction_batch WHERE applied_at IS NULL ORDER BY submitted_at, batch_id"
     ).fetchall()
 
 
@@ -862,6 +960,12 @@ def resume_open_batches(
         log(
             f"  batch {batch_id}: collecting {len(rows)} reading{'' if len(rows) == 1 else 's'} from an earlier run"
         )
+        raw_hashes = b["input_hashes_json"]
+        expected_hashes = (
+            {int(k): v for k, v in json.loads(raw_hashes).items()}
+            if raw_hashes is not None
+            else None
+        )
         _apply_batch_results(
             conn,
             rows,
@@ -874,6 +978,7 @@ def resume_open_batches(
             version,
             long_read_fn=getattr(batch_fn, "long_read", None),
             summary_read_fn=getattr(batch_fn, "summary_read", None),
+            expected_hashes=expected_hashes,
         )
         close_batch(conn, batch_id, "applied")
     return in_flight
@@ -917,10 +1022,26 @@ def _apply_batch_results(
     version,
     long_read_fn=None,
     summary_read_fn=None,
+    expected_hashes: dict[int, str] | None = None,
 ) -> None:
     for row in rows:
+        expected_hash = expected_hashes.get(row["id"]) if expected_hashes is not None else None
+        if expected_hash is not None:
+            cur = conn.execute(
+                "SELECT title, description_text FROM job WHERE id=?", (row["id"],)
+            ).fetchone()
+            sent = (
+                extraction_input(cur["title"], cur["description_text"]) if cur is not None else ""
+            )
+            if cur is None or _input_sha256(sent) != expected_hash:
+                log(
+                    f"  job {row['id']}: posting text changed since batch was sent;"
+                    " skipping stale reading"
+                )
+                continue
+        else:
+            sent = extraction_input(row["title"], row["description_text"])
         report.attempted += 1
-        sent = extraction_input(row["title"], row["description_text"])
         ex_or_exc = _result_to_extraction(results.get(str(row["id"])), tax, sent, model)
         if isinstance(ex_or_exc, CutOffError) and long_read_fn is not None:
             log(f"  job {row['id']}: answer cut off; reading again with more room")
@@ -934,7 +1055,17 @@ def _apply_batch_results(
             except Exception as e:  # not stamped: it did not have its whole reading
                 ex_or_exc = e
         _apply_job_result(
-            conn, row, sent, ex_or_exc, model, trace, report, log, batch=True, version=version
+            conn,
+            row,
+            sent,
+            ex_or_exc,
+            model,
+            trace,
+            report,
+            log,
+            batch=True,
+            version=version,
+            expected_input_hash=expected_hash,
         )
 
 
@@ -964,40 +1095,73 @@ def _batch_usage_metadata(usage: dict, model: str) -> dict:
 
 
 def _apply_job_result(
-    conn, row, sent, ex_or_exc, model, trace, report, log, batch: bool = False, version: str = ""
-) -> None:
+    conn,
+    row,
+    sent,
+    ex_or_exc,
+    model,
+    trace,
+    report,
+    log,
+    batch: bool = False,
+    version: str = "",
+    expected_input_hash: str | None = None,
+) -> bool:
     """Apply one job's reading to the report and the database — success or failure,
     however the reading was obtained. Shared by the per-job loop and the batch loop so a
     reading taken one at a time or recovered from a batch is validated and stored under
     exactly the same rules: blank-read counting and drop-after-two, grounding, storage
     (HIR-222). `ex_or_exc` is an `Extraction` on success, or the exception that was raised
     reading it. `version` is the extractor version of this run, kept with a dropped
-    posting so the drop is forgotten when the version changes (HIR-176).
+    posting so the drop is forgotten when the version changes (HIR-176). When
+    `expected_input_hash` is given, returns False without mutating the job or report if
+    the job's `extraction_input` hash changed since the reading was sent (HIR-897).
     """
     with trace.job(row["id"], row["title"], sent) as span:
         if isinstance(ex_or_exc, BaseException):
             e = ex_or_exc
             if isinstance(e, EmptyExtractionError):
                 # A blank read is the posting's own failure, not the connection's: try it twice,
-                # then drop it (HIR-172, Chandler's decision of 5 Nov).
-                blanks = _count_blank_read(conn, row["id"])
+                # then drop it (HIR-172, Chandler's decision of 5 Nov). Count and drop run in one
+                # immediate transaction so a concurrent text replacement cannot lose the job.
+                recorded = _record_blank_read(
+                    conn, row["id"], version, expected_input_hash=expected_input_hash
+                )
+                if recorded is None:
+                    reason = "posting text changed since reading was requested"
+                    log(f"  job {row['id']}: {reason}; skipping stale blank read")
+                    span.skipped(reason)
+                    return False
+                blanks, dropped = recorded
                 report.failed.append((row["id"], f"{type(e).__name__}: {e}"))
                 log(
                     f"  job {row['id']}: FAILED {type(e).__name__}: {str(e)[:200]}"
                     f" (blank read {blanks} of {BLANK_READ_LIMIT})"
                 )
-                dropped = blanks >= BLANK_READ_LIMIT
                 if dropped:
-                    _drop_job(conn, row["id"], version)
                     report.dropped.append((row["id"], f"{blanks} blank reads"))
                     log(f"  job {row['id']}: DROPPED after {blanks} blank reads")
                 span.failed(f"{type(e).__name__}: {e}", dropped=dropped)
             else:  # keep going; the job stays pending for the next run
+                if expected_input_hash is not None and not _job_input_matches(
+                    conn, row["id"], expected_input_hash
+                ):
+                    reason = "posting text changed since reading was requested"
+                    log(f"  job {row['id']}: {reason}; skipping stale reading")
+                    span.skipped(reason)
+                    return False
                 report.failed.append((row["id"], f"{type(e).__name__}: {e}"))
                 log(f"  job {row['id']}: FAILED {type(e).__name__}: {str(e)[:200]}")
                 span.failed(f"{type(e).__name__}: {e}")
-            return
+            return False
         ex = ex_or_exc
+        if not store_extraction(
+            conn, row["id"], ex, model, sent, expected_input_hash=expected_input_hash
+        ):
+            reason = "posting text changed since reading was requested"
+            log(f"  job {row['id']}: {reason}; skipping stale reading")
+            span.skipped(reason)
+            return False
         if not ex.mentions:
             log(
                 f"  job {row['id']}: 0 skills"
@@ -1010,7 +1174,6 @@ def _apply_job_result(
         report.quotes += quotes
         usage_metadata = _batch_usage_metadata(ex.usage, model) if batch and ex.usage else None
         span.result(ex, grounded, quotes, usage_metadata=usage_metadata)
-        store_extraction(conn, row["id"], ex, model, sent)
         report.logged += 1
         report.succeeded += 1
         report.mentions += len(ex.mentions)
@@ -1019,6 +1182,7 @@ def _apply_job_result(
             tokens = Tokens(*(float(ex.usage.get(k) or 0) for k in USAGE_KEYS))
             report.cost_eur += price_eur(tokens, model, batch=batch)
             report.tokens = report.tokens + tokens
+        return True
 
 
 def extract_pending(
@@ -1217,11 +1381,23 @@ def _extract_pending(
     for row in rows:
         report.attempted += 1
         sent = extraction_input(row["title"], row["description_text"])
+        sent_hash = _input_sha256(sent)
         try:
             ex_or_exc = extract_fn(sent, tax, model)
         except Exception as e:  # keep going; the job stays pending for the next run
             ex_or_exc = e
-        _apply_job_result(conn, row, sent, ex_or_exc, model, trace, report, log, version=version)
+        _apply_job_result(
+            conn,
+            row,
+            sent,
+            ex_or_exc,
+            model,
+            trace,
+            report,
+            log,
+            version=version,
+            expected_input_hash=sent_hash,
+        )
         line = progress_line(report.attempted, len(rows))
         if line:
             log(line)
@@ -1296,6 +1472,7 @@ def _extract_pending_batch(
     sent_by_id = {
         row["id"]: extraction_input(row["title"], row["description_text"]) for row in rows
     }
+    sent_hashes = {jid: _input_sha256(sent) for jid, sent in sent_by_id.items()}
     requests = [
         {"custom_id": str(job_id), "params": build_request(tax, sent, model)}
         for job_id, sent in sent_by_id.items()
@@ -1304,7 +1481,7 @@ def _extract_pending_batch(
     submitted: list[str] = []
 
     def on_submit(batch_id: str) -> None:
-        record_batch(conn, batch_id, version, list(sent_by_id))
+        record_batch(conn, batch_id, version, list(sent_by_id), input_hashes=sent_hashes)
         submitted.append(batch_id)
 
     # A test's stand-in may take only the requests; the real one writes the batch down.
@@ -1325,6 +1502,7 @@ def _extract_pending_batch(
         version,
         long_read_fn=getattr(batch_fn, "long_read", None),
         summary_read_fn=getattr(batch_fn, "summary_read", None),
+        expected_hashes=sent_hashes,
     )
     for batch_id in submitted:
         close_batch(conn, batch_id, "applied")

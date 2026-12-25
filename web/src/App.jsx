@@ -646,14 +646,14 @@ export default function App() {
                   jobs, so neither is drawn until the answer is in (HIR-318). */}
               {!skills ? <ChartStatus failed={skillsFailed} onRetry={reload} />
                 : <SkillChart data={skills} selected={filters.skillIds} onSelect={(id) => selectSkill(id, true)}
-                    profile={profile?.skills.length ? profile : null} note={`${chartNote} ${CHART_LEAVES_OUT}`}
+                    profile={profile?.skills.length ? profile : null} note={chartNote} caveat={CHART_LEAVES_OUT}
                     jobsLabel={filters.window === "open" ? `open ${roleLabel}` : winLabel ? `${roleLabel} ${winLabel}` : roleLabel}
                     aliases={taxAliases} />}
             </section></Panel>
             <div className="stack market-side">
               <Panel label="Related skills"><RelatedSkills market example={Boolean(exampleId)} filters={relatedFilters} skillNames={skillNames}
                 onAdd={addSkill} data={relatedNow} failed={Boolean(relatedAnswer?.failed)} /></Panel>
-              <Panel label="Your gaps"><GapsPanel profile={profile} data={skills} onEditProfile={() => setDrawer("profile")} /></Panel>
+              <Panel label="Your gaps"><GapsPanel profile={profile} data={skills} onEditProfile={() => setDrawer("profile")} onSelect={addSkill} /></Panel>
             </div>
           </div>
         </>}
@@ -686,7 +686,7 @@ export default function App() {
         {/* One place at a time: a comparison of cities has no single market to follow. */}
         {market.view === "city" && !onMarket && (
           <div className="below"><Panel label="What's rising"><RisingSkills cities={placeCities(market.place)} family={market.family}
-            place={placeName || "this market"} role={roleLabel} refreshKey={refresh} /></Panel></div>
+            place={placeName || "this market"} role={roleLabel} refreshKey={refresh} onSelect={addSkill} /></Panel></div>
         )}
 
         {/* The skill tree card stood here. Off the MVP page by HIR-187; SkillTree.jsx, api.skillTree

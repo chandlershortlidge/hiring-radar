@@ -25,7 +25,8 @@ Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signa
      A range from 0 or 1 to 10 or more years ("0 to 10+ years"), or one whose own sentence
      says it depends on the seniority level, welcomes every level and decides nothing.
      From the model's own quoted signal when it inferred the level from years; or, when the
-     model gave no level, from the posting text when it holds exactly one such range.
+     model gave no level, from the posting text when it holds exactly one such range about
+     role experience (HIR-913).
   3. "Internal" is not "intern": a junior reading whose only signal is the word "internal"
      is dropped to no level.
   4. An Associate is never senior in the posting text either: a senior reading the model
@@ -84,6 +85,83 @@ _ALL_LEVELS_LOW, _ALL_LEVELS_HIGH = 1, 10
 # Checked only in the range's own sentence, so a pay line that says "depending on level"
 # does not silence the requirements (HIR-643).
 _DEPENDS_ON_LEVEL = re.compile(r"depending\s+on\s+(?:the\s+)?(?:seniority|level)", re.I)
+# Bounded full-sentence context for the level-is-None text fallback (HIR-913).
+_SENTENCE_WINDOW = 200
+_SENTENCE_BREAK = re.compile(r"[.!?\n;•✓]")
+# Dots inside common abbreviations, tech names, and versions do not split sentences.
+_NON_BREAK_TOKEN = re.compile(
+    r"\b(?:e\.g|i\.e|z\.b|d\.h|u\.a|b\.sc|m\.sc|ph\.d|u\.s|u\.k"
+    r"|mind|min|max|ca|approx|bzw|inkl|incl|ggf|evtl|etc|vs|dr)\."
+    r"|\b[a-z][a-z0-9]*\.js\b|\basp\.net\b|(?<!\w)\.net\b"
+    r"|\b\d+\.(?:\d+|x)\b",
+    re.I,
+)
+# Positive evidence of role experience, after removing non-role phrases (e.g. UX, medical Praxis).
+_EXPERIENCE_CONTEXT = re.compile(
+    r"\bexperience\b|erfahrung(?:en)?\b|berufspraxis\b|\bpraxis\b|ervaring\b"
+    r"|\bbackground\b(?!\s+check)",
+    re.I,
+)
+_NON_ROLE_TERM = re.compile(
+    r"\b(?:user|customer|developer|candidate|employee|patient|guest)\s+experience\b"
+    r"|\b(?:arzt|zahnarzt|facharzt|tierarzt|medizinische\w*|ärztliche\w*|klinische\w*)"
+    r"[\s-]*praxis\b|\bmedical\s+praxis\b"
+    r"|\b(?:in|bei|aus)\s+(?:unserer|der|einer|seiner)\s+praxis\b",
+    re.I,
+)
+_QUAL = (
+    r"(?:(?:over|more\s+than|at\s+least|up\s+to|between|approx\.?|about|around|roughly|combined"
+    r"|a|an|ca\.?|etwa|mind\.?|über|mehr\s+als|bis\s+zu|rund)\s+){0,2}"
+)
+# Reject ranges immediately introduced by contract, age, company-history, or horizon wording.
+_NON_EXP_BEFORE = re.compile(
+    r"(?:"
+    # Contract length
+    r"\b(?:contract(?:\s+(?:lasts|lasting)(?:\s+(?:for|of))?|\s+(?:is\s+)?(?:for|of|length|duration|term|period)"
+    r"|(?:\s+is)?\s*:)"
+    r"|fixed[\s-]term(?:\s+(?:contract|position|role))?(?:\s+(?:for|of))?"
+    r"|vertrag(?:slaufzeit)?(?:\s+(?:läuft(?:\s+(?:für|über|auf))?|für|von|über|auf)|:)"
+    r"|(?:projekt)?laufzeit(?:\s+(?:von|für|über|ist|beträgt)|:)?"
+    r"|befristet\w*(?:\s+(?:vertrag|stelle|position))?(?:\s+(?:für|von|über|auf))?)"
+    # Age
+    r"|\b(?:ages?|aged(?:\s+between)?|alter\s+(?:zwischen|von))"
+    # Company / team / past history
+    r"|\b(?:founded|gegründet|seit|track\s+record\s+of"
+    r"|(?:over|in|during)\s+the\s+(?:past|last)"
+    r"|in\s+den\s+(?:letzten|vergangenen)|über\s+die\s+letzten"
+    r"|(?:company|firm|familienunternehmen|unternehmen)\s+(?:with|mit)"
+    r"|(?:we|our\s+(?:(?:\w+\s+)?team|startup|company|firm|founders|org(?:anization)?)"
+    r"|the\s+(?:company|team|firm|startup)"
+    r"|unser(?:e|en|er)?\s+(?:(?:\w+\s+)?team|firma|unternehmen|startup|gründer)"
+    r"|gründer|wir)"
+    r"\s+(?:already\s+|collectively\s+|combined\s+)?"
+    r"(?:have|has|brings?|had|hat|bringt|bringen|verfügt\s+über|verfügen\s+über|haben))"
+    # Career-path / future horizon
+    r"|\b(?:within|innerhalb\s+von|(?:over|in|for)\s+the\s+next|in\s+den\s+nächsten"
+    r"|(?:grow|reach|become|advance|progress|promote\w*|entwickel\w*)\b[^.,;]{0,25}\bin)"
+    r")\s+" + _QUAL + r"$",
+    re.I,
+)
+# Inviting a candidate to join/support our company with X years of experience is a role requirement.
+_JOIN_COMPANY = re.compile(
+    r"\b(?:join|support|help|strengthen|verstärke\w*|unterstütze\w*)"
+    r"\s+(?:our|unser(?:e|en|er)?)\s+"
+    r"(?:company|firm|familienunternehmen|unternehmen)\s+(?:with|mit)\s+" + _QUAL + r"$",
+    re.I,
+)
+_AFTER_INTRO = r"(?:[,:]\s*)?(?:(?:e\.g\.?|i\.e\.?|z\.b\.?|such\s+as),?\s+)?(?:\(\s*)?"
+# Reject ranges immediately followed by contract, age, or "ago" wording.
+_NON_EXP_AFTER = re.compile(
+    r"^\s*(?:"
+    + _AFTER_INTRO
+    + r"(?:(?:fixed[\s-]term\s+)?(?:contract\b(?![\s-]+(?:management|negotiation|administration"
+    r"|drafting|review|law|operations|lifecycle)\b)|vertrag\b)"
+    r"|(?:fixed[\s-]term|befristet\w*)\b)"
+    r"|dauernd\w*\s+vertrag\b"
+    r"|(?:old|ago|alt(?:e[rn]?|es)?)\b"
+    r")",
+    re.I,
+)
 _INTERNAL = re.compile(r"\binternal\b", re.I)
 # Where a title's "/" alternatives end: a spaced dash, bar or colon, a comma, a bracket.
 _CHUNK = re.compile(r"\s[-|:]\s|[,()\[\]|–—]")
@@ -165,9 +243,44 @@ def _range_level(signal: str | None) -> tuple[str, str] | None:
 
 
 def _sentence_from(text: str, m: re.Match) -> str:
-    """The range and the rest of its sentence: up to the next full stop or line break."""
-    end = re.search(r"[.\n]", text[m.end() :])
-    return text[m.start() : m.end() + end.start()] if end else text[m.start() :]
+    """The range and the rest of its sentence, preserving abbreviations and tech dots."""
+    return m.group(0) + _sentence_around(text, m)[1]
+
+
+def _sentence_around(text: str, m: re.Match) -> tuple[str, str]:
+    """(before, after) for m inside a bounded window of its sentence/bullet (HIR-913)."""
+    lo = max(0, m.start() - _SENTENCE_WINDOW)
+    hi = min(len(text), m.end() + _SENTENCE_WINDOW)
+    win = text[lo:hi]
+    rel_start, rel_end = m.start() - lo, m.end() - lo
+    non_breaks = [t.span() for t in _NON_BREAK_TOKEN.finditer(win)]
+
+    def is_break(b: re.Match) -> bool:
+        if b.group(0) != ".":
+            return True
+        pos = b.start()
+        return not any(s <= pos < e for s, e in non_breaks)
+
+    start = 0
+    for b in _SENTENCE_BREAK.finditer(win, 0, rel_start):
+        if is_break(b):
+            start = b.end()
+    end = len(win)
+    for b in _SENTENCE_BREAK.finditer(win, rel_end):
+        if is_break(b):
+            end = b.start()
+            break
+    return win[start:rel_start], win[rel_end:end]
+
+
+def _is_experience_range(before: str, after: str) -> bool:
+    """True when m's immediate context is about role experience, not contract/age/history/path."""
+    if (_NON_EXP_BEFORE.search(before) and not _JOIN_COMPANY.search(before)) or (
+        _NON_EXP_AFTER.search(after)
+    ):
+        return False
+    cleaned = _NON_ROLE_TERM.sub(" ", f"{before} {after}")
+    return bool(_EXPERIENCE_CONTEXT.search(cleaned))
 
 
 def settle(
@@ -189,11 +302,27 @@ def settle(
             return ranged[0], "inferred", signal
     if level is None:
         t = text or ""
-        found = {m.group(0): _sentence_from(t, m) for m in _YEARS_RANGE.finditer(t)}
+        found: dict[tuple[int, int], tuple[str, bool]] = {}
+        for m in _YEARS_RANGE.finditer(t):
+            before, after = _sentence_around(t, m)
+            if not _is_experience_range(before, after):
+                continue
+            key = (int(m.group(1)), int(m.group(2)))
+            depends = bool(_DEPENDS_ON_LEVEL.search(after))
+            if key in found:
+                # Any level-dependent occurrence silences that range regardless of order.
+                prev_raw, prev_depends = found[key]
+                found[key] = (prev_raw, prev_depends or depends)
+            else:
+                found[key] = (m.group(0), depends)
         if len(found) == 1:
-            ranged = _range_level(next(iter(found.values())))
-            if ranged:
-                return ranged[0], "inferred", ranged[1]
+            (low, high), (raw, depends) = next(iter(found.items()))
+            if (
+                not depends
+                and high >= low
+                and not (low <= _ALL_LEVELS_LOW and high >= _ALL_LEVELS_HIGH)
+            ):
+                return _level_of_years((low + high) / 2), "inferred", raw
     if level == "junior" and signal and _INTERNAL.search(signal) and not _JUNIOR.search(signal):
         return None, None, None
     if level == "senior" and basis == "stated" and signal and _SENIOR_ASSOCIATE.search(signal):

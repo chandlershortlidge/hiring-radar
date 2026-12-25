@@ -243,19 +243,25 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--high
 
 /* related skills */
 .related { padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+.related-head { display: flex; flex-direction: column; gap: 4px; }
+.related-head-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .related-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
-.related-head p { margin: 4px 0 0; color: var(--text-quiet); font-size: 12.5px; max-width: 70ch; }
-.related-head .info-tip { display: inline-flex; vertical-align: -3px; color: var(--text-quiet); cursor: help; }
-.related-head .info-tip:hover, .related-head .info-tip:focus-visible { color: var(--text); }
+.related-head p { margin: 0; color: var(--text-quiet); font-size: 12.5px; max-width: 70ch; }
+.info-tip { position: relative; display: inline-flex; align-items: center; gap: 4px; vertical-align: -2px; color: var(--text-quiet); cursor: help; }
+.info-tip:hover, .info-tip:focus-visible { color: var(--text); }
+.info-tip[data-tip]::after { content: attr(data-tip); display: none; position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; max-width: min(280px, calc(100vw - 32px)); padding: 8px 10px; border-radius: 6px; background: var(--text); color: var(--text-inverse); font: 400 12px/1.35 var(--sans); letter-spacing: 0; text-transform: none; white-space: normal; box-shadow: 0 4px 12px var(--shadow-lg); z-index: 40; pointer-events: none; }
+.info-tip[data-tip]:hover::after, .info-tip[data-tip]:focus-visible::after { display: block; }
+@media (hover: none) { .info-tip[data-tip]::after { display: none; } }
 .related-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.related-row { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 0; border: 0; border-top: 1px solid var(--line); background: transparent; text-align: left; cursor: pointer; }
+.related-row { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 4px; border: 0; border-top: 1px solid var(--line); border-radius: 4px; background: transparent; text-align: left; cursor: pointer; }
 .related-list li:first-child .related-row { border-top: 0; }
-.related-row:hover, .related-row:focus-visible { background: var(--line); }
+.related-row:hover, .related-row:focus-visible { background: var(--fill-hover); }
 .related-row:hover .name, .related-row:focus-visible .name { text-decoration: underline; }
-.related-row .plus { margin-left: 8px; color: var(--text-quiet); visibility: hidden; }
-.related-row:hover .plus, .related-row:focus-visible .plus { visibility: visible; }
+.related-row .plus, .related-row .chev { margin-left: 8px; color: var(--action); visibility: hidden; }
+.related-row:hover .plus, .related-row:focus-visible .plus, .related-row:hover .chev, .related-row:focus-visible .chev { visibility: visible; }
 .related-row .name { font-size: 13px; color: var(--text); }
-.related-row .share { font: 12.5px var(--mono); color: var(--text); white-space: nowrap; }
+.related-row .share { font: 12.5px var(--mono); color: var(--text); white-space: nowrap; text-align: right; }
+.related-row .counts { display: block; font-size: 11.5px; }
 
 /* what's rising: two short lists side by side, stacked on a phone */
 .rising-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 40px; }
@@ -266,6 +272,20 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--high
 .rising-row .name { font-size: 13px; }
 .rising-row .share { font: 12.5px var(--mono); color: var(--text); text-align: right; }
 .rising-row .counts { display: block; font-size: 11.5px; }
+
+/* Loading skeletons (HIR-1294): one shape-matching pulse using existing neutral tokens. */
+@keyframes skel-pulse { 0%, 100% { background-color: var(--grid); } 50% { background-color: var(--line); } }
+.skel { display: block; border-radius: 4px; background-color: var(--grid); animation: skel-pulse 1.5s ease-in-out infinite; }
+.skel-inline { display: inline-block; vertical-align: middle; }
+.skel-round { border-radius: 50%; }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+.row-skel { display: flex; flex-direction: column; gap: 7px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.row-skel-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.detail-skel-lines { display: flex; flex-direction: column; gap: 8px; }
+.chart-skel { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
+.chart-skel-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: center; height: 28px; }
+.chart-skel-bar { display: flex; align-items: center; gap: 8px; }
+.chart-skel-bar .skel { border-radius: 0 3px 3px 0; }
 
 /* controls */
 .controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
@@ -463,7 +483,7 @@ select.sel { padding-right: 28px; }
    line of the job's summary. No tags. */
 .row { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .row:hover { background: var(--fill-hover); }
-.row.open { background: var(--selected); box-shadow: inset 3px 0 0 var(--action); }
+.row.open { background: var(--selected); }
 .row.cursor { outline: 2px solid var(--focus); outline-offset: -2px; }
 .row > span { min-width: 0; }
 .row .ti { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
@@ -660,9 +680,11 @@ button.age-head:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .cv-box .cv-err { color: var(--text); font-weight: 500; }
 .or-line { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--text-quiet); }
 .or-line::before, .or-line::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
-/* Role and seniority after a CV is read, while still unanswered: the only fields marked out. */
-.field.ask { margin: -8px -10px; padding: 8px 10px; border-left: 3px solid var(--data); border-radius: 6px; background: var(--page); }
+/* Role and seniority after a CV is read, while still unanswered: subtle full border + tint (HIR-1294). */
+.field.ask { margin: -8px -10px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--page); }
 .field.ask .help { color: var(--text); font-weight: 500; }
+.field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.field-note { font-size: 12px; font-weight: 400; color: var(--text-quiet); }
 .opt { min-height: 36px; padding: 0 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--text); font-size: 13px; }
 .opt[aria-pressed="true"] { background: var(--action); border-color: var(--action); color: var(--text-inverse); }
 .skillbox { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px; }
@@ -748,6 +770,9 @@ button.age-head:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .acct-facts dt { color: var(--text-quiet); font-size: 13px; }
 .acct-facts dd { margin: 0; overflow-wrap: anywhere; }
 .acct-warn { padding: 8px 10px; border: 1px solid var(--error); border-radius: 6px; }
+.acct-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.acct-section { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.acct-section h2 { margin-top: 0; }
 .acct-delete { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .acct-delete input { width: 160px; font-family: var(--mono); }
 
@@ -785,8 +810,10 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
 .qopt .n { color: var(--text-quiet); font-size: 12.5px; }
 .qnote { margin: 4px 8px 0; font-size: 12.5px; color: var(--text-quiet); }
 .qmore { display: flex; flex-direction: column; gap: 10px; max-height: min(60vh, 520px); overflow-y: auto; }
-.qmore fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 2px; }
-.qmore legend { padding: 0 8px 4px; font-size: 12.5px; font-weight: 600; color: var(--text-quiet); }
+.qmore fieldset { position: relative; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 2px; }
+.qmore legend { padding: 0 28px 4px 8px; font-size: 12.5px; font-weight: 600; color: var(--text-quiet); }
+.qmore fieldset > .info-tip { position: absolute; top: 1px; right: 8px; }
+.qmenu-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 4px; font-size: 12.5px; font-weight: 600; color: var(--text-quiet); }
 .qmore-text { display: flex; flex-direction: column; gap: 6px; padding: 0 8px; }
 .qmore-text label { font-size: 12.5px; font-weight: 600; color: var(--text-quiet); }
 .qmore-text .search, .qmore-text .search input { width: 100%; }
@@ -904,7 +931,11 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .rising-cols { grid-template-columns: 1fr; }
   .btn .lbl, .pill .lbl { display: none; }
   .chart { padding: 16px; }
-  .bars-head, .bar-row { grid-template-columns: 120px minmax(0,1fr); gap: 10px; }
+  .bars-head, .bar-row, .chart-skel-row { grid-template-columns: 120px minmax(0,1fr); gap: 10px; }
+  /* Mobile job rows open a full-screen detail view: hint with a quiet trailing chevron (HIR-1294). */
+  .row { position: relative; }
+  .row::after { content: "›"; position: absolute; right: 12px; bottom: 11px; color: var(--text-quiet); font-size: 17px; line-height: 1; pointer-events: none; }
+  .row .sum { padding-right: 20px; }
   .hdr-actions { flex: 1 1 100%; justify-content: space-between; }
   /* the logo is the way home on a phone; the pill would push the header onto a third line */
   .hdr-actions a.pill:not(.connect) { display: none; }
@@ -1035,6 +1066,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .saved-toggle { height: 44px; }
   .skill-pop .inp { height: 44px; }
   .skill-pop .pop-row { min-height: 44px; align-items: center; }
+  .related-row { min-height: 44px; align-items: center; }
   .row-archive { min-height: 44px; margin-top: -9px; }
   /* HIR-1047: that 44px Archive reaches 45px down the row, past a one-line title and onto
      the match pill, so a tap on the pill archived the job. A row that can be archived keeps

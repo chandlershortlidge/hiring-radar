@@ -1368,3 +1368,287 @@ def test_hir468_a_two_track_reading_keeps_one_group_per_track(tax):
         "llms": ("required", 2),
         "kubernetes": ("required", None),
     }
+
+
+# --- quote normalization, enum unquoting, non-silent drops (HIR-1144, HIR-888) --------
+
+
+@pytest.mark.parametrize(
+    ("jd_text", "signal"),
+    [
+        (
+            "Requirements: Bachelor\u2019s or Master\u2019s degree in Computer Science.",
+            "Bachelor's or Master's degree in Computer Science",
+        ),
+        (
+            "Requirements: Master\u2019s degree in a relevant technical field.",
+            "Master's degree in a relevant technical field.",
+        ),
+        (
+            "Requirements: Bachelor\u2018s, Master\u02bcs, or Engineer\u00b4s degree.",
+            "Bachelor's, Master's, or Engineer's degree.",
+        ),
+        (
+            "Experience with \u201cproduction LLM\u201d systems is required.",
+            'Experience with "production LLM" systems is required.',
+        ),
+        (
+            "Anforderungen: **Studium (B.Sc./M.Sc.)** in Informatik oder vergleichbar.",
+            "Studium (B.Sc./M.Sc.) in Informatik",
+        ),
+    ],
+)
+def test_quoted_normalizes_typographic_quotes_and_markdown_bold(jd_text, signal):
+    assert ex._quoted(signal, jd_text) == signal
+
+
+def test_quoted_does_not_strip_single_asterisk_or_underscore():
+    assert ex._quoted("Studium in Informatik", "Anforderungen: *Studium* in Informatik") is None
+    assert ex._quoted("Computer Science", "Degree in Computer_Science.") is None
+
+
+@pytest.mark.parametrize(
+    "signal",
+    ["", "   ", "**", "****", " ** ** ", "*****", "...", "—", "()"],
+)
+def test_quoted_rejects_empty_after_norm_and_non_alnum_signals(signal):
+    assert ex._quoted(signal, "Build **ML** systems... — (B.Sc.) *") is None
+
+
+def test_seniority_uses_quote_normalization():
+    s = ex.parse_seniority(
+        {
+            "seniority": '"senior"',
+            "seniority_basis": '"stated"',
+            "seniority_signal": "Senior's track",
+        },
+        "Role: Senior\u2019s track in ML.",
+    )
+    assert s == ex.Seniority("senior", "stated", "Senior's track")
+
+
+def test_enum_unquoting_in_german_degree_and_production():
+    jd = (
+        "Fluent German is required. Bachelor\u2019s or Master\u2019s degree in Computer Science "
+        "or equivalent experience. You have shipped production systems."
+    )
+    g = ex.parse_german(
+        {
+            "german": '"required"',
+            "german_basis": '"stated"',
+            "german_signal": "Fluent German is required.",
+        },
+        jd,
+    )
+    assert g == ex.German("required", "stated", "Fluent German is required.")
+
+    d = ex.parse_degree(
+        {
+            "degree": '"bachelor"',
+            "degree_requirement": "'required'",
+            "degree_or_equivalent": True,
+            "degree_signal": "Bachelor's or Master's degree in Computer Science",
+        },
+        jd,
+    )
+    assert d == ex.Degree(
+        "bachelor", "required", True, "Bachelor's or Master's degree in Computer Science"
+    )
+
+    p = ex.parse_production(
+        {
+            "production": '"required"',
+            "production_basis": '"stated"',
+            "production_signal": "You have shipped production systems.",
+        },
+        jd,
+    )
+    assert p == ex.Production("required", "stated", "You have shipped production systems.")
+
+
+def test_required_german_and_degree_quote_failures_are_recorded():
+    jd = "Build ML systems in Python."
+    rejected: list[dict] = []
+
+    g = ex.parse_german(
+        {"german": "required", "german_basis": "stated", "german_signal": "Verhandlungssicher"},
+        jd,
+        rejected=rejected,
+    )
+    assert g == ex.NO_GERMAN
+
+    d = ex.parse_degree(
+        {
+            "degree": "master",
+            "degree_requirement": "required",
+            "degree_or_equivalent": False,
+            "degree_signal": "M.Sc. in Computer Science",
+        },
+        jd,
+        rejected=rejected,
+    )
+    assert d == ex.NO_DEGREE
+
+    # Non-required drops do not record quote_not_found rejects.
+    assert (
+        ex.parse_german(
+            {"german": "nice_to_have", "german_basis": "stated", "german_signal": "missing"},
+            jd,
+            rejected=rejected,
+        )
+        == ex.NO_GERMAN
+    )
+    assert (
+        ex.parse_degree(
+            {
+                "degree": "bachelor",
+                "degree_requirement": "nice_to_have",
+                "degree_signal": "missing",
+            },
+            jd,
+            rejected=rejected,
+        )
+        == ex.NO_DEGREE
+    )
+
+    assert rejected == [
+        {
+            "item": {
+                "field": "german",
+                "value": "required",
+                "basis": "stated",
+                "raw_text": "Verhandlungssicher",
+            },
+            "reason": "german_quote_not_found",
+        },
+        {
+            "item": {
+                "field": "degree",
+                "value": "master",
+                "requirement": "required",
+                "raw_text": "M.Sc. in Computer Science",
+            },
+            "reason": "degree_quote_not_found",
+        },
+    ]
+
+
+def test_attr_quote_not_found_does_not_suppress_empty_extraction_error(tax):
+    jd = "Build production systems in Python."
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={
+            "skills": [],
+            "seniority": None,
+            "seniority_basis": None,
+            "seniority_signal": None,
+            "german": '"required"',
+            "german_basis": '"stated"',
+            "german_signal": "   ",
+            "degree": "bachelor",
+            "degree_requirement": "required",
+            "degree_or_equivalent": False,
+            "degree_signal": "B.Sc. in Computer Science",
+            "production": None,
+            "production_basis": None,
+            "production_signal": None,
+        },
+    )
+    resp = SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)
+    with pytest.raises(ex.EmptyExtractionError):
+        ex.extraction_from_message(resp, tax, jd, model="m")
+
+
+def test_quote_not_found_rejects_flow_into_store_extraction(tax, tmp_path):
+    import json
+    from app import db, pipeline
+
+    jd = "Build production systems in Python."
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={
+            "skills": [item("python", "Python")],
+            "seniority": None,
+            "seniority_basis": None,
+            "seniority_signal": None,
+            "german": '"required"',
+            "german_basis": '"stated"',
+            "german_signal": "   ",
+            "degree": "bachelor",
+            "degree_requirement": "required",
+            "degree_or_equivalent": False,
+            "degree_signal": "B.Sc. in Computer Science",
+            "production": None,
+            "production_basis": None,
+            "production_signal": None,
+        },
+    )
+    resp = SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)
+    extracted = ex.extraction_from_message(resp, tax, jd, model="m")
+    assert [r["reason"] for r in extracted.rejected] == [
+        "german_quote_not_found",
+        "degree_quote_not_found",
+    ]
+
+    conn = db.connect(tmp_path / "test.db")
+    try:
+        db.migrate(conn)
+        conn.execute(
+            "INSERT INTO job (id, company, title, title_key, description_text,"
+            " first_seen, last_seen) VALUES (1, 'Acme', 'AI Engineer', 'ai engineer', ?, "
+            " '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+            (jd,),
+        )
+        assert pipeline.store_extraction(conn, 1, extracted, model="m", input_text=jd)
+        rows = conn.execute(
+            "SELECT reason, skill_id, raw_text, item FROM extraction_reject"
+            " WHERE job_id = 1 ORDER BY id"
+        ).fetchall()
+        assert len(rows) == 2
+        assert rows[0]["reason"] == "german_quote_not_found"
+        assert rows[0]["skill_id"] is None
+        assert rows[0]["raw_text"] is None
+        assert json.loads(rows[0]["item"])["field"] == "german"
+        assert rows[1]["reason"] == "degree_quote_not_found"
+        assert rows[1]["skill_id"] is None
+        assert rows[1]["raw_text"] == "B.Sc. in Computer Science"
+        assert json.loads(rows[1]["item"])["field"] == "degree"
+    finally:
+        conn.close()
+
+
+def test_negative_and_preferred_cases_never_promoted_to_required():
+    jd = (
+        "German is not required. Fluent German or English is a plus. "
+        "A Master's degree is preferred."
+    )
+    g1 = ex.parse_german(
+        {
+            "german": "nice_to_have",
+            "german_basis": "stated",
+            "german_signal": "German is not required",
+        },
+        jd,
+    )
+    g2 = ex.parse_german(
+        {
+            "german": "nice_to_have",
+            "german_basis": "stated",
+            "german_signal": "Fluent German or English is a plus",
+        },
+        jd,
+    )
+    d = ex.parse_degree(
+        {
+            "degree": "master",
+            "degree_requirement": "nice_to_have",
+            "degree_or_equivalent": False,
+            "degree_signal": "A Master's degree is preferred.",
+        },
+        jd,
+    )
+    assert g1.requirement == "nice_to_have"
+    assert g2.requirement == "nice_to_have"
+    assert d.requirement == "nice_to_have"

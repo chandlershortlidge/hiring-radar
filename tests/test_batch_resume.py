@@ -32,6 +32,8 @@ class FakeBatches:
         self.gone: set[str] = set()
         self.die_after_create = False
         self.end_on_create = False  # a batch that has finished by the time the run first looks
+        self.on_create = None
+        self.on_retrieve = None
 
     def _check(self, batch_id):
         if batch_id in self.gone:
@@ -49,10 +51,14 @@ class FakeBatches:
             SimpleNamespace(custom_id=r["custom_id"], result=succeeded([item("python", "Python")]))
             for r in requests
         ]
+        if self.on_create is not None:
+            self.on_create(batch_id, requests)
         return SimpleNamespace(id=batch_id, processing_status="in_progress")
 
     def retrieve(self, batch_id):
         self._check(batch_id)
+        if self.on_retrieve is not None:
+            self.on_retrieve(batch_id)
         if self.die_after_create:
             raise Killed()
         return SimpleNamespace(id=batch_id, processing_status=self.status[batch_id])
@@ -174,3 +180,392 @@ def test_a_batch_from_an_older_extractor_version_is_closed_unread(conn, batches)
         == "stale_version"
     )
     assert r.succeeded == 3 and len(batches.created) == 1
+
+
+# --- HIR-897: stale batch results when posting text changes in flight ----------------------
+
+
+def _cut_off_item():
+    return SimpleNamespace(
+        type="succeeded",
+        message=SimpleNamespace(
+            stop_reason="max_tokens",
+            content=[],
+            usage=SimpleNamespace(
+                input_tokens=10,
+                output_tokens=10,
+                cache_read_input_tokens=0,
+                cache_creation_input_tokens=0,
+            ),
+        ),
+    )
+
+
+def _batch_fn_with_spies(batches):
+    fn = batch_fn(batches)
+    calls = {"long": [], "summary": []}
+
+    def long_read(text, tax, model):
+        calls["long"].append(text)
+        raise AssertionError("long_read_fn must not be called for a stale job")
+
+    def summary_read(reading, text, tax, model):
+        calls["summary"].append(text)
+        raise AssertionError("summary_read_fn must not be called for a stale job")
+
+    fn.long_read = long_read
+    fn.summary_read = summary_read
+    return fn, calls
+
+
+def _assert_job_untouched_with_full_text(conn, job_id, full_body, version):
+    row = conn.execute(
+        "SELECT description_text, extracted_version, read_version, blank_extractions"
+        " FROM job WHERE id = ?",
+        (job_id,),
+    ).fetchone()
+    assert row["description_text"] == full_body
+    assert row["extracted_version"] is None
+    assert row["read_version"] is None
+    assert row["blank_extractions"] == 0
+    assert (
+        conn.execute("SELECT count(*) FROM skill_mention WHERE job_id = ?", (job_id,)).fetchone()[0]
+        == 0
+    )
+    assert (
+        conn.execute("SELECT count(*) FROM extraction_log WHERE job_id = ?", (job_id,)).fetchone()[
+            0
+        ]
+        == 0
+    )
+    due = [r["id"] for r in pipeline.jobs_needing_extraction(conn, version)]
+    assert job_id in due
+
+
+def test_hir897_ordering1_resumed_batch_skips_jobs_whose_text_was_replaced(conn, batches):
+    """Earlier run submits summary batch and dies; full text replaces summaries before resume."""
+    from app import full_text, langsmith_live
+    from app.extract import extraction_input
+
+    v = extractor_version(TAX, "m")
+    full_1 = "Full employer posting for job 1 describing Rust, Docker, and Kubernetes in detail."
+    full_2 = "Full employer posting for job 2 describing PyTorch, CUDA, and distributed training."
+    old_1 = conn.execute("SELECT description_text FROM job WHERE id = 1").fetchone()[0]
+    old_2 = conn.execute("SELECT description_text FROM job WHERE id = 2").fetchone()[0]
+    title_1 = conn.execute("SELECT title FROM job WHERE id = 1").fetchone()[0]
+    expected_hash_1 = pipeline._input_sha256(extraction_input(title_1, old_1))
+
+    batches.die_after_create = True
+    with pytest.raises(Killed):
+        pipeline.extract_pending(conn, TAX, batch_fn=batch_fn(batches), **QUIET)
+
+    stored_hashes = json.loads(
+        conn.execute("SELECT input_hashes_json FROM extraction_batch").fetchone()[0]
+    )
+    assert stored_hashes["1"] == expected_hash_1
+
+    # Replace job 1 (cut-off result -> would hit long_read_fn) and job 2 (0-skill -> would hit summary_read_fn).
+    assert full_text._set_text(conn, 1, old_1, full_1)
+    assert full_text._set_text(conn, 2, old_2, full_2)
+    batches.die_after_create = False
+    batches.status["msgbatch_new1"] = "ended"
+    batches.items["msgbatch_new1"] = [
+        SimpleNamespace(custom_id="1", result=_cut_off_item()),
+        SimpleNamespace(custom_id="2", result=succeeded([])),
+        SimpleNamespace(custom_id="3", result=succeeded([item("python", "Python")])),
+    ]
+
+    fn, calls = _batch_fn_with_spies(batches)
+    report = pipeline.ExtractReport()
+    pipeline.resume_open_batches(
+        conn, TAX, fn, "m", lambda *_: None, langsmith_live.Run(None), report, wait=True
+    )
+
+    assert calls == {"long": [], "summary": []}
+    assert (report.attempted, report.succeeded, report.mentions) == (1, 1, 1)
+    _assert_job_untouched_with_full_text(conn, 1, full_1, v)
+    _assert_job_untouched_with_full_text(conn, 2, full_2, v)
+    assert conn.execute("SELECT extracted_version FROM job WHERE id = 3").fetchone()[0] == v
+
+
+def test_hir897_ordering2_current_run_batch_skips_jobs_replaced_while_waiting(conn, batches):
+    """Current-run batch sees description_text replaced while waiting for results."""
+    from app import full_text
+
+    v = extractor_version(TAX, "m")
+    full_1 = "Full posting text replacing summary for job 1 while the current batch runs."
+    full_2 = "Full posting text replacing summary for job 2 while the current batch runs."
+    old_1 = conn.execute("SELECT description_text FROM job WHERE id = 1").fetchone()[0]
+    old_2 = conn.execute("SELECT description_text FROM job WHERE id = 2").fetchone()[0]
+
+    def replace_while_waiting(_batch_id):
+        full_text._set_text(conn, 1, old_1, full_1)
+        full_text._set_text(conn, 2, old_2, full_2)
+
+    batches.end_on_create = True
+    batches.on_retrieve = replace_while_waiting
+    fn, calls = _batch_fn_with_spies(batches)
+
+    orig_create = batches.create
+
+    def create_with_mixed(requests):
+        res = orig_create(requests)
+        batches.items[res.id] = [
+            SimpleNamespace(custom_id="1", result=_cut_off_item()),
+            SimpleNamespace(custom_id="2", result=succeeded([])),
+            SimpleNamespace(custom_id="3", result=succeeded([item("python", "Python")])),
+        ]
+        return res
+
+    batches.create = create_with_mixed
+    report = pipeline.extract_pending(conn, TAX, batch_fn=fn, **QUIET)
+
+    assert calls == {"long": [], "summary": []}
+    assert (report.attempted, report.succeeded, report.mentions) == (1, 1, 1)
+    _assert_job_untouched_with_full_text(conn, 1, full_1, v)
+    _assert_job_untouched_with_full_text(conn, 2, full_2, v)
+    assert conn.execute("SELECT extracted_version FROM job WHERE id = 3").fetchone()[0] == v
+
+
+def test_hir897_ordering3_text_changed_between_queue_and_on_submit(conn, batches):
+    """description_text changes during batches.create before on_submit records the batch."""
+    from app import full_text
+    from app.extract import extraction_input
+
+    v = extractor_version(TAX, "m")
+    full_1 = "Full posting text for job 1 written during batches.create before on_submit."
+    full_2 = "Full posting text for job 2 written during batches.create before on_submit."
+    title_1, old_1 = conn.execute("SELECT title, description_text FROM job WHERE id = 1").fetchone()
+    old_2 = conn.execute("SELECT description_text FROM job WHERE id = 2").fetchone()[0]
+    summary_hash_1 = pipeline._input_sha256(extraction_input(title_1, old_1))
+    full_hash_1 = pipeline._input_sha256(extraction_input(title_1, full_1))
+
+    def replace_during_create(batch_id, _requests):
+        assert full_text._set_text(conn, 1, old_1, full_1)
+        assert full_text._set_text(conn, 2, old_2, full_2)
+        batches.items[batch_id] = [
+            SimpleNamespace(custom_id="1", result=_cut_off_item()),
+            SimpleNamespace(custom_id="2", result=succeeded([])),
+            SimpleNamespace(custom_id="3", result=succeeded([item("python", "Python")])),
+        ]
+
+    batches.end_on_create = True
+    batches.on_create = replace_during_create
+    fn, calls = _batch_fn_with_spies(batches)
+    report = pipeline.extract_pending(conn, TAX, batch_fn=fn, **QUIET)
+
+    stored_hashes = json.loads(
+        conn.execute("SELECT input_hashes_json FROM extraction_batch").fetchone()[0]
+    )
+    assert stored_hashes["1"] == summary_hash_1
+    assert stored_hashes["1"] != full_hash_1
+    assert calls == {"long": [], "summary": []}
+    assert (report.attempted, report.succeeded, report.mentions) == (1, 1, 1)
+    _assert_job_untouched_with_full_text(conn, 1, full_1, v)
+    _assert_job_untouched_with_full_text(conn, 2, full_2, v)
+    assert conn.execute("SELECT extracted_version FROM job WHERE id = 3").fetchone()[0] == v
+
+
+def test_hir897_race_between_apply_batch_results_and_store_extraction(conn):
+    """Even if text changes after _apply_batch_results checks the hash, store_extraction skips it."""
+    from app import full_text, langsmith_live
+    from app.extract import Extraction, EmptyExtractionError, Mention, extraction_input
+
+    v = extractor_version(TAX, "m")
+    row = conn.execute(
+        "SELECT id, title, description_text, extracted_version FROM job WHERE id = 1"
+    ).fetchone()
+    old_text = row["description_text"]
+    full_text_body = "Full posting text swapped in right before store_extraction runs."
+    expected_hash = pipeline._input_sha256(extraction_input(row["title"], old_text))
+
+    ex = Extraction(
+        mentions=[Mention("python", "required", "Python")],
+        proposed=[],
+        taxonomy_version=TAX.version,
+        extractor_version=v,
+        model="m",
+    )
+
+    def swap_then_return_extraction(_text, _tax, _model):
+        assert full_text._set_text(conn, 1, old_text, full_text_body)
+        return ex
+
+    report = pipeline.ExtractReport()
+    pipeline._apply_batch_results(
+        conn,
+        [row],
+        {"1": _cut_off_item()},
+        TAX,
+        "m",
+        langsmith_live.Run(None),
+        report,
+        lambda *_: None,
+        v,
+        long_read_fn=swap_then_return_extraction,
+        expected_hashes={1: expected_hash},
+    )
+    assert (report.succeeded, report.logged, report.mentions) == (0, 0, 0)
+    _assert_job_untouched_with_full_text(conn, 1, full_text_body, v)
+
+    # Also verify a blank read racing with text replacement does not increment blank_extractions.
+    row2 = conn.execute(
+        "SELECT id, title, description_text, extracted_version FROM job WHERE id = 2"
+    ).fetchone()
+    old_2 = row2["description_text"]
+    full_2 = "Full posting text swapped in right before a blank read is counted."
+    hash_2 = pipeline._input_sha256(extraction_input(row2["title"], old_2))
+
+    def swap_then_blank(_text, _tax, _model):
+        assert full_text._set_text(conn, 2, old_2, full_2)
+        raise EmptyExtractionError("empty")
+
+    report2 = pipeline.ExtractReport()
+    pipeline._apply_batch_results(
+        conn,
+        [row2],
+        {"2": _cut_off_item()},
+        TAX,
+        "m",
+        langsmith_live.Run(None),
+        report2,
+        lambda *_: None,
+        v,
+        long_read_fn=swap_then_blank,
+        expected_hashes={2: hash_2},
+    )
+    assert report2.failed == [] and report2.dropped == []
+    _assert_job_untouched_with_full_text(conn, 2, full_2, v)
+
+
+def test_hir897_pre_migration_row_with_null_input_hashes_resumes_cleanly(conn, batches):
+    """Rows recorded without input_hashes_json (NULL) continue to resume without crashing."""
+    v = extractor_version(TAX, "m")
+    pipeline.record_batch(conn, "msgbatch_pre_mig", v, [1, 2, 3])
+    assert (
+        conn.execute(
+            "SELECT input_hashes_json FROM extraction_batch WHERE batch_id='msgbatch_pre_mig'"
+        ).fetchone()[0]
+        is None
+    )
+    batches.status["msgbatch_pre_mig"] = "ended"
+    batches.items["msgbatch_pre_mig"] = [
+        SimpleNamespace(custom_id=str(i), result=succeeded([item("python", "Python")]))
+        for i in (1, 2, 3)
+    ]
+    r = pipeline.extract_pending(conn, TAX, batch_fn=batch_fn(batches), **QUIET)
+    assert (r.attempted, r.succeeded, r.mentions) == (3, 3, 3)
+    assert batches.created == []
+    assert unread(conn) == 0
+
+
+def test_hir897_direct_extraction_skips_stale_result_and_stale_blank(conn):
+    """The direct extraction path passes expected_input_hash and avoids overwriting or blank-counting."""
+    from app import full_text
+    from app.extract import EmptyExtractionError, Extraction, Mention
+
+    v = extractor_version(TAX, "m")
+    old_1 = conn.execute("SELECT description_text FROM job WHERE id = 1").fetchone()[0]
+    old_2 = conn.execute("SELECT description_text FROM job WHERE id = 2").fetchone()[0]
+    full_1 = "Full text for direct job 1 replacing summary mid-call."
+    full_2 = "Full text for direct job 2 replacing summary mid-call."
+    seen = []
+
+    def fake_extract(text, tax, model):
+        seen.append(text)
+        if "job 0" in text:
+            assert full_text._set_text(conn, 1, old_1, full_1)
+            return Extraction(
+                mentions=[Mention("python", "required", "Python")],
+                proposed=[],
+                taxonomy_version=tax.version,
+                extractor_version=v,
+                model=model,
+            )
+        if "job 1" in text:
+            assert full_text._set_text(conn, 2, old_2, full_2)
+            raise EmptyExtractionError("blank summary")
+        return Extraction(
+            mentions=[Mention("python", "required", "Python")],
+            proposed=[],
+            taxonomy_version=tax.version,
+            extractor_version=v,
+            model=model,
+        )
+
+    r = pipeline.extract_pending(
+        conn, TAX, extract_fn=fake_extract, model="m", log=lambda *_: None, batch=False
+    )
+    assert (r.attempted, r.succeeded, r.logged, r.mentions) == (3, 1, 1, 1)
+    assert r.failed == [] and r.dropped == []
+    _assert_job_untouched_with_full_text(conn, 1, full_1, v)
+    _assert_job_untouched_with_full_text(conn, 2, full_2, v)
+    assert conn.execute("SELECT extracted_version FROM job WHERE id = 3").fetchone()[0] == v
+
+
+def test_hir897_text_replaced_after_first_blank_read_never_drops_the_job(conn):
+    """After blank_extractions reaches 1, replacing the posting text resets it to 0 and
+    neither _drop_job (with expected_input_hash) nor a stale second blank read drops the job."""
+    from contextlib import contextmanager
+    from app import full_text
+    from app.extract import EmptyExtractionError, extraction_input
+
+    v = extractor_version(TAX, "m")
+    row = conn.execute(
+        "SELECT id, title, description_text, extracted_version FROM job WHERE id = 1"
+    ).fetchone()
+    old_text = row["description_text"]
+    sent = extraction_input(row["title"], old_text)
+    old_hash = pipeline._input_sha256(sent)
+    full_body = "Full employer posting replacing summary after one blank read."
+
+    # First blank read on the original summary brings blank_extractions to 1.
+    recorded = pipeline._record_blank_read(conn, 1, v, expected_input_hash=old_hash)
+    assert recorded == (1, False)
+    assert conn.execute("SELECT blank_extractions FROM job WHERE id = 1").fetchone()[0] == 1
+
+    # Full text replaces summary (resets blank_extractions to 0).
+    assert full_text._set_text(conn, 1, old_text, full_body)
+    assert conn.execute("SELECT blank_extractions FROM job WHERE id = 1").fetchone()[0] == 0
+
+    # A guarded _drop_job call with the stale hash (or while blank_extractions < limit) refuses to delete.
+    assert pipeline._drop_job(conn, 1, v, expected_input_hash=old_hash) is False
+    full_hash = pipeline._input_sha256(extraction_input(row["title"], full_body))
+    assert pipeline._drop_job(conn, 1, v, expected_input_hash=full_hash) is False
+
+    # A second stale blank read through _apply_job_result also skips atomically and notes span.skipped.
+    skipped_reasons = []
+
+    class FakeSpan:
+        def skipped(self, reason):
+            skipped_reasons.append(reason)
+
+        def failed(self, *_a, **_kw):
+            raise AssertionError("stale blank read must not call span.failed")
+
+        def result(self, *_a, **_kw):
+            raise AssertionError("stale blank read must not call span.result")
+
+    class FakeTrace:
+        @contextmanager
+        def job(self, *_a):
+            yield FakeSpan()
+
+    report = pipeline.ExtractReport()
+    applied = pipeline._apply_job_result(
+        conn,
+        row,
+        sent,
+        EmptyExtractionError("blank"),
+        "m",
+        FakeTrace(),
+        report,
+        lambda *_: None,
+        version=v,
+        expected_input_hash=old_hash,
+    )
+    assert applied is False
+    assert skipped_reasons == ["posting text changed since reading was requested"]
+    assert report.failed == [] and report.dropped == []
+    assert conn.execute("SELECT count(*) FROM dropped_posting").fetchone()[0] == 0
+    _assert_job_untouched_with_full_text(conn, 1, full_body, v)

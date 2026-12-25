@@ -235,7 +235,11 @@ _ALLOWLISTED_FUNCTIONS: dict[tuple[str, str], str] = {
     ("app/full_text.py", "restore"): "lookup by job_id when restoring full text",
     ("app/ingest.py", "_listed_beside"): "lookup by job_id for dedup log",
     ("app/ingest.py", "ingest_one"): "lookup by job_id after ingest/merge",
+    ("app/pipeline.py", "_apply_batch_results"): "lookup by job_id to verify batch input hash",
     ("app/pipeline.py", "_count_blank_read"): "lookup by job_id after blank read",
+    ("app/pipeline.py", "_drop_job"): "lookup by job_id before dropping blank job",
+    ("app/pipeline.py", "_job_input_matches"): "lookup by job_id to verify extraction input hash",
+    ("app/pipeline.py", "_record_blank_read"): "lookup by job_id while recording blank read",
     ("app/pipeline.py", "store_extraction"): "lookup by job_id while storing extraction",
     ("app/queries.py", "job_detail"): (
         "lookup by job_id; public path gated by is_public, admin path marks retired copy closed via _status"

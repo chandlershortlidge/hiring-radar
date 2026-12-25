@@ -41,19 +41,33 @@ export function leftOut(data) {
   return `Not yet counted, collected too recently to compare: ${parts.join("; ")}.`;
 }
 
-function Rows({ title, rows, word, total, before }) {
+function Rows({ title, rows, word, total, before, onSelect }) {
   return (
     <div>
       <h3>{title}</h3>
       {rows.length ? (
         <ul className="related-list">
           {rows.map((s) => (
-            <li key={s.skill_id} className="rising-row">
-              <span className="name">{s.display}</span>
-              <span className="share">
-                {pct(s.current_share)} <span className="dim">· {word} from {pct(s.previous_share)}</span>
-                <span className="counts dim">{s.current_count} of {total} jobs, was {s.previous_count} of {before}</span>
-              </span>
+            <li key={s.skill_id} className={onSelect ? undefined : "rising-row"}>
+              {onSelect ? (
+                <button type="button" className="related-row" onClick={() => onSelect(s.skill_id)}
+                  aria-label={`Filter jobs by ${s.display}`} title={`Filter jobs requiring ${s.display}`}>
+                  <span className="name">{s.display}</span>
+                  <span className="share">
+                    {pct(s.current_share)} <span className="dim">· {word} from {pct(s.previous_share)}</span>
+                    <span className="chev" aria-hidden="true">›</span>
+                    <span className="counts dim">{s.current_count} of {total} jobs, was {s.previous_count} of {before}</span>
+                  </span>
+                </button>
+              ) : (
+                <>
+                  <span className="name">{s.display}</span>
+                  <span className="share">
+                    {pct(s.current_share)} <span className="dim">· {word} from {pct(s.previous_share)}</span>
+                    <span className="counts dim">{s.current_count} of {total} jobs, was {s.previous_count} of {before}</span>
+                  </span>
+                </>
+              )}
             </li>
           ))}
         </ul>
@@ -63,7 +77,7 @@ function Rows({ title, rows, word, total, before }) {
 }
 
 // The drawing, apart from the request, so it can be tested without a server.
-export function RisingView({ data, place, role }) {
+export function RisingView({ data, place, role, onSelect }) {
   if (!data) return null;
   const ok = data.status === "ok";
   return (
@@ -80,15 +94,15 @@ export function RisingView({ data, place, role }) {
       </div>
       {ok && (
         <div className="rising-cols">
-          <Rows title="Rising" rows={data.risers} word="up" total={data.current.open_jobs} before={data.previous.open_jobs} />
-          <Rows title="Falling" rows={data.fallers} word="down" total={data.current.open_jobs} before={data.previous.open_jobs} />
+          <Rows title="Rising" rows={data.risers} word="up" total={data.current.open_jobs} before={data.previous.open_jobs} onSelect={onSelect} />
+          <Rows title="Falling" rows={data.fallers} word="down" total={data.current.open_jobs} before={data.previous.open_jobs} onSelect={onSelect} />
         </div>
       )}
     </section>
   );
 }
 
-export default function RisingSkills({ cities, family, place, role, refreshKey }) {
+export default function RisingSkills({ cities, family, place, role, refreshKey, onSelect }) {
   const [data, setData] = useState(null);
   const key = cities.join("|");
   useEffect(() => {
@@ -100,5 +114,5 @@ export default function RisingSkills({ cities, family, place, role, refreshKey }
     return () => { live = false; };
     // `key` stands in for `cities`: the array is rebuilt on every render of the page.
   }, [key, family, refreshKey]);
-  return <RisingView data={data} place={place} role={role} />;
+  return <RisingView data={data} place={place} role={role} onSelect={onSelect} />;
 }
