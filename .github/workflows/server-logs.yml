@@ -23,6 +23,7 @@ on:
           - hiring-radar-caretaker
           - hiring-radar-catch-up
           - hiring-radar-backup
+          - caddy
       since:
         description: How far back, e.g. "2 days ago"
         required: false

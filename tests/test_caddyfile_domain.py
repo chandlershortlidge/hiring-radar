@@ -68,3 +68,12 @@ def test_site_enables_zstd_and_low_cpu_gzip_compression():
     assert block
     lines = [line.strip() for line in block.group(1).splitlines() if line.strip()]
     assert lines == ["zstd", "gzip 1"]
+
+
+def test_the_old_address_mcp_waits_for_restarts_instead_of_answering_502():
+    old = sites()["34-159-223-190.sslip.io"]
+    block = re.search(r"handle @mcp \{(.*?)\n\}", old, re.S)
+    assert block
+    body = block.group(1)
+    assert "lb_try_duration 30s" in body
+    assert "lb_try_interval 250ms" in body

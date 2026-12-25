@@ -5,6 +5,9 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# Background work: the dashboard and MCP server get CPU and disk first (HIR-1296).
+Nice=10
+IOSchedulingClass=idle
 User=hiring-radar
 Group=hiring-radar
 ExecStart=/opt/hiring-radar/app/deploy/backup.sh
