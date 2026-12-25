@@ -165,9 +165,11 @@ GOVERNANCE_PATHS = (
     "scripts/merge_reviewed.py",
     "scripts/rules_gate.py",
     "scripts/guardrail_lint.py",
+    "scripts/auto_review_check.py",
     "tests/test_guardrail_lint.py",
     ".github/workflows/merge-reviewed.yml",
     ".github/workflows/rules-gate.yml",
+    ".github/workflows/auto-review.yml",
     ".github/workflows/eval-run.yml",
     ".github/workflows/bug-curator.yml",
     "AGENTS.md",
@@ -186,8 +188,9 @@ SCORE_PATHS = (
     "scripts/eval_gate.py",
     "scripts/eval_budget.py",
 )
+# Billing, spend-cap, protection, and deploy-workflow paths: always require needs-chandler.
+# VM runtime configs under deploy/* moved to intake-gated DEPLOY_PATHS (HIR-1305).
 INFRA_BILLING_PATHS = (
-    "deploy/*",
     "config/github-protections.json",
     "app/reread_cost.py",
     "app/run_cost.py",
@@ -196,6 +199,10 @@ INFRA_BILLING_PATHS = (
     ".github/workflows/batched-reread.yml",
     ".github/workflows/agent-factory.yml",
 )
+# Intake-gated deploy paths (HIR-1305): unapproved PRs pause with needs-chandler; tickets
+# explicitly approved by Chandler at intake (`approved` label + `Authorized` section)
+# auto-merge after CI + review-passed and rely on post-deploy health checks + rollback.
+DEPLOY_PATHS = ("deploy/*",)
 # Rule 2 (HIR-1289): files that trigger metric-gated auto-merge (require Eval gate green,
 # and Dev eval green when present).
 EVAL_GATED_FILES = ("app/extract.py", "taxonomy/skills.json")
@@ -951,6 +958,11 @@ def path_stops(files, patches=None, extract_source=None, pipeline_source=None):
         stops.append(
             "it changes how the score is measured (the labelling guide, the eval's rules or "
             "stop lines, or the Goldens): " + ", ".join(score)
+        )
+    deploy = _match_patterns(names, DEPLOY_PATHS)
+    if deploy:
+        stops.append(
+            "it changes VM deploy config paths without intake approval: " + ", ".join(deploy)
         )
     return stops
 

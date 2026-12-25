@@ -1291,3 +1291,28 @@ def test_a_broken_sign_in_check_is_named_as_sign_in_not_a_screen_width(tmp_path)
     body = issue["description"]
     assert f"**Failing sign-in check:** {title}." in body
     assert "width" not in body and "The deploy was rolled back" in body
+
+
+def test_deploy_config_changed_rollback_alerts_chandler_directly(tmp_path):
+    """HIR-1305: a deploy/* auto-merge that breaks post-deploy checks and rolls back
+    still assigns an Urgent ticket directly to Chandler."""
+    fake = FakeLinear()
+    rep = write_report(tmp_path, report(spec("MCP tool match_profile", ("mcp", "unexpected"))))
+    args = [
+        "--kind",
+        "deploy",
+        "--report",
+        rep,
+        "--change",
+        "abc1234 Merge pull request #1200",
+        "--rolled-back-to",
+        "def5678",
+        "--deploy-config-changed",
+    ]
+    assert run(args, fake) == 0
+    [issue] = fake.created()
+    assert issue["assigneeId"] == swt.CHANDLER_ID
+    assert issue["priority"] == 1
+    assert "labelIds" not in issue
+    assert "deploy/*" in issue["description"]
+    assert "rolled back" in issue["description"].lower()

@@ -56,9 +56,10 @@ For the full harness-neutral architecture and governance invariants, see [`proce
      python3 scripts/paperwork_check.py --repo chandlershortlidge/hiring-radar --pr <PR_NUM>
      ```
 
-6. **Fresh-context review & auto-merge:**
-   - Run `bug-hunter` and `reviewer` in separate subagents (never the worker that wrote the code).
-   - Once CI + `rules-gate` are green and `review-passed` is applied, `.github/workflows/merge-reviewed.yml` merges automatically.
+6. **Fresh-context review & auto-merge (hands-off, HIR-1305):**
+   - Whenever `CI` or `Rules gate` finishes green on a PR missing `review-passed`, `.github/workflows/auto-review.yml` (gated by `scripts/auto_review_check.py` at 0 LLM tokens) automatically runs fresh headless `bug-hunter` + `reviewer` passes on that exact head SHA, applies `review-passed` (or `sent-back` / `needs-chandler`), and dispatches `.github/workflows/merge-reviewed.yml`.
+   - In interactive/teamwork sessions, you may also run fresh-context `bug-hunter` and `reviewer` subagents directly; `auto-review.yml` skips any PR already labelled `review-passed` or reviewed at the same head SHA.
+   - Tickets touching `deploy/*` that carry Chandler's intake approval (`approved` label + `Authorized` section) auto-merge without a manual PR click and are protected by `deploy/remote-deploy.sh`'s live Caddy health check + `site-watch.yml` auto-rollback and direct Chandler alert on failure.
 
 ---
 
