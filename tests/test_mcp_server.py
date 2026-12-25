@@ -1525,6 +1525,122 @@ def test_every_tool_that_returns_jobs_says_what_happens_to_a_posting_not_read_ye
     assert "not_read_yet" in tools["match_profile"] and "left" in tools["match_profile"]
 
 
+def test_match_profile_hydrates_only_top_limit_and_caches_snapshot(
+    match_db, match_server, monkeypatch
+):
+    """HIR-1297: match_profile scans candidates in one lean pass, hydrates only top `limit`,
+    reuses the cached snapshot across profiles/since/city-order, and invalidates on writes."""
+    candidates_calls = 0
+    freq_calls = 0
+    hydrated_batches = []
+    real_candidates = mcp_server.q.match_candidates
+    real_freq = mcp_server.q.skill_frequency
+    real_list_rows = mcp_server.q._list_rows
+
+    def count_candidates(*args, **kwargs):
+        nonlocal candidates_calls
+        candidates_calls += 1
+        return real_candidates(*args, **kwargs)
+
+    def count_freq(*args, **kwargs):
+        nonlocal freq_calls
+        freq_calls += 1
+        return real_freq(*args, **kwargs)
+
+    def record_rows(conn, rows, *args, **kwargs):
+        hydrated_batches.append([r["id"] for r in rows])
+        return real_list_rows(conn, rows, *args, **kwargs)
+
+    def fail_list_jobs(*args, **kwargs):
+        raise AssertionError("match_profile should not paginate through q.list_jobs")
+
+    monkeypatch.setattr(mcp_server.q, "match_candidates", count_candidates)
+    monkeypatch.setattr(mcp_server.q, "skill_frequency", count_freq)
+    monkeypatch.setattr(mcp_server.q, "_list_rows", record_rows)
+    monkeypatch.setattr(mcp_server.q, "list_jobs", fail_list_jobs)
+
+    # First call: 1 candidate scan + 1 skill_frequency scan, hydrates only limit=2 rows.
+    first = match(match_server, **MID, limit=2)
+    assert len(first["jobs"]) == 2
+    assert first["ranked"] > 2
+    assert (candidates_calls, freq_calls) == (1, 1)
+    assert len(hydrated_batches) == 1 and len(hydrated_batches[0]) == 2
+
+    # Second call with different profile and `since`: hits snapshot cache (0 new full scans).
+    second = match(match_server, skills=["python"], since=ts(2)[:10], limit=5)
+    assert (candidates_calls, freq_calls) == (1, 1)
+    assert len(second["jobs"]) == 2
+
+    # Multi-city filter in opposite order shares one cache entry.
+    a = match(match_server, **MID, city=["Berlin", "Munich"])
+    b = match(match_server, **MID, city=["Munich", "Berlin"])
+    assert a == b
+    assert (candidates_calls, freq_calls) == (2, 2)
+
+    # Writing a new job advances data_version and immediately invalidates the snapshot cache.
+    c = db.connect(match_db)
+    fresh_id = add(
+        c,
+        "BrandNew",
+        "AI Engineer",
+        "Berlin",
+        "paste",
+        ts(0),
+        [("python", "required"), ("rag", "required"), ("llms", "required"), ("docker", "required")],
+    )
+    c.close()
+    after = match(match_server, **MID, limit=50)
+    assert fresh_id in [j["id"] for j in after["jobs"]]
+    assert (candidates_calls, freq_calls) == (3, 3)
+
+
+def test_match_profile_preserves_single_city_pay_band(match_db, match_server):
+    """HIR-1297 + HIR-1288: hydrating top results passes active_cities so single-city
+    match_profile returns the city's pay band, matching list_jobs."""
+    c = db.connect(match_db)
+    jid = add(
+        c,
+        "PayBandCo",
+        "AI Engineer",
+        "Berlin",
+        "paste",
+        ts(0),
+        [("python", "required"), ("rag", "required"), ("llms", "required"), ("docker", "required")],
+    )
+    c.execute("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)", (jid, "Munich"))
+    c.execute(
+        "INSERT INTO job_facts (job_id, facts_version, model, read_at,"
+        " salary_min, salary_max, salary_currency, salary_period)"
+        " VALUES (?, 'f1', 'm', ?, 100000, 120000, 'EUR', 'year')",
+        (jid, ts(0)),
+    )
+    c.execute(
+        "INSERT INTO job_pay_band (job_id, place, zone_label, salary_min, salary_max,"
+        " salary_currency, salary_period, salary_signal, active)"
+        " VALUES (?, 'Munich', 'Munich', 130000, 150000, 'EUR', 'year', 'Munich: €130k-€150k', 1)",
+        (jid,),
+    )
+    c.commit()
+    c.close()
+
+    munich_only = next(
+        j for j in match(match_server, **MID, city=["Munich"], limit=50)["jobs"] if j["id"] == jid
+    )
+    unfiltered = next(j for j in match(match_server, **MID, limit=50)["jobs"] if j["id"] == jid)
+    assert munich_only["salary"] == {
+        "min": 130000,
+        "max": 150000,
+        "currency": "EUR",
+        "period": "year",
+    }
+    assert unfiltered["salary"] == {
+        "min": 100000,
+        "max": 120000,
+        "currency": "EUR",
+        "period": "year",
+    }
+
+
 # --- the database is read-only to the tools (HIR-501) ----------------------------------
 
 
