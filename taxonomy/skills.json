@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "skills": [
     {
       "id": "a-b-testing",
@@ -1850,7 +1850,6 @@
       "display": "Speech Recognition",
       "aliases": [
         "automatic speech recognition",
-        "asr",
         "speech-to-text",
         "stt"
       ],

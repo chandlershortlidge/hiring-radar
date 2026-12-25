@@ -696,3 +696,15 @@ def test_the_recorded_list_is_sorted_and_has_no_duplicates():
     """It is appended to by a script and read in diffs, so its order is part of it."""
     ids = json.loads(KNOWN_IDS.read_text())
     assert ids == sorted(set(ids))
+
+
+def test_hir541_asr_alias_removed_from_speech_recognition():
+    """HIR-541: 'asr' is ambiguous (e.g. tomography ASR on job 2814), so it must not
+    resolve to speech-recognition while unambiguous aliases still do."""
+    tax = Taxonomy.load()
+    entry = tax.skills["speech-recognition"]
+    assert "asr" not in [a.strip().lower() for a in entry.aliases]
+    assert tax.resolve("asr") is None
+    assert tax.resolve("automatic speech recognition") == "speech-recognition"
+    assert tax.resolve("speech-to-text") == "speech-recognition"
+    assert tax.resolve("stt") == "speech-recognition"
