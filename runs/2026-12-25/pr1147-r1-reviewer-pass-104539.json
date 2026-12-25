@@ -1,0 +1,38 @@
+{
+  "base_commit": "9d5ccf9b9ac5e41a8b4e653e3352a67ececb06b1",
+  "bug_memory": null,
+  "diff_loc": 1047,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-25T10:45:39Z",
+  "files": [
+    "app/extract.py",
+    "decisions/2026-12-17-hir-468-separate-tracks-are-any-one-of-sets.md",
+    "evals/redteam/results/20261224T212003Z_redteam_x2-81cbbd68ad/rows.jsonl",
+    "evals/redteam/results/20261224T212003Z_redteam_x2-81cbbd68ad/summary.json",
+    "evals/redteam/results/20261224T212003Z_redteam_x2-81cbbd68ad/summary.md",
+    "evals/results/20261224T203417Z_dev_x2-81cbbd68ad/predictions.jsonl",
+    "evals/results/20261224T203417Z_dev_x2-81cbbd68ad/summary.json",
+    "evals/results/20261224T203417Z_dev_x2-81cbbd68ad/summary.md",
+    "tests/test_extract.py"
+  ],
+  "findings": [],
+  "id": "pr1147-r1-reviewer-pass-104539",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1147,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
