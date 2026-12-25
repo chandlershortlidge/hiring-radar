@@ -62,4 +62,13 @@ describe("what's rising", () => {
   it("reads the date as a calendar day", () => {
     expect(dayMonth("2026-12-13")).toBe("13 December");
   });
+
+  it("renders clickable full-row buttons when onSelect is provided (HIR-1294)", () => {
+    const markup = renderToStaticMarkup(
+      <RisingView data={{ status: "ok", ...periods, risers: [agents], fallers: [docker] }} place="Berlin" role="AI Engineer jobs" onSelect={() => {}} />,
+    );
+    expect(markup.match(/<button[^>]*class="related-row"/g)).toHaveLength(2);
+    expect(markup).toContain('aria-label="Filter jobs by Agents"');
+    expect(markup).toContain('aria-label="Filter jobs by Docker"');
+  });
 });

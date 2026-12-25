@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { axisMax, pct, pctInt } from "./format.js";
-import { Search } from "./icons.jsx";
+import { Info, Search } from "./icons.jsx";
 import { filterSkills } from "./skillMatch.js";
 import { haveSkills } from "./profile.js";
 import { jobCount } from "./ageSections.js";
@@ -14,6 +14,8 @@ const PAGE = 15;
 // that really is zero jobs; it used to be shown for a missing answer too, next to a job
 // list of hundreds. Both lines keep the `empty` class, so they look like the chart's other
 // one-line messages.
+const SKEL_BARS = [86, 70, 58, 46, 38, 30, 24, 18];
+
 export function ChartStatus({ failed, onRetry }) {
   if (failed) {
     return (
@@ -22,7 +24,20 @@ export function ChartStatus({ failed, onRetry }) {
       </div>
     );
   }
-  return <div className="empty" role="status">Loading the chart…</div>;
+  return (
+    <div className="chart-skel" role="status" aria-busy="true">
+      <span className="sr">Loading the chart…</span>
+      {SKEL_BARS.map((w, i) => (
+        <div key={i} className="chart-skel-row" aria-hidden="true">
+          <span className="skel" style={{ height: 14, width: `${58 + ((i * 11) % 30)}%` }} />
+          <div className="chart-skel-bar">
+            <span className="skel" style={{ height: 22, width: `${w}%` }} />
+            <span className="skel" style={{ height: 12, width: 34 }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // The hover box (HIR-479). It is drawn on the page itself, not inside the chart: beside the
@@ -82,7 +97,7 @@ function Tip({ anchor, children }) {
 // chart it reads "of 1 open AI Engineer job" (HIR-1059).
 const oneJob = (label) => label.replace(/\bjobs\b/, "job");
 
-export default function SkillChart({ data, selected, onSelect, profile, note, jobsLabel = "jobs", aliases = {} }) {
+export default function SkillChart({ data, selected, onSelect, profile, note, caveat, jobsLabel = "jobs", aliases = {} }) {
   const [shown, setShown] = useState(PAGE);
   // { id, x, top }: which bar, and the screen point the box hangs from
   const [hover, setHover] = useState(null);
@@ -176,7 +191,12 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
           )}
           {/* What the percentages are (HIR-477): it was the line above the chart. It replaces
               the click/hover hint; each bar's hover box still says "Click to filter the jobs". */}
-          {note && <span className="chart-note">{note}</span>}
+          {note && (
+            <span className="chart-note">
+              {note}
+              {caveat && <>{" "}<span className="info-tip" role="img" tabIndex={0} aria-label={caveat} title={caveat} data-tip={caveat}><Info size={14} /></span></>}
+            </span>
+          )}
         </div>
       </div>
     </div>

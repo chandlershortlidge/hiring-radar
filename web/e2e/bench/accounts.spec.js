@@ -158,7 +158,7 @@ test.describe("CV upload in the browser", () => {
     await expect(drawer.locator(".chips.mine")).toContainText("Python");
     await expect(drawer.locator(".chips.mine")).toContainText("PyTorch");
     await expect(drawer.locator(".chips.mine")).toContainText("Docker");
-    await expect(drawer.locator(".chips.mine .cv-mark").first()).toBeVisible();
+    await expect(drawer.locator(".field-note", { hasText: /from CV/ })).toBeVisible();
   });
 
   test("uploading a Word (.docx) CV fills role, skills, languages and degree", async ({ page, problems }) => {

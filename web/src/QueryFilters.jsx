@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { DEGREE_FILTERS, DEGREE_NOTE, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, PRODUCTION_NOTE, SENIORITIES, SENIORITY_UNSTATED, cap } from "./format.js";
-import { Search } from "./icons.jsx";
+import { Info, Search } from "./icons.jsx";
 import { cannotHover } from "./touch.js";
 import { languageLabel, moreOn, profileFilters, sameList, sameMenus, seniorityLabel, toggleLevel } from "./visitFilters.js";
 
@@ -13,6 +13,14 @@ import { languageLabel, moreOn, profileFilters, sameList, sameMenus, seniorityLa
 // shows how many jobs each option keeps (`counts`, from /api/jobs/counts, null while it
 // loads), and ends with "Not saved to your profile · Reset to my profile". A change is
 // remembered with the last search (HIR-793), so "This visit only" no longer held.
+
+function InfoTip({ text }) {
+  return (
+    <span className="info-tip" role="img" tabIndex={0} aria-label={text} title={text} data-tip={text}>
+      <Info size={13} />
+    </span>
+  );
+}
 
 // One chip and its menu. Closes on a click elsewhere, on Escape, as the city picker does,
 // and on its Done button (HIR-797: on a phone there was no way out but a key a phone does
@@ -90,10 +98,9 @@ function PostingText({ text = "", set, resets = 0 }) {
   }, []);
   return (
     <div className="qmore-text">
-      <label htmlFor="jd">Words in the posting</label>
+      <label htmlFor="jd">Words in posting (matches all)</label>
       <div className="search"><Search /><input id="jd" type="search" className="inp" placeholder="e.g. kubernetes terraform"
         value={draft} onChange={(e) => setDraft(e.target.value)} /></div>
-      <p className="qnote">Every word you type has to appear somewhere in the posting.</p>
     </div>
   );
 }
@@ -124,34 +131,38 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
     <div className="qfilters" role="group" aria-label="Filters">
       <span className="qsep" aria-hidden="true">·</span>
       <Menu name="Seniority" label={seniorityLabel(filters.seniorities)} state={senState} footer={footer} closeOnPick>
+        <div className="qmenu-head">
+          <span>Level</span>
+          <InfoTip text="Each number is the jobs at that level alone." />
+        </div>
         {levels.map((l) => (
           <Option key={l} on={filters.seniorities.includes(l)} n={opt.seniorities?.[l]}
             onPick={() => set({ seniorities: toggleLevel(filters.seniorities, l) })}>
             {l === SENIORITY_UNSTATED ? "Not stated" : cap(l)}
           </Option>
         ))}
-        <p className="qnote">Each number is the jobs at that level alone.</p>
       </Menu>
       <span className="qsep" aria-hidden="true">·</span>
       <Menu name="Language" label={languageLabel(filters.german)} state={deState} footer={footer} closeOnPick>
+        <div className="qmenu-head">
+          <span>Language</span>
+          <InfoTip text="German is the only language we read as required today; others hide nothing." />
+        </div>
         <Option on={filters.german === "any"} n={opt.german?.any} onPick={() => set({ german: "any" })}>Show jobs that require German</Option>
         <Option on={filters.german === "not_required"} n={opt.german?.not_required} onPick={() => set({ german: "not_required" })}>Hide jobs that require German</Option>
-        <p className="qnote">German is the only language we read as required today; others hide nothing.</p>
       </Menu>
       <span className="qsep" aria-hidden="true">·</span>
       <Menu name="More filters" label={more ? `More · ${more}` : "More"} state={more ? "on" : ""} footer={footer}>
         <div className="qmore">
-          <fieldset><legend>{EXTRA_FILTER_NAMES.degree}</legend>
+          <fieldset><legend>{EXTRA_FILTER_NAMES.degree}</legend><InfoTip text={DEGREE_NOTE} />
             {Object.entries(DEGREE_FILTERS).map(([k, v]) => (
               <Option key={k} on={filters.degree === k} n={opt.degree?.[k]} onPick={() => set({ degree: k })}>{v}</Option>
             ))}
-            <p className="qnote">{DEGREE_NOTE}</p>
           </fieldset>
-          <fieldset><legend>{EXTRA_FILTER_NAMES.production}</legend>
+          <fieldset><legend>{EXTRA_FILTER_NAMES.production}</legend><InfoTip text={PRODUCTION_NOTE} />
             {Object.entries(PRODUCTION_FILTERS).map(([k, v]) => (
               <Option key={k} on={filters.production === k} n={opt.production?.[k]} onPick={() => set({ production: k })}>{v}</Option>
             ))}
-            <p className="qnote">{PRODUCTION_NOTE}</p>
           </fieldset>
           <fieldset><legend>{EXTRA_FILTER_NAMES.window}</legend>
             {Object.entries(windows).map(([k, v]) => (
@@ -168,7 +179,9 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
 // The right end of the query row: "98 of 143 jobs · show all", or "143 jobs" and, without a
 // profile, the way to add one. `filtered`: a menu is set away from every job.
 export function JobCount({ counts, filtered, profile, onShowAll, onAddProfile }) {
-  if (typeof counts?.total !== "number" || typeof counts?.all !== "number") return null;
+  if (typeof counts?.total !== "number" || typeof counts?.all !== "number") {
+    return <span className="qcount" aria-hidden="true"><span className="skel skel-inline" style={{ width: 64, height: 13 }} /></span>;
+  }
   if (filtered) {
     return (
       <span className="qcount">

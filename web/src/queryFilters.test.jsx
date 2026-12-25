@@ -113,25 +113,25 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     expect(chip("More filters").textContent).toBe("More · 1▾");
   });
 
-  // HIR-833: "Not required 12 / Not asked for 10 / Required 2" of 14 added up to more than
-  // the total, and two of the names read as one thing. One option holds the other; the
-  // names now differ and the menu says which holds which.
+  // HIR-833 / HIR-1294: "Not required" holds "Not mentioned at all"; the explanation sits
+  // in an accessible info tooltip beside the fieldset legend instead of an inline note wall.
   it("names the production options apart and says that Not required holds Not mentioned at all", async () => {
     await open("More filters");
     const box = [...host.querySelectorAll(".qmore fieldset")].find((f) => f.querySelector("legend").textContent === "Production experience");
     expect([...box.querySelectorAll(".qopt .t")].map((t) => t.textContent)).toEqual(["Any", "Not required", "Not mentioned at all", "Required"]);
-    expect(box.querySelector(".qnote").textContent).toContain("“Not required” includes");
-    expect(box.querySelector(".qnote").textContent).toContain("“Not mentioned at all”");
+    const tip = box.querySelector(".info-tip").getAttribute("aria-label");
+    expect(tip).toContain("“Not required” includes");
+    expect(tip).toContain("“Not mentioned at all”");
   });
 
-  // HIR-875: "Open without one" holds every "Not mentioned" job too, so the two numbers add
-  // up to more than the total; the menu says which holds which, as it does for production.
+  // HIR-875 / HIR-1294: "Open without one" holds "Not mentioned" too; explained in its tooltip.
   it("says under the degree options that Open without one holds Not mentioned", async () => {
     await open("More filters");
     const box = [...host.querySelectorAll(".qmore fieldset")].find((f) => f.querySelector("legend").textContent === "Degree");
     expect([...box.querySelectorAll(".qopt .t")].map((t) => t.textContent)).toEqual(["Any", "Open without one", "Not mentioned", "Degree required"]);
-    expect(box.querySelector(".qnote").textContent).toContain("“Open without one” includes");
-    expect(box.querySelector(".qnote").textContent).toContain("“Not mentioned”");
+    const tip = box.querySelector(".info-tip").getAttribute("aria-label");
+    expect(tip).toContain("“Open without one” includes");
+    expect(tip).toContain("“Not mentioned”");
   });
 });
 
@@ -217,6 +217,12 @@ describe("the count at the right of the row", () => {
   it("asks for a profile when there is none and nothing is filtered", async () => {
     await show({ filtered: false, profile: null });
     expect(host.textContent).toBe("143 jobs · Add your profile to see only jobs that fit");
+  });
+
+  it("reserves space with a skeleton placeholder while counts are loading (HIR-1294)", async () => {
+    await show({ counts: null, filtered: false, profile: null });
+    expect(host.querySelector(".qcount .skel")).not.toBeNull();
+    expect(host.textContent).toBe("");
   });
 });
 

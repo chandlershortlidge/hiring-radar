@@ -82,10 +82,19 @@ describe("the Market tab's own pieces", () => {
   });
 
   it("lists five gaps, and no panel without a profile", () => {
-    const html = renderToStaticMarkup(<GapsPanel profile={profile} data={data} onEditProfile={none} />);
+    const html = renderToStaticMarkup(<GapsPanel profile={profile} data={data} onEditProfile={none} onSelect={none} />);
     expect(html.match(/<li/g)).toHaveLength(5);
+    expect(html.match(/class="related-row"/g)).toHaveLength(5);
     expect(html).toContain("Have one of these? Add it to your profile ›");
     expect(renderToStaticMarkup(<GapsPanel profile={null} data={data} />)).toBe("");
+
+    const picked = [];
+    const box = document.createElement("div");
+    const r = createRoot(box);
+    act(() => r.render(<GapsPanel profile={profile} data={data} onEditProfile={none} onSelect={(id) => picked.push(id)} />));
+    act(() => box.querySelector(".related-row").click());
+    expect(picked).toEqual(["s3"]);
+    act(() => r.unmount());
   });
 
   it("shows the band only with a selection, and no count before the answer is in", () => {
@@ -197,15 +206,16 @@ describe("the tabs, driven as a visitor would", () => {
     expect(host.querySelector(".jobs-head")).toBeNull();
   });
 
-  // HIR-614: the chart's count is lower than the job list's (it leaves out short postings,
-  // sales roles and carried-over jobs), so the line under the chart says so — on Skill
-  // demand only, where the count sits in the heading beside the Jobs tab.
+  // HIR-614 / HIR-1294: the chart's count is lower than the job list's, explained in an
+  // accessible info tooltip beside the chart note on Skill demand only.
   it("says under the chart why the Jobs tab can list more, on Skill demand only", async () => {
-    expect(host.querySelector(".chart-note").textContent).toContain(CHART_LEAVES_OUT);
+    const tip = host.querySelector(".chart-note .info-tip");
+    expect(tip).not.toBeNull();
+    expect(tip.getAttribute("aria-label")).toBe(CHART_LEAVES_OUT);
     await click(tab("Compare cities"));
-    expect(host.textContent).not.toContain(CHART_LEAVES_OUT);
+    expect(host.querySelector(".chart-note .info-tip")).toBeNull();
     await click(tab("Jobs"));
-    expect(host.textContent).not.toContain(CHART_LEAVES_OUT);
+    expect(host.querySelector(".chart-note .info-tip")).toBeNull();
   });
 
   it("comes back from Compare to All of Germany, not to its first city", async () => {

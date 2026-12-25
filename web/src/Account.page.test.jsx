@@ -601,7 +601,7 @@ describe("a profile the account refused", () => {
     server.importAnswer = (body) => ({ profile: body.profile, profile_from: "browser", job_ids: body.saved, skipped: [], archived: [] });
     await mount("/account");
     const page = host.querySelector(".account-page");
-    expect(page.textContent).toContain("Your profile and saved jobs stay in your account and leave this browser.");
+    expect(page.textContent).toContain("Your profile and saved jobs stay in your account across devices.");
     expect(page.querySelector(".acct-warn")).toBeNull();
   });
 });

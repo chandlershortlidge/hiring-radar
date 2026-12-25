@@ -228,7 +228,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
             <button type="button" className="btn cv-up" disabled={cv?.reading} ref={cvButton} onClick={pickCv}>
               {cv?.reading ? "Reading…" : "Upload your CV"}
             </button>
-            <p>Automatically add your skills, languages, degree and experience. Saved in this browser only.</p>
+            <p>Reads your skills, languages, and degree locally.</p>
           </>
         )}
         {cv?.error && <p className="cv-err" role="alert">{cv.error}</p>}
@@ -239,8 +239,10 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       <div className="or-line"><span>or add manually</span></div>
 
       <div className={`field${askRole ? " ask" : ""}`}>
-        <label htmlFor="role">1 · Target role</label>
-        {askRole && <span className="help">We couldn't figure it out. Please add it below.</span>}
+        <div className="field-head">
+          <label htmlFor="role">Target role</label>
+          {askRole && <span className="field-note">Required</span>}
+        </div>
         <select id="role" value={p.role} onChange={(e) => setP((x) => ({ ...x, role: e.target.value }))}>
           <option value="" disabled hidden>Choose a role</option>
           {ROLES.map((r) => <option key={r}>{r}</option>)}
@@ -248,8 +250,10 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       </div>
 
       <div className={`field${askLevel ? " ask" : ""}`} role="group" aria-labelledby="lvl-label">
-        <span className="label" id="lvl-label">2 · Seniority</span>
-        <span className="help">Any level you'd apply for.</span>
+        <div className="field-head">
+          <span className="label" id="lvl-label">Seniority</span>
+          <span className="field-note">Pick one or more</span>
+        </div>
         <div className="levels">
           {SENIORITIES.map((s) => (
             <button key={s} type="button" className="opt" aria-pressed={p.seniority.includes(s)} onClick={() => toggleLevel(s)}>{cap(s)}</button>
@@ -258,18 +262,16 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       </div>
 
       <div className="field">
-        <span className="label">
-          {cvRead || p.skills.length ? "3 · Skills" : "3 · Your skills"}
-          {addedFromCv > 0 && <span className="dim"> · {addedFromCv} added from your CV</span>}
-        </span>
-        <span className="help">Filled: in your profile. Outlined: often asked in your role; tap to add.</span>
+        <div className="field-head">
+          <span className="label">{cvRead || p.skills.length ? "Skills" : "Your skills"}</span>
+          {addedFromCv > 0 && <span className="field-note">{addedFromCv} from CV</span>}
+        </div>
         <div className="skillbox">
           <div className="chips mine">
             {!p.skills.length && !searching && <span className="dim placeholder">Python, SQL, etc.</span>}
             {p.skills.map((id) => (
               <button key={id} type="button" className={`chip have${flash?.id === id ? " added" : ""}`} aria-pressed="true" title="Tap to remove" onClick={() => dropSkill(id)}>
                 <span className="tick" aria-hidden="true">✓</span>{names[id] || id}
-                {fromCv.has(id) && <small className="cv-mark">from CV</small>}
               </button>
             ))}
             {suggested.map((id) => (
@@ -298,7 +300,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       </div>
 
       <div className="field" role="group" aria-labelledby="lang-label">
-        <span className="label" id="lang-label">4 · Languages{cvMarks.languages && <small className="cvmark">from CV</small>}</span>
+        <span className="label" id="lang-label">Languages{cvMarks.languages && <small className="cvmark">from CV</small>}</span>
         <div className="chips langs">
           {p.languages.map((l) => (
             <span key={l} className="chip lang">{l}
@@ -324,7 +326,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       </div>
 
       <div className="field">
-        <span className="label" id="deg-label">5 · Degree{cvMarks.degree && <small className="cvmark">from CV</small>}</span>
+        <span className="label" id="deg-label">Degree{cvMarks.degree && <small className="cvmark">from CV</small>}</span>
         <div className="grid2 deg-row">
           <select id="deg" aria-label="Degree level" value={p.degree || (degreePicked ? "none" : "")}
             onChange={(e) => { setDegreePicked(true); onDegree({ degree: e.target.value === "none" ? "" : e.target.value }); }}>
@@ -338,7 +340,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       </div>
 
       <div className="field">
-        <label htmlFor="prod">6 · Shipped to production?</label>
+        <label htmlFor="prod">Shipped to production?</label>
         <select id="prod" value={prodPicked ? (p.production ? "yes" : "no") : ""}
           onChange={(e) => { setProdPicked(true); setP((x) => ({ ...x, production: e.target.value === "yes" })); }}>
           <option value="" disabled hidden>Choose</option>
