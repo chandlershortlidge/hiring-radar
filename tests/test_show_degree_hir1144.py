@@ -113,26 +113,26 @@ def test_classifies_all_root_causes_and_tallies_28_ids(tmp_path, monkeypatch, ca
     _insert_job(conn, job_id=4523, title="AI Eng", text=t_4523)
     _insert_log(conn, job_id=4523, title="AI Eng", text=t_4523, raw_output=_raw_degree(None))
 
-    # 4526: quote_check_dropped_punctuation (curly apostrophe ’ vs straight ')
-    t_4526 = "Requirements: Bachelor’s degree in ML and R&amp;D experience."
+    # 4526: quote_check_dropped_punctuation (en-dash – vs hyphen -; curly apostrophe now passes)
+    t_4526 = "Requirements: Bachelor’s degree (ML–focused) and R&amp;D experience."
     _insert_job(conn, job_id=4526, title="ML Eng", text=t_4526)
     _insert_log(
         conn,
         job_id=4526,
         title="ML Eng",
         text=t_4526,
-        raw_output=_raw_degree("bachelor", "required", False, "Bachelor's degree"),
+        raw_output=_raw_degree("bachelor", "required", False, "Bachelor's degree (ML-focused)"),
     )
 
-    # 3946: quote_check_dropped_html (HTML tags wrapping words)
-    t_3946 = "<p>You hold a <strong>Master’s</strong> degree in CS.</p>"
+    # 3946: quote_check_dropped_html (HTML tags wrapping words + en-dash vs hyphen)
+    t_3946 = "<p>You hold a <strong>Master’s</strong>–level degree in CS.</p>"
     _insert_job(conn, job_id=3946, title="NLP Eng", text=t_3946)
     _insert_log(
         conn,
         job_id=3946,
         title="NLP Eng",
         text=t_3946,
-        raw_output=_raw_degree("master", "required", False, "Master's degree in CS"),
+        raw_output=_raw_degree("master", "required", False, "Master's-level degree in CS"),
     )
 
     # 3735: quote_check_dropped_other (paraphrased quote)
@@ -213,14 +213,14 @@ def test_classifies_all_root_causes_and_tallies_28_ids(tmp_path, monkeypatch, ca
                 conn, job_id=jid, title=f"Extra {jid}", text=text, raw_output=_raw_degree(None)
             )
         elif idx == 2:  # quote_check_dropped_punctuation (retired)
-            text = "Requires a Master’s degree."
+            text = "Requires a Master’s–level degree."
             _insert_job(conn, job_id=jid, title=f"Extra {jid}", text=text, duplicate_of=4568)
             _insert_log(
                 conn,
                 job_id=jid,
                 title=f"Extra {jid}",
                 text=text,
-                raw_output=_raw_degree("master", "required", False, "Master's degree"),
+                raw_output=_raw_degree("master", "required", False, "Master's-level degree"),
             )
         elif idx == 3:  # quote_check_dropped_html via entity &rsquo;
             text = "Bachelor&rsquo;s degree required."

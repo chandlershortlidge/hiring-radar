@@ -230,10 +230,19 @@ class Check:
 
 def _quoted(text: str | None, quote: str | None) -> bool | None:
     """Is the quote in the posting? None when either is missing (nothing to judge).
-    Whitespace- and case-insensitive, as app/grounding.py compares."""
+    Whitespace- and case-insensitive, as app/grounding.py compares, with the same
+    typographic quote/apostrophe and markdown bold normalization as app/extract.py._quoted()."""
     if not text or not quote:
         return None
-    return _WS.sub(" ", quote).strip().lower() in _WS.sub(" ", text).strip().lower()
+    quote_trans = str.maketrans("\u2019\u2018\u02bc\u00b4\u201c\u201d", "''''\"\"")
+
+    def _quote_norm(s: str) -> str:
+        return _WS.sub(" ", s.translate(quote_trans).replace("**", "")).strip().lower()
+
+    norm_quote = _quote_norm(quote)
+    if not norm_quote or not any(ch.isalnum() for ch in norm_quote):
+        return False
+    return norm_quote in _quote_norm(text)
 
 
 def title_level(title: str | None) -> tuple[str | None, str]:
