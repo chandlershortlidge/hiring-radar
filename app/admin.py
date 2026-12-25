@@ -30,6 +30,8 @@ held jobs included, so neither can drift from what the dashboard and the collect
 import html
 import json
 import sqlite3
+from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -143,6 +145,87 @@ def readiness(kind: str, name: str, runs: list[tuple[str, list[dict]]], goldens:
     whole = [run_id for run_id, picks in runs if all(_belongs(kind, name, p) for p in picks)]
     skill_list = None if kind == PLACE else scope.TRACKS[name].read == scope.READ_NOW
     return Ready(skill_list, len(drawn & goldens), _run_day(whole[-1]) if whole else None)
+
+
+# --- employer-concentration launch-readiness gate (HIR-1300) -------------------------------
+
+MAX_TOP3_EMPLOYER_SHARE = 0.20
+
+
+@dataclass(frozen=True)
+class EmployerSkew:
+    """Per-city employer concentration for one career track (HIR-1300)."""
+
+    place: str
+    postings: int
+    employers: int
+    top3: tuple[tuple[str, int], ...]
+    top3_share: float  # 0.0..1.0; 1.0 when postings == 0
+    passes: bool
+
+
+def employer_concentration(
+    rows: Iterable[tuple[str, str | None]],
+    places: Iterable[str],
+    max_top3_share: float = MAX_TOP3_EMPLOYER_SHARE,
+) -> list[EmployerSkew]:
+    """Pure: compute top-3 employer share per place and apply the launch-readiness gate.
+
+    `rows` is an iterable of `(place, company)` pairs (one per non-duplicate job-place).
+    Company names are grouped case-insensitively after stripping whitespace; the most
+    common display spelling is kept for reporting. A place passes only when it has at least
+    one posting and its top-3 employers account for `<= max_top3_share`.
+    """
+    counts_by_place: dict[str, Counter[str]] = defaultdict(Counter)
+    display_by_place: dict[str, dict[str, Counter[str]]] = defaultdict(lambda: defaultdict(Counter))
+    for place, company in rows:
+        raw = (company or "").strip() or "(unknown)"
+        key = raw.lower()
+        counts_by_place[place][key] += 1
+        display_by_place[place][key][raw] += 1
+
+    out: list[EmployerSkew] = []
+    for place in places:
+        counts = counts_by_place.get(place)
+        if not counts:
+            out.append(EmployerSkew(place, 0, 0, (), 1.0, False))
+            continue
+        total = sum(counts.values())
+        top_keys = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        top3 = tuple((display_by_place[place][k].most_common(1)[0][0], cnt) for k, cnt in top_keys)
+        share = sum(cnt for _, cnt in top3) / total
+        passes = share <= max_top3_share + 1e-9
+        out.append(EmployerSkew(place, total, len(counts), top3, share, passes))
+    return out
+
+
+def track_employer_skew(
+    conn: sqlite3.Connection,
+    track: str,
+    places: Iterable[str] | None = None,
+    max_top3_share: float = MAX_TOP3_EMPLOYER_SHARE,
+) -> list[EmployerSkew]:
+    """Read non-duplicate stored postings for `track` and compute per-place employer skew."""
+    target_places = (
+        tuple(places) if places is not None else (scope.track_places(track) or scope.places())
+    )
+    rows = conn.execute(
+        "SELECT jp.place, j.company"
+        " FROM job j JOIN job_place jp ON jp.job_id = j.id"
+        " WHERE j.family = ? AND j.duplicate_of IS NULL",
+        (track,),
+    ).fetchall()
+    return employer_concentration(((r[0], r[1]) for r in rows), target_places, max_top3_share)
+
+
+def incubating_track_skew(
+    conn: sqlite3.Connection, max_top3_share: float = MAX_TOP3_EMPLOYER_SHARE
+) -> dict[str, list[EmployerSkew]]:
+    """Employer skew per place for every incubating career track, in scope.TRACKS order."""
+    return {
+        track: track_employer_skew(conn, track, max_top3_share=max_top3_share)
+        for track in scope.incubating_tracks()
+    }
 
 
 # --- the rows -----------------------------------------------------------------------------
@@ -1577,6 +1660,54 @@ Server sampling is 20%, so counts are sampled requests. Nothing about visitors i
 </section>"""
 
 
+def _employer_skew_html(
+    skew_by_track: dict[str, list[EmployerSkew]],
+    max_top3_share: float = MAX_TOP3_EMPLOYER_SHARE,
+) -> str:
+    """HTML section showing per-city employer concentration for incubating tracks (HIR-1300)."""
+    if not skew_by_track:
+        return ""
+    limit_pct = max_top3_share * 100
+    body_rows = []
+    for track, items in skew_by_track.items():
+        for r in items:
+            share_cell = f"{r.top3_share * 100:.1f}%" if r.postings else "–"
+            pill = (
+                "<span class='pill live'>PASS</span>"
+                if r.passes
+                else "<span class='pill hot'>HOLD</span>"
+            )
+            top3_text = ", ".join(f"{name} ({cnt})" for name, cnt in r.top3) or "–"
+            body_rows.append(
+                "<tr>"
+                + _cell(f"{track} · {r.place}", "mono")
+                + _cell(r.postings, "n")
+                + _cell(r.employers, "n")
+                + _cell(share_cell, "n")
+                + f"<td>{pill}</td>"
+                + _cell(top3_text, "wrap")
+                + "</tr>"
+            )
+    if not body_rows:
+        return ""
+    head = (
+        ("Track · City", 0),
+        ("Postings", 1),
+        ("Employers", 1),
+        ("Top-3 share", 1),
+        (f"Gate (<= {limit_pct:.0f}%)", 0),
+        ("Top 3 employers", 0),
+    )
+    return (
+        "<section class=overview>"
+        "<h2>Employer concentration (incubating tracks)</h2>"
+        f"<p class=intro>A city clears the launch-readiness gate only when it has stored postings"
+        f" and its top 3 employers are at most {limit_pct:.0f}% of postings (HIR-1300).</p>"
+        f"{_table(head, ''.join(body_rows))}"
+        "</section>"
+    )
+
+
 def page(
     rows: list[Row],
     spending: list[Spend],
@@ -1584,11 +1715,12 @@ def page(
     model_costs: Costs | None = None,
     mcp_days: list[mcp_usage.Day] | None = None,
     speed: site_speed_mod.AdminSiteSpeed | None = None,
+    track_skew: dict[str, list[EmployerSkew]] | None = None,
 ) -> str:
     """The whole page as HTML. Pure; every value is escaped. `model_costs` left out leaves
     the model-cost section off; `mcp_days` left out (None) the MCP use section; `speed` left
-    out (None) the Site speed section. The MCP calls section has its own page (`mcp_page`),
-    linked from here (HIR-762)."""
+    out (None) the Site speed section; `track_skew` left out (None) the employer skew section.
+    The MCP calls section has its own page (`mcp_page`), linked from here (HIR-762)."""
     places = [r for r in rows if r.kind == PLACE]
     tracks = [r for r in rows if r.kind == TRACK]
     spend_rows = "".join(
@@ -1626,6 +1758,7 @@ def page(
 <p class=footnote>A posting for two cities counts in both rows. "Waiting to be read" counts every stored posting the model has
 still to read, held back on purpose or not. "Days" runs from the first collection day to the day a posting was last seen.</p>
 </section>
+{_employer_skew_html(track_skew) if track_skew else ""}
 {_site_speed_html(speed) if speed is not None else ""}
 <section class=spending>
 <h2>Spending in {html.escape(now[:7])}</h2>
