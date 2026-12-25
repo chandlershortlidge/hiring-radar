@@ -145,9 +145,7 @@ TRACKS: dict[str, Track] = {
     "ml-platform": Track(LIVE),
     "research": Track(LIVE),
     "forward-deployed-engineer": Track(LIVE, FDE_PATTERN, outranks_built_in=True),
-    "software-engineer": Track(
-        INCUBATING, SWE_PATTERN, read=READ_LATER, places=("Berlin", "New York"), finds_boards=False
-    ),
+    "software-engineer": Track(INCUBATING, SWE_PATTERN, read=READ_LATER, finds_boards=False),
 }
 
 
