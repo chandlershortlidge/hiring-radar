@@ -1,0 +1,31 @@
+{
+  "base_commit": "527c9ec844f6bc37c662927f1cdbd4e4e8c45ad7",
+  "bug_memory": null,
+  "diff_loc": 625,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-25T12:58:59Z",
+  "files": [
+    "scripts/count_thin_jobs_hir667.py",
+    "tests/test_count_thin_jobs_hir667.py"
+  ],
+  "findings": [],
+  "id": "pr1160-r1-reviewer-pass-125859",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1160,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
