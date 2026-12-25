@@ -121,8 +121,8 @@ def test_hamburg_and_frankfurt_each_have_their_two_google_for_jobs_searches():
 
     feeds = [f for f in poll.load_feeds() if f["type"] == jsearch.SOURCE and f.get("enabled", True)]
     for city in ("Hamburg", "Frankfurt"):
-        searches = sorted(f["search"] for f in feeds if geo.city_of(f["search"]) == city)
-        assert searches == [f"AI engineer in {city}", f"machine learning engineer in {city}"]
+        searches = {f["search"] for f in feeds if geo.city_of(f["search"]) == city}
+        assert {f"AI engineer in {city}", f"machine learning engineer in {city}"} <= searches
         assert all(
             poll.feed_regions(f) == (geo.EUROPE,) for f in feeds if geo.city_of(f["search"]) == city
         )

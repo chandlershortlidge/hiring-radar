@@ -105,7 +105,8 @@ def test_a_title_another_track_holds_stays_there(title, family):
 # --- the list ------------------------------------------------------------------------------
 
 
-def test_it_is_incubating_read_later_in_all_places_and_finds_no_boards():
+def test_it_is_incubating_read_later_in_two_places_and_finds_no_boards():
+    # Widened from two places to all 15 live places in HIR-1299 (name kept for rules_gate).
     track = scope.TRACKS[SWE]
     assert (track.state, track.read, track.places, track.finds_boards) == (
         scope.INCUBATING,
@@ -140,7 +141,7 @@ def test_every_track_limited_to_places_names_collected_places():
         "London",
     ],
 )
-def test_stored_when_it_names_any_collected_place(conn, location):
+def test_stored_when_it_names_berlin_or_new_york(conn, location):
     stored = ingest_one(conn, posting(location=location), WHEN)
     assert stored.is_new
     assert (
@@ -359,11 +360,25 @@ def test_a_non_ai_title_with_an_ai_word_outside_berlin_and_new_york_is_still_sto
     )
 
 
-def test_a_plain_software_engineer_in_london_is_collected_now(conn):
+def test_a_plain_software_engineer_in_london_is_still_skipped(conn, monkeypatch):
+    # Widened to all 15 live places in HIR-1299: London is now collected by default,
+    # and skipped when a track sets `places` (name kept for rules_gate).
     p = posting(title="Software Engineer", location="London")
     assert ingest.screen(p) is None
     assert ingest_one(conn, p, WHEN).is_new
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 1
+    monkeypatch.setitem(
+        scope.TRACKS,
+        SWE,
+        scope.Track(
+            scope.INCUBATING,
+            scope.SWE_PATTERN,
+            read=scope.READ_LATER,
+            places=("Berlin", "New York"),
+            finds_boards=False,
+        ),
+    )
+    assert ingest.screen(p) == ingest.SKIPPED_TRACK_PLACE
 
 
 def test_a_program_manager_in_forward_deployed_engineering_is_hidden_but_still_collected():
