@@ -355,7 +355,8 @@ def public_clause() -> tuple[str, list]:
         " OR NOT EXISTS (SELECT 1 FROM job_place_removed pr WHERE pr.job_id = j.id))",
     ]
     params = list(BLOCKED_SITES) + list(BLOCKED_EMPLOYERS)
-    tracks, places = list(scope.incubating_tracks()), list(scope.incubating_places())
+    tracks = [*scope.incubating_tracks(), *scope.HIDDEN_FAMILIES]
+    places = list(scope.incubating_places())
     if tracks:
         parts.append(f"(j.family IS NULL OR j.family NOT IN ({_marks(tracks)}))")
         params += tracks

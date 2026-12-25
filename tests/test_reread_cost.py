@@ -392,9 +392,9 @@ def test_a_database_without_the_retired_copies_column_is_reported_and_left_alone
 ):
     """The open rule reads job.duplicate_of (migration 038, HIR-591): a database without it
     gets the "bring it up to date" answer, never a migration."""
-    # 041's index holds 038's column (HIR-712), and 043 (HIR-319), 057 (HIR-1243) and 061
-    # (HIR-1082) rebuild that index: a checkout without 038 has none of the five.
-    path = database_behind(tmp_path, lambda v: v not in (38, 41, 43, 57, 61))
+    # 041's index holds 038's column (HIR-712), and 043 (HIR-319), 057 (HIR-1243), 061
+    # (HIR-1082) and 065 (HIR-1298) rebuild that index: a checkout without 038 has none of them.
+    path = database_behind(tmp_path, lambda v: v not in (38, 41, 43, 57, 61, 65))
     before = schema_state(path)
     monkeypatch.setattr(cli, "DB_PATH", path)
     with pytest.raises(SystemExit) as stop:

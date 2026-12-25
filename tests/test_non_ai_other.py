@@ -50,6 +50,9 @@ def test_non_ai_other_is_never_queued_or_counted_as_waiting_even_with_include_he
     assert fams[ai_stored.job_id] == "ai-engineer"
     assert fams[swe_stored.job_id] == "software-engineer"
     assert fams[non_ai_stored.job_id] == "non-ai-other"
+    assert queries.is_public(conn, ai_stored.job_id) is True
+    assert queries.is_public(conn, swe_stored.job_id) is False
+    assert queries.is_public(conn, non_ai_stored.job_id) is False
 
     # Default queue: only AI Engineer (SWE is held on purpose, non-ai-other is never read)
     assert [r["title"] for r in pipeline.jobs_needing_extraction(conn, "v1", now=WHEN)] == [
