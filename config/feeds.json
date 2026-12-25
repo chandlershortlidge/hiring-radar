@@ -161,6 +161,9 @@
     {"type": "ashby", "enabled": true, "token": "moss", "company": "Moss"},
     {"type": "ashby", "enabled": true, "token": "kuro", "company": "Kuro Technology"},
     {"type": "ashby", "enabled": true, "token": "linro", "company": "Linro"},
-    {"type": "ashby", "enabled": true, "token": "AlephAlpha", "company": "Aleph Alpha"}
+    {"type": "ashby", "enabled": true, "token": "AlephAlpha", "company": "Aleph Alpha"},
+    {"type": "greenhouse", "enabled": true, "token": "helsing", "company": "Helsing"},
+    {"type": "lever", "enabled": true, "token": "Packmatic", "company": "Packmatic"},
+    {"type": "greenhouse", "enabled": true, "token": "isaraerospace", "company": "Isar Aerospace SE"}
   ]
 }
