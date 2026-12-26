@@ -2,8 +2,11 @@ name: Auto review
 
 # Autonomous fresh-context bug-hunter + reviewer loop (HIR-1305).
 #
-# Fires automatically whenever CI or Rules gate completes on a pull request (or on manual
-# dispatch). Job 1 (`check`) spends 0 LLM tokens and exits in <5 seconds unless:
+# Manual dispatch only (`workflow_run` disabled 2026-12-26 per Chandler): automatic CI
+# triggers ran `gemini-4-argon` (`strong` tier) on paid `GEMINI_API_KEY` credits and hit
+# 20-minute timeouts. Routine reviews run in Antigravity (€0 API spend).
+#
+# Job 1 (`check`) spends 0 LLM tokens and exits in <5 seconds unless:
 #   - AGENTS PAUSED is closed in Linear,
 #   - GEMINI_API_KEY and LINEAR_API_KEY are set,
 #   - the PR is open, non-draft, from this repository (never a fork),
@@ -13,13 +16,9 @@ name: Auto review
 #
 # Job 2 (`review`) runs fresh headless Gemini `bug-hunter` and `reviewer` passes against the
 # exact verified head SHA, applies `review-passed` / `sent-back` / `needs-chandler`, and
-# triggers `merge-reviewed.yml` when `review-passed` is applied so hands-off merges never
-# depend on a chat session.
+# triggers `merge-reviewed.yml` when `review-passed` is applied.
 
 on:
-  workflow_run:
-    workflows: [CI, Rules gate]
-    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
@@ -38,11 +37,7 @@ permissions:
 jobs:
   check:
     name: Check review eligibility (0 tokens)
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target'))
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

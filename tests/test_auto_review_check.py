@@ -197,7 +197,8 @@ def test_ineligible_until_required_paperwork_rules_and_eval_gates_pass():
 def test_auto_review_workflow_is_valid_and_dispatches_merge_reviewed():
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "auto-review.yml").read_text())
     on_block = wf.get("on") or wf.get(True)
-    assert set(on_block["workflow_run"]["workflows"]) == {"CI", "Rules gate"}
+    assert "workflow_run" not in on_block
+    assert "workflow_dispatch" in on_block
     assert "check" in wf["jobs"] and "review" in wf["jobs"]
     review_job = wf["jobs"]["review"]
     assert review_job["concurrency"]["group"] == "auto-review-pr-${{ needs.check.outputs.pr }}"
