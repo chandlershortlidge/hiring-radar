@@ -47,7 +47,7 @@ ROLLED_BACK = "The deploy was rolled back"  # scripts/site_watch_ticket.py, WHAT
 # (WHAT_HAPPENED "still-failing" and "still-failing-deploy"; HIR-1094).
 FAILS_ON_OLD_TOO = "failed on that version too"
 DEPLOY_NEVER_CHECKED = "A deploy failed before the robot visitor could check it"
-ATTENDED = "attended"
+MANUAL = "manual"
 HEADING = "# The robot visitor"
 
 
@@ -105,7 +105,7 @@ def _day(stamp: str) -> str:
 
 
 def waits_for_you(i: dict) -> bool:
-    return ATTENDED in i["labels"] or i["title"] in TO_YOU_AT_ONCE
+    return MANUAL in i["labels"] or i["title"] in TO_YOU_AT_ONCE
 
 
 def how(i: dict) -> str:

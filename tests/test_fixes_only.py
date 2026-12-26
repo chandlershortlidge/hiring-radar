@@ -151,7 +151,7 @@ def test_the_repair_for_a_red_check_is_a_fix_whatever_its_label():
 def test_a_bug_ticket_still_obeys_every_other_limit():
     answer = pick(
         [
-            ticket(1, ["Bug", "attended"]),
+            ticket(1, ["Bug", "manual"]),
             ticket(2, ["Bug"], blocked=True),
             ticket(3, ["bug"], est_eur=None),
         ]
