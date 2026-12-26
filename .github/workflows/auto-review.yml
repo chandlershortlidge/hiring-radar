@@ -131,6 +131,7 @@ jobs:
           sparse-checkout: |
             scripts
             config
+            app
 
       - name: Re-verify eligibility before spending tokens
         id: recheck
