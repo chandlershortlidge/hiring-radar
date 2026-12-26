@@ -322,6 +322,12 @@ def fetch_raw(
     return fetch_json(url, headers=headers, timeout=60)
 
 
+# Snippet-only aggregators excluded at JSearch query time (HIR-667, HIR-502).
+# "Trabajo.org" is intentionally omitted here because JSearch uses the same publisher name
+# for de.trabajo.org; us.trabajo.org is dropped by host in app/ingest.py instead.
+DEFAULT_EXCLUDE_PUBLISHERS = ("JobLeads", "Talents.vaia")
+
+
 def fetch(
     query: str,
     country: str | None = "de",
@@ -329,6 +335,10 @@ def fetch(
     num_pages: int = 1,
     api_key: str | None = None,
     host: str | None = None,
+    exclude_publishers: tuple[str, ...] = (),
 ) -> list[Posting]:
     """One search as postings, with the arguments of `fetch_raw`."""
-    return parse(fetch_raw(query, country, date_posted, num_pages, api_key, host), country)
+    return parse(
+        fetch_raw(query, country, date_posted, num_pages, api_key, host, exclude_publishers),
+        country,
+    )

@@ -559,7 +559,14 @@ def test_the_next_listing_neither_overwrites_the_text_nor_adds_a_job(conn, rarit
     go(conn, Searches(payload("self")), write=True)
     full = job_row(conn, 4197)["description_text"]
     j = thin(4197)
-    again = Posting("jsearch", "board-4197", j.url, j.company, j.title, "Austin, TX", j.text)
+    # HIR-667: jobleads.com itself is now dropped at ingest.
+    dropped = Posting("jsearch", "board-4197", j.url, j.company, j.title, "Austin, TX", j.text)
+    assert ingest_one(conn, dropped).kind == "skipped_blocked"
+    # Test the full-text preservation invariant using a still-collected summary board URL.
+    board_url = "https://www.learn4good.com/jobs/4197"
+    with conn:
+        conn.execute("UPDATE job_source SET url = ? WHERE job_id = 4197", (board_url,))
+    again = Posting("jsearch", "board-4197", board_url, j.company, j.title, "Austin, TX", j.text)
     assert ingest_one(conn, again).kind == "still_listed"
     # The board lists its summary again under a new id and a new headline. (The level stays:
     # a headline that drops or changes it names another role, HIR-776.)

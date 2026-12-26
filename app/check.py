@@ -1453,6 +1453,8 @@ def _why_stopped(stop: str, posting: Posting) -> str:
     if stop == ingest.SKIPPED_BLOCKED:
         if site := ingest.blocked_site(posting.url, posting.description_text):
             return f"it links to {site}, a site known to publish fake postings"
+        if site := ingest.dropped_snippet_site(posting.url):
+            return f"it links to {site}, a snippet-only aggregator we no longer collect (HIR-667)"
         return (
             f"it hires a stand-in for someone's job interview "
             f"({ingest.interview_stand_in(posting.company, posting.description_text)}), not a job"
