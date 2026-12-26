@@ -184,7 +184,7 @@ def test_deploy_failure_files_an_autopilot_ticket_saying_it_was_rolled_back(tmp_
     )
     [issue] = fake.created()
     assert issue["title"] == 'Site watch: "the add-a-job drawer opens" fails'
-    assert issue["labelIds"] == ["label-autopilot"]
+    assert "labelIds" not in issue
     assert "assigneeId" not in issue
     for needle in (
         "rolled back",
@@ -219,7 +219,7 @@ def test_a_broken_mcp_tool_is_named_as_a_tool_not_a_screen_width(tmp_path):
     )
     [issue] = fake.created()
     assert issue["title"] == f'Site watch: "{title}" fails'
-    assert issue["labelIds"] == ["label-autopilot"]
+    assert "labelIds" not in issue
     body = issue["description"]
     assert f"**Failing MCP tool:** {title}." in body and "what the tool answered" in body
     assert "width" not in body and "The deploy was rolled back" in body
@@ -267,7 +267,7 @@ def test_rollback_failed_goes_to_chandler_and_not_to_an_agent(tmp_path):
     assert issue["title"] == "Site down and rollback failed"
     assert issue["assigneeId"] == swt.CHANDLER_ID
     assert issue["priority"] == 1
-    assert "labelIds" not in issue
+    assert issue["labelIds"] == ["label-manual"]
     assert "home loads" in issue["description"]
 
 
@@ -277,7 +277,7 @@ def test_uptime_ticket(tmp_path):
     [issue] = fake.created()
     assert issue["title"] == "Site watch: the site does not answer"
     assert "HTTP 502" in issue["description"]
-    assert issue["labelIds"] == ["label-autopilot"]
+    assert "labelIds" not in issue
 
 
 def test_an_outage_already_ticketed_adds_nothing():
@@ -319,7 +319,7 @@ def test_one_earlier_fix_still_goes_to_an_agent(tmp_path):
     rep = write_report(tmp_path, report(spec("compare mode", ("desktop", "unexpected"))))
     run(["--kind", "deploy", "--report", rep], fake)
     [issue] = fake.created()
-    assert issue["labelIds"] == ["label-autopilot"]
+    assert "labelIds" not in issue
     assert "broken again" not in issue["description"]
 
 
@@ -331,7 +331,7 @@ def test_the_third_break_after_two_fixes_is_not_handed_to_an_agent(tmp_path, cap
     assert (
         issue["title"] == 'Site watch: "compare mode" fails'
     )  # same title: a 4th failure comments
-    assert issue["labelIds"] == ["label-attended"]
+    assert issue["labelIds"] == ["label-manual"]
     assert "assigneeId" not in issue  # Monday, not a ping
     assert issue["description"].startswith(
         "**This has broken again after 2 fixes in the last 30 days** (HIR-300, HIR-310)"
@@ -352,7 +352,7 @@ def test_fixes_are_counted_per_title_among_done_tickets_of_the_last_30_days(tmp_
 def test_an_outage_after_two_fixes_is_not_handed_to_an_agent():
     fake = FakeLinear(fixed=["HIR-300", "HIR-310"])
     run(["--kind", "uptime", "--detail", "HTTP 502"], fake)
-    assert fake.created()[0]["labelIds"] == ["label-attended"]
+    assert fake.created()[0]["labelIds"] == ["label-manual"]
 
 
 def test_an_open_ticket_is_commented_on_without_counting_fixes(tmp_path):
@@ -366,7 +366,7 @@ def test_rollback_failed_is_unchanged_by_earlier_fixes(tmp_path):
     fake = FakeLinear(fixed=["HIR-300", "HIR-310"])
     run(["--kind", "rollback-failed", "--report", str(tmp_path / "none.json")], fake)
     [issue] = fake.created()
-    assert issue["assigneeId"] == swt.CHANDLER_ID and "labelIds" not in issue
+    assert issue["assigneeId"] == swt.CHANDLER_ID and issue["labelIds"] == ["label-manual"]
 
 
 def test_when_earlier_fixes_cannot_be_counted_the_ticket_is_still_filed_for_an_agent(
@@ -381,7 +381,7 @@ def test_when_earlier_fixes_cannot_be_counted_the_ticket_is_still_filed_for_an_a
     fake = NoCount()
     rep = write_report(tmp_path, report(spec("compare mode", ("desktop", "unexpected"))))
     assert run(["--kind", "deploy", "--report", rep], fake) == 0
-    assert fake.created()[0]["labelIds"] == ["label-autopilot"]
+    assert "labelIds" not in fake.created()[0]
     assert "could not count earlier fixes" in capsys.readouterr().err
 
 
@@ -417,7 +417,7 @@ def test_a_rollback_that_could_not_log_in_says_so_and_goes_to_chandler(tmp_path)
     assert "Site down" not in issue["title"] and "still fails" not in body
     # A version the robot failed is live and no agent can reach the server: Chandler's.
     assert issue["assigneeId"] == swt.CHANDLER_ID and issue["priority"] == 1
-    assert "labelIds" not in issue
+    assert issue["labelIds"] == ["label-manual"]
 
 
 def test_a_rollback_that_failed_for_another_reason_does_not_claim_a_login_problem(tmp_path):
@@ -545,7 +545,7 @@ def test_a_path_that_still_fails_on_a_site_that_is_up_goes_to_an_agent_not_to_ch
     assert (
         issue["title"] == 'Site watch: "a job card" fails'
     )  # the second run's failure, not the first's
-    assert issue["labelIds"] == ["label-autopilot"]
+    assert "labelIds" not in issue
     assert "assigneeId" not in issue and issue["priority"] == 2
     body = issue["description"]
     for needle in (
@@ -591,7 +591,7 @@ def test_site_down_when_no_path_passed_after_the_rollback_and_the_ticket_shows_b
     assert (
         issue["assigneeId"] == swt.CHANDLER_ID
         and issue["priority"] == 1
-        and "labelIds" not in issue
+        and issue["labelIds"] == ["label-manual"]
     )
     after, before = issue["description"].split(
         "What it found on the new version, before the rollback:"
@@ -926,7 +926,7 @@ def test_a_failed_deploy_that_was_rolled_back_goes_to_an_agent(tmp_path):
     assert run(deploy_failed_args("deploy"), fake) == 0
     [issue] = fake.created()
     assert issue["title"] == "Site watch: a deploy failed and was rolled back"
-    assert issue["labelIds"] == ["label-autopilot"]
+    assert "labelIds" not in issue
     assert "assigneeId" not in issue
     d = issue["description"]
     for needle in ("**it was rolled back**", "79a4cdb", "b5370ce", "https://gh/run/9"):
@@ -977,7 +977,7 @@ def test_a_robot_cut_off_for_time_gets_a_ticket_that_says_so(tmp_path):
     assert run(args, fake) == 0
     [issue] = fake.created()
     assert issue["title"] == 'Site watch: "the robot visitor ran out of time" fails'
-    assert issue["labelIds"] == ["label-autopilot"]
+    assert "labelIds" not in issue
     d = issue["description"]
     assert "time limit" in d and "b5370ce" in d
     assert "the robot visitor itself" not in d  # not "no failing path in the report"
@@ -1099,7 +1099,7 @@ def test_a_failed_deploy_whose_rolled_back_site_fails_some_paths_still_gets_its_
     assert run(deploy_failed_args("rollback-failed", "--recheck-report", str(b)), fake) == 0
     deploy, path = fake.created()
     assert deploy["title"] == "Site watch: a deploy failed and was rolled back"
-    assert deploy["labelIds"] == ["label-autopilot"]
+    assert "labelIds" not in deploy
     assert "compare mode" in deploy["description"]
     assert "passed every path" not in deploy["description"]
     assert path["title"] == 'Site watch: "compare mode" fails'
@@ -1313,6 +1313,6 @@ def test_deploy_config_changed_rollback_alerts_chandler_directly(tmp_path):
     [issue] = fake.created()
     assert issue["assigneeId"] == swt.CHANDLER_ID
     assert issue["priority"] == 1
-    assert "labelIds" not in issue
+    assert issue["labelIds"] == ["label-manual"]
     assert "deploy/*" in issue["description"]
     assert "rolled back" in issue["description"].lower()

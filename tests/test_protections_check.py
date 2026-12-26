@@ -128,7 +128,7 @@ def test_main_alerts_on_linear_when_drifted(tmp_path):
     assert code == 1
     (t,) = linear.filed
     assert t["title"] == pc.TITLE
-    assert t["label"] == "attended" and t["assignee"] == pc.CHANDLER_ID
+    assert t["label"] == "manual" and t["assignee"] == pc.CHANDLER_ID
     assert t["comment_again"] is True  # drift that lasts is said again every day
     assert "missing" in t["body"] and "https://x/run/1" in t["body"]
     assert "nothing was changed" in t["body"]

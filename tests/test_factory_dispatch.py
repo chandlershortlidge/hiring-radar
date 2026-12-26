@@ -126,17 +126,18 @@ def test_dispatch_empty_queue_returns_run_false():
 
 
 def test_dispatch_skips_non_autopilot_and_attended_tickets():
+    # HIR-1309: unlabeled Todo runs hands-off; `manual` and `not-ready` are skipped.
     state = _base_state(
         tickets=[
             _ticket("HIR-2001", labels=["Bug"]),
-            _ticket("HIR-2002", labels=["attended"]),
-            _ticket("HIR-2003", labels=["autopilot", "not-ready"]),
+            _ticket("HIR-2002", labels=["manual"]),
+            _ticket("HIR-2003", labels=["not-ready"]),
         ]
     )
     out = factory_dispatch.dispatch(state, config=_base_config(), provider="gemini")
-    assert out["run"] is False
-    assert out["reason"] == "no_ready_tickets"
-    assert out["tickets"] == []
+    assert out["run"] is True
+    assert out["reason"] == "ready"
+    assert [t["id"] for t in out["tickets"]] == ["HIR-2001"]
 
 
 def test_dispatch_respects_daily_cap_eur():
@@ -251,16 +252,31 @@ def test_dispatch_explicit_ticket_id_succeeds_for_clean_autopilot_ticket():
 
 
 def test_dispatch_explicit_ticket_id_rejects_non_autopilot():
-    state = _base_state(tickets=[_ticket("HIR-2010", labels=["Bug"])])
-    out = factory_dispatch.dispatch(
+    # HIR-1309: unlabeled Todo runs hands-off; `manual` is barred instead of missing `autopilot`.
+    state = _base_state(
+        tickets=[
+            _ticket("HIR-2010", labels=["Bug"]),
+            _ticket("HIR-2011", labels=["manual"]),
+        ]
+    )
+    ok = factory_dispatch.dispatch(
         state,
         config=_base_config(),
         ticket_id="HIR-2010",
         provider="gemini",
     )
-    assert out["run"] is False
-    assert out["reason"] == "ticket_not_autopilot"
-    assert out["tickets"] == []
+    assert ok["run"] is True
+    assert [t["id"] for t in ok["tickets"]] == ["HIR-2010"]
+
+    barred = factory_dispatch.dispatch(
+        state,
+        config=_base_config(),
+        ticket_id="HIR-2011",
+        provider="gemini",
+    )
+    assert barred["run"] is False
+    assert barred["reason"] == "ticket_barred: manual"
+    assert barred["tickets"] == []
 
 
 def test_dispatch_explicit_ticket_id_rejects_open_pr_collision():

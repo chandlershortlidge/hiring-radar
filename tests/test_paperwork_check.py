@@ -233,13 +233,15 @@ def test_a_commit_with_no_agent_line_passes():
 
 
 def test_a_ticket_with_neither_label_fails():
-    found, _ = run(ticket={"labels": {"nodes": [{"name": "Bug"}]}, "description": ""})
-    assert len(found) == 1 and "'autopilot'" in found[0]
+    # HIR-1309: workflow labels are retired; a ticket with neither autopilot nor attended now passes.
+    found, notes = run(ticket={"labels": {"nodes": [{"name": "Bug"}]}, "description": ""})
+    assert found == [] and not any("manual" in n for n in notes)
 
 
 def test_an_attended_ticket_is_a_note_not_a_failure():
-    found, notes = run(ticket={"labels": {"nodes": [{"name": "attended"}]}, "description": ""})
-    assert found == [] and any("attended" in n for n in notes)
+    # HIR-1309: `manual` replaces `attended` as the single optional human-only opt-out label.
+    found, notes = run(ticket={"labels": {"nodes": [{"name": "manual"}]}, "description": ""})
+    assert found == [] and any("manual" in n for n in notes)
 
 
 def test_an_unreadable_ticket_skips_the_ticket_checks_with_a_note():

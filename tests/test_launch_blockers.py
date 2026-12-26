@@ -30,7 +30,7 @@ ISSUES = [
         "title": "Admin page is public",
         "url": "u3",
         "state": "Backlog",
-        "labels": ["launch-blocker", "attended"],
+        "labels": ["launch-blocker"],
     },
 ]
 
@@ -54,13 +54,13 @@ def test_the_count_line_is_the_same_sentence_as_the_lead_agents_log():
 
 
 def test_a_ticket_waiting_for_chandler_is_not_also_counted_in_progress():
-    # HIR-981: HIR-667 was In Progress and labelled attended, and was counted in both.
+    # HIR-981 / HIR-1309: a ticket In Progress and labelled manual must not be counted in both.
     both = [
         {
             "id": "HIR-4",
             "title": "x",
             "state": "In Progress",
-            "labels": ["launch-blocker", "attended"],
+            "labels": ["launch-blocker", "manual"],
         },
         {"id": "HIR-5", "title": "y", "state": "In Review", "labels": ["launch-blocker"]},
     ]

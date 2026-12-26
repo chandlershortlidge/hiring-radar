@@ -43,7 +43,7 @@ def test_tickets_seen_by_the_last_run_do_not_wake_it():
     assert not out["fire"]
 
 
-@pytest.mark.parametrize("label", ["attended", "hands-on", "parked", "not-ready", "Attended"])
+@pytest.mark.parametrize("label", ["manual", "Manual", "not-ready"])
 def test_tickets_agents_may_not_run_never_wake_it(label):
     assert not decide([FINISHED], [ticket(5, "2026-12-17T13:30:00Z", [label])], NOW, 90)["fire"]
 

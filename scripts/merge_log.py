@@ -294,7 +294,7 @@ class Linear(_Linear):
             fields["priority"] = priority
         lbl = self.q(
             """query($name: String!) { issueLabels(first: 1, filter: {name: {eq: $name}}) { nodes { id } } }""",
-            name="attended",
+            name="manual",
         )["issueLabels"]["nodes"]
         if lbl:
             fields["labelIds"] = [lbl[0]["id"]]

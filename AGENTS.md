@@ -78,10 +78,11 @@ open. So, for every worker, every time:
   `merge-reviewed.yml` merges behind branches directly when they share no files with
   `main`, or updates them one at a time in order (HIR-1035, HIR-1100).
 
-### Strict intake & anti-scope-creep (HIR-1289)
+### Strict intake & anti-scope-creep (HIR-1289, HIR-1309)
 
-- **Only approved work enters the loop:** start only from approved / `autopilot` Linear
-  tickets and deduplicated, verified Sentry crash tickets.
+- **Only decided work enters the loop:** start only from `Todo` (or standing `In Progress`)
+  Linear tickets without the `manual` label and deduplicated, verified Sentry crash tickets
+  (`Backlog` stays untouched until moved to `Todo`).
 - **Never bundle opportunistic refactors or tech debt** into an unrelated PR. File them as
   separate backlog tickets instead.
 - **Automated scope-creep tripwires (`scripts/merge_reviewed.py`):** a PR that adds a new
@@ -1289,7 +1290,7 @@ limit of one question a week: he talks the questions through with Claude by voic
   moment the call comes up. It is written down exactly as a small call is (above): one
   line under **Decided for you** in the PR body, or in a ticket comment with that
   heading; "Escalations" shows who decided. No @mention, no `needs-chandler`, no
-  `attended` label. He reverses it by replying on the ticket.
+  `manual` label. He reverses it by replying on the ticket.
 - **To think about → his for 24 hours** (a week until HIR-826; Chandler, 2026-12-15:
   while he is away a week stopped every ticket that asked him something). It reaches
   him as before and Monday lists it. He talks it through with Claude by voice, or
@@ -1304,7 +1305,7 @@ limit of one question a week: he talks the questions through with Claude by voic
     model-call cap (a bigger server, a paid service), waits for his yes under **To
     approve**;
   - *deleting stored jobs* waits for his yes, as one of the two path stops;
-  - *a ticket labelled `hands-on`*: he is working on it himself;
+  - *a ticket labelled `manual`*: he is working on it himself;
 - **Decided only with proof:** repairing more than the small side allows is decided
   only with the proof the small side of item 4 names in hand (the trial on a copy of
   the database, last night's backup). Without it the worker gets it; nobody is asked
@@ -1367,9 +1368,9 @@ the live reviews, busy with paperwork, had passed all 14. So:
 
 - **The "Paperwork" check** (`scripts/paperwork_check.py`, run beside the rules gate from
   main's copy) fails, naming each fix, on a missing section of the PR template, a follow-up
-  with no ticket id (or "no ticket" and why), a commit by an unnamed agent, a ticket with
-  neither `autopilot` nor `attended`, a path stop on an unapproved ticket, or a collision
-  with main. The author fixes it before any review; it is not a send-back round.
+  with no ticket id (or "no ticket" and why), a commit by an unnamed agent, a path stop on
+  an unapproved ticket, or a collision with main. The author fixes it before any review; it
+  is not a send-back round.
 - **The bug hunter** (`.claude/agents/bug-hunter.md`), a fresh agent started before every
   reviewer, only tries to break the change: reads it, runs the tests, reproduces any doubt.
   A defect it shows is sent back under the reviewer's heading, so the rounds count together.
@@ -1429,22 +1430,25 @@ issue that @mentions him, headed **To approve** (the three lines) or **To think 
 written into the decisions log (a new file in `decisions/`) so it is never asked again. Meanwhile the worker does any step
 that doesn't depend on the answer, and stops.
 
-**Autopilot is the default** (HIR-120). `/work-issue HIR-n` runs unattended: no "go" on
-the brief, every question to the decider, the first thing Chandler sees is the PR. The
-worker adds the `autopilot` label to the issue itself; that label is what the reviewer
-reads before merging, not a thing anyone applies by hand. A NO RULE from the decider
-still stops the run — guessing is not autopilot.
+**Linear state is the factory gate; hands-off is the default** (HIR-1309, replacing HIR-120's
+`autopilot`/`attended` labels). Decisions are worked through up front in **`Backlog`**
+(agents never start `Backlog` tickets). Moving a ticket to **`Todo`** (or working a standing
+`In Progress` ticket like `HIR-328`) authorizes the factory to build, test, review, and
+auto-merge it hands-off with **no workflow label required**. A NO RULE from the decider
+still stops the run — guessing is never hands-off.
 
-An issue runs **attended** only when Chandler wants to be in it: `/work-issue HIR-n
-attended`, or the Linear label `attended` on the issue. He applies that label, or an agent
-filing an issue whose work is on the big side of his list above. Attended means the brief waits for his
-"go" and the PR waits for his merge.
+A ticket opts out of the factory only via the single optional **`manual`** label (for
+human-only tasks in `In Progress`, or human-only operational alerts such as rollback
+failures, repeated site-watch regressions, and protections drift). Agents never pick,
+repair, or auto-merge a `manual` ticket. The legacy labels `autopilot`, `attended`,
+`hands-on`, and `parked` are retired.
 
-What keeps the default safe is his list above, the reviewer's file checks, the two path
-stops and the merge log with its same-day alert, which apply to every run regardless of
-label.
+What keeps the default safe is his list above, the reviewer's file checks, the path stops
+(requiring `approved` + `## Authorized` on the ticket for intake-gated risky scopes like
+`deploy/*` or deleting stored jobs), and the merge log with its same-day alert, which
+apply to every run.
 
-**Who merges.** A worker never merges its own PR. For an `autopilot` issue the
+**Who merges.** A worker never merges its own PR. For any non-`manual` issue the
 `reviewer` agent (`.claude/agents/reviewer.md`, fresh context, Opus) merges when CI is
 green, the diff stays in scope and holds nothing on Chandler's list that is still his, "Needs Chandler" is empty,
 every decision has an undo and every follow-up a ticket. A finding not on his list is sent
@@ -1478,7 +1482,7 @@ reviewer never does, because an update from outside that line restarts the check
 PR already in it. Because a merge made with the workflow's token fires no `push`, the
 script starts the CI workflow on main itself, which is what deploys. A PR that changes the agents' own
 rules merges this way too since HIR-610 (the rules gate above). At most one PR that
-re-reads every job (taxonomy, prompt, model) merges per day. PRs for `attended` issues always wait for
+re-reads every job (taxonomy, prompt, model) merges per day. PRs for `manual` issues always wait for
 a person.
 
 **No person presses anything: the reviewer merges, or labels the PR and GitHub does it**
@@ -1704,38 +1708,37 @@ list and the rules gate apply to what follows, and each applied answer is shown 
 the next Monday under **Applied from your answers**. An `attended` ticket nobody asked
 him about keeps its label whatever is written on it.
 
-**The ticket labels.** `autopilot` (or none): agents build, review and merge.
-`attended`: Chandler is in it; no agent picks it. `hands-on`: Chandler writes the code; no
-agent touches it. `parked` is no longer used (HIR-554); the code still refuses a ticket that
-carries it.
+**The ticket labels (HIR-1309).** Linear state is the factory gate: `Backlog` waits for
+discussion; `Todo` (and standing `In Progress` tickets like `HIR-328`) runs hands-off by
+default with **no workflow label required**. `manual` is the single optional opt-out label
+for human-only tasks in `In Progress` or human-only operational alerts — no agent picks,
+repairs, or auto-merges a `manual` ticket. `approved` (+ `## Authorized`) remains the sole
+Linear authorization label for intake-gated risky scopes (`deploy/*`, deleting stored
+jobs, eval/scoring). Legacy labels `autopilot`, `attended`, `hands-on`, and `parked` are
+retired.
 
 **Launch blockers** (HIR-921, Chandler 16 Dec: "launch when that list is empty"). Every
 agent that files a bug adds the label `launch-blocker` when the bug is in one of three
 groups: **(1)** it shows visitors wrong job data; **(2)** it leaks private data or is a
 security hole; **(3)** it stops the collection of jobs or breaks a main page. That
 includes the nightly second look, the data-quality audit and the error-alert task, which
-label as they file. The label goes with the usual `Bug`, `autopilot` or `attended`, never
-instead of them. The lead agent starts a launch blocker before every other ticket,
-whatever its milestone or priority (the usual order holds among launch blockers); one
-labelled `attended` is still Chandler's and is only counted. Every lead-agent log carries
-"Launch blockers: N open (N in progress, N waiting for you)" near its top, and the Monday
-summary opens with the same count and the titles. The site launches when the count is 0.
+label as they file. The label goes with `Bug`, never instead of it. The lead agent starts
+a launch blocker before every other ticket, whatever its milestone or priority (the usual
+order holds among launch blockers); one in `Backlog` or labelled `manual` is still
+Chandler's and is only counted. Every lead-agent log carries "Launch blockers: N open (N
+in progress, N waiting for you)" near its top, and the Monday summary opens with the same
+count and the titles. The site launches when the count is 0.
 
-**No backlog** (HIR-554, Chandler 1 Dec: "unless it's just an idea with no shape, it's todo
-or urgent. no more backlog."). Agents are not short of hours, so no ticket waits. Every
-agent that files a ticket files it in Todo, with priority Urgent when it is urgent, and
-labelled `autopilot` or `attended` by the list in "What Chandler is asked". Every lead
-agent run empties Backlog: a bare idea with no clear outcome is canceled with a one-line
-reason (anyone reopens it once it has one), an obsolete or finished ticket is closed with a
-one-line reason, and everything else moves to Todo. The automated report tickets (the
-data-quality audit, the caretaker's fix list, the missed jobs, the city check) are acted
-on and closed the day they arrive; only the newest of each kind stays open. Tickets that
-the server's own code files land where Linear puts new tickets by default, and the next
-lead agent run moves them.
+**Backlog vs. Todo (HIR-1309).** Unsettled ideas and decisions still being discussed with
+Chandler stay in **`Backlog`** (agents never start them). Once decided — or for routine
+bugs and crash tickets — move the ticket to **`Todo`** (with priority Urgent when urgent);
+no workflow label is needed. The automated report tickets (the data-quality audit, the
+caretaker's fix list, the missed jobs, the city check) are acted on and closed the day
+they arrive; only the newest of each kind stays open.
 
-**The off switch.** Pausing the scheduled task on Chandler's Claude account stops
-everything the lead agent does. Adding the label `attended` to a ticket takes that one
-ticket away from agents.
+**The off switch.** Opening an `AGENTS PAUSED` issue stops every unattended agent
+(HIR-608). Leaving a ticket in `Backlog`, or adding the `manual` label to an `In Progress`
+ticket, takes that one ticket away from agents.
 
 **Fixes-only mode: while it is on, agents repair and ship nothing new**
 (HIR-341, Chandler 2026-11-17; `decisions/2026-11-20-hir-341-fixes-only-over-the-christmas-break.md`).

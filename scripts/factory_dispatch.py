@@ -182,8 +182,6 @@ def _dispatch_single_ticket(
     barred = [name for name in (*lead_pick.NEVER_LABELS, "not-ready") if name in labels]
     if barred:
         return {**base, "run": False, "reason": f"ticket_barred: {barred[0]}", "tickets": []}
-    if "autopilot" not in labels:
-        return {**base, "run": False, "reason": "ticket_not_autopilot", "tickets": []}
     if ticket.get("blocked"):
         return {**base, "run": False, "reason": "ticket_blocked", "tickets": []}
     if tid in open_pr_tickets:
@@ -319,7 +317,7 @@ def dispatch(
 
     # 3b. Queue dispatch via `scripts/lead_pick.py`.
     # Keep under-way tickets so `lead_pick.pick` tracks locked areas and claimed files,
-    # while restricting Todo candidates to `autopilot` tickets without an open PR.
+    # while restricting Todo candidates to ready tickets without an open PR (HIR-1309).
     eligible_tickets: list[dict] = []
     pre_skipped: list[dict] = []
     for ticket in tickets:
@@ -333,9 +331,6 @@ def dispatch(
             continue
         if tid in open_pr_tickets:
             pre_skipped.append({"id": tid, "why": "already has an open PR"})
-            continue
-        if "autopilot" not in labels and not (labels & set(lead_pick.NEVER_LABELS)):
-            pre_skipped.append({"id": tid, "why": "missing 'autopilot' label"})
             continue
         eligible_tickets.append(ticket)
 
@@ -461,7 +456,7 @@ def _node_to_ticket(node: dict, open_pr_tickets: set[str]) -> dict:
         "created": (node.get("createdAt") or "")[:10],
         "est_eur": None if rereads else 0.0,
         "rereads": rereads,
-        "may_add_decision": "autopilot" not in lower_labels,
+        "may_add_decision": False,
         "open_pr": tid in open_pr_tickets,
         "worker": False,
     }
