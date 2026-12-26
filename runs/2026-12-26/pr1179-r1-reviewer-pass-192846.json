@@ -1,0 +1,39 @@
+{
+  "base_commit": "2acc208d3ea1c25fc5513ff9aefc712e4384e014",
+  "bug_memory": null,
+  "diff_loc": 160,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-26T19:28:46Z",
+  "files": [
+    "app/queries.py",
+    "decisions/2026-12-26-hir-456-hide-thin-zero-skill-jobs.md",
+    "tests/test_bench_counts.py",
+    "tests/test_dropped_snippet_sites.py",
+    "tests/test_incubating.py",
+    "tests/test_pipeline_poll.py",
+    "tests/test_queries.py",
+    "tests/test_skill_tree.py",
+    "tests/test_thin_no_skill_hir456.py",
+    "tools/bench_counts.py"
+  ],
+  "findings": [],
+  "id": "pr1179-r1-reviewer-pass-192846",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1179,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
