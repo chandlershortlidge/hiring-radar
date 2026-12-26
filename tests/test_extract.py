@@ -1652,3 +1652,41 @@ def test_negative_and_preferred_cases_never_promoted_to_required():
     assert g1.requirement == "nice_to_have"
     assert g2.requirement == "nice_to_have"
     assert d.requirement == "nice_to_have"
+
+
+# --- degree rules: current enrolment, preferred markers, field-of-study (HIR-571) ------
+
+
+def test_hir571_prompt_covers_enrolment_preferred_and_field_of_study():
+    from pathlib import Path
+
+    flat = " ".join(ex.PRINCIPLES.split())
+    guide = " ".join(
+        (Path(__file__).resolve().parent.parent / "evals/LABELING.md").read_text().split()
+    )
+    for phrase in (
+        "Current enrolment is not a completed degree requirement",
+        "currently studying",
+        "enrolled in",
+        "currently studying or recently completed a degree",
+        "different role",
+        "bij voorkeur",
+        "preferably",
+        "oder vergleichbar",
+        "non-degree qualification",
+    ):
+        assert phrase in flat, f"missing in PRINCIPLES: {phrase!r}"
+        assert phrase in guide, f"missing in LABELING.md: {phrase!r}"
+
+
+def test_hir571_golden_002_relabelled_to_null_degree():
+    import json
+    from pathlib import Path
+
+    golden = json.loads(
+        (Path(__file__).resolve().parent.parent / "evals/goldens/golden_002.json").read_text()
+    )
+    assert golden["degree"] is None
+    assert golden["degree_requirement"] is None
+    assert golden["degree_or_equivalent"] is False
+    assert golden["degree_signal"] is None

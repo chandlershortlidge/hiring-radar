@@ -224,7 +224,7 @@ def test_held_out_runs_are_refused(tmp_path):
 
 def test_report_runs_on_the_two_committed_runs_of_one_reader(capsys):
     runs = sorted(
-        p.parent.name for p in (ROOT / "evals/results").glob("*_dev_x2-8975b33d10/summary.json")
+        p.parent.name for p in (ROOT / "evals/results").glob("*_dev_x2-bc9e8e96f2/summary.json")
     )
     assert len(runs) >= 2, "two committed runs of one reader are this test's input"
     assert eval_noise.main(runs[:2]) == 0
@@ -250,7 +250,7 @@ def test_the_noise_job_commits_its_paid_readings_before_it_builds_the_report():
 
 
 def _committed_run() -> Path:
-    runs = sorted((ROOT / "evals/results").glob("*_dev_x2-8975b33d10/summary.json"))
+    runs = sorted((ROOT / "evals/results").glob("*_dev_x2-bc9e8e96f2/summary.json"))
     assert runs, "a committed run scored against today's answer keys is this test's input"
     return runs[0].parent
 

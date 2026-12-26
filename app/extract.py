@@ -186,11 +186,22 @@ Also report the degree the posting asks for:
   science" is "bachelor". When the whole mention is optional ("a Master's or PhD is an
   advantage"), the level is still the lowest named, with "nice_to_have". A higher level
   the posting also welcomes is not recorded. null when no degree is mentioned.
-- degree_requirement is "nice_to_have" only when the degree is marked optional; otherwise
-  "required", including a bare mention in a requirements list. null when degree is null.
-- degree_or_equivalent is true when the posting accepts equivalent or comparable
-  experience in place of the degree ("or equivalent experience", "or comparable
-  qualification"). false otherwise, and false when degree is null.
+- Current enrolment is not a completed degree requirement: when the role itself accepts
+  a current student ("currently studying", "enrolled in", "currently pursuing", including
+  "currently studying or recently completed a degree"), yield degree null,
+  degree_requirement null, degree_or_equivalent false, and degree_signal null. A redirect
+  telling students to apply to a different role does not make a completed-degree ask null.
+- degree_requirement is "nice_to_have" when marked optional or preferred ("preferred",
+  "preferably", "ideally", "plus", "bonus", "advantage", Dutch "bij voorkeur", German
+  "von Vorteil", "wünschenswert", "idealerweise"); otherwise "required", including a bare
+  mention in a requirements list. null when degree is null.
+- degree_or_equivalent is true only when the posting accepts work experience or a
+  non-degree qualification in place of the degree ("or equivalent experience", "or
+  comparable qualification", "oder vergleichbare Qualifikation"). It is false when "or a
+  related field", "or comparable", "oder vergleichbar", or "oder vergleichbare
+  Fachrichtung" follows a list of study fields (e.g. "Studium in Informatik, Statistik,
+  Finance oder vergleichbar" widens the field of study, not experience in place of a
+  degree). false otherwise, and false when degree is null.
 - degree_signal is the verbatim phrase naming the degree (include the "or equivalent"
   wording if present), or null.
 
