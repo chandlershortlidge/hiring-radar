@@ -190,6 +190,8 @@
     {"type": "ashby", "enabled": true, "token": "AlephAlpha", "company": "Aleph Alpha"},
     {"type": "greenhouse", "enabled": true, "token": "helsing", "company": "Helsing"},
     {"type": "lever", "enabled": true, "token": "Packmatic", "company": "Packmatic"},
-    {"type": "greenhouse", "enabled": true, "token": "isaraerospace", "company": "Isar Aerospace SE"}
+    {"type": "greenhouse", "enabled": true, "token": "isaraerospace", "company": "Isar Aerospace SE"},
+    {"type": "ashby", "enabled": true, "token": "almetra", "company": "Almetra"},
+    {"type": "ashby", "enabled": true, "token": "SearchApi", "company": "SearchApi"}
   ]
 }
