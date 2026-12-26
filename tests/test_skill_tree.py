@@ -413,7 +413,7 @@ def test_tree_counts_unmentioned_jobs_but_only_looks_up_mentions_for_selected_jo
     total, jobs = fetch_jobs(wide, q.Filters(), NOW)
     wide.set_trace_callback(None)
     assert total == len(RELATED_JOBS) + 1 and len(jobs) == len(RELATED_JOBS)
-    mentions = next(sql for sql in statements if "skill_mention" in sql)
+    mentions = next(sql for sql in statements if "skill_mention m" in sql)
     plan = [r[3] for r in wide.execute("EXPLAIN QUERY PLAN " + mentions)]
     assert any(step.startswith("SEARCH m ") and "job_id=?" in step for step in plan), plan
 

@@ -526,13 +526,14 @@ def test_with_nothing_incubating_the_public_rule_adds_nothing_to_a_query(monkeyp
     )
     # What is left are the rules that have nothing to do with incubating: no retired copies
     # (HIR-591), no fake-posting sites (HIR-441), no pure snippet-only aggregators (HIR-667),
-    # no interview stand-in employers (HIR-748), and always excluding permanently hidden
-    # non-track families like non-ai-other (HIR-1298).
+    # no thin read jobs with zero skills (HIR-456), no interview stand-in employers (HIR-748),
+    # and always excluding permanently hidden non-track families like non-ai-other (HIR-1298).
     _, snip_params = q._pure_snippet_sql()
     rule, params = q.public_clause()
     assert params == (
         list(ingest.BLOCKED_SITES)
         + snip_params
+        + [q.THIN_CHARS]
         + list(ingest.BLOCKED_EMPLOYERS)
         + list(scope.HIDDEN_FAMILIES)
     )

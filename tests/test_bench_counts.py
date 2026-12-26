@@ -270,8 +270,17 @@ def test_the_skill_spread_moves_no_filter_menu_number(tmp_path):
     conn = db.connect(path)
     before = bench.numbers(conn, bench.NOW, bench.CASES)
     spread = [s for s, *_ in bench.SPREAD]
+    marks = ",".join("?" * len(spread))
+    # HIR-456 hides thin (< THIN_CHARS), already-read jobs whose last skill is removed;
+    # leave SPREAD on those jobs so this still checks that filter-menu cases never pick SPREAD.
     conn.execute(
-        f"DELETE FROM skill_mention WHERE skill_id IN ({','.join('?' * len(spread))})", spread
+        f"DELETE FROM skill_mention WHERE skill_id IN ({marks})"
+        " AND job_id NOT IN ("
+        "   SELECT j.id FROM job j WHERE length(j.description_text) < ?"
+        f"   AND NOT EXISTS (SELECT 1 FROM skill_mention m WHERE m.job_id = j.id"
+        f"                   AND m.skill_id NOT IN ({marks}))"
+        " )",
+        [*spread, q.THIN_CHARS, *spread],
     )
     conn.commit()
     assert bench.numbers(conn, bench.NOW, bench.CASES) == before
