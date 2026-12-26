@@ -16,9 +16,12 @@ export function AboutPage({ onBack, backHref = "/" }) {
         <h1 id="about-title">About the data</h1>
 
         <h2>Where the jobs come from</h2>
-        <p>Hiring Radar collects AI and data job postings straight from company job boards and
-          job feeds. It checks them every day, adds new postings, and marks a job closed when
-          its posting is taken down.</p>
+        <p>Hiring Radar collects AI and data job postings from company job boards (such as
+          Greenhouse, Ashby, and Lever) and from public job feeds. It checks them every day,
+          adds new postings, and marks a job closed when its posting is taken down.</p>
+        <p>When a posting comes from a company board, Apply sends you straight to the employer;
+          when it comes from a job feed, Apply links to that source's listing. Every job shows
+          the destination site under the Apply button before you click.</p>
 
         <h2>How a posting becomes a list of skills</h2>
         <p>A language model reads each posting and picks the skills it asks for from one fixed

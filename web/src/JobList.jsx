@@ -41,7 +41,7 @@ import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, searchedWords, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, activePayBands, factBoxes, groupPayBands, isUS, rowSalary, rowSalaryTitle } from "./jobFacts.js";
 import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, skillSides, skillsGiving, speaksGerman } from "./profile.js";
-import { copyLines, jobUrl, sortJobs, useArchived, useSaved } from "./saved.js";
+import { applyHost, copyLines, jobUrl, sortJobs, useArchived, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
@@ -1084,6 +1084,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   const [allText, setAllText] = useState(false);
   const name = `${job.company} — ${job.title}`;
   const url = jobUrl(d || job);
+  const host = applyHost(url);
   const head = (
     <div className="pane-head">
       {profile ? <MatchBox cov={cov} job={d || job} /> : <NoProfileBox job={d || job} onOpenProfile={onOpenProfile} />}
@@ -1095,7 +1096,11 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
         <h2 id="job-title">{job.title}</h2>
       </div>
       <div className="pane-acts">
-        {url && <a className="btn apply" href={url} target="_blank" rel="noopener">Apply ↗</a>}
+        {url && (
+          <a className="btn apply" href={url} target="_blank" rel="noopener"
+            title={host ? `Apply on ${host}` : undefined}
+            aria-label={host ? `Apply on ${host}` : undefined}>Apply ↗</a>
+        )}
         {onSave && (
           <button type="button" className={`btn save${saved ? " on" : ""}`} aria-pressed={saved}
             aria-label={saved ? `Remove ${name} from saved` : `Save ${name}`}
@@ -1111,6 +1116,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
           </button>
         )}
         {flag && <FlagToggle flag={flag} name={name} />}
+        {host && <span className="apply-host">Opens on {host}</span>}
       </div>
     </div>
   );
