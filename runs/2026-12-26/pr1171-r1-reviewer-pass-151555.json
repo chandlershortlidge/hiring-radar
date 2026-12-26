@@ -1,0 +1,43 @@
+{
+  "base_commit": "ef4344c3ed669fbde74dba06ec8723b7fb176451",
+  "bug_memory": null,
+  "diff_loc": 1800,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-26T15:15:55Z",
+  "files": [
+    "app/extract.py",
+    "decisions/2026-12-26-hir-571-currently-studying-is-not-degree-required.md",
+    "evals/LABELING.md",
+    "evals/goldens/golden_002.json",
+    "evals/redteam/results/20261226T150901Z_redteam_x2-bc9e8e96f2/rows.jsonl",
+    "evals/redteam/results/20261226T150901Z_redteam_x2-bc9e8e96f2/summary.json",
+    "evals/redteam/results/20261226T150901Z_redteam_x2-bc9e8e96f2/summary.md",
+    "evals/results/20261226T133247Z_dev_x2-bc9e8e96f2/predictions.jsonl",
+    "evals/results/20261226T133247Z_dev_x2-bc9e8e96f2/summary.json",
+    "evals/results/20261226T133247Z_dev_x2-bc9e8e96f2/summary.md",
+    "evals/results/20261226T141902Z_dev_x2-bc9e8e96f2/predictions.jsonl",
+    "evals/results/20261226T141902Z_dev_x2-bc9e8e96f2/summary.json",
+    "evals/results/20261226T141902Z_dev_x2-bc9e8e96f2/summary.md",
+    "tests/test_extract.py"
+  ],
+  "findings": [],
+  "id": "pr1171-r1-reviewer-pass-151555",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1171,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
