@@ -1,0 +1,32 @@
+{
+  "base_commit": "a96187e1bd9cc8c02eb8b2f3fb14c8ef6fb1e572",
+  "bug_memory": null,
+  "diff_loc": 37,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-26T14:49:30Z",
+  "files": [
+    ".github/workflows/auto-review.yml",
+    "decisions/2026-12-26-hir-1305-disable-auto-review-workflow-run.md",
+    "tests/test_auto_review_check.py"
+  ],
+  "findings": [],
+  "id": "pr1178-r1-reviewer-pass-144930",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1178,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
