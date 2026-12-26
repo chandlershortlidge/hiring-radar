@@ -263,7 +263,14 @@ def _spy(monkeypatch, module_name):
         ({"type": "join", "token": "acme"}, "join", (("acme", None, 10), {})),
         ({"type": "arbeitnow"}, "arbeitnow", ((), {"max_pages": 5})),
         ({"type": "startup_jobs", "search": "AI"}, "startup_jobs", (("AI", None, 3), {})),
-        ({"type": "jsearch", "search": "AI"}, "jsearch", (("AI", "de", "week", 1), {})),
+        (
+            {"type": "jsearch", "search": "AI"},
+            "jsearch",
+            (
+                ("AI", "de", "week", 1),
+                {"exclude_publishers": jsearch.DEFAULT_EXCLUDE_PUBLISHERS},
+            ),
+        ),
     ],
 )
 def test_fetch_calls_the_right_adapter(monkeypatch, feed, module, expected):
@@ -327,4 +334,5 @@ def test_every_jsearch_feed_runs_through_the_registry_to_the_http_call(monkeypat
             "date_posted": feed["date_posted"],
             "num_pages": str(feed["num_pages"]),
             "page": "1",
+            "exclude_job_publishers": ",".join(jsearch.DEFAULT_EXCLUDE_PUBLISHERS),
         }

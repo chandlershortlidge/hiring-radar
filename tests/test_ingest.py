@@ -11,6 +11,7 @@ from app.ingest import (
     Stored,
     agency_name_word,
     check_timestamp,
+    dropped_snippet_site,
     family_of,
     in_scope_title,
     ingest,
@@ -1569,6 +1570,15 @@ def test_family_of_sends_gig_platform_postings_to_software_engineer(company, tit
 @pytest.mark.parametrize("company,title,url,family", GIG_CASES)
 def test_a_new_gig_platform_job_is_stored_as_software_engineer(conn, company, title, url, family):
     """Ingest stores the employer rule's family, not the title's alone."""
+    if dropped_snippet_site(url):
+        blocked = ingest_one(
+            conn,
+            posting(company=company, title=title, url=url),
+            when="2026-12-10T00:00:00Z",
+            trust_title=True,
+        )
+        assert blocked.kind == "skipped_blocked"
+        url = "https://x/1"
     stored = ingest_one(
         conn,
         posting(company=company, title=title, url=url),

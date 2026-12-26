@@ -407,7 +407,8 @@ JOBS = [
         "software-engineer",
     ),
 ]
-AFTER = {3449: set(), 3472: set(), 3460: set(), 933: {"Munich"}}
+# HIR-667: pure jobleads.com rows (3449, 933) are hidden from public reads.
+AFTER = {3472: set(), 3460: set()}
 
 
 def _add_job(conn, job_id, loc, title, text, sources, places, family=None):
@@ -456,7 +457,7 @@ def _places(conn, job_id):
 def test_repair_dry_run_writes_nothing(repaired):
     fix, conn = repaired
     lines = fix.fix(conn, commit=False)
-    assert lines[-1] == "4 jobs, 4 places taken off, 1 added"
+    assert lines[-1] == "2 jobs, 2 places taken off, 0 added"
     assert all(_places(conn, j[0]) == set(j[5]) for j in JOBS)
     assert conn.execute("SELECT COUNT(*) FROM job_place_removed").fetchone()[0] == 0
 
@@ -480,15 +481,13 @@ def test_repair_leaves_each_job_with_its_posting_places(repaired, job):
 def test_repair_prints_a_short_quote_for_every_change(repaired):
     fix, conn = repaired
     lines = fix.fix(conn, commit=False)[:-1]
-    assert len(lines) == 5  # 4 places off, Munich on
+    assert len(lines) == 2  # HIR-667: 3449 and 933 are hidden pure jobleads.com rows
     for line in lines:
         quote = re.search(r'"([^"]*)"$', line)
         assert quote, line
         assert 0 < len(quote.group(1).split()) <= 15, line
     text = "\n".join(lines)
-    assert "Public Sector in Deutschland" in text  # 3449
     assert "hart van Rotterdam" in text  # 3472
-    assert "our Munich office" in text  # 933
     assert "not marked remote" in text  # 3460
 
 
