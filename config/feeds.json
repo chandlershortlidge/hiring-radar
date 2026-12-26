@@ -214,6 +214,8 @@
     {"type": "greenhouse", "enabled": true, "token": "airbnb", "company": "Airbnb"},
     {"type": "greenhouse", "enabled": true, "token": "fanaticsinc", "company": "Fanatics"},
     {"type": "greenhouse", "enabled": true, "token": "pinterest", "company": "Pinterest"},
-    {"type": "greenhouse", "enabled": true, "token": "squarespace", "company": "Squarespace"}
+    {"type": "greenhouse", "enabled": true, "token": "squarespace", "company": "Squarespace"},
+    {"type": "ashby", "enabled": true, "token": "almetra", "company": "Almetra"},
+    {"type": "ashby", "enabled": true, "token": "SearchApi", "company": "SearchApi"}
   ]
 }
