@@ -321,7 +321,7 @@ def add_skill_spread(conn: sqlite3.Connection) -> None:
 def add_tie_jobs(conn: sqlite3.Connection, first_id: int, seen: str) -> None:
     """TIE_JOBS jobs in TIE_PLACE with TIE_SKILLS laid out by hand (HIR-1103). Added after
     the spread, so it lands on none of them. Every one is open, read and long enough."""
-    body = " ".join(["team build ship models data product"] * 20)
+    body = " ".join(["team build ship models data product"] * 45)
     for i in range(TIE_JOBS):
         job_id = first_id + i
         conn.execute(

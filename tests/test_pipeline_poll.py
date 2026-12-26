@@ -360,7 +360,7 @@ def test_the_re_read_takes_exactly_the_jobs_the_rising_panel_compares(conn, days
     # Long enough to be a posting the panel counts, not a fragment it leaves out.
     conn.execute(
         "UPDATE job SET extracted_version='x-old', description_text=?",
-        ("Python and RAG job. " * (queries.MIN_TEXT_CHARS // 10 + 1),),
+        ("Python and RAG job. " * (queries.THIN_CHARS // 10 + 1),),
     )
     _last_seen_days_ago(conn, 1, days)
     current_start = queries._days_ago(NOW, queries.RISING_DAYS)
