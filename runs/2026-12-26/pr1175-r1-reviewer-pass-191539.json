@@ -1,0 +1,33 @@
+{
+  "base_commit": "ee01528e9a0475868936fe21e17f769d9a37b317",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 4,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-26T19:15:39Z",
+  "files": [
+    "config/feeds.json"
+  ],
+  "findings": [],
+  "id": "pr1175-r1-reviewer-pass-191539",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1175,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
