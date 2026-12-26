@@ -15,8 +15,9 @@ describe("what's rising", () => {
   it("shows a rise and a fall with the counts behind each", () => {
     const text = html({ status: "ok", ...periods, risers: [agents], fallers: [docker] });
     expect(text).toContain("What’s rising in Berlin");
-    expect(text).toContain("Agents 41% · up from 29% 33 of 80 jobs, was 24 of 82");
-    expect(text).toContain("Docker 10% · down from 20% 8 of 80 jobs, was 16 of 82");
+    expect(text).toContain("Last 4 weeks (80 jobs) vs prior 4 weeks (82)");
+    expect(text).toContain("Agents +12 pts 29% → 41% (33 of 80 jobs, was 24 of 82)");
+    expect(text).toContain("Docker −10 pts 20% → 10% (8 of 80 jobs, was 16 of 82)");
     expect(text).not.toContain("Not enough data yet");
   });
 
@@ -67,8 +68,21 @@ describe("what's rising", () => {
     const markup = renderToStaticMarkup(
       <RisingView data={{ status: "ok", ...periods, risers: [agents], fallers: [docker] }} place="Berlin" role="AI Engineer jobs" onSelect={() => {}} />,
     );
-    expect(markup.match(/<button[^>]*class="related-row"/g)).toHaveLength(2);
+    expect(markup.match(/<button[^>]*class="rising-item clickable"/g)).toHaveLength(2);
     expect(markup).toContain('aria-label="Filter jobs by Agents"');
     expect(markup).toContain('aria-label="Filter jobs by Docker"');
+    expect(markup).toContain('title="Agents: 33 of 80 jobs, was 24 of 82. Click to filter jobs."');
+    expect(markup).toContain('title="Docker: 8 of 80 jobs, was 16 of 82. Click to filter jobs."');
+  });
+
+  it("scales rising and falling delta bars against the largest move and puts caveats in the info tooltip (HIR-1306)", () => {
+    const small = { skill_id: "react", display: "React", current_count: 10, previous_count: 8, current_share: 12, previous_share: 9, change: 3 };
+    const markup = renderToStaticMarkup(
+      <RisingView data={{ status: "ok", ...periods, risers: [agents, small], fallers: [docker] }} place="Berlin" role="AI Engineer jobs" onSelect={() => {}} />,
+    );
+    expect(markup).toContain('class="rising-fill rise" style="width:100%"');
+    expect(markup).toContain('class="rising-fill rise" style="width:25%"');
+    expect(markup).toContain('class="rising-fill fall" style="width:83%"');
+    expect(markup).toContain('data-tip="Share of open AI Engineer jobs requiring each skill. Skills in too few jobs to trust are left out."');
   });
 });
