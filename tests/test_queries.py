@@ -25,8 +25,8 @@ def add(conn, company, title, city, source, when, skills, seniority=None, sid=No
         city,
         f"{company} {title} wants "
         + ", ".join(s for s, _ in skills)
-        + f" {company} {title} posting body." * 20,
-    )  # past MIN_TEXT_CHARS: a full posting
+        + f" {company} {title} posting body." * 50,
+    )  # past THIN_CHARS (1500): a full posting
     job_id = ingest_one(conn, p, when, require_city=False, trust_title=True).job_id
     ex = Extraction(
         seniority=Seniority(seniority, "stated", seniority)

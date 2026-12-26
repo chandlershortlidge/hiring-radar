@@ -39,7 +39,7 @@ def _insert_job(conn, job_id: int, urls: list[tuple[str, str | None]], company: 
                          extracted_version, read_version, family)
         VALUES (?, ?, 'AI Engineer', ?, ?, ?, 'x2-v1', 'x2-v1', 'ai-engineer')
         """,
-        (job_id, company, "x" * 500, NOW, NOW),
+        (job_id, company, "x" * 1600, NOW, NOW),
     )
     conn.execute("INSERT INTO job_place (job_id, place) VALUES (?, 'Berlin')", (job_id,))
     for idx, (source, url) in enumerate(urls):

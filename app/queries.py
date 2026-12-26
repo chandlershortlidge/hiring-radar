@@ -43,6 +43,7 @@ from datetime import datetime, timedelta, timezone
 from app import scope
 from app.db import live_job_clause
 from app.extract import SENIORITY_LEVELS
+from app.full_text import THIN_CHARS
 from app.geo import CITIES, COLLECTING_SINCE, REMOTE_EU
 from app.html_text import clean_posting_text
 from app.ingest import (
@@ -376,19 +377,26 @@ def public_clause() -> tuple[str, list]:
     people's job interviews (HIR-748, `ingest.BLOCKED_EMPLOYERS`), for the same reason as
     the fake-posting sites. Nor a job whose *only* sightings are from dropped snippet-only
     aggregators (HIR-667, `ingest.DROPPED_SNIPPET_SITES`); multi-source jobs with any
-    direct or other-board sighting remain visible."""
+    direct or other-board sighting remain visible. Nor a thin (< THIN_CHARS), already-read,
+    non-legacy posting with zero skills stored (HIR-456), which has no fit score and stays
+    stored for `full_text.thin_jobs()` to enrich."""
     pure_snip, pure_snip_params = _pure_snippet_sql()
+    thin_no_skill = (
+        f"NOT ({_READ_NOT_LEGACY} AND length(j.description_text) < ?"
+        " AND NOT EXISTS (SELECT 1 FROM skill_mention zsm WHERE zsm.job_id = j.id))"
+    )
     parts = [
         _NOT_RETIRED,
         "NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
         + " OR ".join("instr(lower(bs.url), ?) > 0" for _ in BLOCKED_SITES)
         + "))",
         f"NOT {pure_snip}",
+        thin_no_skill,
         f"coalesce({_SQUASHED_COMPANY}, '') NOT IN ({_marks(BLOCKED_EMPLOYERS)})",
         "(EXISTS (SELECT 1 FROM job_place pl WHERE pl.job_id = j.id)"
         " OR NOT EXISTS (SELECT 1 FROM job_place_removed pr WHERE pr.job_id = j.id))",
     ]
-    params = list(BLOCKED_SITES) + pure_snip_params + list(BLOCKED_EMPLOYERS)
+    params = list(BLOCKED_SITES) + pure_snip_params + [THIN_CHARS] + list(BLOCKED_EMPLOYERS)
     tracks = [*scope.incubating_tracks(), *scope.HIDDEN_FAMILIES]
     places = list(scope.incubating_places())
     if tracks:
