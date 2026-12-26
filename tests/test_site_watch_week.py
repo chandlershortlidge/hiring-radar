@@ -135,7 +135,7 @@ def test_still_open_lists_every_open_ticket_however_old_and_who_has_it():
     text = sw.report(
         [
             issue("HIR-1", created="2026-10-20T09:00:00.000Z"),
-            issue("HIR-2", title=sw.UPTIME_TITLE, labels=("attended",)),
+            issue("HIR-2", title=sw.UPTIME_TITLE, labels=("manual",)),
             issue("HIR-3", completed="2026-11-11T10:00:00.000Z"),
             issue("HIR-4", canceled="2026-11-11T10:00:00.000Z"),
         ],
@@ -157,7 +157,7 @@ def test_a_cancelled_ticket_is_not_reported_as_fixed():
 
 
 def test_a_break_after_two_fixes_is_the_needs_you_block():
-    text = sw.needs_you([issue("HIR-9", labels=("attended",)), issue("HIR-8")])
+    text = sw.needs_you([issue("HIR-9", labels=("manual",)), issue("HIR-8")])
     assert text.startswith("# The live site: needs you\n")
     assert (
         '- "compare mode" stopped working again after two fixes in 30 days, so no agent is working on it.'
@@ -167,7 +167,7 @@ def test_a_break_after_two_fixes_is_the_needs_you_block():
 
 
 def test_needs_you_drops_a_ticket_once_it_is_closed_and_keeps_an_open_rollback_failure():
-    done = issue("HIR-9", labels=("attended",), completed="2026-11-12T10:00:00.000Z")
+    done = issue("HIR-9", labels=("manual",), completed="2026-11-12T10:00:00.000Z")
     assert sw.needs_you([done]) == ""
     down = issue("HIR-7", title=sw.DOWN_TITLE, labels=())
     assert "the automatic rollback did not fix it" in sw.needs_you([down])
@@ -257,7 +257,7 @@ def test_week_text_returns_both_pieces():
             "data": {
                 "issues": {
                     "nodes": [
-                        node("HIR-9", PATH, labels=("attended",)),
+                        node("HIR-9", PATH, labels=("manual",)),
                         node("HIR-1", PATH, completed="2026-11-09T12:00:00.000Z"),
                     ]
                 }

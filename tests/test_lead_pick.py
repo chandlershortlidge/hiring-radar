@@ -57,7 +57,7 @@ def test_an_ordinary_todo_ticket_is_picked_with_a_reason():
     assert "milestone 1" in out["picked"][0]["why"]
 
 
-@pytest.mark.parametrize("label", ["attended", "hands-on", "parked", "Attended", "Hands-On"])
+@pytest.mark.parametrize("label", ["manual", "Manual"])
 def test_a_ticket_with_a_never_label_is_not_picked(label):
     out = run([ticket(1, labels=["autopilot", label])])
     assert out["picked"] == []
@@ -66,7 +66,7 @@ def test_a_ticket_with_a_never_label_is_not_picked(label):
 
 def test_never_labels_lose_to_nothing_else_about_the_ticket():
     # Urgent, visitor-facing, first milestone: still not picked.
-    hot = ticket(1, labels=["Bug", "parked"], priority=1, visitor_bug=True, milestone_rank=0)
+    hot = ticket(1, labels=["Bug", "manual"], priority=1, visitor_bug=True, milestone_rank=0)
     assert ids(run([hot, ticket(2)])["picked"]) == ["HIR-2"]
 
 
@@ -283,7 +283,7 @@ def test_a_ticket_under_way_holds_its_locked_area_until_it_merges(state, area):
 
 
 def test_a_ticket_in_todo_that_was_not_picked_holds_no_area():
-    parked = ticket(1, area="web", labels=["parked"])
+    parked = ticket(1, area="web", labels=["manual"])
     assert ids(run([parked, ticket(2, area="web")])["picked"]) == ["HIR-2"]
 
 
@@ -367,7 +367,7 @@ def test_while_a_check_is_red_only_its_repair_is_started():
 
 
 # HIR-304: a red robot visitor whose only open tickets wait for Chandler holds nothing back.
-WAITING = dict(repair=True, labels=["attended"], state="Backlog")
+WAITING = dict(repair=True, labels=["manual"], state="Backlog")
 
 
 def test_a_red_robot_whose_only_tickets_wait_for_chandler_holds_nothing_back():
@@ -426,7 +426,7 @@ def test_the_queue_says_how_many_to_pull_into_todo():
         ticket(1, area="extractor"),
         ticket(2, area="extractor"),
         ticket(3),
-        ticket(4, labels=["attended"]),
+        ticket(4, labels=["manual"]),
         ticket(5, blocked=True),
         ticket(6, state="Backlog"),
     ]
@@ -451,7 +451,7 @@ def test_monday_gets_the_weeks_three_numbers():
     tickets = [ticket(n) for n in range(10, 14)] + [
         ticket(14, state="Backlog"),
         ticket(15, state="Backlog"),
-        ticket(16, labels=["attended"]),
+        ticket(16, labels=["manual"]),
         ticket(17, state="In Progress"),
     ]
     out = lp.pick(tickets, log, monday, 2.0, decisions_waiting=7)
@@ -486,7 +486,7 @@ def test_recommendations_waiting_for_a_yes_hold_nothing_back():
 
 def test_monday_says_plainly_when_the_run_alone_queue_is_nearly_empty():
     out = lp.pick(
-        [ticket(1), ticket(2, labels=["attended"])], [], "2026-11-16", 2.0, decisions_waiting=1
+        [ticket(1), ticket(2, labels=["manual"])], [], "2026-11-16", 2.0, decisions_waiting=1
     )
     assert out["monday"] == (
         "Agents ran 0 tickets last week (2026-11-09 to 2026-11-15). "
@@ -719,10 +719,10 @@ def test_a_ticket_chandler_answered_is_not_asked_again():
     assert len(many["ask"]) == 10 and many["more"] == 0
 
 
-@pytest.mark.parametrize("label", ["hands-on", "parked", "Parked"])
+@pytest.mark.parametrize("label", ["manual", "Manual"])
 def test_hands_on_and_parked_tickets_are_not_questions(label):
     out = lp.monday_decisions(
-        [waiting(1, labels=["attended", label]), waiting(2, kind="yours", labels=[label])]
+        [waiting(1, labels=[label]), waiting(2, kind="yours", labels=[label])]
     )
     assert out == {
         "think": [],
@@ -947,7 +947,7 @@ def test_a_question_about_money_or_deleting_stored_jobs_is_never_decided():
             waiting(2, kind="think", asked=long_ago, needs_him=True),
             waiting(3, kind="approve", deletes_jobs=True),
             waiting(4, kind="think", asked=long_ago, deletes_jobs=True),
-            waiting(5, kind="think", asked=long_ago, labels=["hands-on"]),
+            waiting(5, kind="think", asked=long_ago, labels=["manual"]),
             waiting(6, kind="think", asked=long_ago),
         ]
     )
@@ -987,8 +987,8 @@ def test_his_own_work_answered_and_parked_tickets_are_never_handed_to_be_decided
         [
             waiting(1, kind="yours"),
             waiting(2, answered=True),
-            waiting(3, labels=["attended", "parked"]),
-            waiting(4, kind="think", asked="2026-11-01", labels=["hands-on"]),
+            waiting(3, labels=["manual"]),
+            waiting(4, kind="think", asked="2026-11-01", labels=["manual"]),
             waiting(5, kind="think", asked="2026-11-01", answered=True),
         ]
     )
@@ -1260,7 +1260,7 @@ def test_a_failed_repair_is_not_a_failed_ticket_and_a_failed_ticket_is_not_a_fai
     assert len(repairs([collided(7)], two_tries)["start"]) == 1
 
 
-@pytest.mark.parametrize("label", ["hands-on", "parked", "Hands-On"])
+@pytest.mark.parametrize("label", ["manual", "Manual"])
 def test_chandlers_own_tickets_are_never_repaired(label):
     out = repairs([collided(labels=[label], pr_labels=["needs-chandler"])])
     assert out["start"] == []
@@ -1268,9 +1268,9 @@ def test_chandlers_own_tickets_are_never_repaired(label):
 
 
 def test_an_attended_ticket_he_is_working_in_is_left_alone():
-    out = repairs([collided(labels=["attended"])])
+    out = repairs([collided(labels=["manual"])])
     assert out["start"] == []
-    assert "he is working in it" in out["skipped"][0]["why"]
+    assert "Chandler's" in out["skipped"][0]["why"]
 
 
 @pytest.mark.parametrize(
@@ -1287,8 +1287,8 @@ def test_a_rule_change_is_repaired_and_reviewed_like_any_other(over=None):
     # HIR-610: a pull request that changes the agents' own rules no longer waits for him.
     out = repairs([collided(rules=True)])
     assert [(r["pr"], r["review"]) for r in out["start"]] == [(186, True)]
-    out = repairs([collided(rules=True, labels=["attended"])])
-    assert out["start"] == [] and "he is working in it" in out["skipped"][0]["why"]
+    out = repairs([collided(rules=True, labels=["manual"])])
+    assert out["start"] == [] and "Chandler's" in out["skipped"][0]["why"]
 
 
 def test_a_pull_request_a_run_may_be_working_on_waits_for_the_next_run():
@@ -1465,11 +1465,11 @@ def test_a_fixed_rule_change_gets_its_second_review():
     assert [r["pr"] for r in out["start"]] == [196]
 
 
-@pytest.mark.parametrize("label", ["attended", "hands-on", "parked"])
+@pytest.mark.parametrize("label", ["manual", "Manual"])
 def test_a_fixed_pull_request_on_chandlers_own_ticket_is_left_alone(label):
     out = rereviews([sent_back(last_commit_at=AFTER, labels=[label])])
     assert out["start"] == []
-    assert label in out["skipped"][0]["why"]
+    assert label.lower() in out["skipped"][0]["why"]
 
 
 def test_a_fixed_pull_request_that_already_passed_review_is_not_reviewed_again():
@@ -1630,8 +1630,7 @@ def test_a_refused_pull_request_that_got_its_label_after_all_is_not_reviewed_aga
     "over, why",
     [
         ({"pr_labels": ["needs-chandler"]}, "waiting for Chandler"),
-        ({"labels": ["attended"]}, "attended"),
-        ({"labels": ["parked"]}, "parked"),
+        ({"labels": ["manual"]}, "manual"),
         ({"ticket": None}, "no ticket"),
         ({"live": True}, "may still be working on it"),
     ],
@@ -1714,7 +1713,7 @@ def test_among_launch_blockers_the_usual_order_holds():
 
 
 def test_an_attended_launch_blocker_is_not_picked_but_is_counted():
-    his = ticket(1, labels=["launch-blocker", "attended"], state="Backlog")
+    his = ticket(1, labels=["launch-blocker"], state="Backlog")
     out = run([his])
     assert out["picked"] == []
     assert out["launch_blockers"]["waiting"] == 1
@@ -1726,7 +1725,7 @@ def test_the_launch_blocker_line_counts_open_under_way_and_waiting():
         ticket(1, labels=["launch-blocker"]),
         ticket(2, labels=["Launch-Blocker"], state="In Progress"),
         ticket(3, labels=["launch-blocker"], state="In Review"),
-        ticket(4, labels=["launch-blocker", "attended"], state="Todo"),
+        ticket(4, labels=["launch-blocker", "manual"], state="Todo"),
         ticket(5, labels=["launch-blocker"], state="Done"),
         ticket(6),
     ]
@@ -1948,8 +1947,7 @@ def test_fixes_repairs_and_ticket_tries_are_counted_apart():
     "over, why",
     [
         ({"pr_labels": ["needs-chandler"]}, "waiting for Chandler"),
-        ({"labels": ["attended"]}, "attended"),
-        ({"labels": ["hands-on"]}, "hands-on"),
+        ({"labels": ["manual"]}, "manual"),
         ({"pr_labels": ["sent-back"]}, "sent back"),
         ({"ticket": None}, "no ticket"),
         ({"live": True}, "may still be working on it"),
@@ -2228,7 +2226,7 @@ def test_a_ticket_under_way_holds_its_likely_files_until_it_merges(state):
 
 
 def test_a_ticket_in_todo_that_was_not_picked_holds_no_file():
-    parked = ticket(1, labels=["parked"], files=["app/api.py"])
+    parked = ticket(1, labels=["manual"], files=["app/api.py"])
     assert ids(run([parked, ticket(2, files=["app/api.py"])])["picked"]) == ["HIR-2"]
 
 

@@ -29,7 +29,8 @@ LINEAR_URL = "https://api.linear.app/graphql"
 LABEL = "launch-blocker"
 HEADING = "# Launch blockers"
 UNDER_WAY = ("In Progress", "In Review")
-ATTENDED = "attended"
+MANUAL = "manual"
+WAITING_STATES = ("Backlog", "Triage")
 CLOSED = ("Done", "Canceled", "Cancelled", "Duplicate")  # as scripts/lead_pick.py
 
 
@@ -37,7 +38,9 @@ CLOSED = ("Done", "Canceled", "Cancelled", "Duplicate")  # as scripts/lead_pick.
 
 
 def _waiting(issue: dict) -> bool:
-    return ATTENDED in {str(n).lower() for n in issue.get("labels") or []}
+    return MANUAL in {str(n).lower() for n in issue.get("labels") or []} or (
+        issue.get("state") in WAITING_STATES
+    )
 
 
 def line(issues: list[dict]) -> str:

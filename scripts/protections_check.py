@@ -157,7 +157,7 @@ def alert(linear: Linear, diffs: list[str], run_url: str | None) -> str:
             "body": ticket_body(diffs, run_url),
             "priority": 1,
             "autopilot": False,
-            "label": "attended",
+            "label": "manual",
             "assignee": CHANDLER_ID,
             "comment_again": True,
         }

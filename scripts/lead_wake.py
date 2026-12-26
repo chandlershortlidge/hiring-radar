@@ -12,7 +12,7 @@ and starts the task through its API trigger only when all three hold:
 2. no run is going: the same rule a run uses to stop a second start
    (`lead_round.start`, `run_alive_minutes` in config/lead_agent.json);
 3. a Todo ticket agents may run was created or changed after the lead agent last wrote
-   its log. Tickets labelled attended, hands-on, parked or not-ready never count.
+   its log. Tickets labelled manual or not-ready never count (HIR-1309).
 
 `decide` is pure and tested; `main` does the reading and the one POST.
 """
@@ -32,7 +32,7 @@ LINEAR_URL = "https://api.linear.app/graphql"
 TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"  # Hiring-radar
 LOG_ISSUE = "HIR-281"  # "Lead agent log"
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "lead_agent.json"
-NOT_FOR_AGENTS = {"attended", "hands-on", "parked", "not-ready"}
+NOT_FOR_AGENTS = {"manual", "not-ready"}
 FIRE_BETA = "experimental-cc-routine-2026-04-01"
 
 

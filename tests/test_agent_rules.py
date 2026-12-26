@@ -189,7 +189,7 @@ def test_a_recommendation_is_decided_by_the_senior_agent_and_reported_with_its_u
     text = decided_not_asked()
     assert "**To approve → decided.** The senior agent takes its own written recommendation" in text
     assert "**Decided for you**" in text and "He reverses it by replying on the ticket." in text
-    assert "No @mention, no `needs-chandler`, no `attended` label." in text
+    assert "No @mention, no `needs-chandler`, no `manual` label." in text
     assert "never the worker that asked, the decider, the reviewer or the lead agent" in text
 
 
@@ -209,7 +209,7 @@ def test_money_stored_data_and_how_quality_is_measured_keep_their_safety():
     assert "a spend on the big side of item 5, or any real money outside the day's" in text
     assert "however long it waits" in text  # HIR-826
     assert "*deleting stored jobs* waits for his yes" in text
-    assert "*a ticket labelled `hands-on`*" in text
+    assert "*a ticket labelled `manual`*" in text
     assert "the trial on a copy of the database, last night's backup" in text
     assert "nobody is asked and nothing is changed" in text
     assert "the reason goes into the decisions log in the same pull request" in text

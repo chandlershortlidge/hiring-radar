@@ -466,10 +466,10 @@ def after_two_fixes(t: dict, fixed: list[str]) -> dict:
     further failure comments on it), but for Chandler's Monday summary, not for an agent."""
     note = (
         f"**This has broken again after {len(fixed)} fixes in the last {REPEAT_DAYS} days** "
-        f"({', '.join(fixed)}). No agent picks it up this time: it is labelled `attended` "
+        f"({', '.join(fixed)}). No agent picks it up this time: it is labelled `manual` "
         "and waits for Chandler in the Monday summary."
     )
-    return {**t, "body": note + "\n\n" + t["body"], "autopilot": False, "label": "attended"}
+    return {**t, "body": note + "\n\n" + t["body"], "autopilot": False, "label": "manual"}
 
 
 class Linear:
@@ -555,7 +555,7 @@ class Linear:
             "description": t["body"],
             "priority": t["priority"],
         }
-        label = t.get("label") or ("autopilot" if t["autopilot"] else None)
+        label = t.get("label") or (None if t.get("autopilot", True) else "manual")
         if label and (lid := self.label_id(label)):
             fields["labelIds"] = [lid]
         if t["assignee"]:

@@ -287,13 +287,9 @@ def problems(
         labels = {
             (n.get("name") or "").lower() for n in ((ticket.get("labels") or {}).get("nodes") or ())
         }
-        if "attended" in labels:
-            notes.append(f"{ticket_id} is labelled attended: it waits for Chandler's go")
-        elif "autopilot" not in labels:
-            out.append(
-                f"The ticket {ticket_id} carries neither 'autopilot' nor 'attended', so no "
-                "reviewer may merge it. Fix: add the label 'autopilot' to the ticket (or "
-                "'attended' if Chandler must say go), then re-run this check."
+        if "manual" in labels:
+            notes.append(
+                f"{ticket_id} is labelled manual: human-only task; agents do not auto-merge it"
             )
         names = [f.get("filename", "") for f in files]
         patches = {f.get("filename", ""): f.get("patch") for f in files}

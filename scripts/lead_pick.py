@@ -324,8 +324,8 @@ from app import fixes_only as fixes  # noqa: E402
 
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "lead_agent.json"
 
-# Labels that take a ticket away from the lead agent, whatever else is true of it.
-NEVER_LABELS = ("attended", "hands-on", "parked")
+# Labels that take a ticket away from the lead agent, whatever else is true of it (HIR-1309).
+NEVER_LABELS = ("manual",)
 # A ticket is tried at most this many times; after that it is Monday's, not a retry.
 MAX_FAILURES = 2
 FAILED = "failed"
@@ -511,15 +511,13 @@ def repairs(collided, log, stop=None, fixes_only=False, run_from=None):
         labels = {str(name).lower() for name in item.get("labels") or []}
         pr_labels = {str(name).lower() for name in item.get("pr_labels") or []}
         waiting = NEEDS_CHANDLER in pr_labels  # a rule change is not a wait since HIR-610
-        his = [name for name in ("hands-on", "parked") if name in labels]
+        his = [name for name in NEVER_LABELS if name in labels]
         if stop:
             why = stop
         elif not item.get("ticket"):
             why = "no ticket could be found for its branch"
         elif his:
             why = f"its ticket is labelled {his[0]}; that work is Chandler's"
-        elif "attended" in labels and not waiting:
-            why = "its ticket is labelled attended and it is not waiting for his answer; he is working in it"
         elif failed.get(item["pr"], 0) >= MAX_FAILURES:
             why = "its repair failed twice already; it goes to Monday's summary, not a third try"
         elif run_from is not None and newest.get(item["pr"]) and newest[item["pr"]] >= run_from:
@@ -985,8 +983,8 @@ def answer_candidates(question_at, comments):
     return found
 
 
-# Labels that mean a ticket is not a question for Chandler, whatever else it carries.
-NOT_A_QUESTION = ("hands-on", "parked")
+# Labels that mean a ticket is not a question for Chandler, whatever else it carries (HIR-1309).
+NOT_A_QUESTION = ("manual",)
 
 
 # The kinds of waiting ticket. Anything else, or nothing, is APPROVE: when it is not known
@@ -1149,15 +1147,18 @@ def is_launch_blocker(ticket):
     return LAUNCH_BLOCKER in _labels(ticket)
 
 
+def _waits_for_chandler(ticket):
+    """A ticket waits for Chandler when it is labelled `manual` or still in Backlog/Triage (HIR-1309)."""
+    return "manual" in _labels(ticket) or ticket.get("state") in ("Backlog", "Triage")
+
+
 def launch_blockers(tickets):
     """The count the run's log carries near its top (HIR-921): every open ticket labelled
-    `launch-blocker`, how many are under way and how many wait for Chandler (`attended`)."""
+    `launch-blocker`, how many are under way and how many wait for Chandler (`manual` or Backlog)."""
     open_ = [t for t in tickets if is_launch_blocker(t) and t.get("state") not in CLOSED]
-    waiting = sum(1 for t in open_ if "attended" in _labels(t))
+    waiting = sum(1 for t in open_ if _waits_for_chandler(t))
     # One group per ticket (HIR-981): one waiting for Chandler is not also "in progress".
-    under_way = sum(
-        1 for t in open_ if t.get("state") in UNDER_WAY and "attended" not in _labels(t)
-    )
+    under_way = sum(1 for t in open_ if t.get("state") in UNDER_WAY and not _waits_for_chandler(t))
     return {
         "open": len(open_),
         "in_progress": under_way,
@@ -1293,9 +1294,7 @@ def pick(
     # A red robot visitor whose only open tickets wait for Chandler holds nothing back
     # (HIR-304); a red main branch, or a robot ticket an agent could still work, does.
     repair_tickets = [t for t in tickets if t.get("repair")]
-    waiting = bool(repair_tickets) and all(
-        "attended" in {str(n).lower() for n in t.get("labels") or []} for t in repair_tickets
-    )
+    waiting = bool(repair_tickets) and all(_waits_for_chandler(t) for t in repair_tickets)
     holding = [name for name in red if not (name == ROBOT and waiting)]
     if holding != red:
         result["red_waiting"] = (
