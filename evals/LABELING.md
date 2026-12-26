@@ -271,17 +271,28 @@ One label per posting, or none (`null`) when no degree is mentioned.
 - `degree` is the **lowest** level named: `bachelor`, `master`, `phd` — the least a
   candidate must hold to get in. "Bachelor's or Master's" → `bachelor`; "MS or PhD" →
   `master`; "Master's degree (or above)" → `master`. "Degree in …", "university degree",
-  "completed studies", "currently studying" with no level → `bachelor`. When the whole
-  mention is optional ("ein Master oder Ph.D. ist von Vorteil"), the level is still the
-  lowest named, with `nice_to_have`. A higher level the posting also welcomes is not
-  recorded: one label per posting (decision of 2026-11-19, HIR-245).
-- `degree_requirement` follows the skill rule: `nice_to_have` only when marked optional;
-  otherwise `required`, including a bare mention in a requirements list. Most postings
-  are bare mentions, so most labeled degrees are `required` — that is correct, not a
-  default to fix.
-- `degree_or_equivalent` is true when the posting accepts experience in place of the degree:
-  "or equivalent experience", "or comparable qualification/experience". "…or a related
-  field" / "or a comparable technical focus" widens the *field*, not the requirement → false.
+  "completed studies" with no level → `bachelor`. When the whole mention is optional
+  ("ein Master oder Ph.D. ist von Vorteil"), the level is still the lowest named, with
+  `nice_to_have`. A higher level the posting also welcomes is not recorded: one label per
+  posting (decision of 2026-11-19, HIR-245).
+- **Current enrolment is not a completed degree requirement** (decision of 2026-12-26,
+  HIR-571): when the role itself accepts a current student — "currently studying",
+  "enrolled in", "currently pursuing", including "currently studying or recently completed
+  a degree" — it is `null` (`degree: null`, `degree_requirement: null`,
+  `degree_or_equivalent: false`, `degree_signal: null`). A redirect telling students to
+  apply to a different role does not make a completed-degree ask `null`.
+- `degree_requirement` follows the skill rule: `nice_to_have` when marked optional or
+  preferred (`preferred`, `preferably`, `ideally`, `plus`, `bonus`, `advantage`, Dutch
+  `bij voorkeur`, German `von Vorteil`, `wünschenswert`, `idealerweise`); otherwise
+  `required`, including a bare mention in a requirements list. Most postings are bare
+  mentions, so most labeled degrees are `required` — that is correct, not a default to
+  fix.
+- `degree_or_equivalent` is true when the posting accepts work experience or a non-degree
+  qualification in place of the degree: "or equivalent experience", "or comparable
+  qualification/experience", "oder vergleichbare Qualifikation". "…or a related field",
+  "or a comparable technical focus", "or comparable", and German "oder vergleichbar" /
+  "oder vergleichbare Fachrichtung" following a list of study fields widen the *field of
+  study*, not work experience in place of a degree → `false`.
 - `degree_signal` quotes the phrase, including the "or equivalent" wording when present.
 - `attrs_reviewed: false` marks pre-filled German/degree labels not yet checked by a person.
 
