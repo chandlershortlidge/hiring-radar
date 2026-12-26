@@ -106,6 +106,7 @@ def _jsearch(feed: dict) -> list[Posting]:
         feed.get("country", "de"),
         feed.get("date_posted", "week"),
         feed.get("num_pages", 1),
+        exclude_publishers=jsearch.DEFAULT_EXCLUDE_PUBLISHERS,
     )
 
 

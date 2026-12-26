@@ -290,6 +290,29 @@ def blocked_site(url: str | None, text: str | None = None) -> str | None:
     return next((site for site in BLOCKED_SITES if site in low), None)
 
 
+# Snippet-only aggregators dropped as collected sources (HIR-667, HIR-502; Chandler
+# 2026-12-26). Separate from BLOCKED_SITES (fake/scam sites) so historical rows do not
+# trip invariants.blocked_site and multi-source direct-employer jobs stay visible.
+# Host-only match (including subdomains); body text is never matched.
+DROPPED_SNIPPET_SITES = ("jobleads.com", "us.trabajo.org", "talents.vaia.com")
+
+
+def dropped_snippet_site(url: str | None) -> str | None:
+    """The dropped snippet-aggregator site in this URL's host, or None. Pure."""
+    if not url:
+        return None
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").lower().rstrip(".").removeprefix("www.")
+    except ValueError:
+        return None
+    if not host:
+        return None
+    return next(
+        (site for site in DROPPED_SNIPPET_SITES if host == site or host.endswith("." + site)),
+        None,
+    )
+
+
 # Postings that hire someone to sit another person's job interview (HIR-748: job 3716,
 # "Skillstand In" on talents.vaia.com, "a 1099 contractor role representing a candidate in
 # a final onsite interview"). Not a job, and its link is an ordinary job board, so the
@@ -981,9 +1004,13 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
     # postings are left out. HIR-220.
     if p.source in SCREENED_SOURCES and agency_name_word(p.company):
         yield SKIPPED_AGENCY
-    # Every source, and no hand-added escape: see BLOCKED_SITES (HIR-441) and
-    # BLOCKED_EMPLOYERS (HIR-748).
-    if blocked_site(p.url, p.description_text) or interview_stand_in(p.company, p.description_text):
+    # Every source, and no hand-added escape: see BLOCKED_SITES (HIR-441),
+    # DROPPED_SNIPPET_SITES (HIR-667), and BLOCKED_EMPLOYERS (HIR-748).
+    if (
+        blocked_site(p.url, p.description_text)
+        or dropped_snippet_site(p.url)
+        or interview_stand_in(p.company, p.description_text)
+    ):
         yield SKIPPED_BLOCKED
     # A track limited to some places takes a posting only when it names one of them
     # (HIR-397). Not for a hand-added posting stored without a city, which was chosen.

@@ -516,7 +516,7 @@ AFTER = {
     3578: set(),
     3600: set(),
     3441: set(),
-    3302: {"San Jose"},
+    # HIR-667: pure talents.vaia.com row (3302) is hidden from public reads.
 }
 
 
@@ -566,7 +566,7 @@ def _stored(conn, job_id):
 def test_repair_dry_run_writes_nothing(repaired):
     fix, conn = repaired
     lines = fix.fix(conn, commit=False)
-    assert lines[-1] == "10 jobs, 12 places taken off"
+    assert lines[-1] == "9 jobs, 11 places taken off"
     assert all(_stored(conn, j[0]) == set(j[5]) for j in JOBS)
     assert conn.execute("SELECT COUNT(*) FROM job_place_removed").fetchone()[0] == 0
 
@@ -590,12 +590,11 @@ def test_repair_leaves_each_job_with_its_posting_places(repaired, job):
 def test_repair_prints_a_short_quote_for_every_change(repaired):
     fix, conn = repaired
     lines = fix.fix(conn, commit=False)[:-1]
-    assert len(lines) == 12
+    assert len(lines) == 11  # HIR-667: 3302 is a hidden pure talents.vaia.com row
     for line in lines:
         quote = re.search(r'"([^"]*)"$', line)
         assert quote, line
         assert 0 < len(quote.group(1).split()) <= 15, line
-    assert "work in the PST zone" in "\n".join(lines)  # 3302
 
 
 def test_repair_never_removes_a_job(repaired):

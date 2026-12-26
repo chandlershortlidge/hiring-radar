@@ -254,6 +254,8 @@ def test_cleanup_1842_together_ai_is_san_francisco_only(conn):
 
 
 def test_ingest_stores_3291_under_chicago_from_its_link(conn):
+    """HIR-667: jobleads.com is now refused at ingest; `geo.places_of` still resolves the link
+    in `test_3291_cloudbigd_jobleads_remote_chicago_link_is_chicago` above."""
     from app.ingest import ingest_one
     from app.sources import Posting
 
@@ -270,8 +272,8 @@ def test_ingest_stores_3291_under_chicago_from_its_link(conn):
 
     stored = ingest_one(conn, p, when="2026-12-04T00:00:00Z")
 
-    assert stored.job_id is not None
-    assert _places(conn, stored.job_id) == {"Chicago"}
+    assert stored.kind == "skipped_blocked"
+    assert stored.job_id is None
 
 
 # The 6 Dec dry run (repair run 47637315508) also listed jobs it should not have. JobLeads'

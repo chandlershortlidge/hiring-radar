@@ -282,7 +282,13 @@ def test_on_the_fixture_feeds_the_skip_counts_are_what_they_were_and_screen_agre
     postings = _fixture_postings()
     assert len(postings) == 51
     counts = dict.fromkeys(
-        (ingest.SKIPPED_TITLE, ingest.SKIPPED_CITY, ingest.SKIPPED_COMPANY, ingest.SKIPPED_AGENCY),
+        (
+            ingest.SKIPPED_TITLE,
+            ingest.SKIPPED_CITY,
+            ingest.SKIPPED_COMPANY,
+            ingest.SKIPPED_AGENCY,
+            ingest.SKIPPED_BLOCKED,
+        ),
         0,
     )
     for p in postings:
@@ -297,6 +303,9 @@ def test_on_the_fixture_feeds_the_skip_counts_are_what_they_were_and_screen_agre
         ingest.SKIPPED_CITY: 12,
         ingest.SKIPPED_COMPANY: 1,
         ingest.SKIPPED_AGENCY: 1,
+        # HIR-667: one JobLeads fixture posting (Inrupt via Startup Atlas) now stops at
+        # dropped_snippet_site; AVIV Group's JobLeads row stops earlier at SKIPPED_CITY.
+        ingest.SKIPPED_BLOCKED: 1,
     }
 
 

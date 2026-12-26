@@ -48,6 +48,7 @@ from app.html_text import clean_posting_text
 from app.ingest import (
     BLOCKED_EMPLOYERS,
     BLOCKED_SITES,
+    DROPPED_SNIPPET_SITES,
     SALES_TEXT_EXCLUSIONS,
     SALES_TEXT_PHRASES,
     SALES_TITLE_PHRASES,
@@ -334,6 +335,35 @@ for _sep in (" ", "-", ".", "_", ",", "''"):
     _SQUASHED_COMPANY = f"replace({_SQUASHED_COMPANY}, '{_sep}', '')"
 
 
+def _pure_snippet_sql() -> tuple[str, list[str]]:
+    """Compact single-pass pure-SQLite `EXISTS (WITH ...)` predicate true when every
+    `job_source` row for `j.id` (at least one) has an authority host in
+    `DROPPED_SNIPPET_SITES` (mirrors `ingest.dropped_snippet_site`)."""
+    checks = " OR ".join("h = ? OR h LIKE ?" for _ in DROPPED_SNIPPET_SITES)
+    params: list[str] = []
+    for site in DROPPED_SNIPPET_SITES:
+        params.extend((site, f"%.{site}"))
+    sql = (
+        "EXISTS ("
+        "WITH u(s) AS MATERIALIZED (SELECT lower(coalesce(url, '')) FROM job_source WHERE job_id = j.id), "
+        "a(s) AS MATERIALIZED (SELECT CASE "
+        "WHEN instr(s, '://') > 0 THEN substr(s, instr(s, '://') + 3) "
+        "WHEN substr(s, 1, 2) = '//' THEN substr(s, 3) "
+        "ELSE '' END FROM u), "
+        "b(s) AS MATERIALIZED (SELECT substr(s, 1, min("
+        "CASE WHEN instr(s, '/') > 0 THEN instr(s, '/') ELSE length(s) + 1 END, "
+        "CASE WHEN instr(s, '?') > 0 THEN instr(s, '?') ELSE length(s) + 1 END, "
+        "CASE WHEN instr(s, '#') > 0 THEN instr(s, '#') ELSE length(s) + 1 END) - 1) FROM a), "
+        "c(s) AS MATERIALIZED (SELECT CASE WHEN instr(s, '@') > 0 "
+        "THEN substr(s, instr(s, '@') + 1) ELSE s END FROM b), "
+        "d(h) AS MATERIALIZED (SELECT rtrim(CASE WHEN instr(s, ':') > 0 "
+        "THEN substr(s, 1, instr(s, ':') - 1) ELSE s END, '.') FROM c) "
+        f"SELECT 1 FROM (SELECT count(*) AS n, sum(CASE WHEN {checks} THEN 0 ELSE 1 END) AS bad FROM d)"
+        " WHERE n > 0 AND bad = 0)"
+    )
+    return sql, params
+
+
 def public_clause() -> tuple[str, list]:
     """SQL (over alias j) true for the jobs the public may see (HIR-395): not on an
     incubating track, and not posted only for incubating places. A job with no place at
@@ -344,17 +374,21 @@ def public_clause() -> tuple[str, list]:
     from ingest's own tuple, so the two cannot drift. Nor a copy retired into another job
     (HIR-591), in any window. Nor a job from an employer that hires stand-ins for other
     people's job interviews (HIR-748, `ingest.BLOCKED_EMPLOYERS`), for the same reason as
-    the fake-posting sites."""
+    the fake-posting sites. Nor a job whose *only* sightings are from dropped snippet-only
+    aggregators (HIR-667, `ingest.DROPPED_SNIPPET_SITES`); multi-source jobs with any
+    direct or other-board sighting remain visible."""
+    pure_snip, pure_snip_params = _pure_snippet_sql()
     parts = [
         _NOT_RETIRED,
         "NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
         + " OR ".join("instr(lower(bs.url), ?) > 0" for _ in BLOCKED_SITES)
         + "))",
+        f"NOT {pure_snip}",
         f"coalesce({_SQUASHED_COMPANY}, '') NOT IN ({_marks(BLOCKED_EMPLOYERS)})",
         "(EXISTS (SELECT 1 FROM job_place pl WHERE pl.job_id = j.id)"
         " OR NOT EXISTS (SELECT 1 FROM job_place_removed pr WHERE pr.job_id = j.id))",
     ]
-    params = list(BLOCKED_SITES) + list(BLOCKED_EMPLOYERS)
+    params = list(BLOCKED_SITES) + pure_snip_params + list(BLOCKED_EMPLOYERS)
     tracks = [*scope.incubating_tracks(), *scope.HIDDEN_FAMILIES]
     places = list(scope.incubating_places())
     if tracks:
