@@ -205,3 +205,47 @@ def test_auto_review_workflow_is_valid_and_dispatches_merge_reviewed():
     assert "bug-hunter" in step_runs
     assert "reviewer" in step_runs
     assert "gh workflow run merge-reviewed.yml" in step_runs
+
+
+def test_gate_sparse_checkout_runs_auto_review_check_without_repo_root(tmp_path):
+    """HIR-1307: `.gate` checked out from main must carry every package auto_review_check imports."""
+    import os
+    import shutil
+    import subprocess
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "auto-review.yml").read_text())
+    gate_steps = [
+        s for s in wf["jobs"]["review"]["steps"] if (s.get("with") or {}).get("path") == ".gate"
+    ]
+    assert len(gate_steps) == 1
+    sparse = [
+        line.strip()
+        for line in (gate_steps[0]["with"].get("sparse-checkout") or "").splitlines()
+        if line.strip()
+    ]
+    assert {"scripts", "config", "app"} <= set(sparse)
+
+    gate = tmp_path / ".gate"
+    gate.mkdir()
+    for rel in sparse:
+        src = ROOT / rel
+        dst = gate / rel
+        if src.is_dir():
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+
+    work = tmp_path / "empty_pr_dir"
+    work.mkdir()
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    proc = subprocess.run(
+        [sys.executable, str(gate / "scripts" / "auto_review_check.py"), "--help"],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "auto_review_check.py" in proc.stdout

@@ -390,3 +390,54 @@ def test_a_program_manager_in_forward_deployed_engineering_is_hidden_but_still_c
     )
     assert ingest.family_of(p.title) == ingest.NOT_AI_FAMILY
     assert ingest.screen(p) is None
+
+
+# --- HIR-1301: mainstream non-AI company boards to balance SWE employer skew ---------------
+
+
+def test_mainstream_swe_balancing_boards_are_enabled_without_duplicates():
+    feeds = json.loads(
+        (Path(__file__).resolve().parent.parent / "config" / "feeds.json").read_text(
+            encoding="utf-8"
+        )
+    )["feeds"]
+    seen: list[tuple[str, str]] = []
+    enabled: set[tuple[str, str]] = set()
+    for f in feeds:
+        token = f.get("token")
+        if not token:
+            continue
+        key = (f["type"], token.lower())
+        seen.append(key)
+        if f.get("enabled"):
+            enabled.add(key)
+
+    assert len(seen) == len(set(seen)), "duplicate (type, token) entries in config/feeds.json"
+
+    expected = {
+        ("greenhouse", "datadog"),
+        ("greenhouse", "mongodb"),
+        ("greenhouse", "gitlab"),
+        ("ashby", "notion"),
+        ("ashby", "sentry"),
+        ("ashby", "vanta"),
+        ("ashby", "linear"),
+        ("greenhouse", "vercel"),
+        ("greenhouse", "okta"),
+        ("greenhouse", "klaviyo"),
+        ("greenhouse", "samsara"),
+        ("greenhouse", "stripe"),
+        ("greenhouse", "adyen"),
+        ("greenhouse", "affirm"),
+        ("greenhouse", "coinbase"),
+        ("greenhouse", "gusto"),
+        ("greenhouse", "robinhood"),
+        ("greenhouse", "mercury"),
+        ("greenhouse", "reddit"),
+        ("greenhouse", "discord"),
+        ("greenhouse", "airbnb"),
+        ("greenhouse", "fanaticsinc"),
+        ("greenhouse", "pinterest"),
+        ("greenhouse", "squarespace"),
+    }
+    assert expected <= enabled
