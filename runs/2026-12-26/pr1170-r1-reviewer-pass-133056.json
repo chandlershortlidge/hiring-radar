@@ -1,0 +1,30 @@
+{
+  "base_commit": "2e5c11d4ff68e7ab37e9b7d641065b345801f95c",
+  "bug_memory": null,
+  "diff_loc": 22,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-26T13:30:56Z",
+  "files": [
+    "decisions/2026-12-26-hir-541-override-pr-1159-eval-variance.md"
+  ],
+  "findings": [],
+  "id": "pr1170-r1-reviewer-pass-133056",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1170,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
