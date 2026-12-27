@@ -166,7 +166,7 @@ class Claude:
                         self.settings.pop(key)
                         self.refused[key] = str(e)[:300]
 
-    def generate(
+    def generate_detailed(
         self,
         system: str,
         pngs: list[bytes],
@@ -174,9 +174,9 @@ class Claude:
         question: str,
         n: int,
         max_tokens: int,
-    ) -> list[str]:
-        """n answers, one call each (Claude gives one answer per call)."""
-        out = []
+    ) -> list[tuple[str, str | None]]:
+        """n `(text, stop_reason)` pairs, one call each (Claude gives one answer per call)."""
+        out: list[tuple[str, str | None]] = []
         for _ in range(n):
             self.spend.check()
             r = self._create(
@@ -196,10 +196,23 @@ class Claude:
                 },
             )
             self.model_ids.add(r.model)
-            out.append(
-                "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
-            )
+            text = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
+            out.append((text, getattr(r, "stop_reason", None)))
         return out
+
+    def generate(
+        self,
+        system: str,
+        pngs: list[bytes],
+        description: str,
+        question: str,
+        n: int,
+        max_tokens: int,
+    ) -> list[str]:
+        """n answers, one call each (Claude gives one answer per call)."""
+        return [
+            t for t, _ in self.generate_detailed(system, pngs, description, question, n, max_tokens)
+        ]
 
     def count(self, system: str, pngs: list[bytes], description: str, question: str) -> int:
         r = self.client.messages.count_tokens(
@@ -307,7 +320,7 @@ class Gemini:
                         self.settings.pop(key)
                         self.refused[key] = str(e)[:300]
 
-    def generate(
+    def generate_detailed(
         self,
         system: str,
         pngs: list[bytes],
@@ -315,10 +328,10 @@ class Gemini:
         question: str,
         n: int,
         max_tokens: int,
-    ) -> list[str]:
-        """n answers: one call asking for n candidates, or one call each if that is refused."""
+    ) -> list[tuple[str, str | None]]:
+        """n `(text, finishReason)` pairs: one call asking for n candidates, or one call each if refused."""
         body = self._request(system, pngs, description, question)
-        out: list[str] = []
+        out: list[tuple[str, str | None]] = []
         while len(out) < n:
             r, got = self._call(body, n - len(out), max_tokens)
             m = r.get("usageMetadata", {})
@@ -332,17 +345,35 @@ class Gemini:
             if r.get("modelVersion"):
                 self.model_ids.add(r["modelVersion"])
             cands = r.get("candidates") or []
-            texts = [
-                "".join(
-                    p.get("text", "")
-                    for p in (c.get("content") or {}).get("parts", [])
-                    if not p.get("thought")
-                ).strip()
+            pairs: list[tuple[str, str | None]] = [
+                (
+                    "".join(
+                        p.get("text", "")
+                        for p in (c.get("content") or {}).get("parts", [])
+                        if not p.get("thought")
+                    ).strip(),
+                    c.get("finishReason"),
+                )
                 for c in cands
             ]
-            texts += [""] * (got - len(texts))  # a blocked or missing candidate is an empty answer
-            out += texts[:got]
+            # a blocked or missing candidate is an empty answer
+            pairs += [("", None)] * (got - len(pairs))
+            out += pairs[:got]
         return out
+
+    def generate(
+        self,
+        system: str,
+        pngs: list[bytes],
+        description: str,
+        question: str,
+        n: int,
+        max_tokens: int,
+    ) -> list[str]:
+        """n answers: one call asking for n candidates, or one call each if that is refused."""
+        return [
+            t for t, _ in self.generate_detailed(system, pngs, description, question, n, max_tokens)
+        ]
 
     def count(self, system: str, pngs: list[bytes], description: str, question: str) -> int:
         body = self._request(system, pngs, description, question)

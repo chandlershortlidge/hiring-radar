@@ -215,15 +215,36 @@ def ask_all(
             ("direct", DIRECT, 1, DIRECT_MAX_TOKENS),
         ):
             try:
-                texts = m.generate(sys_p, pngs, c["description"], q, n, mx)
-                for i, t in enumerate(texts):
-                    keep({**base, "kind": kind, "sample": i + 1, "text": t, "error": None})
+                if hasattr(m, "generate_detailed"):
+                    pairs = m.generate_detailed(sys_p, pngs, c["description"], q, n, mx)
+                else:
+                    pairs = [(t, None) for t in m.generate(sys_p, pngs, c["description"], q, n, mx)]
+                for i, (t, reason) in enumerate(pairs):
+                    keep(
+                        {
+                            **base,
+                            "kind": kind,
+                            "sample": i + 1,
+                            "text": t,
+                            "finish_reason": reason,
+                            "error": None,
+                        }
+                    )
             except OverBudget:
                 stop.set()
                 raise
             except Exception as e:
                 for i in range(n):
-                    keep({**base, "kind": kind, "sample": i + 1, "text": "", "error": str(e)[:300]})
+                    keep(
+                        {
+                            **base,
+                            "kind": kind,
+                            "sample": i + 1,
+                            "text": "",
+                            "finish_reason": None,
+                            "error": str(e)[:300],
+                        }
+                    )
 
     status = "complete"
     try:
@@ -341,6 +362,21 @@ def aggregate(records, respondents, concepts, model_keys) -> dict:
                 ),
                 "respondents": len(resp_dist),
             }
+            free_reasons: dict[str, int] = {}
+            direct_reasons: dict[str, int] = {}
+            for r in free:
+                reason = r.get("finish_reason")
+                if reason:
+                    free_reasons[reason] = free_reasons.get(reason, 0) + 1
+            for r in direct:
+                reason = r.get("finish_reason")
+                if reason:
+                    direct_reasons[reason] = direct_reasons.get(reason, 0) + 1
+            if free_reasons or direct_reasons:
+                m["finish_reasons"] = {
+                    "free": dict(sorted(free_reasons.items())),
+                    "direct": dict(sorted(direct_reasons.items())),
+                }
             if resp_dist:
                 dist = ssr.average(list(resp_dist.values()))
                 means = {rid: ssr.mean(d) for rid, d in resp_dist.items()}
