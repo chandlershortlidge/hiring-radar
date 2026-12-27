@@ -7,10 +7,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 echo "==> ruff format --check"
-uv run ruff format --check app scripts tests
+uv run ruff format --check .
 
 echo "==> ruff check"
-uv run ruff check app scripts tests
+uv run ruff check .
 
 echo "==> guardrail_lint"
 uv run python scripts/guardrail_lint.py
