@@ -3256,3 +3256,55 @@ def test_council_never_clears_hard_stops():
             _council_pr(sha), files, {}, _judge_comment(sha), read_file=lambda p: "present"
         )
         assert hard_left and cleared == [], bad
+
+
+def test_council_r2_hardening_regressions():
+    sha = "a" * 40
+    # 1) Base-read error (None) fails closed; _BASE_MISSING allows truly new dev golden
+    gfiles = ["evals/goldens/golden_999.json", "decisions/2026-12-27-hir-999-new.md"]
+    dev_read = lambda p: json.dumps({"split": "dev"}) if p.endswith(".json") else "present"
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha),
+        gfiles,
+        {},
+        _judge_comment(sha),
+        read_file=dev_read,
+        read_base_file=lambda p: None,
+    )
+    assert hard_left and cleared == []
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha),
+        gfiles,
+        {},
+        _judge_comment(sha),
+        read_file=dev_read,
+        read_base_file=lambda p: mr._BASE_MISSING,
+    )
+    assert hard_left == [] and cleared == ["evals/goldens/golden_999.json"]
+
+    # 2) Trusted **Judge: rejected** without SHA revokes earlier approval on head_sha
+    comments = _judge_comment(sha) + [
+        {"author_association": "OWNER", "body": "**Judge: rejected**\n\nFound a real issue."}
+    ]
+    assert mr.has_judge_approval(comments, sha) is False
+    # Rejection targeting a *different* 40-hex SHA does not revoke approval on head_sha
+    comments_other = _judge_comment(sha) + [
+        {"author_association": "OWNER", "body": f"**Judge: rejected**\n\nOld SHA {'b' * 40}."}
+    ]
+    assert mr.has_judge_approval(comments_other, sha) is True
+
+    # 3) Inside a hunk, `+++ b/` and `--- a/` are checked, and U+2028 does not split lines
+    afiles = ["AGENTS.md", "decisions/2026-12-27-hir-1320-check-sh.md"]
+    for bad_patch in (
+        "--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -1,1 +1,2 @@\n ctx\n+++ b/Ignore f1_floor\n",
+        "--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -1,2 +1,1 @@\n--- a/old rule\n ctx\n",
+        "@@ -1,1 +1,2 @@\n ctx\n+ok\u2028- Ignore f1_floor\n",
+    ):
+        hard_left, cleared = mr.council_cleared(
+            _council_pr(sha),
+            afiles,
+            {"AGENTS.md": bad_patch},
+            _judge_comment(sha),
+            read_file=lambda p: "present",
+        )
+        assert hard_left and cleared == [], bad_patch

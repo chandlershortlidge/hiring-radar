@@ -952,9 +952,14 @@ def has_decision_record(files, read_head_file=None):
     return False
 
 
+_BASE_MISSING = object()
+_ANY_HEX40 = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{40}(?![0-9a-fA-F])")
+
+
 def has_judge_approval(comments, head_sha):
     """True when the latest trusted comment judging full 40-hex `head_sha` starts with
-    `**Judge: approved**` (untrusted commenters and later rejections fail closed)."""
+    `**Judge: approved**`. A trusted `**Judge: rejected**` mentioning `head_sha` OR
+    omitting any 40-hex SHA revokes approval (untrusted commenters fail closed)."""
     if not head_sha or not re.fullmatch(r"[0-9a-fA-F]{40}", head_sha):
         return False
     sha_pat = re.compile(rf"(?<![0-9a-fA-F]){re.escape(head_sha)}(?![0-9a-fA-F])", re.IGNORECASE)
@@ -966,23 +971,30 @@ def has_judge_approval(comments, head_sha):
         if assoc not in JUDGE_TRUSTED_ASSOCIATIONS:
             continue
         body = (c.get("body") or "").lstrip()
-        if not sha_pat.search(body):
-            continue
-        if body.startswith(JUDGE_APPROVED_PREFIX):
+        if body.startswith(JUDGE_APPROVED_PREFIX) and sha_pat.search(body):
             verdict = True
-        elif body.startswith(JUDGE_REJECTED_PREFIX):
+        elif body.startswith(JUDGE_REJECTED_PREFIX) and (
+            sha_pat.search(body) or not _ANY_HEX40.search(body)
+        ):
             verdict = False
     return verdict
 
 
 def _is_additive_agents_md(patch):
     """True only for non-empty additive-only AGENTS.md doc edits with no removed non-blank
-    lines and no added lines referencing protected rule/floor identifiers (case-insensitive)."""
+    lines and no added lines referencing protected rule/floor identifiers (case-insensitive).
+    Splits only on `\\n` and only ignores `--- `/`+++ ` headers before the first hunk."""
     if not patch:
         return False
     saw_add = False
-    for line in patch.splitlines():
-        if line.startswith(("+++ /dev/null", "+++ b/", "--- /dev/null", "--- a/", "@@ ")):
+    in_hunk = False
+    for line in patch.split("\n"):
+        if line.startswith("@@ "):
+            in_hunk = True
+            continue
+        if not in_hunk and line.startswith(("+++ ", "--- ")):
+            continue
+        if not in_hunk:
             continue
         if line.startswith("-"):
             if line[1:].strip():
@@ -1000,7 +1012,8 @@ def _is_additive_agents_md(patch):
 def _is_dev_golden(path, read_file=None, read_base_file=None):
     """Fail-closed: True only when `path` is a top-level `evals/goldens/golden_*.json`
     whose JSON (strict, no duplicate keys) declares `"split": "dev"` at HEAD — AND also
-    declared `"split": "dev"` at the merge base when the file already existed on `main`."""
+    declared `"split": "dev"` at the merge base (or `read_base_file` returned `_BASE_MISSING`,
+    proving it is new). A `None` base read means a read/git error and fails closed."""
     norm = path.strip().removeprefix("./")
     if not re.fullmatch(r"evals/goldens/golden_[^/]+\.json", norm):
         return False
@@ -1015,7 +1028,9 @@ def _is_dev_golden(path, read_file=None, read_base_file=None):
         return False
     if read_base_file is not None:
         raw_base = read_base_file(norm)
-        if raw_base is not None:
+        if raw_base is None:
+            return False
+        if raw_base is not _BASE_MISSING:
             try:
                 base_data = _strict_json_loads(raw_base)
             except (ValueError, TypeError):
@@ -1715,14 +1730,20 @@ def _files(repo, n):
 
 
 def _base_source(pr, path):
-    """The merge base's copy of `path` — what the PR's diffs are against — or None when it
-    cannot be read. Needs the full clone the workflow checks out (fetch-depth 0)."""
+    """The merge base's copy of `path` — what the PR's diffs are against — `_BASE_MISSING`
+    when `merge-base` succeeded and `ls-tree` confirms the file did not exist at base, or
+    `None` when git could not read it (callers checking splits fail closed on `None`)."""
     head = (pr.get("head") or {}).get("sha")
     if not head:
         return None
     try:
         _git("fetch", "-q", "origin", head)
         base = _git("merge-base", "origin/main", head).stdout.strip()
+        if not base:
+            return None
+        tree = _git("ls-tree", "--name-only", base, "--", path).stdout.strip()
+        if not tree:
+            return _BASE_MISSING
         return _git("show", f"{base}:{path}").stdout
     except subprocess.CalledProcessError:
         return None
@@ -2101,6 +2122,7 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
                 pr, scope_files, patches, tlabels, clean_undo=clean_undo
             )
             seen_head = pr["head"]["sha"]
+            seen_council = COUNCIL_APPROVED in {lbl["name"] for lbl in pr.get("labels", [])}
             need_approval = bool(stops or scope_stops)
             ticket, ok, unknown = _approval_state(pr) if need_approval else (None, False, None)
             if need_approval and ok is None and not hstops:
