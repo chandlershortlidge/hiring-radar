@@ -17,6 +17,7 @@ Conservative by design:
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -26,7 +27,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parent.parent
 
 # Exact root/folder markdown files allowed on the docs-only fast path, mapped to the
-# pytest files that read or enforce invariants on them. Note: `evals/labelling-guide.md`
+# pytest files that read or enforce invariants on them. Note: `evals/LABELING.md`
 # and `.claude/**` are deliberately excluded so they always run full CI.
 EXACT_DOC_TESTS: dict[str, tuple[str, ...]] = {
     "README.md": ("tests/test_product_name.py",),
@@ -34,6 +35,7 @@ EXACT_DOC_TESTS: dict[str, tuple[str, ...]] = {
     "AGENTS.md": (
         "tests/test_agent_rules.py",
         "tests/test_deploy_install_caddyfile.py",
+        "tests/test_lead_pick.py",
         "tests/test_model_agnostic_process.py",
         "tests/test_pr_shots.py",
         "tests/test_product_name.py",
@@ -55,7 +57,11 @@ EXACT_DOC_TESTS: dict[str, tuple[str, ...]] = {
 # Directory prefixes whose `.md` files are allowed on the docs-only fast path.
 DIR_DOC_TESTS: dict[str, tuple[str, ...]] = {
     "decisions/": ("tests/test_decisions.py",),
-    "bug-memory/": ("tests/test_bug_memory.py", "tests/test_bug_curator.py"),
+    "bug-memory/": (
+        "tests/test_bug_memory.py",
+        "tests/test_bug_memory_match.py",
+        "tests/test_bug_curator.py",
+    ),
     "docs/": ("tests/test_product_name.py",),
     "process/": ("tests/test_feature_map.py", "tests/test_model_agnostic_process.py"),
 }
@@ -66,7 +72,11 @@ EXTRA_DOC_TESTS: dict[str, tuple[str, ...]] = {
     "decisions/2026-11-27-hir-473-deploy-applies-the-caddyfile.md": (
         "tests/test_deploy_install_caddyfile.py",
     ),
+    "decisions/2026-12-04-hir-591-duplicates-retired-not-deleted.md": ("tests/test_repair.py",),
 }
+
+# GitHub REST API `pulls/{pr}/files` silently truncates at 3,000 entries.
+PR_FILES_API_CAP = 3000
 
 
 @dataclass(frozen=True)
@@ -129,14 +139,47 @@ def classify(paths: Iterable[str], *, root: Path = ROOT) -> Scope:
 
 
 def fetch_pr_paths(repo: str, pr: str) -> list[str] | None:
-    """Fetch changed and renamed-from paths for a PR via gh api. Returns None on error."""
+    """Fetch changed and renamed-from paths for a PR via gh api.
+
+    Returns None (fail safe to full CI) on any error, empty PR, REST 3,000-file cap,
+    or count mismatch against `pulls/{pr}.changed_files`.
+    """
+    meta_proc = subprocess.run(
+        ["gh", "api", f"repos/{repo}/pulls/{pr}", "--jq", ".changed_files"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if meta_proc.returncode != 0:
+        print(
+            f"ci_scope: gh api pulls/{pr} failed (rc={meta_proc.returncode}), falling back to "
+            f"full CI: {meta_proc.stderr.strip()}",
+            file=sys.stderr,
+        )
+        return None
+    try:
+        changed_files = int(meta_proc.stdout.strip())
+    except ValueError:
+        print(
+            f"ci_scope: invalid changed_files={meta_proc.stdout.strip()!r}, falling back to full CI",
+            file=sys.stderr,
+        )
+        return None
+    if changed_files <= 0 or changed_files >= PR_FILES_API_CAP:
+        print(
+            f"ci_scope: changed_files={changed_files} (outside 1..{PR_FILES_API_CAP - 1}); "
+            "falling back to full CI",
+            file=sys.stderr,
+        )
+        return None
+
     cmd = [
         "gh",
         "api",
         f"repos/{repo}/pulls/{pr}/files",
         "--paginate",
         "--jq",
-        ".[] | .filename, (.previous_filename // empty)",
+        ".[] | {filename, previous_filename} | @json",
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
@@ -146,7 +189,30 @@ def fetch_pr_paths(repo: str, pr: str) -> list[str] | None:
             file=sys.stderr,
         )
         return None
-    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+    entries = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    if len(entries) != changed_files:
+        print(
+            f"ci_scope: file entry count mismatch ({len(entries)} != {changed_files}); "
+            "falling back to full CI",
+            file=sys.stderr,
+        )
+        return None
+
+    paths: list[str] = []
+    for raw in entries:
+        try:
+            obj = json.loads(raw)
+        except json.JSONDecodeError:
+            print("ci_scope: invalid JSON from gh api; falling back to full CI", file=sys.stderr)
+            return None
+        filename = (obj.get("filename") or "").strip()
+        prev = (obj.get("previous_filename") or "").strip()
+        if filename:
+            paths.append(filename)
+        if prev:
+            paths.append(prev)
+    return paths
 
 
 def _write_github_output(output_path: Path, scope: Scope) -> None:

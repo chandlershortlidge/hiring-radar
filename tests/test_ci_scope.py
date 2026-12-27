@@ -36,11 +36,24 @@ def test_every_mapped_validation_test_exists_and_is_a_safe_test_path():
         ),
         (
             ["bug-memory/drafts/hir-443.md"],
-            ("tests/test_bug_curator.py", "tests/test_bug_memory.py"),
+            (
+                "tests/test_bug_curator.py",
+                "tests/test_bug_memory.py",
+                "tests/test_bug_memory_match.py",
+            ),
         ),
         (
             ["bug-memory/cases/2026-12-20-hir-912.md", "decisions/2026-12-20-hir-912-foo.md"],
-            ("tests/test_bug_curator.py", "tests/test_bug_memory.py", "tests/test_decisions.py"),
+            (
+                "tests/test_bug_curator.py",
+                "tests/test_bug_memory.py",
+                "tests/test_bug_memory_match.py",
+                "tests/test_decisions.py",
+            ),
+        ),
+        (
+            ["decisions/2026-12-04-hir-591-duplicates-retired-not-deleted.md"],
+            ("tests/test_decisions.py", "tests/test_repair.py"),
         ),
         (
             ["docs/invariants.md"],
@@ -79,13 +92,14 @@ def test_docs_only_prs_fast_path_with_matching_validation_tests(paths, expected_
         ["bug-memory/playbook/by-category/foo.md", "scripts/review_eval/cases.json"],
         ["decisions/not-markdown.txt"],
         ["bug-memory/cases/note.json"],
-        ["evals/labelling-guide.md"],  # path stop: must always run full CI
+        ["evals/LABELING.md"],  # path stop: must always run full CI
         [".claude/skills/work-issue/SKILL.md"],
         ["web/README.md"],
         ["web/src/App.jsx"],
         [".github/workflows/ci.yml"],
         ["config/github-protections.json"],
         ["taxonomy/skills.json"],
+        ["scripts/ci_scope.py"],
         ["pyproject.toml"],
         ["docs/wireframes/01-home.png"],
         ["../README.md"],
@@ -104,6 +118,53 @@ def test_missing_mapped_test_fails_safe_to_full_ci(tmp_path):
     scope = ci_scope.classify(["decisions/2026-12-24-hir-1-test.md"], root=tmp_path)
     assert scope.docs_only is False
     assert scope.pytest_targets == ()
+
+
+def test_fetch_pr_paths_checks_changed_files_and_truncation(monkeypatch):
+    import subprocess
+
+    def fake_run(responses):
+        it = iter(responses)
+
+        def _run(_cmd, **_kw):
+            rc, out, err = next(it)
+            return subprocess.CompletedProcess([], rc, out, err)
+
+        return _run
+
+    # Normal rename: 1 changed file, returns both filename and previous_filename
+    monkeypatch.setattr(
+        ci_scope.subprocess,
+        "run",
+        fake_run(
+            [
+                (0, "1\n", ""),
+                (0, '{"filename":"docs/new.md","previous_filename":"app/old.py"}\n', ""),
+            ]
+        ),
+    )
+    assert ci_scope.fetch_pr_paths("o/r", "1") == ["docs/new.md", "app/old.py"]
+
+    # Truncated at 3,000-file REST cap -> fail safe (None)
+    monkeypatch.setattr(ci_scope.subprocess, "run", fake_run([(0, "3000\n", "")]))
+    assert ci_scope.fetch_pr_paths("o/r", "2") is None
+
+    # Empty PR (0 changed files) -> fail safe (None)
+    monkeypatch.setattr(ci_scope.subprocess, "run", fake_run([(0, "0\n", "")]))
+    assert ci_scope.fetch_pr_paths("o/r", "3") is None
+
+    # Count mismatch -> fail safe (None)
+    monkeypatch.setattr(
+        ci_scope.subprocess,
+        "run",
+        fake_run(
+            [
+                (0, "2\n", ""),
+                (0, '{"filename":"README.md","previous_filename":null}\n', ""),
+            ]
+        ),
+    )
+    assert ci_scope.fetch_pr_paths("o/r", "4") is None
 
 
 def test_cli_non_pr_event_always_runs_full_ci(tmp_path, monkeypatch):
@@ -136,7 +197,8 @@ def test_cli_files_file_writes_github_output(tmp_path):
     rc = ci_scope.main(["--files-file", str(files), "--github-output", str(out)])
     assert rc == 0
     assert out.read_text() == (
-        "docs_only=true\npytest_targets=tests/test_bug_curator.py tests/test_bug_memory.py\n"
+        "docs_only=true\npytest_targets=tests/test_bug_curator.py "
+        "tests/test_bug_memory.py tests/test_bug_memory_match.py\n"
     )
 
 
