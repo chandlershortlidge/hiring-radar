@@ -565,6 +565,13 @@ def wants_summary_read(reading, text: str) -> bool:
     return blank and is_summary(text)
 
 
+_NON_PLURAL_ENDINGS = ("ss", "us", "as", "ops", "js", "ies", "ses", "ics")
+_NON_PLURAL_WORDS = frozenset(
+    {"adls", "analysis", "jenkins", "kubernetes", "postgres", "rails", "redis"}
+)
+_NO_ADD_S_WORDS = frozenset({"make"})
+
+
 def _name_variants(name: str) -> set[str]:
     norm = _norm(name)
     if not norm:
@@ -573,9 +580,14 @@ def _name_variants(name: str) -> set[str]:
     words = norm.split()
     last = words[-1]
     if last.isalpha() and len(last) >= 3:
-        if last.endswith("s") and not last.endswith("ss") and len(last) >= 4 and last != "adls":
+        if (
+            last.endswith("s")
+            and len(last) >= 4
+            and not last.endswith(_NON_PLURAL_ENDINGS)
+            and last not in _NON_PLURAL_WORDS
+        ):
             out.add(" ".join([*words[:-1], last[:-1]]))
-        elif not last.endswith("s"):
+        elif not last.endswith("s") and norm not in _NO_ADD_S_WORDS:
             out.add(" ".join([*words[:-1], f"{last}s"]))
     return out
 
@@ -799,6 +811,16 @@ def parse_production(data: dict, jd_text: str) -> Production:
     return Production(req, "stated", signal) if signal else NO_PRODUCTION
 
 
+def _resolve_sid(raw_sid: str, tax: Taxonomy) -> str | None:
+    """Resolve a raw skill_id the same way parse_skills does (canonical id, alias, display
+    name, casing, or new:<known>)."""
+    if raw_sid.lower().startswith(NEW_PREFIX):
+        return tax.resolve(raw_sid[len(NEW_PREFIX) :].strip())
+    if raw_sid in tax.skills:
+        return raw_sid
+    return tax.resolve(raw_sid)
+
+
 def parse_summary_skills(
     items: list, tax: Taxonomy, jd_text: str
 ) -> tuple[list[Mention], list[Proposed], list[dict]]:
@@ -811,25 +833,25 @@ def parse_summary_skills(
         for i in items
     ]
     named_first: list = []
-    unnamed_items: list[dict] = []
+    unnamed_items: list[tuple[str, dict]] = []
     for i in items:
-        if (
-            isinstance(i, dict)
-            and (sid := str(i.get("skill_id", "")).strip()) in tax.skills
-            and not _names(tax.skills[sid], str(i.get("raw_text", "")).strip())
-        ):
-            unnamed_items.append(i)
-        else:
-            named_first.append(i)
+        if isinstance(i, dict):
+            raw_sid = str(i.get("skill_id", "")).strip()
+            sid = _resolve_sid(raw_sid, tax)
+            if sid is not None and not _names(tax.skills[sid], str(i.get("raw_text", "")).strip()):
+                unnamed_items.append((sid, i))
+                continue
+        named_first.append(i)
     mentions, proposed, rejected = parse_skills(named_first, tax, jd_text)
     accepted_ids = {m.skill_id for m in mentions}
-    for i in unnamed_items:
-        if str(i.get("skill_id", "")).strip() not in accepted_ids:
-            m2, _, r2 = parse_skills([i], tax, jd_text)
-            if m2:
-                rejected.append({"item": i, "reason": UNNAMED_REASON})
-            else:
-                rejected.extend(r2)
+    rejected_unnamed: set[str] = set()
+    for sid, i in unnamed_items:
+        m2, _, r2 = parse_skills([i], tax, jd_text)
+        if not m2:
+            rejected.extend(r2)
+        elif sid not in accepted_ids and sid not in rejected_unnamed:
+            rejected_unnamed.add(sid)
+            rejected.append({"item": i, "reason": UNNAMED_REASON})
     return mentions, proposed, rejected
 
 
