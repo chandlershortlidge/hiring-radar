@@ -91,7 +91,7 @@ test("sign in, save a job, edit the profile, sign out", async ({ page, baseURL, 
   await expect(avatar).toBeVisible();
 
   // Save a job: open the busiest market's first job and press Save.
-  await page.getByRole("button", { name: "View jobs →" }).click();
+  await page.getByRole("button", { name: "Find jobs →" }).click();
   await expect(page.locator(".jobs .row").first()).toBeVisible();
   await page.locator(".jobs .row").first().click();
   await page.getByRole("button", { name: /^Save / }).first().click();

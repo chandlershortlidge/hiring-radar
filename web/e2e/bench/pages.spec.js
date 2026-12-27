@@ -148,7 +148,7 @@ const named = (counts) => Object.fromEntries(Object.entries(counts).map(([id, n]
 
 test("home: the city picker counts each city's AI Engineer jobs, and View jobs opens that list", async ({ page, problems }) => {
   await page.goto("/");
-  await expect(page.locator(".hero h1")).toHaveText("See what skills employers actually want.");
+  await expect(page.locator(".hero h1")).toHaveText("Find the right job based on your skills.");
   await expect(page.locator("#qb-family")).toHaveValue("ai-engineer");
   await page.locator(".hero .picker .qb-btn").first().click();
   const list = page.getByRole("listbox", { name: "Cities" });
@@ -160,7 +160,7 @@ test("home: the city picker counts each city's AI Engineer jobs, and View jobs o
     if (countable(want)) expect(shown[p.name], `the picker's count for ${p.name}`).toBe(want.length);
   }
   await list.getByRole("option", { name: /^Austin\b/ }).click();
-  await page.getByRole("button", { name: "View jobs →" }).click();
+  await page.getByRole("button", { name: "Find jobs →" }).click();
   await expect(page).toHaveURL(/\/austin\/ai-engineer$/);
   await expectList(page, listOf(jobs, { cities: ["Austin"], track: "ai-engineer" }), "Austin's AI Engineer list");
 });
@@ -588,7 +588,7 @@ test("the admin pages work behind the password: each track's open jobs", async (
 
 test("an unknown address opens the home page; an unknown API address says not found", async ({ page, problems }) => {
   await page.goto("/no/such/page/here");
-  await expect(page.locator(".hero h1")).toHaveText("See what skills employers actually want.");
+  await expect(page.locator(".hero h1")).toHaveText("Find the right job based on your skills.");
   const api = await page.request.get("/api/no-such-thing");
   expect(api.status()).toBe(404);
 });
@@ -668,7 +668,7 @@ test("keyboard only: pick a family and a city, open the list, open a job", async
   await page.keyboard.type("Boston");
   await page.keyboard.press("Enter");
   await expect(page.locator(".hero .picker .qb-btn").first()).toContainText("Boston");
-  await tabTo(page, page.getByRole("button", { name: "View jobs →" }), "View jobs");
+  await tabTo(page, page.getByRole("button", { name: "Find jobs →" }), "View jobs");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/boston\/ml-engineer$/);
   const want = listOf(jobs, { cities: ["Boston"], track: "ml-engineer" });

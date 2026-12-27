@@ -66,12 +66,13 @@ describe("the home page's headline and chart", () => {
     expect(facts.open).toBe(100); // the family's own count, not every role's
   });
 
-  // HIR-474: the headline is the site's tagline, with "actually" marked; the numbers
-  // headline, the line above it and the grey line under it are gone.
+  // HIR-474 / HIR-1313: the headline aligns with Jobs, with "your" marked and a 1-line
+  // freshness/coverage subheader beneath it; the numbers headline and eyebrow are gone.
   it("leads with the tagline, as the page's one h1, and none of the removed lines", () => {
-    expect(renderToStaticMarkup(<Tagline />)).toBe("<h1>See what skills employers <mark>actually</mark> want.</h1>");
+    expect(renderToStaticMarkup(<Tagline />)).toBe("<h1>Find the right job based on <mark>your</mark> skills.</h1>");
     const html = firstPaint("/");
-    expect(html).toContain("See what skills employers <mark>actually</mark> want.");
+    expect(html).toContain("Find the right job based on <mark>your</mark> skills.");
+    expect(html).toContain("Refreshed daily with AI, ML, and data roles across Europe and the US.");
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html).not.toContain('class="eyebrow"');
     expect(html).not.toContain("Live skill demand from every open");
@@ -98,7 +99,7 @@ describe("the home page's headline and chart", () => {
     expect(html).not.toMatch(/<span>Pick a city</); // only the hidden sizer carries it
   });
 
-  // HIR-478: "Forward Deployed Engineer" made the role picker wider and pushed View jobs
+  // HIR-478: "Forward Deployed Engineer" made the role picker wider and pushed Find jobs
   // onto a second row. Each picker is now as wide as its longest choice, so the box keeps
   // one shape: the role picker is a plain <select> (as wide as its longest option on its
   // own), and the city button carries every place name, hidden, in the shown name's cell.
@@ -125,14 +126,14 @@ describe("the home page's headline and chart", () => {
     expect(firstPaint("/berlin")).not.toContain("qb-sizer");
   });
 
-  // Chandler, 1 Dec: the home page is the tagline and the search box only, centred on a
-  // photo. Each picker sits under a label that reads as a sentence, View jobs beside them;
-  // no compare link (a comparison starts from a city page), no chart, no market grid.
+  // Chandler, 1 Dec / HIR-1313: the home page is the tagline, subheader, and search box
+  // only, centred on a photo. Role / in labels with Find jobs beside them; no compare link,
+  // no chart, no market grid.
   it("puts View jobs beside the labelled pickers, with nothing else on the page", () => {
     const html = firstPaint("/");
-    expect(html).toMatch(/<label class="qb-lbl" for="qb-family">Find a job as<\/label><select id="qb-family"/);
+    expect(html).toMatch(/<label class="qb-lbl" for="qb-family">Role<\/label><select id="qb-family"/);
     expect(html).toMatch(/<span class="qb-lbl">in<\/span><div class="picker"/);
-    expect(html).toMatch(/<div class="qb">.*<button type="button" class="qb-go">View jobs →<\/button><\/div>/s);
+    expect(html).toMatch(/<div class="qb">.*<button type="button" class="qb-go">Find jobs →<\/button><\/div>/s);
     expect(html).not.toContain("or compare with another city");
     expect(html).not.toContain("+ Compare with…");
     expect(html).not.toContain('class="hero-chart"');
@@ -145,7 +146,7 @@ describe("the home page's headline and chart", () => {
   it("puts the filters, and no compare picker or View jobs, in a city page's row", () => {
     const html = firstPaint("/berlin");
     expect(html).not.toContain("Compare with");
-    expect(html).not.toContain("View jobs");
+    expect(html).not.toContain("Find jobs");
     expect(html).toMatch(/<div class="qfilters" role="group" aria-label="Filters">/);
     expect(html).toContain('aria-label="Seniority: Any level"');
     expect(html).toContain('aria-label="Language: Any language"');
@@ -168,7 +169,7 @@ describe("the home page's headline and chart", () => {
     expect(css).toMatch(/\.hero \{[^}]*background: var\(--hero-bg\)/);
     expect(css).toMatch(/--hero-bg:[^;]*radial-gradient/);
     expect(css).toMatch(/\.hero h1 \{[^}]*color: var\(--on-photo\); text-shadow:/);
-    expect(css).toMatch(/\.hero h1 mark \{[^}]*text-decoration-color: var\(--highlight\)/);
+    expect(css).toMatch(/\.hero h1 mark \{[^}]*background: var\(--highlight\); color: var\(--on-highlight\)/);
   });
 });
 

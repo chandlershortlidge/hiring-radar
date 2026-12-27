@@ -13,7 +13,7 @@ import { CHART_LEAVES_OUT, FitLine, GapsPanel, SearchNote, SelectionBand, Tabs, 
 import { Person, Radar } from "./icons.jsx";
 import QueryBar, { CompareCities } from "./QueryBar.jsx";
 import QueryFilters, { JobCount } from "./QueryFilters.jsx";
-import { Tagline, heroPlace } from "./HomeHero.jsx";
+import { HeroSubhead, Tagline, heroPlace } from "./HomeHero.jsx";
 import { ConnectPage, ConnectPill } from "./ConnectClaude.jsx";
 import SkillChart, { ChartStatus } from "./SkillChart.jsx";
 import CityFit from "./CityFit.jsx";
@@ -618,7 +618,10 @@ export default function App() {
           components stay in the repo. On a city page the same pickers are a band of their own. */}
       {market.view === "home" ? (
         <section className="hero"><div className="hero-in">
-          <Tagline />
+          <div className="hero-head">
+            <Tagline />
+            <HeroSubhead />
+          </div>
           {queryBar}
         </div></section>
       ) : queryBar}

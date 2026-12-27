@@ -8,7 +8,7 @@ Shared plain-language vocabulary between humans and agents for Hiring Radar's we
 
 | View | URL Pattern | Primary Component(s) | What the User Sees |
 | --- | --- | --- | --- |
-| **Home** | `/` | `web/src/App.jsx`, `web/src/HomeHero.jsx`, `web/src/QueryBar.jsx` | Full-bleed hero with tagline (*"See what skills employers actually want."*), **"Find a job as [family] in [city]"** pickers, and **"View jobs →"** CTA. Returning visitors on bare `/` restore their remembered search via `web/src/lastSearch.js`. *(Legacy `web/src/HomeGrid.jsx` remains in the repo but is not rendered on `/`.)* |
+| **Home** | `/` | `web/src/App.jsx`, `web/src/HomeHero.jsx`, `web/src/QueryBar.jsx` | Full-bleed hero with tagline (*"Find the right job based on your skills."*), daily EU/US refresh subheader, **"Role [family] in [city]"** pickers, and **"Find jobs →"** CTA. Returning visitors on bare `/` restore their remembered search via `web/src/lastSearch.js`. *(Legacy `web/src/HomeGrid.jsx` remains in the repo but is not rendered on `/`.)* |
 | **City — Jobs** | `/:place`, `/:place/:family` (e.g. `/berlin`, `/berlin/ai-engineer`, `/all-germany/data-scientist`) | `web/src/App.jsx`, `web/src/QueryBar.jsx`, `web/src/QueryFilters.jsx`, `web/src/MarketTab.jsx`, `web/src/JobList.jsx`, `web/src/RisingSkills.jsx` | Sticky query bar (`[family] in [city]` + Seniority, Language, More filters + job count), view tabs (**Jobs**, **Skill demand**, **Compare cities**) with search box and **Saved / Archived** toggles, two-pane job list + detail pane, and **What's rising** below. |
 | **City — Open Job** | `/:place/jobs/:id`, `/:place/:family/jobs/:id` | `web/src/JobList.jsx` | Same city view with job `:id` open in the right-hand detail pane (replaces the list on mobile). Detail pane shows match box, **Apply** / **Save** / **Archive**, four fact boxes (Salary on US jobs, Language on EU jobs), summary, required/nice-to-have skill chips, and posting text. |
 | **City — Skill Demand ("Market")** | `/:place/market`, `/:place/:family/market` | `web/src/MarketTab.jsx`, `web/src/SkillChart.jsx`, `web/src/RelatedSkills.jsx` | Interactive horizontal bar chart of skill demand with **Required only** toggle, clickable bars that build a skill selection band (**"Show N jobs →"**), **Related skills** sidebar, and **Your gaps, ranked by demand** (`GapsPanel`) when a profile is set. |
@@ -28,7 +28,7 @@ Shared plain-language vocabulary between humans and agents for Hiring Radar's we
 ## Core User Flows
 
 1. **Browse Jobs by City & Role Family**
-   - **Action**: Visit `/`, pick a job family (default `AI Engineer`) and city (default `Berlin`), click **"View jobs →"**.
+   - **Action**: Visit `/`, pick a job family (default `AI Engineer`) and city (default `Berlin`), click **"Find jobs →"**.
    - **Expected state**: URL updates to `/:place/:family` (e.g. `/berlin/ai-engineer`); query bar shows active family/city and job count; Jobs tab is `aria-current="page"`; job list renders rows and **What's rising** renders below.
 
 2. **Open a Job in the Detail Pane (or Permalink)**

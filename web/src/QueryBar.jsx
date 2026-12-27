@@ -46,7 +46,7 @@ export default function QueryBar({
           <div className="qb">
             <div className="qb-picks">
               <div className="qb-field">
-                <label className="qb-lbl" htmlFor="qb-family">Find a job as</label>
+                <label className="qb-lbl" htmlFor="qb-family">Role</label>
                 <select id="qb-family" className="qb-btn qb-sel" value={family || ""} onChange={(e) => onFamily(e.target.value || null)}>
                   {FAMILIES.map((f) => <option key={f} value={f}>{familyLabel(f)}</option>)}
                   <option value="">{ALL_FAMILIES_LABEL}</option>
@@ -57,7 +57,7 @@ export default function QueryBar({
                 <CityPicker value={place} counts={counts} countsLabel={countsLabel} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} steady />
               </div>
             </div>
-            <button type="button" className="qb-go" onClick={onViewJobs}>View jobs →</button>
+            <button type="button" className="qb-go" onClick={onViewJobs}>Find jobs →</button>
           </div>
         </div>
       </div>

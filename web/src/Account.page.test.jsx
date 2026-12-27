@@ -790,7 +790,7 @@ describe("after Sign out, the next search", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
   };
   const option = (words) => [...host.querySelectorAll(".qopt")].find((b) => b.querySelector(".t").textContent === words);
-  const viewJobs = () => [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("View jobs"));
+  const viewJobs = () => [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("Find jobs"));
   const lastJobs = () => new URLSearchParams(asked.filter((a) => a.startsWith("/api/jobs?")).at(-1).split("?")[1]);
   beforeEach(() => {
     localStorage.setItem(MARK, "ada@example.com");
