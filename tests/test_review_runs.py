@@ -1064,3 +1064,65 @@ def test_hir1198_r2_dedup_prefers_later_comment_and_pairing_prefers_preceding():
     assert [r["ended_at"] for r in rr.for_day("2026-12-18", [g1, r1, g2, r2])] == [
         "2026-12-18T00:07:00Z"
     ]
+
+
+def test_hir1198_r3_two_pass_pairing_and_parser_regressions():
+    # Earlier unpaired reviewer must not steal a future github record from its delta>=0 owner
+    r_orphan = rr.from_reviewer(
+        dict(REVIEWER_REPORT, ended_at="2026-12-17T23:56:00Z", started_at="2026-12-17T23:50:00Z"),
+        PR,
+        FILES,
+        "2026-12-17T23:56:00Z",
+    )
+    g_owner = rr.from_github(
+        PR, FILES, [sent_back_comment("2026-12-17T23:59:00Z")], "sent-back", "2026-12-17T23:59:00Z"
+    )
+    r_owner = rr.from_reviewer(
+        dict(REVIEWER_REPORT, ended_at="2026-12-18T00:00:30Z", started_at="2026-12-17T23:59:10Z"),
+        PR,
+        FILES,
+        "2026-12-18T00:00:30Z",
+    )
+    dec17 = rr.for_day("2026-12-17", [r_orphan, g_owner, r_owner])
+    dec18 = rr.for_day("2026-12-18", [r_orphan, g_owner, r_owner])
+    assert sorted(r["ended_at"] for r in dec17) == [
+        "2026-12-17T23:56:00Z",
+        "2026-12-18T00:00:30Z",
+    ]
+    assert dec18 == []
+
+    # Inline Tests run followed by blank line must not swallow later defect list
+    after_inline = (
+        "**Review: sent back**\n\n"
+        "Tests run: `pytest` (83 passed)\n\n"
+        "- **Defect: row dropped on empty input.**\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(after_inline)] == [
+        "Defect: row dropped on empty input."
+    ]
+
+    after_header_list = (
+        "**Review: sent back**\n\n"
+        "**Tests run:**\n- `pytest` passed\n\n"
+        "- **Defect: stale cache after reset.**\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(after_header_list)] == [
+        "Defect: stale cache after reset."
+    ]
+
+    # Standalone Summary heading stops findings; Summary-prefixed defect still extracts
+    standalone_summary = "**Review: sent back**\n\n### Summary\n- all checked\n"
+    assert rr.findings_from_comment(standalone_summary) == []
+    bold_summary = "**Review: sent back**\n\n**Summary:**\n- all checked\n"
+    assert rr.findings_from_comment(bold_summary) == []
+
+    # Numbered headings whose title starts with Fix or Checks are real defects
+    numbered_titles = (
+        "**Review: sent back**\n\n"
+        "### 1. Fix button stays disabled\n- **Input:** click\n"
+        "### 2. Checks fail on empty input\n- **Input:** []\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(numbered_titles)] == [
+        "1. Fix button stays disabled",
+        "2. Checks fail on empty input",
+    ]

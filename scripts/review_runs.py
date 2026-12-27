@@ -224,20 +224,32 @@ def for_day(day: str, recs: list) -> list:
     )
     used_github: set[int] = set()
     assigned_time: dict[int, datetime] = {}
+    # Pass 1: pair preceding github records (delta >= 0) first so an earlier unpaired
+    # reviewer can never steal a future github record from its real owner.
     for idx, r in enumerate(reviewer_items):
         when = _stamp(r["ended_at"])
-        best_g = None
-        best_key = None
+        best_g, best_delta = None, None
         for gi, g in enumerate(github_items):
             if gi in used_github or same_verdict(g) != same_verdict(r):
                 continue
-            anchor = g["_anchor"]
-            delta = (when - anchor).total_seconds()
-            if -300 <= delta <= PAIR_WINDOW_S:
-                # Prefer preceding github records (delta >= 0) over future skew (delta < 0).
-                cand_key = (0 if delta >= 0 else 1, abs(delta))
-                if best_key is None or cand_key < best_key:
-                    best_g, best_key = gi, cand_key
+            delta = (when - g["_anchor"]).total_seconds()
+            if 0 <= delta <= PAIR_WINDOW_S and (best_delta is None or delta < best_delta):
+                best_g, best_delta = gi, delta
+        if best_g is not None:
+            used_github.add(best_g)
+            assigned_time[idx] = github_items[best_g]["_anchor"]
+    # Pass 2: allow small negative clock/event skew (-300s <= delta < 0) only for unpaired reviewers.
+    for idx, r in enumerate(reviewer_items):
+        if idx in assigned_time:
+            continue
+        when = _stamp(r["ended_at"])
+        best_g, best_abs = None, None
+        for gi, g in enumerate(github_items):
+            if gi in used_github or same_verdict(g) != same_verdict(r):
+                continue
+            delta = (when - g["_anchor"]).total_seconds()
+            if -300 <= delta < 0 and (best_abs is None or abs(delta) < best_abs):
+                best_g, best_abs = gi, abs(delta)
         if best_g is not None:
             used_github.add(best_g)
             assigned_time[idx] = min(github_items[best_g]["_anchor"], when)
@@ -387,12 +399,13 @@ FINDING = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+(.*\S)")
 TOP_FINDING = re.compile(r"^(?:[-*]|\d+[.)])\s+(.*\S)")
 WHERE = re.compile(r"`?([\w./-]+\.[A-Za-z]{1,5})(?::(\d+))?`?")
 NON_FINDING_HEADING = re.compile(
-    r"^(?:checks|cases checked|checked(?:\s+and\s+(?:fine|found\s+sound))?|not confirmed|"
+    r"^(?:(?:checks|cases checked|checked(?:\s+and\s+(?:fine|found\s+sound))?|not confirmed|"
     r"unconfirmed doubts?|ticket\s+[\"']?done when|[\"']?done when|"
-    r"rule changes|not a fix|bug memory|attribution|_attribution)\b",
+    r"rule changes|not a fix|bug memory|attribution|_attribution)\b|summary\s*:?$)",
     re.I,
 )
 TESTS_RUN_LINE = re.compile(r"^\s*(?:\*\*)?tests run\s*:", re.I)
+TESTS_RUN_INLINE = re.compile(r"^\s*(?:\*\*)?tests run\s*:(?:\*\*)?\s*(.*)", re.I)
 DETAIL_BULLET = re.compile(
     r"^(?:inputs?|what happens|what should happen|where|reproduction(?: run)?|repro(?:\s+\d+)?|"
     r"why it matters|why it is new|cause|how often|test|regression test|also verified|"
@@ -422,10 +435,10 @@ ANY_BOLD_LEAD = re.compile(
 )
 DEFECTS_COUNT_LINE = re.compile(r"^\s*(?:\*\*)?defects?\s*:", re.I)
 NON_DEFECT_BOLD_LEAD = re.compile(
-    r"^(?:review\b|bug hunt\b|fix(?:es)?\b|inputs?\b|what\b|where\b|reproduction\b|"
-    r"repro(?:\s+\d+)?\b|why\b|cause\b|checked\b|cases checked\b|checks\b|not confirmed\b|"
-    r"unconfirmed\b|rule changes\b|tests run\b|test\b|regression test\b|also verified\b|"
-    r"bug memory\b|done when\b|ticket\b|note\b|defects?\b|how often\b)",
+    r"^(?:(?:review|bug hunt|fix(?:es)?|inputs?|what|where|reproduction|"
+    r"repro(?:\s+\d+)?|why|cause|checked|cases checked|checks|not confirmed|"
+    r"unconfirmed|rule changes|tests run|test|regression test|also verified|"
+    r"bug memory|done when|ticket|note|defects?|how often)\b|summary\s*:?$)",
     re.I,
 )
 
@@ -497,23 +510,32 @@ def _is_footer_only(rest: list[str]) -> bool:
 
 def _before_non_finding_sections(lines: list[str]) -> list[str]:
     out = []
-    skip_tests_list = False
+    tests_state: str | None = None  # None | "after_header" | "in_list"
     for idx, line in enumerate(lines):
         plain = _plain(line)
-        if skip_tests_list:
+        if tests_state == "after_header":
             if not line.strip():
                 continue
             if FINDING.match(line) or line.startswith((" ", "\t")):
+                tests_state = "in_list"
                 continue
-            skip_tests_list = False
+            tests_state = None
+        elif tests_state == "in_list":
+            if FINDING.match(line) or line.startswith((" ", "\t")):
+                continue
+            tests_state = None
+            if not line.strip():
+                continue
         if (line.strip() == "---" and _is_footer_only(lines[idx + 1 :])) or (
             plain.startswith("Generated by") and line.strip().startswith("_")
         ):
             break
         if _is_non_finding_section(line):
             break
-        if TESTS_RUN_LINE.match(line):
-            skip_tests_list = True
+        tm = TESTS_RUN_INLINE.match(line)
+        if tm:
+            inline_text = tm.group(1).strip().strip("*").strip()
+            tests_state = "in_list" if inline_text else "after_header"
             continue
         out.append(line)
     return out
@@ -525,9 +547,7 @@ def _explicit_defects(lines: list[str]) -> list:
         md = DEFECT_HEADING_MD.match(line)
         if md:
             body_title = re.sub(r"^\d+[.)]\s+", "", md.group(1)).strip()
-            if not NON_FINDING_HEADING.match(body_title) and not re.match(
-                r"fix(?:es)?\b", body_title, re.I
-            ):
+            if not re.fullmatch(r"fix(?:es)?(?:\s+required)?\s*:?", body_title, re.I):
                 explicit.append(_finding(md.group(1)))
             continue
         lo = DEFECT_BOLD_LABEL_ONLY.match(line)
