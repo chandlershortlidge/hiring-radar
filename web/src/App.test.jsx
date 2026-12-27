@@ -37,13 +37,16 @@ describe("the header's buttons", () => {
   });
 
   // HIR-477 took the "All markets" pill out: the logo already goes home.
-  it("offers the profile and Connect Claude on a city page, and no more", () => {
+  it("offers the profile and Connect your AI on a city page before the theme button (HIR-1311)", () => {
     const words = header.replace(/<svg.*?<\/svg>/gs, "").replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
     expect(words[0]).toBe("Add your profile");
-    expect(words[1].trim()).toBe("Connect MCP");
-    // Two pills and no main button: whatever else Connect MCP says sits inside its own pill.
+    expect(words[1].trim()).toBe("Connect your AI");
+    // Two pills and no main button: whatever else Connect your AI says sits inside its own pill.
     expect(header.match(/class="pill\b/g)).toHaveLength(2);
     expect(header).not.toContain('class="btn');
+    // Actions come before the theme toggle on every page (HIR-1311).
+    expect(header.indexOf("Add your profile")).toBeLessThan(header.indexOf("Connect your AI"));
+    expect(header.indexOf("Connect your AI")).toBeLessThan(header.indexOf('class="theme-btn"'));
   });
 
   it("has no add-a-job button and no proposed-skills counter (HIR-346)", () => {
@@ -58,13 +61,14 @@ describe("the header's buttons", () => {
   });
 
   // HIR-669 (spec §7a): the profile is opened from a city page; the home page header has
-  // no profile button, only Connect MCP.
-  it("has no profile button on the home page", () => {
+  // no profile button, only Connect your AI before the theme button.
+  it("has no profile button on the home page and keeps Connect your AI before the theme button", () => {
     vi.stubGlobal("window", { location: { pathname: "/", search: "", hash: "" } });
     const home = renderToStaticMarkup(<App />).match(/<div class="hdr-actions">(.*?)<\/div>/s)[1];
     expect(home).not.toContain('aria-label="Your profile"');
     expect(home).not.toContain("Add your profile");
-    expect(home).toContain("Connect MCP");
+    expect(home).toContain("Connect your AI");
+    expect(home.indexOf("Connect your AI")).toBeLessThan(home.indexOf('class="theme-btn"'));
   });
 });
 

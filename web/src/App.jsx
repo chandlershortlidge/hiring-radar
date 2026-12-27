@@ -602,9 +602,9 @@ export default function App() {
           {route.view !== "home" && <button type="button" className={`pill${profile ? " on" : ""}`} onClick={() => setDrawer("profile")} aria-label="Your profile">
             <Person /><span className="lbl">{profile ? `${profile.skills.length} skills in your profile` : "Add your profile"}</span>
           </button>}
-          <ThemeButton />
           <ConnectPill onOpen={openConnect} />
           <AccountButton account={account} onSignIn={() => setDrawer("signin")} onOpenAccount={openAccount} onAccountPage={pageAccount} />
+          <ThemeButton />
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
       <AccountNote text={account.note} onDismiss={account.dismissNote} />
