@@ -224,20 +224,20 @@ CURATOR_BRANCH_PREFIX = "bug-memory/curate-"
 CURATOR_AGENT = re.compile(r"^curator/\S+$", re.IGNORECASE)
 CURATOR_FOOTER = "Written by scripts/bug_curator.py curate from "
 CURATOR_FOOTER_LINE = re.compile(
-    r"^Written by scripts/bug_curator\.py curate from \S+.*$", re.MULTILINE
+    r"^Written by scripts/bug_curator\.py curate from \S+(?: \(HIR-\d+\))?\.?$", re.MULTILINE
 )
 UNDO_BRANCH = re.compile(r"^undo/pr-(\d+)$")
 
 
 def _is_verified_undo(pr: dict, branch: str, commits: list[dict]) -> bool:
-    """True only for bot-made revert PRs: `undo/pr-N`, title `Undo #N`, single `Revert \"...\"` commit."""
+    """True only for bot-made revert PRs: `undo/pr-N`, title `Undo #N`, label `undo`, single `Revert \"...\"` commit."""
     m = UNDO_BRANCH.fullmatch(branch)
     if not m or len(commits) != 1:
         return False
     if not re.match(rf"^Undo #{m.group(1)}\b", pr.get("title") or ""):
         return False
     labels = {lb.get("name") or "" for lb in (pr.get("labels") or ()) if isinstance(lb, dict)}
-    if labels and "undo" not in labels:
+    if "undo" not in labels:
         return False
     msg = (commits[0].get("commit") or {}).get("message") or commits[0].get("message") or ""
     first_line = msg.splitlines()[0] if msg else ""
@@ -250,12 +250,11 @@ def _is_main_merge_commit(commit: dict, branch: str) -> bool:
     committer = (commit.get("committer") or {}).get("login")
     verified = ((commit.get("commit") or {}).get("verification") or {}).get("verified") is True
     msg = (commit.get("commit") or {}).get("message") or commit.get("message") or ""
-    first_line = msg.splitlines()[0] if msg else ""
     return (
         len(parents) == 2
         and committer == "web-flow"
         and verified
-        and first_line == f"Merge branch 'main' into {branch}"
+        and msg.strip() == f"Merge branch 'main' into {branch}"
     )
 
 

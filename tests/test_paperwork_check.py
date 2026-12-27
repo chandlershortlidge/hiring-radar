@@ -528,9 +528,9 @@ def test_verified_undo_pr_may_revert_playbook():
     }
     found, _ = run(undo_pr, commits=[revert_commit], files=PLAYBOOK_FILE)
     assert found == []
-    # Also works during the label-timing window before 'undo' is attached:
+    # Unlabeled undo/pr-999 must NOT bypass playbook_problems:
     undo_pr_no_label = dict(undo_pr, labels=[])
-    assert run(undo_pr_no_label, commits=[revert_commit], files=PLAYBOOK_FILE)[0] == []
+    assert len(run(undo_pr_no_label, commits=[revert_commit], files=PLAYBOOK_FILE)[0]) == 1
     # Fails when title does not match branch PR number:
     assert (
         len(
@@ -556,6 +556,24 @@ def test_update_branch_merge_commit_allowed_alongside_curator_commit_only():
         files=PLAYBOOK_FILE,
     )
     assert found_with_curator == []
+    # web-flow merge commit with extra body lines (e.g. conflict resolution) must fail:
+    conflict_merge = dict(
+        merge_commit,
+        commit={
+            "message": merge_commit["commit"]["message"] + "\n\n# Conflicts:\n# x.md\n",
+            "verification": {"verified": True},
+        },
+    )
+    assert (
+        len(
+            run(
+                pr(ref="bug-memory/curate-hir-1219-rule"),
+                commits=[commit("a" * 40, "curator/HIR-1219"), conflict_merge],
+                files=PLAYBOOK_FILE,
+            )[0]
+        )
+        == 1
+    )
     # Unverified local merge commit must fail:
     local_merge = dict(
         merge_commit,
@@ -589,6 +607,17 @@ def test_mixed_curator_and_worker_commits_and_empty_commits_fail():
         files=PLAYBOOK_FILE,
     )
     assert len(found_empty) == 1 and "no curator commits" in found_empty[0]
+    # Bare branch prefix with empty suffix must fail:
+    assert (
+        len(
+            run(
+                pr(ref="bug-memory/curate-"),
+                commits=[commit("a" * 40, "curator/HIR-1219")],
+                files=PLAYBOOK_FILE,
+            )[0]
+        )
+        == 1
+    )
 
 
 def test_bare_curator_agent_and_spoofed_footer_fail():
@@ -610,6 +639,53 @@ def test_bare_curator_agent_and_spoofed_footer_fail():
         files=PLAYBOOK_FILE,
     )
     assert len(found_spoof) == 1
+    # Footer placed in the subject line (not body) must fail:
+    subj_footer = {
+        "sha": "f" * 40,
+        "commit": {"message": "Written by scripts/bug_curator.py curate from draft.md (HIR-1216)."},
+    }
+    assert (
+        len(
+            run(
+                pr(ref="bug-memory/curate-hir-1219-rule"),
+                commits=[subj_footer],
+                files=PLAYBOOK_FILE,
+            )[0]
+        )
+        == 1
+    )
+    # Real curator footer with arbitrary trailing text must fail:
+    bad_tail = {
+        "sha": "1" * 40,
+        "commit": {
+            "message": "Curate rule\n\nWritten by scripts/bug_curator.py curate from draft.md extra junk"
+        },
+    }
+    assert (
+        len(
+            run(
+                pr(ref="bug-memory/curate-hir-1219-rule"),
+                commits=[bad_tail],
+                files=PLAYBOOK_FILE,
+            )[0]
+        )
+        == 1
+    )
+    # Valid bug-curator.yml footer format must pass:
+    good_footer = {
+        "sha": "2" * 40,
+        "commit": {
+            "message": "Curate rule\n\nWritten by scripts/bug_curator.py curate from draft.md (HIR-1216)."
+        },
+    }
+    assert (
+        run(
+            pr(ref="bug-memory/curate-hir-1219-rule"),
+            commits=[good_footer],
+            files=PLAYBOOK_FILE,
+        )[0]
+        == []
+    )
 
 
 def test_playbook_delete_and_rename_into_playbook_fail():
