@@ -348,7 +348,7 @@ def test_twenty_links_per_visitor_address_per_hour(env):
 
 
 def test_twenty_links_per_visitor_address_across_both_server_processes(env):
-    """The live site runs two server processes (HIR-801); each env.client() is its own app,
+    """The live site runs two server processes (HIR-801); each env.client(fresh=True) is its own app,
     as each process is. Their count is one: the 21st request is refused (HIR-866)."""
     one, two = env.client(fresh=True), env.client(fresh=True)
     assert one.app is not two.app
