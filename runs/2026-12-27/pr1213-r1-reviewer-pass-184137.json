@@ -1,0 +1,43 @@
+{
+  "base_commit": "e204e5597f4cd9639d5d0a294ae5cdf918ea6737",
+  "bug_memory": null,
+  "diff_loc": 225,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T18:41:37Z",
+  "files": [
+    "decisions/2026-12-27-hir-517-dev-apis-and-golden-129.md",
+    "evals/goldens/golden_002.json",
+    "evals/goldens/golden_003.json",
+    "evals/goldens/golden_004.json",
+    "evals/goldens/golden_007.json",
+    "evals/goldens/golden_008.json",
+    "evals/goldens/golden_011.json",
+    "evals/goldens/golden_051.json",
+    "evals/goldens/golden_063.json",
+    "evals/goldens/golden_069.json",
+    "evals/goldens/golden_092.json",
+    "evals/goldens/golden_122.json",
+    "evals/goldens/golden_127.json",
+    "evals/goldens/golden_129.json"
+  ],
+  "findings": [],
+  "id": "pr1213-r1-reviewer-pass-184137",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1213,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
