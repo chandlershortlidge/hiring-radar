@@ -64,6 +64,8 @@ def decide(r: CheckResult) -> AddDecision:
         # Ingest's own dedup is symmetric Jaccard, which a full careers page can fail against
         # a shorter stored transcript; the check's containment match already said it is stored.
         return AddDecision(EXISTS, job_id=r.job_id)
+    if r.placeless_job_id is not None and not r.can_refresh:
+        return AddDecision(EXISTS, job_id=r.placeless_job_id)
     if r.posting is None:
         return AddDecision(UNREADABLE)
     if not dedup.company_key(r.posting.company):

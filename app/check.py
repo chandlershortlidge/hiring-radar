@@ -1626,6 +1626,7 @@ class CheckResult:
     )
     miss: Diagnosis | None = None  # what a not-found check worked out; `diagnosis` is its sentence
     can_refresh: bool = False  # True when a URL match has fuller text on the page than stored
+    placeless_job_id: int | None = None  # matched job with 0 job_place rows (HIR-1303)
 
     def line(self) -> str:
         if self.verdict == "found":
@@ -1833,27 +1834,34 @@ def _dropped(conn: sqlite3.Connection, ref: AtsRef | None) -> bool:
 
 
 def _found(conn, result: CheckResult, job_id: int, how: str) -> CheckResult:
-    result.job_id = job_id
-    result.job_title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()[
-        "title"
-    ]
-    result.sources = sources_of(conn, job_id)
+    title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()["title"]
+    sources = sources_of(conn, job_id)
     has_place = (
         conn.execute("SELECT 1 FROM job_place WHERE job_id=? LIMIT 1", (job_id,)).fetchone()
         is not None
     )
     if not has_place:
-        # HIR-1303: a job with no job_place row is hidden from the dashboard and MCP, so
-        # reporting it as "found" masks invisible postings (e.g. SAP 3214).
-        via = ", ".join(result.sources) or "?"
-        result.verdict = "not_found"
-        result.how = how
-        result.diagnosis = (
-            f"stored as job {job_id} {result.job_title!r} ({how}; via {via}),"
+        # HIR-1303: a job with no job_place row is hidden from the dashboard and MCP.
+        # Keep job_id=None so url_check stays invariant-clean (check_contradicts_itself),
+        # preserve placeless_job_id so check --add won't duplicate it, and set result.miss
+        # so miss_fields() records a clean reason_detail instead of "unrecognised".
+        via = ", ".join(sources) or "?"
+        msg = (
+            f"stored as job {job_id} {title!r} ({how}; via {via}),"
             " but has no place — invisible on the dashboard"
         )
+        result.verdict = "not_found"
+        result.how = how
+        result.job_id = None
+        result.placeless_job_id = job_id
+        result.job_title = title
+        result.sources = sources
+        result.diagnosis = msg
+        result.miss = Diagnosis("stored_placeless", sentence=msg)
         return result
-    result.verdict, result.how = "found", how
+    result.verdict, result.how, result.job_id = "found", how, job_id
+    result.job_title = title
+    result.sources = sources
     return result
 
 
@@ -1985,6 +1993,8 @@ def filed(url: str, d: Diagnosis) -> tuple[str, str]:
         )
     if d.outcome == EMBED:
         return OTHER, "a Greenhouse link embedded on a company page that does not name the board"
+    if d.outcome == "stored_placeless":
+        return OTHER, d.sentence
     system = careers_system(url)
     host = urllib.parse.urlsplit(url.strip()).hostname or ""
     if system == "linkedin":
