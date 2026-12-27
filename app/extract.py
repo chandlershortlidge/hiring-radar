@@ -33,11 +33,12 @@ Invariants:
     looks processed, and drops the posting if a second read is blank too (Chandler's
     decision of 5 Nov). Zero skills *with* any attribute found stays a success.
   - A job board's short summary that asks the candidate for nothing (`is_summary`, decided
-    in code) and whose reading found no skill is asked one more question: which skills does
-    the work name? (HIR-920.) Those are stored as nice-to-have whatever the model says, and
-    only when the quote writes the skill's name. The first request is the same for every
-    posting, so nothing else is read differently. If the second call fails, the whole
-    reading fails and the job stays unstamped.
+    in code) stores every skill as nice-to-have with no alternative group, whether the
+    ordinary reading found it (HIR-993) or, when the reading found no skill, a second
+    question asked which skills the work names (HIR-920). The second call only keeps a
+    skill when the quote writes its name. The first request is the same for every posting,
+    so nothing else is read differently. If the second call fails, the whole reading fails
+    and the job stays unstamped.
 """
 
 import hashlib
@@ -926,6 +927,8 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
     shape, so a batched reading is validated exactly like a direct one."""
     data = _tool_input(response)
     mentions, proposed, rejected = parse_skills(data["skills"], tax, jd_text)
+    if is_summary(jd_text):
+        mentions = [Mention(m.skill_id, "nice_to_have", m.raw_text, None) for m in mentions]
     attr_rejected: list[dict] = []
     seniority = parse_seniority(data, jd_text)
     german = parse_german(data, jd_text, rejected=attr_rejected)
