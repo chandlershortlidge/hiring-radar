@@ -1,0 +1,33 @@
+{
+  "base_commit": "e204e5597f4cd9639d5d0a294ae5cdf918ea6737",
+  "bug_memory": null,
+  "diff_loc": 596,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T18:41:45Z",
+  "files": [
+    "decisions/2026-12-27-hir-1322-decider-judge-council.md",
+    "process/roles/judge.md",
+    "scripts/merge_reviewed.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [],
+  "id": "pr1210-r1-reviewer-pass-184145",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1210,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
