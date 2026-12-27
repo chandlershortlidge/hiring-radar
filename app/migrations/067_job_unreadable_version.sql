@@ -13,7 +13,7 @@
 
 ALTER TABLE job ADD COLUMN unreadable_version TEXT;
 
-DROP INDEX job_filter;
+DROP INDEX IF EXISTS job_filter;
 
 CREATE INDEX job_filter ON job (
     family, duplicate_of, extracted_version, read_version, unreadable_version, seniority,

@@ -867,7 +867,7 @@ def test_a_posting_added_by_hand_is_stored_even_if_its_feed_copy_was_dropped(con
     """With the row kept (HIR-679), re-ingesting matches the existing row and the feed
     continues following it without creating duplicates."""
     _drop_all(conn)
-    assert ingest_one(conn, _feed_postings()[0]).kind in ("still_listed", "merged", "new")
+    assert ingest_one(conn, _feed_postings()[0]).kind in ("still_listed", "merged")
     r = _poll(conn, _feed_postings()[:1])
     assert (r.new, r.still_listed, r.skipped_unreadable) == (0, 1, 0)
 

@@ -317,18 +317,25 @@ def test_a_second_blank_read_in_a_batch_drops_the_job_with_the_current_version(c
     conn.execute("UPDATE job SET blank_extractions=1 WHERE id=2")
     conn.commit()
     r = run_batch(conn, FakeClient(answers={"2": blank()}))
-    assert [j for j, _ in r.dropped] == [2]
-    assert read_version(conn, 2) == "GONE"
-    assert _dropped_versions(conn) == {"a2": extractor_version(TAX, MODEL)}
+    v = extractor_version(TAX, MODEL)
+    assert r.dropped == []
+    assert [j for j, _ in r.marked_unreadable] == [2]
+    assert conn.execute("SELECT unreadable_version FROM job WHERE id=2").fetchone()[0] == v
+    assert conn.execute("SELECT blank_extractions FROM job WHERE id=2").fetchone()[0] == 0
+    assert _dropped_versions(conn) == {}
 
 
 def test_a_second_blank_read_in_an_earlier_runs_batch_is_dropped_with_the_current_version(conn):
     conn.execute("UPDATE job SET blank_extractions=1 WHERE id=2")
     conn.commit()
     client = FakeClient()
-    pipeline.record_batch(conn, "msgbatch_earlier", extractor_version(TAX, MODEL), [1, 2, 3])
+    v = extractor_version(TAX, MODEL)
+    pipeline.record_batch(conn, "msgbatch_earlier", v, [1, 2, 3])
     client.status["msgbatch_earlier"] = "ended"
     client.items["msgbatch_earlier"] = {"1": ok(), "2": blank(), "3": ok()}
     r = run_batch(conn, client)
-    assert [j for j, _ in r.dropped] == [2]
-    assert _dropped_versions(conn) == {"a2": extractor_version(TAX, MODEL)}
+    assert r.dropped == []
+    assert [j for j, _ in r.marked_unreadable] == [2]
+    assert conn.execute("SELECT unreadable_version FROM job WHERE id=2").fetchone()[0] == v
+    assert conn.execute("SELECT blank_extractions FROM job WHERE id=2").fetchone()[0] == 0
+    assert _dropped_versions(conn) == {}

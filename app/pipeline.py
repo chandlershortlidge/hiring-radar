@@ -570,6 +570,14 @@ def _record_blank_read(
             conn, job_id, expected_input_hash
         ):
             return None
+        if not allow_mark:
+            cur = conn.execute(
+                "SELECT blank_extractions FROM job WHERE id = ?", (job_id,)
+            ).fetchone()
+            if cur is None:
+                return None
+            if cur[0] >= BLANK_READ_LIMIT - 1:
+                return cur[0] + 1, False
         conn.execute(
             "UPDATE job SET blank_extractions = blank_extractions + 1 WHERE id = ?", (job_id,)
         )
@@ -975,8 +983,8 @@ def resume_open_batches(
             conn.execute(
                 "SELECT id, title, description_text, extracted_version, read_version FROM job"
                 f" WHERE {LIVE_JOB} AND id IN ({','.join('?' * len(job_ids))})"
-                " AND extracted_version IS NOT ?",
-                [*job_ids, version],
+                " AND extracted_version IS NOT ? AND unreadable_version IS NOT ?",
+                [*job_ids, version, version],
             ).fetchall()
             if job_ids
             else []
@@ -1176,7 +1184,7 @@ def _apply_job_result(
                         report.reread_failed.append((row["id"], f"{blanks} blank re-reads"))
                         log(
                             f"  job {row['id']}: RE-READ FAILED after {blanks} blank reads"
-                            f" (kept previous reading for version {row['extracted_version']})"
+                            f" (kept previous reading for version {row['extracted_version'] or row['read_version']})"
                         )
                     else:
                         report.marked_unreadable.append((row["id"], f"{blanks} blank reads"))

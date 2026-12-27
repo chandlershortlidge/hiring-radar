@@ -1383,7 +1383,7 @@ def ingest_one(
                 if len(p.description_text) > len(row["description_text"] or ""):
                     conn.execute(
                         "UPDATE job SET description_text=?, extracted_version=NULL,"
-                        " blank_extractions=0 WHERE id=?",
+                        " blank_extractions=0, unreadable_version=NULL WHERE id=?",
                         (p.description_text, row["job_id"]),
                     )
                     conn.execute(
