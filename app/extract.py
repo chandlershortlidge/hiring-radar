@@ -162,9 +162,10 @@ Also report the seniority the posting targets:
 - "junior", "mid", or "senior". Intern, working student, graduate, entry-level, and "(Junior)"
   are junior. Lead, principal, staff, head, and architect are senior.
 - seniority_basis is "stated" when the title or text names the level outright. Otherwise
-  "inferred", and only from: years of experience (0-2 junior, 3-5 mid, 5+ senior), "proven
-  experience" (mid), or lead or mentoring responsibility (senior). Words like experienced,
-  expert, advanced, autonomous, or production experience are not level signals on their own.
+  "inferred", and only from: years of experience (under 3 junior, 3 to under 5 mid, 5 or
+  more senior; read a range at its midpoint), "proven experience" (mid), or lead or
+  mentoring responsibility (senior). Words like experienced, expert, advanced, autonomous,
+  or production experience are not level signals on their own.
 - A posting open to several levels ("all levels", or separate requirements per level) has
   no single level: null. If the posting gives no usable signal, set seniority to null and
   basis to null.
@@ -256,12 +257,15 @@ Always respond by calling the record_skills tool exactly once. Do not reply with
     never implies the broad skill they belong to.
 11. For seniority, years of experience count however they are written: in digits, in words,
     or in another language ("several years" and its translations are years of experience).
-    A range or an open-ended count ("X–Y years", "X or more years", "X+ years") is read at
-    its lowest number.
+    Read a range ("X–Y years") at its midpoint: under 3 is junior, 3 to under 5 is mid,
+    5 or more is senior. A range from 0 or 1 to 10 or more years ("0 to 10+ years"), or
+    one whose sentence says it depends on the seniority level, welcomes every level and
+    decides nothing (null). An open-ended count ("X or more years", "X+ years") is read at
+    X (under 3 junior, 3 to under 5 mid, 5 or more senior).
 """
 # Rules 10 and 11 are HIR-368's round-3 trial (evals/experiments/trials/hir-368-round-3.md),
-# placed where the trial placed them, after the closing line, so the live prompt is the one
-# measured on the dev and sealed sets (HIR-383) rather than a rearrangement of it (HIR-409).
+# placed where the trial placed them, after the closing line (HIR-383/HIR-409). HIR-634
+# (option 1) amended rule 11 to read years ranges at their midpoint to match app/seniority.py.
 
 # --- the second question for a short summary (HIR-920) -------------------------------
 
