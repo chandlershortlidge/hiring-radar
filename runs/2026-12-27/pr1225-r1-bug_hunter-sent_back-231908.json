@@ -1,0 +1,50 @@
+{
+  "base_commit": "79395df24926cf16c73aaf4f387354dbcdadc2e2",
+  "bug_memory": null,
+  "diff_loc": 96,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T23:19:08Z",
+  "files": [
+    "decisions/2026-12-27-hir-243-years-floor-read-at-lowest-number.md",
+    "evals/LABELING.md",
+    "evals/goldens/golden_050.json",
+    "tests/test_goldens_consistency.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`tests/test_goldens_consistency.py:11-17` (`LOW_FLOOR_RE`):",
+      "file": "tests/test_goldens_consistency.py",
+      "line": 11,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`evals/LABELING.md:265`:",
+      "file": "evals/LABELING.md",
+      "line": 265,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1225-r1-bug_hunter-sent_back-231908",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1225,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "bug_hunter",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
