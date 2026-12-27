@@ -37,7 +37,7 @@ describe("the header's buttons", () => {
   });
 
   // HIR-477 took the "All markets" pill out: the logo already goes home.
-  it("offers the profile and Connect your AI on a city page before the theme button (HIR-1311)", () => {
+  it("offers the profile and Connect Claude on a city page, and no more", () => {
     const words = header.replace(/<svg.*?<\/svg>/gs, "").replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
     expect(words[0]).toBe("Add your profile");
     expect(words[1].trim()).toBe("Connect your AI");
@@ -62,7 +62,7 @@ describe("the header's buttons", () => {
 
   // HIR-669 (spec §7a): the profile is opened from a city page; the home page header has
   // no profile button, only Connect your AI before the theme button.
-  it("has no profile button on the home page and keeps Connect your AI before the theme button", () => {
+  it("has no profile button on the home page", () => {
     vi.stubGlobal("window", { location: { pathname: "/", search: "", hash: "" } });
     const home = renderToStaticMarkup(<App />).match(/<div class="hdr-actions">(.*?)<\/div>/s)[1];
     expect(home).not.toContain('aria-label="Your profile"');
