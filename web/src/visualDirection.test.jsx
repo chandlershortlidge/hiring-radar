@@ -165,8 +165,8 @@ describe("the home page's headline and chart", () => {
     expect(css).toMatch(/\.qb-go \{[^}]*height: 56px;/);
     expect(css).toMatch(/\.btn\.primary, [^{]*\.qb-go, [^{]*\{ border-color: var\(--action\); background: var\(--action\); color: var\(--text-inverse\); \}/);
     expect(css).toMatch(/\.qbar\.landing \.qb-btn \{ height: 56px;/);
-    expect(css).toMatch(/\.hero \{[^}]*url\(\/hero\.webp\)/);
-    expect(css).toMatch(/\.hero::before \{[^}]*radial-gradient/);
+    expect(css).toMatch(/\.hero \{[^}]*background: var\(--hero-bg\)/);
+    expect(css).toMatch(/--hero-bg:[^;]*radial-gradient/);
     expect(css).toMatch(/\.hero h1 \{[^}]*color: var\(--on-photo\); text-shadow:/);
     expect(css).toMatch(/\.hero h1 mark \{[^}]*text-decoration-color: var\(--highlight\)/);
   });

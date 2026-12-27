@@ -62,6 +62,8 @@
   --branch-dim-tint: #F2F2F2;
   /* the one decoration: the thin line under the header (kept as it is, not decided) */
   --brand-gradient: linear-gradient(90deg, #FCDEA6, #F89781 50%, #6B4769);
+  /* the home hero stage (HIR-1315): deep plum-charcoal atmospheric glow echoing the brand rule, in either theme */
+  --hero-bg: radial-gradient(ellipse 60% 55% at 76% 24%, rgba(124, 78, 134, 0.42) 0%, transparent 62%), radial-gradient(ellipse 52% 48% at 20% 82%, rgba(248, 151, 129, 0.18) 0%, transparent 60%), radial-gradient(ellipse 40% 35% at 50% 10%, rgba(252, 222, 166, 0.12) 0%, transparent 60%), linear-gradient(145deg, #1B151D 0%, #241B27 52%, #151117 100%);
   --sans: "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
 }
@@ -738,8 +740,7 @@ button.age-head:focus-visible { outline: 2px solid var(--focus); outline-offset:
    shade sits over the photo, darkest behind the words and lighter at the edges, so the
    text has a dark stage while the sides of the picture stay visible; a 2px blur softens the
    code on the monitors. The one accent is a thin butter underline under "actually". */
-.hero { position: relative; isolation: isolate; background: var(--photo-under) url(/hero.webp) center 35% / cover no-repeat; color: var(--card); }
-.hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse 60% 70% at 50% 50%, var(--photo-shade-in) 0%, var(--photo-shade-mid) 55%, var(--photo-shade-out) 100%); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+.hero { position: relative; isolation: isolate; background: var(--hero-bg); color: var(--card); }
 .hero-in { max-width: 1200px; min-height: max(480px, calc(100svh - 180px)); margin: 0 auto; padding: 56px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; text-align: center; }
 .hero h1 { margin: 0; font-size: 46px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; color: var(--on-photo); text-shadow: 0 2px 12px var(--photo-text-shadow); }
 .hero h1 mark { box-shadow: none; text-decoration: underline; text-decoration-color: var(--highlight); text-decoration-thickness: 3px; text-underline-offset: 8px; }
@@ -1023,7 +1024,6 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .qbar.landing .qb, .qb-picks { width: 100%; flex-direction: column; align-items: stretch; }
   .qb-picks { gap: 12px; } .qb-picks > .picker, .qb-field, .qb-field > .picker { width: 100%; }
   .qb-go { width: 100%; }
-  .hero { background-image: url(/hero-sm.webp); }
   .hero-in { min-height: max(420px, calc(100svh - 220px)); padding: 40px 16px; gap: 24px; } .hero h1 { font-size: 30px; }
   /* a market takes two lines: the city and its open jobs, then its three skills */
   .market-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 12px 16px; }
