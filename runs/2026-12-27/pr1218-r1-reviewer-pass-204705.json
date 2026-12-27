@@ -1,0 +1,31 @@
+{
+  "base_commit": "669e2b6099629c2713dbd33846a58d8f21d81a87",
+  "bug_memory": null,
+  "diff_loc": 398,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T20:47:05Z",
+  "files": [
+    "scripts/paperwork_check.py",
+    "tests/test_paperwork_check.py"
+  ],
+  "findings": [],
+  "id": "pr1218-r1-reviewer-pass-204705",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1218,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
