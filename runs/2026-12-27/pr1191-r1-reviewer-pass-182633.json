@@ -1,0 +1,42 @@
+{
+  "base_commit": "e1c4f66429658171fc781420521918db255f5991",
+  "bug_memory": null,
+  "diff_loc": 1760,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T18:26:33Z",
+  "files": [
+    "app/extract.py",
+    "decisions/2026-12-27-hir-572-production-wording.md",
+    "evals/LABELING.md",
+    "evals/redteam/results/20261227T181704Z_redteam_x2-c6bf156c03/rows.jsonl",
+    "evals/redteam/results/20261227T181704Z_redteam_x2-c6bf156c03/summary.json",
+    "evals/redteam/results/20261227T181704Z_redteam_x2-c6bf156c03/summary.md",
+    "evals/results/20261227T164153Z_dev_x2-c6bf156c03/predictions.jsonl",
+    "evals/results/20261227T164153Z_dev_x2-c6bf156c03/summary.json",
+    "evals/results/20261227T164153Z_dev_x2-c6bf156c03/summary.md",
+    "evals/results/20261227T173001Z_dev_x2-c6bf156c03/predictions.jsonl",
+    "evals/results/20261227T173001Z_dev_x2-c6bf156c03/summary.json",
+    "evals/results/20261227T173001Z_dev_x2-c6bf156c03/summary.md",
+    "tests/test_extract.py"
+  ],
+  "findings": [],
+  "id": "pr1191-r1-reviewer-pass-182633",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1191,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
