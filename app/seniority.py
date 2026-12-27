@@ -34,9 +34,9 @@ Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signa
      will...") is mid, as the same words in the title are (HIR-747, job 3747). Checked
      after the years range, which only applies to an inferred reading.
 
-Does NOT: call a model, change the model's instructions (the prompt still says a range is
-read at its lowest number; this rule overrides it on what is stored), touch the database,
-or change German, degree or production.
+Does NOT: call a model, change the model's instructions (the prompt and LABELING.md match
+this midpoint rule as of HIR-634; this rule still enforces it on what is stored), touch the
+database, or change German, degree or production.
 
 Invariants: pure; a level always has a basis, and "stated" always has a signal (the
 database checks both, app/invariants.py).

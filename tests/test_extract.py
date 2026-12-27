@@ -1258,11 +1258,22 @@ def test_going_back_is_one_setting():
 
 def test_the_live_rules_carry_round_3_verbatim_where_the_trial_put_them():
     """The sealed check (HIR-383) scored the rules with round 3 placed after the closing line.
-    A reworded or moved copy is an unmeasured prompt."""
+    Rule 10 stays verbatim; HIR-634 (approved 2026-12-15, option 1) amended rule 11 from
+    lowest number to midpoint to match app/seniority.py (HIR-537)."""
     trial = (
         Path(__file__).parent.parent / "evals/experiments/trials/hir-368-round-3.md"
     ).read_text()
-    assert ex.PRINCIPLES.endswith("Do not reply with text.\n\n" + trial.strip() + "\n")
+    expected = trial.strip().replace(
+        '    A range or an open-ended count ("X–Y years", "X or more years", "X+ years") is read at\n'
+        "    its lowest number.",
+        '    Read a range ("X–Y years") at its midpoint: under 3 is junior, 3 to under 5 is mid,\n'
+        '    5 or more is senior. A range from 0 or 1 to 10 or more years ("0 to 10+ years"), or\n'
+        "    one whose sentence says it depends on the seniority level, welcomes every level and\n"
+        '    decides nothing (null). An open-ended count ("X or more years", "X+ years") is read at\n'
+        "    X (under 3 junior, 3 to under 5 mid, 5 or more senior).",
+    )
+    assert expected != trial.strip()
+    assert ex.PRINCIPLES.endswith("Do not reply with text.\n\n" + expected + "\n")
 
 
 # --- senior-only parts, and a skill counts only when named (HIR-541) -------------------
@@ -1690,3 +1701,44 @@ def test_hir571_golden_002_relabelled_to_null_degree():
     assert golden["degree_requirement"] is None
     assert golden["degree_or_equivalent"] is False
     assert golden["degree_signal"] is None
+
+
+# --- seniority midpoint rule in prompt, guide, and golden_057 (HIR-634) ---------------
+
+
+def test_hir634_prompt_and_guide_use_midpoint_matching_seniority_py():
+    import json
+    from pathlib import Path
+
+    from app import seniority
+
+    flat = " ".join(ex.PRINCIPLES.split())
+    guide = " ".join(
+        (Path(__file__).resolve().parent.parent / "evals/LABELING.md").read_text().split()
+    )
+    assert "lowest number" not in flat
+    assert "read a range at its midpoint" in flat
+    assert "under 3 is junior, 3 to under 5 is mid, 5 or more is senior" in flat
+    assert "0 to 10+ years" in flat
+    assert "depends on the seniority level" in flat
+    assert "midpoint" in guide
+    assert "under 3 years" in guide
+    assert "3 to under 5 years" in guide
+    assert "5 or more years" in guide
+    assert "depending on seniority level" in guide
+
+    golden = json.loads(
+        (Path(__file__).resolve().parent.parent / "evals/goldens/golden_057.json").read_text()
+    )
+    assert golden["seniority"] == "senior"
+    assert golden["seniority_basis"] == "inferred"
+    assert golden["seniority_signal"] == "3-7 years of experience"
+    # Prompt/guide/golden agree with seniority.settle().
+    settled, basis, _ = seniority.settle(
+        "Machine Learning Engineer",
+        "mid",
+        "inferred",
+        golden["seniority_signal"],
+        golden["job_description"],
+    )
+    assert (settled, basis) == (golden["seniority"], golden["seniority_basis"])

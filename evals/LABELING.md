@@ -240,11 +240,15 @@ One label per posting: `junior`, `mid`, `senior`, or none.
 - **Basis `stated`**: the title or text names the level. Intern, working student, graduate,
   entry-level, "(Junior)" → junior. Lead, principal, staff, head, architect → senior.
 - **Basis `inferred`**: read only from years of experience, "proven experience", or lead
-  or mentoring duty. Roughly: 0–2 years or "first experience" → junior; 3–5 years or
-  "proven experience" → mid; 5+ years, or lead/mentoring duty → senior. Words like
-  experienced, expert, advanced, autonomous, production experience, and ownership language
-  are not level signals on their own, and the depth of the qualifications is not a basis:
-  a posting whose only level-ish phrase is one of those is none, not a guess.
+  or mentoring duty. A range ("X–Y years") is read at its midpoint (decision of 2026-12-27,
+  HIR-634, matching `app/seniority.py` / HIR-537): under 3 years or "first experience" →
+  `junior`; 3 to under 5 years or "proven experience" → `mid`; 5 or more years, or
+  lead/mentoring duty → `senior`. A range spanning 0 or 1 to 10+ years, or qualified as
+  "depending on seniority level", welcomes every level → none (`null`). An open-ended
+  count ("N+ years", "N or more years") is read at N. Words like experienced, expert,
+  advanced, autonomous, production experience, and ownership language are not level signals
+  on their own, and the depth of the qualifications is not a basis: a posting whose only
+  level-ish phrase is one of those is none, not a guess.
 - **None**: no usable signal. "All levels" is none, not mid. Do not default to mid.
 - `seniority_signal` quotes the phrase the label rests on; required when stated.
 
