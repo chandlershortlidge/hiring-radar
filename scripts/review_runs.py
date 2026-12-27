@@ -47,13 +47,14 @@ BOT = [
     "-c",
     "user.email=41898283+github-actions[bot]@users.noreply.github.com",
 ]
-VERDICTS = ("pass", "sent_back", "needs_chandler")
+VERDICTS = ("pass", "sent_back", "needs_chandler", "held")
 LABEL_VERDICT = {
     "review-passed": "pass",
     "sent-back": "sent_back",
     "needs-chandler": "needs_chandler",
 }
 SENT_BACK_HEADER = "**Review: sent back**"
+NEEDS_CHANDLER_HEADER = "**Review: needs Chandler**"
 REQUIRED = ("id", "pr", "round", "role", "verdict", "ended_at", "source", "inputs_seen", "findings")
 UNKNOWN_INPUTS = ["unknown: recorded from GitHub, not by the reviewer"]
 # How the next round judged a finding sent back (HIR-1158): fixed by the author, or pushed
@@ -173,23 +174,95 @@ def neighbours(day: str) -> list:
     return [f"{d + timedelta(days=n):%Y-%m-%d}" for n in (-1, 0, 1)]
 
 
+PAIR_WINDOW_S = 7200  # reviewer record matches a github record at most 2 hours earlier
+GITHUB_DEDUP_S = 300  # label + comment events for one verdict fire seconds apart
+
+
+def _dedup_github(recs: list) -> list:
+    """Collapse duplicate github records for the same (pr, round, verdict) fired within 5 minutes."""
+    kept: list[tuple[dict, datetime]] = []  # (best_rec, anchor_time)
+    out = []
+    for r in sorted(recs, key=lambda x: _stamp(x["ended_at"])):
+        if r.get("source") != "github":
+            out.append(r)
+            continue
+        ts = _stamp(r["ended_at"])
+        key = (r["pr"], r["round"], r["verdict"])
+        matched = False
+        for i, (best, anchor) in enumerate(kept):
+            if (best["pr"], best["round"], best["verdict"]) == key and (
+                ts - anchor
+            ).total_seconds() <= GITHUB_DEDUP_S:
+                # Later timestamp wins (comment fired after label beats stale fallback); tie-break by role/findings.
+                best_rank = (
+                    _stamp(best["ended_at"]),
+                    best["role"] == "bug_hunter",
+                    bool(best["findings"]),
+                )
+                cand_rank = (ts, r["role"] == "bug_hunter", bool(r["findings"]))
+                kept[i] = (r if cand_rank > best_rank else best, anchor)
+                matched = True
+                break
+        if not matched:
+            kept.append((r, ts))
+    return out + [dict(best, _anchor=anchor) for best, anchor in kept]
+
+
 def for_day(day: str, recs: list) -> list:
     """The records that count on `day`, from records that may span the days around it.
 
-    A verdict's two records can fall on two days: GitHub's at the label's time, the
-    reviewer's a few minutes later, after midnight (HIR-1044). The verdict counts once, on
-    the day of its earliest record, as the reviewer recorded it.
+    A verdict's two records (GitHub's at the label's time, the reviewer's shortly after,
+    even past midnight) count once on the day of the earlier record (HIR-1044). Separate
+    reviewer repeats of the same round on different days stay on their own day, and a
+    github record is only dropped when a reviewer record actually pairs with it (HIR-1198).
     """
-    first = {}
-    for r in recs:
-        k = same_verdict(r)
-        first[k] = min(first.get(k, r["ended_at"]), r["ended_at"])
-    own = {same_verdict(r) for r in recs if r.get("source") == "reviewer"}
-    return [
-        r
-        for r in prefer_reviewer(recs)
-        if (first[same_verdict(r)] if same_verdict(r) in own else r["ended_at"])[:10] == day
-    ]
+    deduped = _dedup_github(recs)
+    github_items = [r for r in deduped if r.get("source") == "github"]
+    reviewer_items = sorted(
+        (r for r in deduped if r.get("source") == "reviewer"),
+        key=lambda x: _stamp(x["ended_at"]),
+    )
+    used_github: set[int] = set()
+    assigned_time: dict[int, datetime] = {}
+    # Pass 1: pair preceding github records (delta >= 0) first so an earlier unpaired
+    # reviewer can never steal a future github record from its real owner.
+    for idx, r in enumerate(reviewer_items):
+        when = _stamp(r["ended_at"])
+        best_g, best_delta = None, None
+        for gi, g in enumerate(github_items):
+            if gi in used_github or same_verdict(g) != same_verdict(r):
+                continue
+            delta = (when - g["_anchor"]).total_seconds()
+            if 0 <= delta <= PAIR_WINDOW_S and (best_delta is None or delta < best_delta):
+                best_g, best_delta = gi, delta
+        if best_g is not None:
+            used_github.add(best_g)
+            assigned_time[idx] = github_items[best_g]["_anchor"]
+    # Pass 2: allow small negative clock/event skew (-300s <= delta < 0) only for unpaired reviewers.
+    for idx, r in enumerate(reviewer_items):
+        if idx in assigned_time:
+            continue
+        when = _stamp(r["ended_at"])
+        best_g, best_abs = None, None
+        for gi, g in enumerate(github_items):
+            if gi in used_github or same_verdict(g) != same_verdict(r):
+                continue
+            delta = (when - g["_anchor"]).total_seconds()
+            if -300 <= delta < 0 and (best_abs is None or abs(delta) < best_abs):
+                best_g, best_abs = gi, abs(delta)
+        if best_g is not None:
+            used_github.add(best_g)
+            assigned_time[idx] = min(github_items[best_g]["_anchor"], when)
+        else:
+            assigned_time[idx] = when
+    out = []
+    for idx, r in enumerate(reviewer_items):
+        if assigned_time[idx].strftime("%Y-%m-%d") == day:
+            out.append(r)
+    for gi, g in enumerate(github_items):
+        if gi not in used_github and g["_anchor"].strftime("%Y-%m-%d") == day:
+            out.append({k: v for k, v in g.items() if k != "_anchor"})
+    return out
 
 
 # --- storage: a branch of this repository -------------------------------------------------
@@ -279,6 +352,7 @@ def summarize(day: str, recs: list) -> str:
         f"- Passed: {count('pass')}",
         f"- Sent back: {count('sent_back')}",
         f"- Sent to Chandler: {count('needs_chandler')}",
+        *([] if not count("held") else [f"- Held: {count('held')}"]),
         f"- Average length: {avg}",
         f"- Written by the reviewer: {by_source['reviewer']}; rebuilt from GitHub: {by_source['github']}",
     ]
@@ -322,68 +396,235 @@ def write_summary(remote: str, day: str, tries: int = 3) -> str:
 # --- a record built from what GitHub shows ------------------------------------------------
 
 FINDING = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+(.*\S)")
+TOP_FINDING = re.compile(r"^(?:[-*]|\d+[.)])\s+(.*\S)")
 WHERE = re.compile(r"`?([\w./-]+\.[A-Za-z]{1,5})(?::(\d+))?`?")
+NON_FINDING_HEADING = re.compile(
+    r"^(?:(?:checks|cases checked|checked(?:\s+and\s+(?:fine|found\s+sound))?|not confirmed|"
+    r"unconfirmed doubts?|ticket\s+[\"']?done when|[\"']?done when|"
+    r"rule changes|not a fix|bug memory|attribution|_attribution)\b|summary\s*:?$)",
+    re.I,
+)
+TESTS_RUN_LINE = re.compile(r"^\s*(?:\*\*)?tests run\s*:", re.I)
+TESTS_RUN_INLINE = re.compile(r"^\s*(?:\*\*)?tests run\s*:(?:\*\*)?\s*(.*)", re.I)
+DETAIL_BULLET = re.compile(
+    r"^(?:inputs?|what happens|what should happen|where|reproduction(?: run)?|repro(?:\s+\d+)?|"
+    r"why it matters|why it is new|cause|how often|test|regression test|also verified|"
+    r"fix(?: \(plain words\))?)(?:\s*\([^)]*\))?\s*:",
+    re.I,
+)
+DEFECT_BOLD = re.compile(
+    r"^\s*(?:[-*]\s+)?\*\*((?:defect(?:\s+\d+)?\s*:|\d+\.\s+).+?)\*\*(?:\s|[:.,;—-]|$)",
+    re.I,
+)
+DEFECT_BOLD_LABEL_ONLY = re.compile(
+    r"^\s*(?:[-*]\s+)?\*\*(defect(?:\s+\d+)?\s*:)\*\*\s*(.*\S)",
+    re.I,
+)
+DEFECT_HEADING_MD = re.compile(
+    r"^\s*#{2,4}\s+((?:defect(?:\s+\d+)?\s*:|\d+[.)]\s+).+)",
+    re.I,
+)
+ANY_MD_HEADING = re.compile(r"^\s*#{2,4}\s+(.*\S)")
+INPUT_MARKER = re.compile(
+    r"^\s*(?:[-*]\s+)?\*\*(?:inputs?|where|repro(?:\s+\d+)?|what happens)(?:\s*\([^)]*\))?[:.]\*\*",
+    re.I,
+)
+ANY_BOLD_LEAD = re.compile(
+    r"^\s*(?:[-*]\s+|(?:\*\*defects?\s*:\*\*\s*|defects?\s*:\s*))?\*\*(.+?)\*\*(?:\s|[:.,;—-]|$)",
+    re.I,
+)
+DEFECTS_COUNT_LINE = re.compile(r"^\s*(?:\*\*)?defects?\s*:", re.I)
+NON_DEFECT_BOLD_LEAD = re.compile(
+    r"^(?:(?:review|bug hunt|fix(?:es)?|inputs?|what|where|reproduction|"
+    r"repro(?:\s+\d+)?|why|cause|checked|cases checked|checks|not confirmed|"
+    r"unconfirmed|rule changes|tests run|test|regression test|also verified|"
+    r"bug memory|done when|ticket|note|defects?|how often)\b|summary\s*:?$)",
+    re.I,
+)
 
 
 def _plain(line: str) -> str:
     return line.strip().strip("*#_ ").strip()
 
 
+def _finding(claim: str) -> dict:
+    claim = claim.strip()
+    w = WHERE.search(claim)
+    return {
+        "file": w.group(1) if w and "/" in w.group(1) else None,
+        "line": int(w.group(2)) if w and w.group(2) and "/" in w.group(1) else None,
+        "category": None,
+        "severity": None,
+        "claim": claim,
+        "outcome": None,
+    }
+
+
 def _is_fix_heading(line: str) -> bool:
-    """'Fixes:', 'Fix:', '**Fix (the check that failed ...)**' and similar."""
+    """'Fixes:', 'Fix:', '### Fix required', '**Fix (the check that failed ...)**' and similar."""
     text = _plain(line)
+    if not re.match(r"fix(es)?\b", text, re.I) or FINDING.match(line):
+        return False
+    stripped = line.strip()
+    # Inline '**Fix:** give the rule ...' is prose after a bold defect, not a list heading.
+    if re.match(r"^\*\*fix(?:es)?\s*(?:\([^)]*\))?\s*:\*\*\s*\S", stripped, re.I):
+        return False
     return (
-        bool(re.match(r"fix(es)?\b", text, re.I))
-        and not FINDING.match(line)
-        and (text.endswith(":") or line.strip().startswith(("**", "#")))
+        text.endswith(":")
+        or stripped.startswith("#")
+        or (stripped.startswith("**") and stripped.endswith("**"))
     )
 
 
 def _ends_list(line: str) -> bool:
     """A line that is not a list item and starts something else: 'Rule changes:', 'Done when', bold headings."""
+    stripped = line.strip()
     return (
-        bool(line.strip())
+        bool(stripped)
         and not FINDING.match(line)
-        and (line.strip().endswith(":") or line.strip().startswith(("**", "#", "_")))
+        and (stripped.endswith(":") or stripped.startswith(("**", "#", "_")))
     )
 
 
-def findings_from_comment(body: str) -> list:
-    """The items of the fix list in a 'sent back' comment, and nothing else.
+def _is_non_finding_section(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped or FINDING.match(line):
+        return False
+    plain = _plain(stripped)
+    if stripped.startswith(("**", "#", "_")) or stripped.endswith(":") or ":" in plain[:25]:
+        return bool(NON_FINDING_HEADING.match(plain))
+    return False
 
-    A real comment holds several lists (Fixes, Rule changes, "Done when"); only the one
-    under the Fixes heading is findings. Without such a heading, the first list is used.
-    """
-    lines = body.splitlines()
-    start = next((i + 1 for i, line in enumerate(lines) if _is_fix_heading(line)), 0)
-    out, seen_item = [], False
-    for line in lines[start:]:
-        m = FINDING.match(line)
+
+def _is_footer_only(rest: list[str]) -> bool:
+    non_blank = [ln.strip() for ln in rest if ln.strip()]
+    if not non_blank:
+        return True
+    return all(
+        ln == "---"
+        or _plain(ln).startswith(("Generated by", "Generated with", "Attribution:"))
+        or (ln.startswith("_") and "attribution" in ln.lower())
+        for ln in non_blank
+    )
+
+
+def _before_non_finding_sections(lines: list[str]) -> list[str]:
+    out = []
+    tests_state: str | None = None  # None | "after_header" | "in_list"
+    for idx, line in enumerate(lines):
+        plain = _plain(line)
+        if tests_state == "after_header":
+            if not line.strip():
+                continue
+            if FINDING.match(line) or line.startswith((" ", "\t")):
+                tests_state = "in_list"
+                continue
+            tests_state = None
+        elif tests_state == "in_list":
+            if FINDING.match(line) or line.startswith((" ", "\t")):
+                continue
+            tests_state = None
+            if not line.strip():
+                continue
+        if (line.strip() == "---" and _is_footer_only(lines[idx + 1 :])) or (
+            plain.startswith("Generated by") and line.strip().startswith("_")
+        ):
+            break
+        if _is_non_finding_section(line):
+            break
+        tm = TESTS_RUN_INLINE.match(line)
+        if tm:
+            inline_text = tm.group(1).strip().strip("*").strip()
+            tests_state = "in_list" if inline_text else "after_header"
+            continue
+        out.append(line)
+    return out
+
+
+def _explicit_defects(lines: list[str]) -> list:
+    explicit = []
+    for i, line in enumerate(lines):
+        md = DEFECT_HEADING_MD.match(line)
+        if md:
+            body_title = re.sub(r"^\d+[.)]\s+", "", md.group(1)).strip()
+            if not re.fullmatch(r"fix(?:es)?(?:\s+required)?\s*:?", body_title, re.I):
+                explicit.append(_finding(md.group(1)))
+            continue
+        lo = DEFECT_BOLD_LABEL_ONLY.match(line)
+        if lo:
+            explicit.append(_finding(f"{lo.group(1)} {lo.group(2)}"))
+            continue
+        m = DEFECT_BOLD.match(line)
         if m:
+            explicit.append(_finding(m.group(1)))
+            continue
+        hm = ANY_MD_HEADING.match(line)
+        if hm:
+            title = hm.group(1).strip()
+            if NON_FINDING_HEADING.match(title) or re.match(r"fix(?:es)?\b", title, re.I):
+                continue
+            next_non_blank = next((ln for ln in lines[i + 1 :] if ln.strip()), "")
+            if INPUT_MARKER.match(next_non_blank):
+                explicit.append(_finding(title))
+    return explicit
+
+
+def findings_from_comment(body: str) -> list:
+    """The defect findings in a 'sent back' or 'needs Chandler' comment, never checklist lines.
+
+    Handles explicit defect headings ('### Defect:', '### 1.', '**Defect: ...**', '**1. ...**'),
+    standalone Fixes / Fix required lists, bold defect paragraphs under 'Defects:' (or directly
+    after the verdict header), and fallback top-level lists before non-finding sections.
+    """
+    lines = _before_non_finding_sections(body.splitlines())
+
+    # 1. Explicit defect headings (checked before standalone **Fix:** so per-defect fix lists never shadow defects).
+    explicit = _explicit_defects(lines)
+    if explicit:
+        return explicit
+
+    # 2. Standalone Fixes: / ### Fix required / **Fix (...)** followed by a top-level list.
+    fix_idx = next((i + 1 for i, line in enumerate(lines) if _is_fix_heading(line)), None)
+    if fix_idx is not None:
+        out, seen_item = [], False
+        for line in lines[fix_idx:]:
+            m = TOP_FINDING.match(line)
+            if m:
+                seen_item = True
+                out.append(_finding(m.group(1)))
+            elif seen_item and line.startswith((" ", "\t")):
+                continue
+            elif seen_item and _ends_list(line):
+                break
+            elif not seen_item and line.strip() and not line.strip().startswith("#"):
+                break
+        if out:
+            return out
+
+    # 3. Bold defect lead sentence (from 'Defects:' line onward if present, else after verdict line).
+    defects_idx = next((i for i, line in enumerate(lines) if DEFECTS_COUNT_LINE.match(line)), 0)
+    leads = []
+    for line in lines[defects_idx:]:
+        m = ANY_BOLD_LEAD.match(line)
+        if m and not NON_DEFECT_BOLD_LEAD.match(_plain(m.group(1))):
+            leads.append(_finding(m.group(1)))
+    if leads:
+        return leads
+
+    # 4. Fallback: first top-level list before non-finding sections, ignoring Input/Where/etc. details.
+    out, seen_item = [], False
+    for line in lines:
+        m = TOP_FINDING.match(line)
+        if m:
+            text = m.group(1)
+            if DETAIL_BULLET.match(_plain(text)):
+                continue
             seen_item = True
+            out.append(_finding(text))
+        elif seen_item and line.startswith((" ", "\t")):
+            continue
         elif seen_item and _ends_list(line):
             break
-        elif (
-            not seen_item
-            and start == 0
-            and _ends_list(line)
-            and not line.strip().startswith("**Review")
-        ):
-            continue
-        if not m:
-            continue
-        claim = m.group(1)
-        w = WHERE.search(claim)
-        out.append(
-            {
-                "file": w.group(1) if w and "/" in w.group(1) else None,
-                "line": int(w.group(2)) if w and w.group(2) and "/" in w.group(1) else None,
-                "category": None,
-                "severity": None,
-                "claim": claim,
-                "outcome": None,
-            }
-        )
     return out
 
 
@@ -394,9 +635,30 @@ def send_back_comments(comments: list) -> list:
     )
 
 
+def needs_chandler_comments(comments: list) -> list:
+    return sorted(
+        (c for c in comments if c["body"].lstrip().startswith(NEEDS_CHANDLER_HEADER)),
+        key=lambda c: c["created_at"],
+    )
+
+
+def role_from_comment(body: str) -> str:
+    """Return 'bug_hunter' for bug-hunt comments, else 'reviewer' (HIR-1198)."""
+    head = body.lstrip()
+    if head.startswith(
+        ("**Bug hunt:", SENT_BACK_HEADER + " (bug hunt", NEEDS_CHANDLER_HEADER + " (bug hunt")
+    ):
+        return "bug_hunter"
+    return "reviewer"
+
+
 # --- what the bug hunter read from the bug memory (HIR-1041) -------------------------------
 
-HUNT_HEADERS = ("**Bug hunt:", SENT_BACK_HEADER + " (bug hunt")
+HUNT_HEADERS = (
+    "**Bug hunt:",
+    SENT_BACK_HEADER + " (bug hunt",
+    NEEDS_CHANDLER_HEADER + " (bug hunt",
+)
 MEMORY_LINE = re.compile(r"^[\s*_`>-]*Bug memory[*_`]*:[*_`]*\s*(.*?)[\s*_`]*$", re.I)
 # What may follow the hunter's closing memory line: the comment footer (HIR-1041 send-back 2).
 FOOTER_LINE = re.compile(r"^\s*(?:-{3,}|[_*]*Generated (?:by|with)\b.*)\s*$", re.I)
@@ -456,21 +718,37 @@ def from_github(pr: dict, files: list, comments: list, label: str, at: str) -> d
     changed files and its comments. A send-back is recorded from its "Review: sent back"
     comment, and `at` is that comment's time: the `sent-back` label stays on between rounds,
     so a second send-back adds no label and only its comment shows it happened. A pass or a
-    needs-Chandler is recorded from its label. Round = the send-back comments up to `at`
-    (this one included, for a send-back), plus one when this verdict is not a send-back.
+    needs-Chandler is recorded from its label (or its "Review: needs Chandler" comment).
+    Round = the send-back comments up to `at` (this one included, for a send-back), plus
+    one when this verdict is not a send-back.
     """
     verdict = LABEL_VERDICT[label]
     sent = [c for c in send_back_comments(comments) if c["created_at"] <= at]
+    role = "reviewer"
     if verdict == "sent_back":
         if not sent:
             raise BadRecord(f"no 'Review: sent back' comment at or before {at}")
-        rnd, findings = len(sent), findings_from_comment(sent[-1]["body"])
+        rnd = len(sent)
+        findings = findings_from_comment(sent[-1]["body"])
+        role = role_from_comment(sent[-1]["body"])
+    elif verdict == "needs_chandler":
+        rnd = len(sent) + 1
+        nc = [c for c in needs_chandler_comments(comments) if c["created_at"] <= at]
+        if nc and (not sent or nc[-1]["created_at"] >= sent[-1]["created_at"]):
+            findings = findings_from_comment(nc[-1]["body"])
+            role = role_from_comment(nc[-1]["body"])
+        elif sent:
+            findings = findings_from_comment(sent[-1]["body"])
+            role = role_from_comment(sent[-1]["body"])
+        else:
+            findings = []
     else:
         rnd, findings = len(sent) + 1, []
     return make_record(
         pr=pr["number"],
         round=rnd,
         ended_at=at,
+        role=role,
         verdict=verdict,
         label=label,
         source="github",
@@ -493,6 +771,7 @@ REVIEWER_VERDICT = {
     "sent back": "sent_back",
     "needs_chandler": "needs_chandler",
     "needs chandler": "needs_chandler",
+    "held": "held",
 }
 FINDING_KEYS = ("file", "line", "category", "severity", "claim", "outcome")
 
@@ -519,7 +798,7 @@ def from_reviewer(
     """The reviewer's own record of one review.
 
     `report` is what the reviewer wrote when it finished: `pr`, `round`, `verdict` (its
-    reply word, MERGED / SENT BACK / ...), `started_at`, `model`, `effort`, `tokens`,
+    reply word, MERGED / SENT BACK / HELD / ...), `started_at`, `model`, `effort`, `tokens`,
     `inputs_seen` (what it was actually given) and `findings` (each with `claim`, and
     `file` and `line` when it has them). `label_refused` names the verdict label the
     session refused to add: the verdict is then that label's, not the reply word, and
@@ -560,6 +839,7 @@ def from_reviewer(
         for m in report.get("previous_findings") or []
     ]
     versions = versions or {}
+    label_by_verdict = {v: k for k, v in LABEL_VERDICT.items()}
     return make_record(
         pr=pr["number"],
         round=rnd,
@@ -570,7 +850,7 @@ def from_reviewer(
         effort=report.get("effort"),
         tokens=report.get("tokens"),
         verdict=verdict,
-        label=None if refused else {v: k for k, v in LABEL_VERDICT.items()}[verdict],
+        label=None if refused else label_by_verdict.get(verdict),
         label_refused=str(refused).strip().lower() if refused else None,
         source="reviewer",
         inputs_seen=report.get("inputs_seen"),

@@ -706,3 +706,423 @@ def test_a_bad_mark_is_refused(marks, rnd):
 def test_the_reviewer_is_told_to_mark_the_rounds_before():
     text = (ROOT / ".claude" / "agents" / "reviewer.md").read_text()
     assert "previous_findings" in text and '"rejected"' in text and '"reason"' in text
+
+
+# --- HIR-1198: real send-back shapes, needs-Chandler, bug_hunter, cross-day repeats, HELD --
+
+
+def test_hir1198_pr829_style_skips_checks_and_extracts_defect():
+    body = (
+        "**Review: sent back**\n\nDefects: one found.\n\n"
+        '- **The "matching your filters" label is not fixed, though the PR says it is.** Details.\n\n'
+        "  **Fix:** make the flag match the helper.\n\n"
+        "Cases checked: empty, spaces.\n\n"
+        "Checks:\n- Rules gate: ok.\n- Path stops: none.\n"
+    )
+    found = rr.findings_from_comment(body)
+    assert [f["claim"] for f in found] == [
+        'The "matching your filters" label is not fixed, though the PR says it is.'
+    ]
+
+
+def test_hir1198_pr827_style_ignores_detail_bullets():
+    body = (
+        "**Review: sent back**\n\nDefects: one found.\n\n"
+        "**The first search after signing out is still not remembered.** Reproduced:\n\n"
+        "- Input: signed in.\n- What happens: nothing stored.\n- Where: web/src/App.jsx.\n\n"
+        "Fix (plain words): remember the page.\n\nCases checked: all.\n"
+    )
+    found = rr.findings_from_comment(body)
+    assert [f["claim"] for f in found] == [
+        "The first search after signing out is still not remembered."
+    ]
+
+
+def test_hir1198_bug_hunter_defect_header_with_italics_and_inline_fix():
+    body = (
+        "**Review: sent back** (bug hunt at 7b80b80)\n\n"
+        "**Defect: a CV that says the owner is *learning* to deploy fills Yes.**\n\n"
+        "- **Input:** Currently learning: deploying ML models.\n"
+        "- **Where:** `web/src/cvProfile.js`.\n\n"
+        "**Fix:** preserve the label's meaning.\n\n"
+        "Checked and fine: drawer race test.\n\n"
+        "Bug memory: none matched\n"
+    )
+    rec = rr.from_github(
+        PR,
+        FILES,
+        [{"body": body, "created_at": "2026-12-18T20:24:36Z"}],
+        "sent-back",
+        "2026-12-18T20:24:36Z",
+    )
+    assert rec["role"] == "bug_hunter"
+    assert [f["claim"] for f in rec["findings"]] == [
+        "Defect: a CV that says the owner is *learning* to deploy fills Yes."
+    ]
+
+
+def test_hir1198_tests_run_line_does_not_hide_numbered_defects():
+    body = (
+        "**Review: sent back** (bug hunt at 80d18d4)\n\n"
+        "Tests run: `uv run pytest -q` (415 passed).\n\n"
+        "Two regressions remain:\n\n"
+        '**1. Total pay "including bonus" is stored as base salary.**\n- Repro: €60,000.\n\n'
+        "**2. Bonus before figure is stored when >= 20,000.**\n- Repro: $20,000.\n"
+    )
+    found = rr.findings_from_comment(body)
+    assert len(found) == 2
+    assert found[0]["claim"].startswith("1. Total pay")
+    assert found[1]["claim"].startswith("2. Bonus before figure")
+
+
+def test_hir1198_needs_chandler_keeps_findings_from_comment_or_last_send_back():
+    hunt_sb = {
+        "body": (
+            "**Review: sent back** (bug hunt at abc)\n\n"
+            "**The strip removes the holiday label.**\n\n**Fix:** keep the label.\n"
+        ),
+        "created_at": "2026-12-18T14:05:19Z",
+    }
+    rec = rr.from_github(PR, FILES, [hunt_sb], "needs-chandler", "2026-12-18T14:47:39Z")
+    assert rec["verdict"] == "needs_chandler"
+    assert rec["role"] == "bug_hunter"
+    assert [f["claim"] for f in rec["findings"]] == ["The strip removes the holiday label."]
+
+
+def test_hir1198_workflow_records_needs_chandler_comments():
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "review-runs.yml").read_text())
+    cond = wf["jobs"]["record"]["if"]
+    assert "'**Review: needs Chandler**'" in cond
+    label_env = wf["jobs"]["record"]["steps"][1]["env"]["LABEL"]
+    assert "'needs-chandler'" in label_env and "'**Review: needs Chandler**'" in label_env
+
+
+def test_hir1198_cross_day_reviewer_repeats_stay_on_their_own_days():
+    r1 = rr.from_reviewer(
+        dict(REVIEWER_REPORT, ended_at="2026-12-17T10:00:00Z", started_at="2026-12-17T09:50:00Z"),
+        PR,
+        FILES,
+        "2026-12-17T10:00:00Z",
+    )
+    r2 = rr.from_reviewer(
+        dict(REVIEWER_REPORT, ended_at="2026-12-18T15:00:00Z", started_at="2026-12-18T14:50:00Z"),
+        PR,
+        FILES,
+        "2026-12-18T15:00:00Z",
+    )
+    assert len(rr.for_day("2026-12-17", [r1, r2])) == 1
+    assert len(rr.for_day("2026-12-18", [r1, r2])) == 1
+
+
+def test_hir1198_held_verdict_is_accepted_with_no_label():
+    rec = rr.from_reviewer(dict(REVIEWER_REPORT, verdict="HELD"), PR, FILES, "2026-12-17T20:10:00Z")
+    assert rec["verdict"] == "held"
+    assert rec["label"] is None
+    assert "- Held: 1" in rr.summarize("2026-12-17", [rec])
+
+
+def test_hir1198_bug_hunter_needs_chandler_role_and_stale_comment_guard():
+    old_nc = {
+        "body": "**Review: needs Chandler**\n\n**Old round 1 escalation.**\n",
+        "created_at": "2026-12-18T10:00:00Z",
+    }
+    new_sb = {
+        "body": "**Review: sent back** (bug hunt at def)\n\n**New round 2 defect.**\n",
+        "created_at": "2026-12-18T11:00:00Z",
+    }
+    rec = rr.from_github(PR, FILES, [old_nc, new_sb], "needs-chandler", "2026-12-18T12:00:00Z")
+    assert rec["round"] == 2
+    assert rec["role"] == "bug_hunter"
+    assert [f["claim"] for f in rec["findings"]] == ["New round 2 defect."]
+
+    bh_nc = {
+        "body": "**Review: needs Chandler** (bug hunt at aaa)\n\n### Defect: parser drops row.\n",
+        "created_at": "2026-12-18T14:47:38Z",
+    }
+    rec2 = rr.from_github(PR, FILES, [bh_nc], "needs-chandler", "2026-12-18T14:47:38Z")
+    assert rec2["role"] == "bug_hunter"
+    assert [f["claim"] for f in rec2["findings"]] == ["Defect: parser drops row."]
+
+
+def test_hir1198_duplicate_github_needs_chandler_records_collapse_to_one():
+    label_rec = rr.make_record(
+        pr=790,
+        round=2,
+        role="reviewer",
+        verdict="needs_chandler",
+        source="github",
+        ended_at="2026-12-18T14:47:38Z",
+        inputs_seen=rr.UNKNOWN_INPUTS,
+        findings=[],
+    )
+    comment_rec = rr.make_record(
+        pr=790,
+        round=2,
+        role="bug_hunter",
+        verdict="needs_chandler",
+        source="github",
+        ended_at="2026-12-18T14:47:39Z",
+        inputs_seen=rr.UNKNOWN_INPUTS,
+        findings=[{"claim": "real bug"}],
+    )
+    kept = rr.for_day("2026-12-18", [label_rec, comment_rec])
+    assert len(kept) == 1
+    assert kept[0]["role"] == "bug_hunter"
+    assert [f["claim"] for f in kept[0]["findings"]] == ["real bug"]
+
+
+def test_hir1198_for_day_keeps_unpaired_github_and_pairs_nearest_preceding():
+    g_d1 = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T10:00:00Z")
+    r_d2 = rr.from_reviewer(
+        dict(
+            REVIEWER_REPORT,
+            verdict="MERGING",
+            ended_at="2026-12-18T15:00:00Z",
+            started_at="2026-12-18T14:50:00Z",
+        ),
+        PR,
+        FILES,
+        "2026-12-18T15:00:00Z",
+    )
+    assert len(rr.for_day("2026-12-17", [g_d1, r_d2])) == 1
+    assert len(rr.for_day("2026-12-18", [g_d1, r_d2])) == 1
+
+    g1 = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T23:55:00Z")
+    r1 = rr.from_reviewer(
+        dict(
+            REVIEWER_REPORT,
+            verdict="MERGING",
+            ended_at="2026-12-18T00:05:00Z",
+            started_at="2026-12-18T00:00:00Z",
+        ),
+        PR,
+        FILES,
+        "2026-12-18T00:05:00Z",
+    )
+    g2 = rr.from_github(PR, FILES, [], "review-passed", "2026-12-18T14:00:00Z")
+    r2 = rr.from_reviewer(
+        dict(
+            REVIEWER_REPORT,
+            verdict="MERGING",
+            ended_at="2026-12-18T14:01:00Z",
+            started_at="2026-12-18T13:55:00Z",
+        ),
+        PR,
+        FILES,
+        "2026-12-18T14:01:00Z",
+    )
+    assert [r["ended_at"] for r in rr.for_day("2026-12-17", [g1, r1, g2, r2])] == [
+        "2026-12-18T00:05:00Z"
+    ]
+    assert [r["ended_at"] for r in rr.for_day("2026-12-18", [g1, r1, g2, r2])] == [
+        "2026-12-18T14:01:00Z"
+    ]
+
+
+def test_hir1198_findings_parser_handles_md_headings_fix_lists_and_edge_shapes():
+    per_defect_fix = (
+        "**Review: sent back**\n\n"
+        "**Defect 1: alpha fails.**\n\n**Fix:**\n- do A\n- do B\n\n"
+        "---\n\n"
+        "**Defect 2: beta breaks.**\n\n**Fix:**\n- do C\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(per_defect_fix)] == [
+        "Defect 1: alpha fails.",
+        "Defect 2: beta breaks.",
+    ]
+
+    md_headings = (
+        "**Review: sent back** (bug hunt at abc)\n\n"
+        "### Defect: hidden tag leaks text\n- **Input (CV text):** x\n- **Why it is new:** y\n"
+        "### 2. Second problem\n- **Repro 1:** z\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(md_headings)] == [
+        "Defect: hidden tag leaks text",
+        "2. Second problem",
+    ]
+
+    label_only = "**Review: sent back**\n\n**Defect:** foo breaks on empty input.\n"
+    assert [f["claim"] for f in rr.findings_from_comment(label_only)] == [
+        "Defect: foo breaks on empty input."
+    ]
+
+    punct_after = "**Review: sent back**\n\n**Defect: foo fails**: details.\n"
+    assert [f["claim"] for f in rr.findings_from_comment(punct_after)] == ["Defect: foo fails"]
+
+    inline_defects = "**Review: sent back**\n\nDefects: **the login button fails.**\n"
+    assert [f["claim"] for f in rr.findings_from_comment(inline_defects)] == [
+        "the login button fails."
+    ]
+
+    tests_bullets = "**Bug hunt: none found**\n\nTests run:\n- `pytest` passed\n- `ruff` passed\n"
+    assert rr.findings_from_comment(tests_bullets) == []
+
+    nested_fixes = (
+        "**Review: sent back**\n\nFixes:\n"
+        "1. Fix outer bug.\n  - sub detail A\n  - sub detail B\n"
+        "2. Add test.\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(nested_fixes)] == [
+        "Fix outer bug.",
+        "Add test.",
+    ]
+
+    unnumbered_md = (
+        "**Review: sent back** (bug hunt at b93f)\n\n"
+        "### A repeat that has not been run counts as zero\n"
+        "- **Input:** empty folder\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(unnumbered_md)] == [
+        "A repeat that has not been run counts as zero"
+    ]
+
+    summary_heading = (
+        "**Review: sent back** (bug hunt at 1234)\n\n"
+        "### Summary table drops the last row\n"
+        "- **Input:** 3 rows\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(summary_heading)] == [
+        "Summary table drops the last row"
+    ]
+
+    bold_defects_label = "**Review: sent back**\n\n**Defects:** **the login button fails.**\n"
+    assert [f["claim"] for f in rr.findings_from_comment(bold_defects_label)] == [
+        "the login button fails."
+    ]
+
+    tests_blank_line = "**Bug hunt: none found**\n\n**Tests run:**\n\n- `pytest` passed\n"
+    assert rr.findings_from_comment(tests_blank_line) == []
+
+    mixed_headings = (
+        "**Review: sent back** (bug hunt at 1234)\n\n"
+        "### 1. First defect\n- **Input:** a\n"
+        "### Second unnumbered defect\n- **Input:** b\n"
+        "### 2. Fix required\n- do x\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(mixed_headings)] == [
+        "1. First defect",
+        "Second unnumbered defect",
+    ]
+
+
+def test_hir1198_r2_dedup_prefers_later_comment_and_pairing_prefers_preceding():
+    # Label fallback (bug_hunter stale sent[-1]) fires 1s before reviewer needs-chandler comment
+    stale_label = rr.make_record(
+        pr=790,
+        round=2,
+        role="bug_hunter",
+        verdict="needs_chandler",
+        source="github",
+        ended_at="2026-12-18T14:47:38Z",
+        inputs_seen=rr.UNKNOWN_INPUTS,
+        findings=[{"claim": "stale"}],
+    )
+    fresh_comment = rr.make_record(
+        pr=790,
+        round=2,
+        role="reviewer",
+        verdict="needs_chandler",
+        source="github",
+        ended_at="2026-12-18T14:47:39Z",
+        inputs_seen=rr.UNKNOWN_INPUTS,
+        findings=[],
+    )
+    kept = rr.for_day("2026-12-18", [stale_label, fresh_comment])
+    assert len(kept) == 1
+    assert kept[0]["role"] == "reviewer" and kept[0]["findings"] == []
+
+    # Preceding github record beats closer future github record
+    g1 = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T23:55:00Z")
+    r1 = rr.from_reviewer(
+        dict(
+            REVIEWER_REPORT,
+            verdict="MERGING",
+            ended_at="2026-12-18T00:05:00Z",
+            started_at="2026-12-18T00:00:00Z",
+        ),
+        PR,
+        FILES,
+        "2026-12-18T00:05:00Z",
+    )
+    g2 = rr.from_github(PR, FILES, [], "review-passed", "2026-12-18T00:06:00Z")
+    r2 = rr.from_reviewer(
+        dict(
+            REVIEWER_REPORT,
+            verdict="MERGING",
+            ended_at="2026-12-18T00:07:00Z",
+            started_at="2026-12-18T00:02:00Z",
+        ),
+        PR,
+        FILES,
+        "2026-12-18T00:07:00Z",
+    )
+    assert [r["ended_at"] for r in rr.for_day("2026-12-17", [g1, r1, g2, r2])] == [
+        "2026-12-18T00:05:00Z"
+    ]
+    assert [r["ended_at"] for r in rr.for_day("2026-12-18", [g1, r1, g2, r2])] == [
+        "2026-12-18T00:07:00Z"
+    ]
+
+
+def test_hir1198_r3_two_pass_pairing_and_parser_regressions():
+    # Earlier unpaired reviewer must not steal a future github record from its delta>=0 owner
+    r_orphan = rr.from_reviewer(
+        dict(REVIEWER_REPORT, ended_at="2026-12-17T23:56:00Z", started_at="2026-12-17T23:50:00Z"),
+        PR,
+        FILES,
+        "2026-12-17T23:56:00Z",
+    )
+    g_owner = rr.from_github(
+        PR, FILES, [sent_back_comment("2026-12-17T23:59:00Z")], "sent-back", "2026-12-17T23:59:00Z"
+    )
+    r_owner = rr.from_reviewer(
+        dict(REVIEWER_REPORT, ended_at="2026-12-18T00:00:30Z", started_at="2026-12-17T23:59:10Z"),
+        PR,
+        FILES,
+        "2026-12-18T00:00:30Z",
+    )
+    dec17 = rr.for_day("2026-12-17", [r_orphan, g_owner, r_owner])
+    dec18 = rr.for_day("2026-12-18", [r_orphan, g_owner, r_owner])
+    assert sorted(r["ended_at"] for r in dec17) == [
+        "2026-12-17T23:56:00Z",
+        "2026-12-18T00:00:30Z",
+    ]
+    assert dec18 == []
+
+    # Inline Tests run followed by blank line must not swallow later defect list
+    after_inline = (
+        "**Review: sent back**\n\n"
+        "Tests run: `pytest` (83 passed)\n\n"
+        "- **Defect: row dropped on empty input.**\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(after_inline)] == [
+        "Defect: row dropped on empty input."
+    ]
+
+    after_header_list = (
+        "**Review: sent back**\n\n"
+        "**Tests run:**\n- `pytest` passed\n\n"
+        "- **Defect: stale cache after reset.**\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(after_header_list)] == [
+        "Defect: stale cache after reset."
+    ]
+
+    # Standalone Summary heading stops findings; Summary-prefixed defect still extracts
+    standalone_summary = "**Review: sent back**\n\n### Summary\n- all checked\n"
+    assert rr.findings_from_comment(standalone_summary) == []
+    bold_summary = "**Review: sent back**\n\n**Summary:**\n- all checked\n"
+    assert rr.findings_from_comment(bold_summary) == []
+
+    # Numbered headings whose title starts with Fix or Checks are real defects
+    numbered_titles = (
+        "**Review: sent back**\n\n"
+        "### 1. Fix button stays disabled\n- **Input:** click\n"
+        "### 2. Checks fail on empty input\n- **Input:** []\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(numbered_titles)] == [
+        "1. Fix button stays disabled",
+        "2. Checks fail on empty input",
+    ]

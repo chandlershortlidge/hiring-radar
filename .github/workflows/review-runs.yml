@@ -50,7 +50,8 @@ jobs:
        contains(fromJSON('["review-passed","needs-chandler"]'), github.event.label.name)) ||
       (github.event_name == 'issue_comment' &&
        github.event.issue.pull_request &&
-       startsWith(github.event.comment.body, '**Review: sent back**') &&
+       (startsWith(github.event.comment.body, '**Review: sent back**') ||
+        startsWith(github.event.comment.body, '**Review: needs Chandler**')) &&
        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -68,7 +69,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number }}
-          LABEL: ${{ github.event_name == 'issue_comment' && 'sent-back' || github.event.label.name }}
+          LABEL: "${{ github.event_name == 'issue_comment' && (startsWith(github.event.comment.body, '**Review: needs Chandler**') && 'needs-chandler' || 'sent-back') || github.event.label.name }}"
           AT: ${{ github.event_name == 'issue_comment' && github.event.comment.created_at || github.event.pull_request.updated_at }}
         run: |
           python3 scripts/review_runs.py from-github --repo "$REPO" --pr "$PR" --label "$LABEL" \
