@@ -183,6 +183,13 @@ export function JobCount({ counts, filtered, profile, onShowAll, onAddProfile })
     return <span className="qcount" aria-hidden="true"><span className="skel skel-inline" style={{ width: 64, height: 13 }} /></span>;
   }
   if (filtered) {
+    if (counts.total > counts.all) {
+      return (
+        <span className="qcount">
+          <b>{counts.total} {counts.total === 1 ? "job" : "jobs"}</b> · <button type="button" className="link" onClick={onShowAll}>show open</button>
+        </span>
+      );
+    }
     return (
       <span className="qcount">
         <b>{counts.total} of {counts.all} {counts.all === 1 ? "job" : "jobs"}</b> · <button type="button" className="link" onClick={onShowAll}>show all</button>

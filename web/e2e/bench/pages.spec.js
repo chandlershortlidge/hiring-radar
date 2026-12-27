@@ -428,7 +428,7 @@ test("compare mode: each city's column, the bars and the list count", async ({ p
   const all = listOf(jobs, { cities });
   const inSeveral = all.filter((j) => j.cities.filter((c) => cities.includes(c)).length > 1).length;
   expect(inSeveral, "a known job is in two of these cities").toBeGreaterThan(0);
-  await expect(page.locator("#jobs-title")).toHaveText(new RegExp(`^${all.length} jobs \\(${inSeveral} listed in more than one of these cities\\)`));
+  await expect(page.locator("#jobs-title")).toHaveText(new RegExp(`^${all.length} open jobs \\(${inSeveral} listed in more than one of these cities\\)`));
   await expect(page.locator("#jobs-title")).toContainText(cities.map((c) => `${c} ${per[c].length}`).join(" + "));
   await expectList(page, all, "the compared cities' list");
 });
@@ -486,13 +486,13 @@ test("an old link to a closed job still opens the job, and Saved says it closed"
   await expect(page.locator("a.btn.apply").first()).toHaveAttribute("href", `https://boards.greenhouse.io/lanternjobs/jobs/${caseId}`);
   await expect(page.locator("main")).not.toContainText(`There is no job #${id}`);
 
-  // The old link inside a city page: the same job, and the list beside it still holds it.
+  // The old link inside a city page: the closed job still opens in the pane (HIR-853),
+  // while the default "Currently open" list beside it holds open jobs only (HIR-1316).
   await page.goto(`/chicago/jobs/${id}`);
   await expect(page.locator("#job-title")).toHaveText("AI Engineer");
   const row = page.locator(`.jobs .row[data-job="${id}"]`);
-  await expect(row).toBeVisible();
-  await expect(row.locator(".by-rest")).not.toContainText("Closed");
-  await expectList(page, listOf(jobs, { cities: ["Chicago"] }), "Chicago, with the closed job in it");
+  await expectList(page, listOf(jobs, { cities: ["Chicago"] }), "Chicago open list leaves out the closed job");
+  await expect(row).toHaveCount(0);
 
   // Saved: the one view that names a closed job as closed.
   await page.locator(".pane-head").getByRole("button", { name: /^Save/ }).click();

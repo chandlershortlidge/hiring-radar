@@ -85,10 +85,10 @@ describe("archiving a job", () => {
   it("from its row: the job leaves the list and the count drops by one", async () => {
     await land();
     expect(titles()).toEqual(["Job A", "Job B", "Job C"]);
-    expect(count()).toContain("5 jobs");
+    expect(count()).toContain("5 open jobs");
     await press(rowButton("Job B"));
     expect(titles()).toEqual(["Job A", "Job C"]);
-    expect(count()).toContain("4 jobs");
+    expect(count()).toContain("4 open jobs");
     expect(JSON.parse(localStorage.getItem("hiring-radar.archived.v1"))).toEqual([2]);
   });
 
@@ -98,7 +98,7 @@ describe("archiving a job", () => {
     expect(host.querySelector(".undo-bar").textContent).toContain("Archived Co — Job B.");
     await press(button("Undo"));
     expect(titles()).toEqual(["Job A", "Job B", "Job C"]);
-    expect(count()).toContain("5 jobs");
+    expect(count()).toContain("5 open jobs");
     expect(host.querySelector(".undo-bar")).toBeNull();
   });
 
@@ -107,7 +107,7 @@ describe("archiving a job", () => {
     expect(paneTitle()).toBe("Job A");
     await press(paneButton("Archive"));
     expect(titles()).toEqual(["Job B", "Job C"]);
-    expect(count()).toContain("4 jobs");
+    expect(count()).toContain("4 open jobs");
     expect(paneTitle()).toBe("Job A");
     expect(paneButton("Archived").getAttribute("aria-pressed")).toBe("true");
     expect(button("Archived · 1")).toBeTruthy();
@@ -146,7 +146,7 @@ describe("archiving a job", () => {
     localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([1]));
     await land();
     expect(titles()).toEqual(["Job A", "Job B"]);
-    expect(count()).toContain("4 jobs");
+    expect(count()).toContain("4 open jobs");
   });
 
   it("the count also leaves out an archived job on a page not loaded yet", async () => {
@@ -154,13 +154,13 @@ describe("archiving a job", () => {
     matching = [77];
     await land();
     expect(titles()).toEqual(["Job A", "Job B", "Job C"]);
-    expect(count()).toContain("4 jobs");
+    expect(count()).toContain("4 open jobs");
   });
 
   it("an archived job somewhere else is not taken off this list's count", async () => {
     localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([88]));
     await land();
-    expect(count()).toContain("5 jobs");
+    expect(count()).toContain("5 open jobs");
   });
 
   it("Archived · N lists the archived jobs and restores one", async () => {
@@ -233,8 +233,8 @@ describe("the Archived view's requests (HIR-869)", () => {
 describe("the list hides no job as closed (HIR-788)", () => {
   it("asks the server for every job at Currently open, and says jobs, not open jobs", async () => {
     await land();
-    expect(asked.at(-1).window).toBe("all");
-    expect(count()).toContain("5 jobs");
+    expect(asked.at(-1).window).toBe("open");
+    expect(count()).toContain("5 open jobs");
   });
 
   it("lists a closed job with no Closed mark; the Archived view still names it", async () => {
@@ -259,10 +259,10 @@ describe("compare mode: each city's number leaves out archived jobs (HIR-766)", 
 
   it("archiving a Berlin job takes one off the count and off Berlin, not off Munich", async () => {
     await land(COMPARE);
-    expect(count()).toContain("5 jobs (1 listed in both cities)");
+    expect(count()).toContain("5 open jobs (1 listed in both cities)");
     expect(count()).toContain("Berlin 4 + Munich 2");
     await press(rowButton("Job A"));
-    expect(count()).toContain("4 jobs (1 listed in both cities)");
+    expect(count()).toContain("4 open jobs (1 listed in both cities)");
     expect(count()).toContain("Berlin 3 + Munich 2");
   });
 
@@ -271,7 +271,7 @@ describe("compare mode: each city's number leaves out archived jobs (HIR-766)", 
     matching = [77];
     matchingByCity = { Munich: [77] };
     await land(COMPARE);
-    expect(count()).toContain("4 jobs (1 listed in both cities)");
+    expect(count()).toContain("4 open jobs (1 listed in both cities)");
     expect(count()).toContain("Berlin 4 + Munich 1");
   });
 
@@ -280,7 +280,7 @@ describe("compare mode: each city's number leaves out archived jobs (HIR-766)", 
     matching = [77];
     matchingByCity = { Berlin: [77], Munich: [77] };
     await land(COMPARE);
-    expect(count()).toContain("4 jobs ·");
+    expect(count()).toContain("4 open jobs ·");
     expect(count()).not.toContain("listed in both");
     expect(count()).toContain("Berlin 3 + Munich 1");
   });

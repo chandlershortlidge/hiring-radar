@@ -141,10 +141,10 @@ export const compareListCities = (cities) => cities.flatMap((n) => {
 export const listFilters = (filters, compareCities) => (filters.compare
   ? { ...filters, cities: compareListCities(compareCities) }
   : filters);
-// What the job list asks the server for (HIR-788): at "Currently open" every job, open or
-// not, because the list never hides a job as closed (Chandler, 13 Dec); the other windows
-// already hold closed jobs. Only the list and its counts read this; the charts keep "open".
-export const listAsk = (f) => (f.window === "open" ? { ...f, window: "all" } : f);
+// What the job list asks the server for (HIR-1316, revisiting HIR-788): the chosen window
+// as-is, so "Currently open" queries open jobs and matches the Skill demand chart. Older
+// postings stay one pick away in the Time window menu (Last 30 days / Last 90 days / All).
+export const listAsk = (f) => f;
 
 // The words of the posting-text search the server actually searches for (HIR-1060). It
 // drops a word with no letter or digit ("&", "/", "-") and treats what is left like an

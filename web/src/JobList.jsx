@@ -15,10 +15,10 @@
 // Two region views, same layout: the pane's fourth fact box is Salary on a US job and
 // Language on an EU one. Which one a job gets is read from its city (jobFacts.isUS).
 //
-// The list never leaves a job out as closed (HIR-788, Chandler 13 Dec: "I'd rather let the
-// user discover that the job is no longer open than hide it"): at the "Currently open"
-// window it asks for every job (listAsk), with no "Closed" word on its rows; the charts
-// keep counting open jobs only. The visitor clears jobs out by archiving them instead.
+// The list queries the selected window as-is (HIR-1316, revisiting HIR-788): at "Currently
+// open" it shows open jobs only, matching the Skill demand chart. Older postings stay
+// available under More → Time window (Last 30 days / Last 90 days / All).
+// The visitor can still clear open jobs out by archiving them.
 //
 // Archive (HIR-740, HIR-788): any visitor can archive a job from its row or from the opened
 // job, next to Save. It leaves their list in every city and sort, and the count above the

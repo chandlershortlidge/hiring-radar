@@ -60,9 +60,9 @@ describe("the city picker on the Berlin page", () => {
     expect(pickerNumber("Berlin")).toBe("537");
     expect(pickerNumber("Frankfurt")).toBe("82");
     expect(pickerNumber("Remote (EU)")).toBe("78");
-    // asked as the list asks: every job, not only the open ones
+    // asked as the list asks: currently open jobs by default (HIR-1316)
     const ask = new URLSearchParams(asked.filter((a) => a.startsWith("/api/jobs/places")).at(-1).split("?")[1]);
-    expect(ask.get("window")).toBe("all");
+    expect(ask.get("window")).toBe("open");
     expect(host.querySelector(".pop-cols").textContent).toBe("all jobs");
   });
 
