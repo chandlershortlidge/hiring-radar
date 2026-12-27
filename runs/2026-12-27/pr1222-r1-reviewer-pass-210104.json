@@ -1,0 +1,33 @@
+{
+  "base_commit": "a8c5870463c0973d1a1f30f7b53516cb1595f797",
+  "bug_memory": null,
+  "diff_loc": 748,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T21:01:04Z",
+  "files": [
+    "scripts/audit_invariants_hir496.py",
+    "scripts/audit_live_checks_hir1023.py",
+    "scripts/audit_postings_hir156_hir35_hir682.py",
+    "tests/test_readonly_audits.py"
+  ],
+  "findings": [],
+  "id": "pr1222-r1-reviewer-pass-210104",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1222,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
