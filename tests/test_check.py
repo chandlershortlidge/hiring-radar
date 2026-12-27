@@ -2511,6 +2511,10 @@ def test_an_alert_for_a_recruiter_still_matches_an_unmigrated_raw_company_row(co
         " VALUES ('Jobot', 'AI Engineer', ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
         (text,),
     )
+    conn.execute(
+        "INSERT INTO job_place (job_id, place) VALUES (?, 'Berlin')",
+        (cur.lastrowid,),
+    )
     conn.commit()
     alert = posting(
         source="url",
@@ -2521,6 +2525,54 @@ def test_an_alert_for_a_recruiter_still_matches_an_unmigrated_raw_company_row(co
     )
     r = check.check_posting(conn, alert.url, alert, FEEDS)
     assert r.verdict == "found" and r.job_id == cur.lastrowid
+
+
+def test_hir_1303_placeless_job_is_not_reported_as_found(conn):
+    from app import add, invariants
+
+    text = "SAP is hiring an AI Special Projects Engineer in Berlin to build Python and LLM tools."
+    cur = conn.execute(
+        "INSERT INTO job (company, title, city, description_text, first_seen, last_seen)"
+        " VALUES ('SAP', 'AI Special Projects Engineer (f/m/d)', NULL, ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+        (text,),
+    )
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, 'jsearch', 'sap-3214', 'https://jobs.sap.com/en/jobs/744000164989478/', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+        (cur.lastrowid,),
+    )
+    conn.commit()
+    p = posting(
+        source="url",
+        sid="",
+        url="https://jobs.sap.com/en/jobs/744000164989478/",
+        company="SAP",
+        location="Berlin",
+        text=text,
+    )
+    r = check._found(
+        conn,
+        check.CheckResult(url=p.url, verdict="not_found", how="", posting=p),
+        cur.lastrowid,
+        "text 1.00",
+    )
+    assert r.verdict == "not_found"
+    assert r.job_id is None
+    assert r.placeless_job_id == cur.lastrowid
+    assert "no place" in r.diagnosis
+    assert "invisible on the dashboard" in r.diagnosis
+    assert add.decide(r) == add.AddDecision(add.EXISTS, job_id=cur.lastrowid)
+    check.log_check(conn, r, None, "2026-12-27T12:00:00Z", run_for="Munich")
+    assert invariants.check_contradicts_itself(conn) == []
+    row = conn.execute(
+        "SELECT verdict, job_id, city, reason, reason_detail FROM url_check"
+    ).fetchone()
+    assert row["verdict"] == "not_found"
+    assert row["job_id"] is None
+    assert row["city"] == "Berlin"
+    assert row["reason"] == "other"
+    assert "unrecognised" not in row["reason_detail"]
+    assert "invisible on the dashboard" in row["reason_detail"]
 
 
 def test_recruiter_normalization_does_not_match_genuinely_missing_or_different_jobs(conn):
