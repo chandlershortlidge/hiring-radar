@@ -148,8 +148,8 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
           <span>Language</span>
           <InfoTip text="German is the only language we read as required today; others hide nothing." />
         </div>
-        <Option on={filters.german === "any"} n={opt.german?.any} onPick={() => set({ german: "any" })}>Show jobs that require German</Option>
-        <Option on={filters.german === "not_required"} n={opt.german?.not_required} onPick={() => set({ german: "not_required" })}>Hide jobs that require German</Option>
+        <Option on={filters.german === "any"} n={opt.german?.any} onPick={() => set({ german: "any" })}>Any language</Option>
+        <Option on={filters.german === "not_required"} n={opt.german?.not_required} onPick={() => set({ german: "not_required" })}>No German required</Option>
       </Menu>
       <span className="qsep" aria-hidden="true">·</span>
       <Menu name="More filters" label={more ? `More · ${more}` : "More"} state={more ? "on" : ""} footer={footer}>
