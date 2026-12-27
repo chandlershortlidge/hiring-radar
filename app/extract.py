@@ -566,10 +566,37 @@ def wants_summary_read(reading, text: str) -> bool:
 
 
 def _names(skill, quote: str) -> bool:
-    """Does the quote write one of the skill's names, as a word of its own?"""
+    """Does the quote write one of the skill's names (singular or plural), as a word of its own?"""
+    # Kept local so app/extract.py adds no top-level definitions outside merge_reviewed.py.
+    non_plural_endings = ("ss", "us", "as", "ops", "js", "ies", "ses", "ics")
+    non_plural_words = frozenset(
+        {"adls", "analysis", "jenkins", "kubernetes", "postgres", "rails", "redis"}
+    )
+    no_add_s_words = frozenset({"make"})
+
+    def name_variants(name: str) -> set[str]:
+        norm = _norm(name)
+        if not norm:
+            return set()
+        out = {norm}
+        words = norm.split()
+        last = words[-1]
+        if last.isalpha() and len(last) >= 3:
+            if (
+                last.endswith("s")
+                and len(last) >= 4
+                and not last.endswith(non_plural_endings)
+                and last not in non_plural_words
+            ):
+                out.add(" ".join([*words[:-1], last[:-1]]))
+            elif not last.endswith("s") and norm not in no_add_s_words:
+                out.add(" ".join([*words[:-1], f"{last}s"]))
+        return out
+
     names = {skill.id, skill.id.replace("-", " "), skill.display, *skill.aliases}
+    variants = {v for n in names for v in name_variants(n)}
     quote = _norm(quote)
-    return any(re.search(rf"(?<!\w){re.escape(_norm(n))}(?!\w)", quote) for n in names)
+    return any(re.search(rf"(?<!\w){re.escape(v)}(?!\w)", quote) for v in variants)
 
 
 def parse_skills(
@@ -787,28 +814,42 @@ def parse_summary_skills(
     items: list, tax: Taxonomy, jd_text: str
 ) -> tuple[list[Mention], list[Proposed], list[dict]]:
     """The second question's answer: every skill nice-to-have and on its own, whatever the
-    model said, and only where the quote names the skill."""
+    model said, and only where the quote names the skill (regardless of item order)."""
+
+    def resolve_sid(raw_sid: str) -> str | None:
+        if raw_sid.lower().startswith(NEW_PREFIX):
+            return tax.resolve(raw_sid[len(NEW_PREFIX) :].strip())
+        if raw_sid in tax.skills:
+            return raw_sid
+        return tax.resolve(raw_sid)
+
     items = [
         {**i, "requirement": "nice_to_have", "alternative_group": None}
         if isinstance(i, dict)
         else i
         for i in items
     ]
-    mentions, proposed, rejected = parse_skills(items, tax, jd_text)
-    unnamed = [m for m in mentions if not _names(tax.skills[m.skill_id], m.raw_text)]
-    rejected += [
-        {
-            "item": {
-                "skill_id": m.skill_id,
-                "requirement": m.requirement,
-                "raw_text": m.raw_text,
-                "alternative_group": None,
-            },
-            "reason": UNNAMED_REASON,
-        }
-        for m in unnamed
-    ]
-    return [m for m in mentions if m not in unnamed], proposed, rejected
+    named_first: list = []
+    unnamed_items: list[tuple[str, dict]] = []
+    for i in items:
+        if isinstance(i, dict):
+            raw_sid = str(i.get("skill_id", "")).strip()
+            sid = resolve_sid(raw_sid)
+            if sid is not None and not _names(tax.skills[sid], str(i.get("raw_text", "")).strip()):
+                unnamed_items.append((sid, i))
+                continue
+        named_first.append(i)
+    mentions, proposed, rejected = parse_skills(named_first, tax, jd_text)
+    accepted_ids = {m.skill_id for m in mentions}
+    rejected_unnamed: set[str] = set()
+    for sid, i in unnamed_items:
+        m2, _, r2 = parse_skills([i], tax, jd_text)
+        if not m2:
+            rejected.extend(r2)
+        elif sid not in accepted_ids and sid not in rejected_unnamed:
+            rejected_unnamed.add(sid)
+            rejected.append({"item": i, "reason": UNNAMED_REASON})
+    return mentions, proposed, rejected
 
 
 def build_request(tax: Taxonomy, jd_text: str, model: str, max_tokens: int = MAX_TOKENS) -> dict:

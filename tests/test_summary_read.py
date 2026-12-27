@@ -271,3 +271,138 @@ def test_a_failed_second_question_leaves_the_job_unread(conn):
     report = run(conn, batch(client(RuntimeError("down")), {1: BLANK, 2: READ, 3: BLANK}))
     assert [job_id for job_id, _ in report.failed] == [1]
     assert stamps(conn, 1) == (None, None)
+
+
+# --- HIR-1062: singular/plural, duplicate order, and full-text lookup --------------------
+
+
+@pytest.mark.parametrize(
+    "skill_spec,quote,want",
+    [
+        ({"id": "cloud", "display": "Cloud"}, "privaten Clouds", True),
+        ({"id": "agents", "display": "AI Agents"}, "AI agent", True),
+        ({"id": "data-pipelines", "display": "Data Pipelines"}, "data pipeline", True),
+        ({"id": "embeddings", "display": "Embeddings"}, "embedding", True),
+        (
+            {"id": "llms", "display": "LLMs", "aliases": ["large language models"]},
+            "large language model",
+            True,
+        ),
+        ({"id": "llms", "display": "LLMs"}, "LLM", True),
+        ({"id": "apis", "display": "APIs"}, "REST API", True),
+        ({"id": "ai-ml", "display": "AI/ML"}, "Physical AI systems", False),
+        (
+            {
+                "id": "azure-data-lake-storage",
+                "display": "Azure Data Lake Storage",
+                "aliases": ["ADLS"],
+            },
+            "ADL",
+            False,
+        ),
+        ({"id": "css", "display": "CSS"}, "CS fundamentals", False),
+    ],
+)
+def test_hir_1062_names_matches_singular_and_plural_without_truncating(skill_spec, quote, want):
+    tax = Taxonomy({"version": 1, "skills": [skill_spec]})
+    assert ex._names(tax.skills[skill_spec["id"]], quote) is want
+
+
+def test_hir_1062_duplicate_order_does_not_drop_a_valid_named_skill():
+    text = "Build autonomous workflows using AI agents in production."
+    bad = item("agents", "autonomous workflows")
+    good = item("agents", "AI agents")
+    m1, _, r1 = ex.parse_summary_skills([bad, good], TAX, text)
+    m2, _, r2 = ex.parse_summary_skills([good, bad], TAX, text)
+    assert [m.skill_id for m in m1] == ["agents"]
+    assert [m.skill_id for m in m2] == ["agents"]
+    assert m1 == m2
+    assert r1 == r2 == []
+
+
+def test_hir_1062_summary_with_four_nice_to_have_skills_stays_in_thin_jobs(tmp_path):
+    from app import full_text
+
+    c = db.connect(tmp_path / "ft.db")
+    db.migrate(c)
+    now = "2026-12-27T12:00:00Z"
+    ingest_one(
+        conn=c,
+        p=Posting("arbeitnow", "s1", "https://example.com/1", "Arm", TITLE, "Berlin", SUMMARY),
+        when=now,
+    )
+    c.execute("UPDATE job SET extracted_version = 'x2-v1', read_version = 'x2-v1' WHERE id = 1")
+    for sid in ("python", "pytorch", "agents", "cloud"):
+        c.execute(
+            "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text,"
+            " taxonomy_version, extractor_version) VALUES (1, ?, 'nice_to_have', ?, 15, 'x2-v1')",
+            (sid, sid),
+        )
+    c.commit()
+    assert [t.id for t in full_text.thin_jobs(c, now)] == [1]
+
+    # A job with a required skill and > THIN_SKILLS total is still excluded.
+    c.execute(
+        "UPDATE skill_mention SET requirement = 'required' WHERE job_id = 1 AND skill_id = 'python'"
+    )
+    c.commit()
+    assert full_text.thin_jobs(c, now) == []
+
+
+@pytest.mark.parametrize(
+    "raw_sid,quote,jd",
+    [
+        ("Python", "backend code", "We write backend code daily."),
+        ("PYTHON", "backend code", "We write backend code daily."),
+        ("AI Agents", "autonomous workflows", "Build autonomous workflows."),
+        ("new:AI Agents", "autonomous workflows", "Build autonomous workflows."),
+        ("AI/ML", "Physical AI systems", "Work on Physical AI systems."),
+        ("agent frameworks", "autonomous workflows", "Build autonomous workflows."),
+    ],
+)
+def test_hir_1062_non_canonical_skill_ids_still_require_naming_quote(raw_sid, quote, jd):
+    m, p, r = ex.parse_summary_skills([item(raw_sid, quote)], TAX, jd)
+    assert m == []
+    assert p == []
+    assert [x["reason"] for x in r] == [ex.UNNAMED_REASON]
+
+
+def test_hir_1062_non_canonical_duplicate_order_and_rejection_dedup():
+    text = "Build autonomous workflows using AI agents in production."
+    bad_alias = item("AI Agents", "autonomous workflows")
+    good = item("agents", "AI agents")
+    m1, _, r1 = ex.parse_summary_skills([bad_alias, good], TAX, text)
+    m2, _, r2 = ex.parse_summary_skills([good, bad_alias], TAX, text)
+    assert m1 == m2
+    assert [m.skill_id for m in m1] == ["agents"]
+    assert m1[0].raw_text == "AI agents"
+    assert r1 == r2 == []
+
+    # Two grounded unnamed items for the same skill emit a single UNNAMED_REASON rejection.
+    bad_dup = item("agents", "in production")
+    m3, _, r3 = ex.parse_summary_skills([bad_alias, bad_dup], TAX, text)
+    assert m3 == []
+    assert [x["reason"] for x in r3] == [ex.UNNAMED_REASON]
+
+    # An ungrounded unnamed item still reports its ungrounded rejection alongside a valid one.
+    ungrounded = item("agents", "not present in text")
+    m4, _, r4 = ex.parse_summary_skills([ungrounded, good], TAX, text)
+    assert [m.skill_id for m in m4] == ["agents"]
+    assert len(r4) == 1
+    assert r4[0]["reason"] != ex.UNNAMED_REASON
+
+
+@pytest.mark.parametrize(
+    "skill_spec,quote,want",
+    [
+        ({"id": "make", "display": "Make"}, "This makes building easy.", False),
+        ({"id": "rails", "display": "Rails"}, "guard rail system", False),
+        ({"id": "kubernetes", "display": "Kubernetes"}, "kubernete", False),
+        ({"id": "postgres", "display": "Postgres"}, "postgre", False),
+        ({"id": "mlops", "display": "MLOps"}, "mlop", False),
+        ({"id": "pandas", "display": "Pandas"}, "panda bear", False),
+    ],
+)
+def test_hir_1062_name_variants_avoid_verb_and_non_plural_false_positives(skill_spec, quote, want):
+    tax = Taxonomy({"version": 1, "skills": [skill_spec]})
+    assert ex._names(tax.skills[skill_spec["id"]], quote) is want

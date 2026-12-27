@@ -7,7 +7,8 @@ returns it as text, so no web page is opened.
 
 Does:
   - `thin_jobs`: the open jobs whose text is under THIN_CHARS and that hold at most
-    THIN_SKILLS skills, newest first. A job not read yet counts as holding none.
+    THIN_SKILLS skills (or are short summaries with no required skills, HIR-1062),
+    newest first. A job not read yet counts as holding none.
   - `queries`: at most two searches per job. First the employer, the role the summary's
     opening names and the city, not the board's rewritten title, which finds the board's own
     summary again. When that finds no full text of this employer, once more with the other
@@ -852,28 +853,36 @@ def _places(conn: sqlite3.Connection) -> dict[int, tuple[str, ...]]:
 
 def thin_jobs(conn: sqlite3.Connection, now: str) -> list[Thin]:
     """The open jobs to look up, newest first. Never one whose text was replaced before, or
-    put back by a person (`restore`)."""
+    put back by a person (`restore`). Keeps short summaries with no required skills even if
+    the summary read (HIR-920) added 3+ nice-to-have skills (HIR-1062)."""
+    from app.extract import extraction_input, is_summary
     from app.queries import open_clause  # here: queries imports ingest, which reads our table
 
     oc, params = open_clause(now)
     rows = conn.execute(
         f"SELECT j.id, j.company, j.title, j.description_text, j.first_seen,"
         " (SELECT s.url FROM job_source s WHERE s.job_id = j.id AND s.url IS NOT NULL"
-        "  ORDER BY s.id LIMIT 1) AS url"
+        "  ORDER BY s.id LIMIT 1) AS url,"
+        " (SELECT count(*) FROM skill_mention m WHERE m.job_id = j.id) AS total_skills,"
+        " (SELECT count(*) FROM skill_mention m WHERE m.job_id = j.id"
+        "  AND m.requirement = 'required') AS req_skills"
         f" FROM job j WHERE {oc} AND j.company IS NOT NULL"
         " AND length(j.description_text) BETWEEN 1 AND ?"
         " AND j.extracted_version IS NOT 'legacy'"
-        " AND (SELECT count(*) FROM skill_mention m WHERE m.job_id = j.id) <= ?"
         " AND NOT EXISTS (SELECT 1 FROM full_text f WHERE f.job_id = j.id)"
         " ORDER BY j.first_seen DESC, j.id DESC",
-        [*params, THIN_CHARS - 1, THIN_SKILLS],
+        [*params, THIN_CHARS - 1],
     ).fetchall()
     places = _places(conn)
     out = []
     for r in rows:
-        where = places.get(r["id"], ())
-        country = country_of(where, r["url"], f"{r['title']} {r['description_text']}")
         text = r["description_text"]
+        if r["total_skills"] > THIN_SKILLS and not (
+            r["req_skills"] == 0 and is_summary(extraction_input(r["title"], text))
+        ):
+            continue
+        where = places.get(r["id"], ())
+        country = country_of(where, r["url"], f"{r['title']} {text}")
         out.append(
             Thin(r["id"], r["company"], r["title"], text, where, r["url"], country, r["first_seen"])
         )
