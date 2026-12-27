@@ -19,28 +19,48 @@ SPEC = Path(__file__).resolve().parent.parent / "web" / "e2e" / "site-watch.spec
 TITLE = "the home search box keeps one shape whatever family is picked"
 
 
-def _body() -> str:
+ROW_TITLE = "the home search box is one row at 1024px"
+
+
+def _body(title: str = TITLE) -> str:
     src = SPEC.read_text()
-    start = src.index(f'test("{TITLE}"')
+    start = src.index(f'test("{title}"')
     end = src.index("\n  });", start)
     return src[start:end]
 
 
+def _helper() -> str:
+    src = SPEC.read_text()
+    start = src.index("async function waitForBoxFonts(page)")
+    end = src.index("\n}", start)
+    return src[start:end]
+
+
 def test_shape_check_waits_for_fonts_before_first_measurement():
-    body = _body()
+    body = _body(TITLE)
     first = body.index("const first = await shape()")
     before = body[:first]
-    assert "document.fonts.load(" in before, (
+    assert "await waitForBoxFonts(page)" in before, (
+        "the shape check must wait for fonts before its first measurement"
+    )
+    row_body = _body(ROW_TITLE)
+    row_measure = row_body.index("getBoundingClientRect()")
+    assert "await waitForBoxFonts(page)" in row_body[:row_measure], (
+        "the 1024px row check must wait for fonts before measuring"
+    )
+    helper = _helper()
+    assert "document.fonts.load(" in helper, (
         "the fonts the box uses must be asked for before the first measurement"
     )
-    assert "document.fonts.ready" in before, (
+    assert "document.fonts.ready" in helper, (
         "the first measurement must wait for every font download to finish"
     )
 
 
 def test_fonts_asked_for_are_the_ones_the_box_uses():
-    before = _body().split("const first = await shape()")[0]
-    # The fonts come from the box's own computed styles, so a later change of weight or size
-    # in the stylesheet is still waited for.
-    assert re.search(r'querySelectorAll\("\.qbar\.landing \.qb, \.qbar\.landing \.qb \*"\)', before)
-    assert "getComputedStyle" in before
+    helper = _helper()
+    # The fonts come from the box's and hero headline's own computed styles, so a later change
+    # of weight or size in the stylesheet is still waited for.
+    assert re.search(r'querySelectorAll\("\.qbar\.landing \.qb, \.qbar\.landing \.qb \*"\)', helper)
+    assert re.search(r'querySelectorAll\("\.hero h1"\)', helper)
+    assert "getComputedStyle" in helper

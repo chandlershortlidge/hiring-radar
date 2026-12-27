@@ -178,6 +178,24 @@ test("each filter reaches the server and the page redraws", async ({ page, probl
   }
 });
 
+// HIR-645 / HIR-1323: since the fonts ship with the site (HIR-641) they can still be arriving
+// when the page has loaded, and the box drawn in the stand-in font is wider. Measure only once
+// every font the box uses has arrived: asking for each one starts its download if the browser
+// had not yet, so an unstarted download can't make this resolve early.
+async function waitForBoxFonts(page) {
+  await page.evaluate(async () => {
+    const els = [
+      ...document.querySelectorAll(".qbar.landing .qb, .qbar.landing .qb *"),
+      ...document.querySelectorAll(".hero h1"),
+    ];
+    await Promise.all(els.map((e) => {
+      const s = getComputedStyle(e);
+      return document.fonts.load(`${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`);
+    }));
+    await document.fonts.ready;
+  });
+}
+
 // At a medium desktop width the two pickers and View jobs share one row, bottoms aligned,
 // and the whole search box is visible without scrolling.
 test.describe("desktop width only", () => {
@@ -186,8 +204,15 @@ test.describe("desktop width only", () => {
     await page.setViewportSize({ width: 1024, height: 800 });
     await page.goto("/");
     await expect(page.locator(".qb-go")).toBeInViewport();
-    const pick = await page.locator(".hero .picker .qb-btn").first().boundingBox();
-    const go = await page.locator(".qb-go").boundingBox();
+    await waitForBoxFonts(page);
+    const { pick, go } = await page.evaluate(() => {
+      const p = document.querySelector(".hero .picker .qb-btn").getBoundingClientRect();
+      const g = document.querySelector(".qb-go").getBoundingClientRect();
+      return {
+        pick: { y: p.y, height: p.height },
+        go: { y: g.y, height: g.height },
+      };
+    });
     expect(Math.abs((pick.y + pick.height) - (go.y + go.height))).toBeLessThanOrEqual(2);
   });
 
@@ -197,18 +222,7 @@ test.describe("desktop width only", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
     const shape = async () => JSON.stringify([await page.locator(".qbar.landing .qb").boundingBox(), await page.locator(".qb-go").boundingBox()]);
-    // HIR-645: since the fonts ship with the site (HIR-641) they can still be arriving when
-    // the page has loaded, and the box drawn in the stand-in font is wider. Measure only once
-    // every font the box uses has arrived: asking for each one starts its download if the
-    // browser had not yet, so an unstarted download can't make this resolve early.
-    await page.evaluate(async () => {
-      const els = document.querySelectorAll(".qbar.landing .qb, .qbar.landing .qb *");
-      await Promise.all([...els].map((e) => {
-        const s = getComputedStyle(e);
-        return document.fonts.load(`${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`);
-      }));
-      await document.fonts.ready;
-    });
+    await waitForBoxFonts(page);
     const first = await shape();
     for (const f of await page.locator("#qb-family option").evaluateAll((os) => os.map((o) => o.value))) {
       await page.locator("#qb-family").selectOption(f);
