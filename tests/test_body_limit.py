@@ -298,3 +298,11 @@ def test_the_web_server_caps_account_addresses_at_the_same_size():
     size = re.search(r"request_body \{\s*max_size (\d+)KB\s*\}", block.group(1))
     assert size, "account request body size is capped before the request reaches the app"
     assert int(size.group(1)) * 1000 <= body_limit.MAX_BYTES
+
+
+def test_the_web_server_caps_mcp_requests_at_64kb():
+    site = sites()["hiringradar.app"]
+    block = re.search(r"handle @mcp \{(.*?)reverse_proxy", site, re.S)
+    assert block, "the MCP endpoint has its own handle block"
+    size = re.search(r"request_body \{\s*max_size (\d+)KB\s*\}", block.group(1))
+    assert size and int(size.group(1)) == 64
