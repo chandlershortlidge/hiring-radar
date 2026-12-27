@@ -163,10 +163,10 @@ describe("one job is '1 job'", () => {
     expect(await show({ total: 1, all: 1 }, false)).toBe("1 job");
   });
 
-  it("the market heading without a profile", async () => {
+  it("the market heading without a profile omits the competing job count (HIR-1312)", async () => {
     const { marketHeading } = await import("./MarketTab.jsx");
     expect(marketHeading({ place: "Berlin", role: "Data scientist", profile: null, data: { total: 1, skills: [] } }))
-      .toBe("Berlin · Data scientist · 1 job");
+      .toBe("Berlin · Data scientist");
   });
 });
 
