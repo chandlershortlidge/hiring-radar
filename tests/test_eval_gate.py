@@ -158,3 +158,9 @@ def test_the_real_version_check_is_eval_tables_own(monkeypatch):
     assert eg.baseline_measured_this_extractor() is True
     monkeypatch.setattr(eval_table, "version_check", lambda: ("x2-abc", None, False))
     assert eg.baseline_measured_this_extractor() is False
+
+
+def test_the_printed_command_runs_three_readings_not_one():
+    """HIR-904: one reading can never trip the top-ten check, so the gate must not suggest it."""
+    assert "--repeats 1" not in eg.COMMANDS
+    assert "scripts/run_eval.py" in eg.COMMANDS
