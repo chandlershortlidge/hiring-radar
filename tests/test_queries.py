@@ -2073,3 +2073,45 @@ def test_jobs_queued_for_reread_stay_in_charts_while_never_read_and_legacy_stay_
     assert freq["skills"][0]["pct"] == 100.0
     assert q.city_totals(c, f, NOW) == {"Berlin": 4}
     assert skill_tree.fetch_jobs(c, f, NOW)[0] == 4
+
+
+def test_hir_532_apply_url_prefers_unflagged_link_and_keeps_only_flagged():
+    flagged_board = {
+        "source": "ashby",
+        "url": "https://jobs.ashbyhq.com/co/wrong-role",
+        "first_seen": "2026-12-01T00:00:00Z",
+        "last_seen": "2026-12-20T00:00:00Z",
+        "folded": 0,
+        "link_mismatch": 1,
+    }
+    good_jsearch = {
+        "source": "jsearch",
+        "url": "https://co.example/jobs/ai-engineer",
+        "first_seen": "2026-12-01T00:00:00Z",
+        "last_seen": "2026-12-05T00:00:00Z",
+        "folded": 0,
+        "link_mismatch": 0,
+    }
+    assert q.apply_url([flagged_board, good_jsearch]) == good_jsearch["url"]
+    assert q.apply_url([flagged_board]) == flagged_board["url"]
+
+
+def test_hir_532_job_detail_and_list_jobs_prefer_unflagged_link(tmp_path):
+    c = db.connect(tmp_path / "hir532.db")
+    db.migrate(c)
+    jid = add(c, "Acme", "AI Engineer", "Berlin", "jsearch", ts(10), [("python", "required")])
+    c.execute(
+        "UPDATE job_source SET url = ?, link_mismatch = 0 WHERE job_id = ?",
+        ("https://acme.example/ai-engineer", jid),
+    )
+    c.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen, link_mismatch)"
+        " VALUES (?, 'ashby', 'bad1', 'https://jobs.ashbyhq.com/acme/plastics', ?, ?, 1)",
+        (jid, ts(9), ts(1)),
+    )
+    c.commit()
+    detail = q.job_detail(c, jid, NOW)
+    assert detail["apply_url"] == "https://acme.example/ai-engineer"
+    assert all("link_mismatch" not in s for s in detail["sources"])
+    listed = q.list_jobs(c, q.Filters(cities=("Berlin",)), NOW)
+    assert listed["jobs"][0]["apply_url"] == "https://acme.example/ai-engineer"
