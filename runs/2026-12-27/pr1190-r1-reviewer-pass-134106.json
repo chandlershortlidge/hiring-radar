@@ -1,0 +1,32 @@
+{
+  "base_commit": "fd0d1dc0613cb6e3a62d42321ba2adafa38555e0",
+  "bug_memory": null,
+  "diff_loc": 235,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T13:41:06Z",
+  "files": [
+    "app/extract.py",
+    "app/full_text.py",
+    "tests/test_summary_read.py"
+  ],
+  "findings": [],
+  "id": "pr1190-r1-reviewer-pass-134106",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1190,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
