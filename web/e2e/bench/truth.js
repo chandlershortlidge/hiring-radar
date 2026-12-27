@@ -90,18 +90,18 @@ export function loadTruth(manifestPath, casesDir) {
 
 // --- what a page should show -----------------------------------------------------------
 
-// The jobs a list holds: in any of `cities` (all when empty), on `track` (all when null),
-// and passing `keep`. Jobs a known open bug may keep off the list or add to it are in it
-// here; compare with `same`, which leaves them out on both sides.
-export function listOf(jobs, { cities = [], track = null, keep = () => true } = {}) {
-  return jobs.filter((j) => (!cities.length || j.cities.some((c) => cities.includes(c)))
+// The jobs a list holds at the default "Currently open" window (HIR-1316): open jobs in
+// any of `cities` (all when empty), on `track` (all when null), and passing `keep`. Pass
+// `includeClosed: true` for widened windows ("All"). Jobs a known open bug may keep off the
+// list or add to it are in it here; compare with `same`, which leaves them out on both sides.
+export function listOf(jobs, { cities = [], track = null, keep = () => true, includeClosed = false } = {}) {
+  return jobs.filter((j) => (includeClosed || !j.closed)
+    && (!cities.length || j.cities.some((c) => cities.includes(c)))
     && (!track || j.track === track)
     && keep(j));
 }
 
-// The jobs of `list` still open. A job list holds closed jobs too (HIR-788: a visitor finds
-// out a job closed rather than have it hidden); every count of open jobs leaves them out:
-// the city picker, the chart, compare mode's columns, the admin page.
+// The jobs of `list` still open (kept as a helper for callers that pass an unfiltered list).
 export const openOnly = (list) => list.filter((j) => !j.closed);
 
 // The jobs a known open bug makes wrong in any of `fields`: they are not compared.

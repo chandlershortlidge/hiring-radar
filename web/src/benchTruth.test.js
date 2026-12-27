@@ -67,8 +67,9 @@ describe("jobsFrom", () => {
   it("keeps a closed job in its city's list and out of every count of open jobs", () => {
     expect(one(38).closed).toBe(true);
     expect(one(17).closed).toBe(false);
-    expect(listOf(jobs, { cities: ["Chicago"] }).map((j) => j.id)).toEqual([38]);
-    expect(openOnly(listOf(jobs, { cities: ["Chicago"] }))).toEqual([]);
+    expect(listOf(jobs, { cities: ["Chicago"] })).toEqual([]);
+    expect(listOf(jobs, { cities: ["Chicago"], includeClosed: true }).map((j) => j.id)).toEqual([38]);
+    expect(openOnly(listOf(jobs, { cities: ["Chicago"], includeClosed: true }))).toEqual([]);
     expect(openOnly(listOf(jobs, { cities: ["Berlin"] })).map((j) => j.id).sort()).toEqual([17, 4, 9].sort());
   });
 

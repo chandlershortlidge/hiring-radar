@@ -64,7 +64,7 @@ describe('pressing "View jobs" on the home page', () => {
     await mount("/");
     expect(asked.map((u) => u.pathname + u.search).sort()).toEqual([
       "/api/auth/state",
-      "/api/jobs/places?city=Berlin&city=Hamburg&city=Frankfurt&city=Munich&family=ai-engineer&requirement=required&window=all&german=any&production=any&degree=any",
+      "/api/jobs/places?city=Berlin&city=Hamburg&city=Frankfurt&city=Munich&family=ai-engineer&requirement=required&window=open&german=any&production=any&degree=any",
     ]);
   });
 

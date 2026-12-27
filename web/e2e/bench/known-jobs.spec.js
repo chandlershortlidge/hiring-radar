@@ -44,7 +44,7 @@ test.describe("each known posting shows exactly its written-down answer", () => 
       const e = c.expect;
       const job = c.job_ids[0] ?? null;
       let seen = job === null ? { state: "never stored" } : await readJobPage(page, job);
-      if (e.listed && seen.state === "shown" && e.track) {
+      if (e.listed && !c.closes && seen.state === "shown" && e.track) {
         seen.lists = [];
         for (const city of e.cities || seen.cities) seen.lists.push(await readListRow(page, job, city, e.track));
       }

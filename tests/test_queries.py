@@ -1706,11 +1706,11 @@ def test_option_counts_say_what_each_choice_would_leave(conn):
     f = q.Filters(cities=("Berlin",), seniorities=("junior", "mid"), window="all")
     r = q.option_counts(conn, f, NOW)
     assert r["total"] == q.list_jobs(conn, f, NOW)["total"] == 2  # Acme, Delta
-    # every Berlin job, open or not: at its default the list hides no job as closed (HIR-788)
+    # currently open Berlin jobs: "show all" resets the menus back to the default open window (HIR-1316)
     assert (
         r["all"]
-        == q.list_jobs(conn, q.Filters(cities=("Berlin",), window="all"), NOW)["total"]
-        == 4
+        == q.list_jobs(conn, q.Filters(cities=("Berlin",), window="open"), NOW)["total"]
+        == 2
     )
     assert r["options"]["seniorities"] == {"junior": 1, "mid": 1, "senior": 1, "unstated": 1}
     assert r["options"]["window"] == {"open": 2, "30d": 2, "90d": 2, "all": 2}
@@ -1748,7 +1748,7 @@ def test_every_menu_number_is_the_lists_total_worked_out_in_at_most_two_passes(c
     assert sum(sql.count("FROM job j") for sql in statements) == (2 if f.text else 1)
     assert r["total"] == listed()
     assert r["all"] == listed(
-        seniorities=(), german="any", degree="any", production="any", window="all", text=""
+        seniorities=(), german="any", degree="any", production="any", window="open", text=""
     )
     for menu, numbers in r["options"].items():
         for option, n in numbers.items():

@@ -285,12 +285,12 @@ test("profile and saved jobs created before signing in move into the account", a
 
 test("saved, archived and unsaved jobs survive reload and appear in a second browser on the same account", async ({ browser, request }) => {
   await emptyMailbox(request);
-  const [first, second, third] = chicagoJobs;
+  const [first, second, third] = [...listOf(jobs, { cities: ["New York"] })].sort(SORT_ORDER.newest);
   const email = "dave-sync@bench.test";
 
   const ctx1 = await browser.newContext();
   const page1 = await ctx1.newPage();
-  await page1.goto("/chicago");
+  await page1.goto("/new-york");
   await waitForList(page1);
   await signInByEmailUI(page1, email);
 
@@ -321,7 +321,7 @@ test("saved, archived and unsaved jobs survive reload and appear in a second bro
   // Second browser context signed into the same account sees the exact same saved & archived jobs.
   const ctx2 = await browser.newContext();
   const page2 = await ctx2.newPage();
-  await page2.goto("/chicago");
+  await page2.goto("/new-york");
   await waitForList(page2);
   await signInByEmailUI(page2, email);
   await waitForList(page2);

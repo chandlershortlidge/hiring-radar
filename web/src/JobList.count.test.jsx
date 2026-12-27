@@ -119,7 +119,7 @@ describe("the empty message never sits under a listed job", () => {
   it("one job found: '1 job', its card, and no 'No jobs match'", async () => {
     held = [make(1, { title: "Werkstudent Data", first_seen: ago(40), last_seen: ago(25) })];
     await land({ start: { ...FILTERS, query: "Werkstudent" }, profile: ME });
-    expect(host.querySelector("#jobs-title").textContent).toMatch(/^1 job · /);
+    expect(host.querySelector("#jobs-title").textContent).toMatch(/^1 open job · /);
     expect(cards()).toBe(1);
     expect(empty()).toBeNull();
   });

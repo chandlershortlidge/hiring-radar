@@ -407,12 +407,11 @@ export default function App() {
   useEffect(() => {
     if (!countsWanted) return undefined;
     let live = true;
-    // The list asks for every job at "Currently open" (HIR-788), so its numbers do too, and
-    // the number beside "Currently open" in the menu is what picking it lists: every job.
+    // The list queries the selected window as-is (HIR-1316), so "Currently open" and the
+    // Skill demand chart count the same open listings.
     withRetry(() => api.jobCounts(listAsk(listFilters))).then((r) => {
       if (!live) return;
-      const win = r.options?.window;
-      setJobCounts({ ...r, options: win ? { ...r.options, window: { ...win, open: win.all } } : r.options, asked: listFilters });
+      setJobCounts({ ...r, asked: listFilters });
     }, () => {});
     return () => { live = false; };
   }, [listFilters, countsWanted, refresh]);

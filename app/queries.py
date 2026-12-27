@@ -1357,10 +1357,13 @@ OPTION_DIMENSIONS = {
 }
 # "Show all": every filter the menus set back to its default; city, job family, the
 # selected skills, the company/title search and "Required only" are left as they are. The
-# window goes to "all": at its default the job list holds every job, open or not (HIR-788).
+# window goes back to "open" (HIR-1316, revisiting HIR-788), matching the Skill demand chart.
 _SHOW_ALL = dict(
-    seniorities=(), german="any", degree="any", production="any", window="all", text=""
+    seniorities=(), german="any", degree="any", production="any", window="open", text=""
 )
+# The single-pass CTE still scans window="all" so the 30d/90d/all window menu counts are
+# computed in the same pass as "open" (HIR-950).
+_BASE_CLEARED = {**_SHOW_ALL, "window": "all"}
 
 
 def option_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
@@ -1396,12 +1399,13 @@ def option_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
         return [marks[menu, value]]
 
     chosen = {menu: mark(menu, getattr(filters, menu)) for menu in OPTION_DIMENSIONS}
-    tallies = [[c for fits in chosen.values() for c in fits], []]  # `total`, then `all`
+    open_default = mark("window", _SHOW_ALL["window"])
+    tallies = [[c for fits in chosen.values() for c in fits], open_default]  # `total`, then `all`
     for menu, values in OPTION_DIMENSIONS.items():
         others = [c for other, fits in chosen.items() if other != menu for c in fits]
         tallies += [others + mark(menu, value) for value in values]
 
-    cleared = replace(filters, **{**_SHOW_ALL, "text": filters.text})
+    cleared = replace(filters, **{**_BASE_CLEARED, "text": filters.text})
     where_sql, params = _job_list_clause(cleared, now)
     counts = ", ".join(f"count(*) FILTER (WHERE {' AND '.join(fits) or '1=1'})" for fits in tallies)
     # MATERIALIZED: each mark is worked out once per job, not again in every tally.

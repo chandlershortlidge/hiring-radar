@@ -224,6 +224,11 @@ describe("the count at the right of the row", () => {
     expect(host.querySelector(".qcount .skel")).not.toBeNull();
     expect(host.textContent).toBe("");
   });
+
+  it("reads 'N jobs · show open' when a widened time window exceeds the open baseline (HIR-1316)", async () => {
+    await show({ counts: { ...COUNTS, total: 400, all: 143 }, filtered: true, profile: null });
+    expect(host.textContent).toBe("400 jobs · show open");
+  });
 });
 
 describe("the empty list's message", () => {
