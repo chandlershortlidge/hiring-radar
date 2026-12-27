@@ -2512,7 +2512,7 @@ def test_an_alert_for_a_recruiter_still_matches_an_unmigrated_raw_company_row(co
         (text,),
     )
     conn.execute(
-        "INSERT INTO job_place (job_id, place, raw) VALUES (?, 'Berlin', 'Berlin')",
+        "INSERT INTO job_place (job_id, place) VALUES (?, 'Berlin')",
         (cur.lastrowid,),
     )
     conn.commit()
