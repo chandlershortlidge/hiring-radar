@@ -229,3 +229,26 @@ def test_batch_usage_metadata_is_priced_at_half_the_standard_rate():
     assert meta["input_cost"] == pytest.approx(standard_in / 2)
     assert meta["output_cost"] == pytest.approx(standard_out / 2)
     assert meta["total_cost"] == pytest.approx(meta["input_cost"] + meta["output_cost"])
+
+
+def test_batch_requests_use_one_hour_cache_ttl(conn):
+    from app.extract import build_request
+
+    captured = []
+
+    def capture(requests):
+        captured.extend(requests)
+        return {r["custom_id"]: succeeded([item("python", "Python")]) for r in requests}
+
+    r = pipeline.extract_pending(
+        conn, TAX, model="m", log=lambda *_: None, batch=True, batch_fn=capture
+    )
+    assert r.succeeded == 3
+    assert len(captured) == 3
+    for req in captured:
+        sys_blocks = req["params"]["system"]
+        assert sys_blocks[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+
+    # Direct single-call build_request keeps the default 5-minute ephemeral cache.
+    direct = build_request(TAX, "Python job", "m")
+    assert direct["system"][0]["cache_control"] == {"type": "ephemeral"}

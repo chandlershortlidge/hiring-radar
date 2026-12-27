@@ -1477,8 +1477,20 @@ def _extract_pending_batch(
         row["id"]: extraction_input(row["title"], row["description_text"]) for row in rows
     }
     sent_hashes = {jid: _input_sha256(sent) for jid, sent in sent_by_id.items()}
+
+    def _with_batch_cache(params: dict) -> dict:
+        # Message Batches can wait past the default 5-minute TTL (HIR-249); use Anthropic's
+        # 1-hour ephemeral cache for batch requests without altering single-call defaults.
+        system = [
+            {**block, "cache_control": {"type": "ephemeral", "ttl": "1h"}}
+            if isinstance(block, dict) and "cache_control" in block
+            else block
+            for block in params.get("system", ())
+        ]
+        return {**params, "system": system}
+
     requests = [
-        {"custom_id": str(job_id), "params": build_request(tax, sent, model)}
+        {"custom_id": str(job_id), "params": _with_batch_cache(build_request(tax, sent, model))}
         for job_id, sent in sent_by_id.items()
     ]
     log(f"  batch: submitting {len(requests)} reading{'' if len(requests) == 1 else 's'}")
