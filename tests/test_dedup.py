@@ -1113,6 +1113,23 @@ def test_hir991_aleph_alpha_non_senior_and_senior_stay_two_jobs_at_97_percent_si
         assert dedup.find_match(other_company, senior, text_b, kept_ns) is None
 
 
+def test_hir1304_taktile_forward_deployed_engineer_non_senior_and_senior_do_not_merge():
+    non_senior = "Forward Deployed Engineer"
+    senior = "Senior Forward Deployed Engineer"
+    text_a, text_b = _text_with_97_similarity()
+
+    assert dedup.titles_conflict(non_senior, senior)
+    assert not dedup.is_same_posting(non_senior, text_a, senior, text_b)
+    assert not dedup.is_same_posting(senior, text_b, non_senior, text_a)
+    assert not dedup.is_repost_elsewhere(non_senior, text_a, senior, text_b)
+    assert not dedup.is_repost_elsewhere(senior, text_b, non_senior, text_a)
+
+    kept_senior = [dedup.Candidate(3425, "Taktile", senior, text_b)]
+    assert dedup.find_match("Taktile", non_senior, text_a, kept_senior) is None
+    kept_non_senior = [dedup.Candidate(3426, "Taktile", non_senior, text_a)]
+    assert dedup.find_match("Taktile", senior, text_b, kept_non_senior) is None
+
+
 def test_hir991_different_seniority_levels_never_merge_at_97_percent_similarity():
     text_a, text_b = _text_with_97_similarity()
     base = "AI R&D Engineer – Model Training"
