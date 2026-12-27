@@ -1209,19 +1209,24 @@ def _status(
 
 def apply_url(sources: list[dict]) -> str | None:
     """The link the job's Apply button goes to, and the one the daily link check opens
-    (HIR-843): the likeliest live one. A complete feed's or company board's link first
-    (that source lists every live posting, so a link it still lists is live), then the
-    kept job's own sightings ahead of links moved from a folded copy (`folded`, HIR-1111),
-    then the most recently seen, then the earliest sighting. Never an old job-board copy
-    over a link a source listed since, and never a folded copy's link over the kept job's
-    own link however recently it was re-sighted. None when no sighting has a link. Needs
-    each source's source, url, first_seen and last_seen (and folded when present). Pure."""
+    (HIR-843): the likeliest live one. An unflagged link always beats a link marked
+    `link_mismatch` (HIR-532), though a job whose only link is marked still keeps showing
+    it. Then a complete feed's or company board's link first (that source lists every live
+    posting, so a link it still lists is live), then the kept job's own sightings ahead of
+    links moved from a folded copy (`folded`, HIR-1111), then the most recently seen, then
+    the earliest sighting. None when no sighting has a link. Needs each source's source,
+    url, first_seen and last_seen (and folded / link_mismatch when present). Pure."""
     with_url = sorted((s for s in sources if s.get("url")), key=lambda s: s["first_seen"])
     if not with_url:
         return None
-    # Stable sort: ties on (feed, not folded, last_seen) keep the earliest sighting first.
+    # Stable sort: ties keep the earliest sighting first.
     with_url.sort(
-        key=lambda s: (s["source"] in FEED_SOURCES, not s.get("folded"), s["last_seen"]),
+        key=lambda s: (
+            not s.get("link_mismatch"),
+            s["source"] in FEED_SOURCES,
+            not s.get("folded"),
+            s["last_seen"],
+        ),
         reverse=True,
     )
     return with_url[0]["url"]
@@ -1643,7 +1648,8 @@ def _list_rows(
     apply_sources_by_job: dict[int, list] = {job_id: [] for job_id in job_ids}
     if job_ids:
         for source_row in conn.execute(
-            f"SELECT job_id, source, url, first_seen, last_seen, found_via, folded FROM job_source"
+            f"SELECT job_id, source, url, first_seen, last_seen, found_via, folded, link_mismatch"
+            f" FROM job_source"
             f" WHERE job_id IN ({','.join('?' * len(job_ids))}) ORDER BY first_seen",
             job_ids,
         ):
@@ -1656,7 +1662,11 @@ def _list_rows(
             }
             sources_by_job[source_row["job_id"]].append(source)
             apply_sources_by_job[source_row["job_id"]].append(
-                {**source, "folded": source_row["folded"]}
+                {
+                    **source,
+                    "folded": source_row["folded"],
+                    "link_mismatch": source_row["link_mismatch"],
+                }
             )
     skill_counts: dict[int, dict] = {
         job_id: {"required": 0, "nice_to_have": 0} for job_id in job_ids
@@ -1791,14 +1801,15 @@ def job_detail(
     source_rows = [
         dict(source)
         for source in conn.execute(
-            "SELECT source, source_job_id, url, found_via, first_seen, last_seen, posted_at, folded"
-            " FROM job_source WHERE job_id = ? ORDER BY first_seen",
+            "SELECT source, source_job_id, url, found_via, first_seen, last_seen, posted_at, folded,"
+            " link_mismatch FROM job_source WHERE job_id = ? ORDER BY first_seen",
             (job_id,),
         )
     ]
     job["apply_url"] = apply_url(source_rows)
     for source in source_rows:
         del source["folded"]
+        del source["link_mismatch"]
     job["sources"] = source_rows
     job.pop("duplicate_of", None)
     job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))

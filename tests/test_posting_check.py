@@ -409,3 +409,15 @@ def test_a_page_with_an_unknown_character_set_is_read_and_the_check_goes_on(
     pc.run(conn, NOW, pause=lambda s: None)
     outcomes = dict(conn.execute("SELECT job_id, outcome FROM posting_check").fetchall())
     assert outcomes == {j1: "ended", j2: "live"}
+
+
+def test_hir_532_due_prefers_unflagged_link(conn):
+    jid = job(conn, "Acme", "jsearch", "https://acme.example/ai-engineer", 20, 10)
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen, link_mismatch)"
+        " VALUES (?, 'jsearch', 'bad', 'https://wrong.example/plastics', ?, ?, 1)",
+        (jid, "2026-12-01T00:00:00Z", "2026-12-26T00:00:00Z"),
+    )
+    conn.commit()
+    due = dict(pc.due(conn, NOW))
+    assert due[jid] == "https://acme.example/ai-engineer"

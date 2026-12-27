@@ -167,12 +167,17 @@ def due(conn: sqlite3.Connection, now: str) -> list[tuple[int, str]]:
     jobs = []
     for job_id in ids:
         sources = conn.execute(
-            "SELECT source, url, first_seen, last_seen, folded FROM job_source WHERE job_id = ?"
-            " ORDER BY first_seen, id",
+            "SELECT source, url, first_seen, last_seen, folded, link_mismatch FROM job_source"
+            " WHERE job_id = ? ORDER BY first_seen, id",
             (job_id,),
         ).fetchall()
         url = apply_url(
-            [dict(zip(("source", "url", "first_seen", "last_seen", "folded"), s)) for s in sources]
+            [
+                dict(
+                    zip(("source", "url", "first_seen", "last_seen", "folded", "link_mismatch"), s)
+                )
+                for s in sources
+            ]
         )
         if url:
             jobs.append((job_id, url))

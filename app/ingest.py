@@ -486,8 +486,24 @@ def link_words(url: str | None) -> list[str]:
     return [w for w in _words(_UUID.sub(" ", path.lower())) if w not in URL_WORDS]
 
 
+_CATEGORY_PATH_RE = re.compile(
+    r"/(?:category|software_development|software_entwicklung|info_technology)(?:/|$)",
+    re.I,
+)
+
+
 def link_mismatch(url: str | None, title: str | None) -> bool:
     """True when the link's address names a job and shares no word with this title. Pure."""
+    parsed = urllib.parse.urlsplit(url or "")
+    host = (parsed.hostname or "").lower()
+    if (
+        (host == "learn4good.com" or host.endswith(".learn4good.com"))
+        and _CATEGORY_PATH_RE.search(parsed.path)
+    ) or (
+        (host == "hercjobs.org" or host.endswith(".hercjobs.org"))
+        and "/category/" in parsed.path.lower()
+    ):
+        return False
     found = link_words(url)
     if len(set(found)) < MIN_LINK_WORDS:
         return False

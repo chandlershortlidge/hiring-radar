@@ -2371,3 +2371,39 @@ def test_different_role_on_same_generic_careers_url_is_not_overwritten(conn):
     )
     assert first.is_new and second.is_new and first.job_id != second.job_id
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 2
+
+
+@pytest.mark.parametrize(
+    "url,title,want",
+    [
+        (
+            "https://www.learn4good.com/jobs/berlin/germany/software_development/123456789/e/",
+            "Senior AI Engineer",
+            False,
+        ),
+        (
+            "https://www.learn4good.com/jobs/munich/germany/software_entwicklung/987654/e/",
+            "Machine Learning Scientist",
+            False,
+        ),
+        (
+            "https://www.learn4good.com/jobs/austin/texas/info_technology/555111/e/",
+            "Principal ML Engineer",
+            False,
+        ),
+        (
+            "https://www.hercjobs.org/jobs/category/data-science-faculty-member/",
+            "AI Research Engineer",
+            False,
+        ),
+        (
+            "https://jobs.acme.com/job/plastics-process-engineer-arlington-vt",
+            "Senior AI Engineer",
+            True,
+        ),
+    ],
+)
+def test_hir_532_category_slug_urls_not_flagged_as_mismatch(url, title, want):
+    from app.ingest import link_mismatch
+
+    assert link_mismatch(url, title) is want
