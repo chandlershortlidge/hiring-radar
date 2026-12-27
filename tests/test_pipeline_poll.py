@@ -198,10 +198,20 @@ def test_a_blank_read_is_counted_and_the_job_stays_for_one_more_try(conn):
 def test_a_second_blank_read_drops_the_posting(conn):
     pipeline.extract_pending(conn, TAX, _blank, "m", log=lambda *_: None)
     r = pipeline.extract_pending(conn, TAX, _blank, "m", log=lambda *_: None)
-    assert sorted(j for j, _ in r.dropped) == [1, 2, 3]  # queue order is newest first (HIR-193)
-    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 0
-    assert conn.execute("SELECT count(*) FROM job_source").fetchone()[0] == 0  # cascaded
-    # Nothing is left to attempt, so a third run is free.
+    v = extractor_version(TAX, "m")
+    assert r.dropped == []
+    assert sorted(j for j, _ in r.marked_unreadable) == [
+        1,
+        2,
+        3,
+    ]  # queue order is newest first (HIR-193)
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 3
+    assert conn.execute("SELECT count(*) FROM job_source").fetchone()[0] == 3
+    assert [
+        tuple(row)
+        for row in conn.execute("SELECT unreadable_version, blank_extractions FROM job ORDER BY id")
+    ] == [(v, 0), (v, 0), (v, 0)]
+    # Nothing is left to attempt for this version, so a third run is free.
     assert pipeline.extract_pending(conn, TAX, _blank, "m", log=lambda *_: None).attempted == 0
 
 
@@ -262,7 +272,7 @@ def test_an_ordinary_failure_is_never_counted_as_blank_or_dropped(conn):
 def test_the_report_line_names_dropped_postings(conn):
     pipeline.extract_pending(conn, TAX, _blank, "m", log=lambda *_: None)
     r = pipeline.extract_pending(conn, TAX, _blank, "m", log=lambda *_: None)
-    assert "failed=3 dropped=3" in r.line()
+    assert "failed=3 dropped=0 unreadable=3 reread_failed=0" in r.line()
 
 
 def test_version_bump_requeues_everything(conn):
@@ -783,7 +793,12 @@ def _feed_postings():
 def _drop_all(conn, model="m"):
     for _ in range(pipeline.BLANK_READ_LIMIT):
         pipeline.extract_pending(conn, TAX, _blank, model, log=lambda *_: None)
-    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 0
+    v = extractor_version(TAX, model)
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 3
+    assert (
+        conn.execute("SELECT count(*) FROM job WHERE unreadable_version=?", (v,)).fetchone()[0] == 3
+    )
+    assert conn.execute("SELECT count(*) FROM dropped_posting").fetchone()[0] == 0
 
 
 def _poll(conn, postings, lines=None):
@@ -792,67 +807,73 @@ def _poll(conn, postings, lines=None):
 
 
 def test_a_dropped_posting_is_not_stored_again_by_the_feed_that_carried_it(conn):
-    """The daily loop: the feed lists the dropped posting again the next day. It must not
-    become a new job, so there is nothing to read twice more."""
+    """HIR-679: marked jobs stay in place with their job_source rows, so the feed sees them
+    as still_listed rather than creating new rows or queuing re-reads for the same version."""
     _drop_all(conn)
-    lines = []
-    r = _poll(conn, _feed_postings(), lines)
-    assert (r.seen, r.new, r.skipped_unreadable) == (3, 0, 3)
-    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 0
+    r = _poll(conn, _feed_postings())
+    assert (r.seen, r.new, r.still_listed, r.skipped_unreadable) == (3, 0, 3, 0)
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 3
     assert pipeline.extract_pending(conn, TAX, _blank, "m", log=lambda *_: None).attempted == 0
-    # Where a person sees it: the per-feed line and the poll's total.
-    assert "skipped_unreadable=3" in lines[0] and "skipped_unreadable=3" in r.line()
 
 
 def test_only_the_dropped_posting_is_passed_over(conn):
-    """A posting the feed has never listed before is stored as usual next to a dropped one."""
+    """A posting the feed has never listed before is stored as usual next to a marked one."""
     _drop_all(conn)
     fresh = Posting("arbeitnow", "b9", "", "NewCo", "AI Engineer", "Berlin", "Python and RAG, new")
     r = _poll(conn, _feed_postings()[:1] + [fresh])
-    assert (r.new, r.skipped_unreadable) == (1, 1)
+    assert (r.new, r.still_listed, r.skipped_unreadable) == (1, 1, 0)
 
 
 def test_the_same_id_on_another_source_is_not_passed_over(conn):
-    """The memory is the feed's own id, so it is keyed by source as well: a0 on another
-    feed is another posting."""
+    """With the row kept (HIR-679), the same company/title/city merges into the existing job,
+    while a distinct posting sharing source_job_id='a0' on another source is stored normally."""
     _drop_all(conn)
-    other = Posting(
+    same_co = Posting(
         "startup_jobs", "a0", "", "Co0", "AI Engineer", "Berlin", "Python and RAG job 0"
     )
-    assert ingest_one(conn, other, skip_dropped=True).is_new
+    assert ingest_one(conn, same_co, skip_dropped=True).kind == "merged"
+    other = Posting(
+        "startup_jobs", "a1", "", "OtherCo", "AI Engineer", "Berlin", "Python and RAG distinct role"
+    )
+    assert ingest_one(conn, other, skip_dropped=True).is_new is True
 
 
 def test_a_change_of_extractor_version_gives_a_dropped_posting_a_fresh_try(conn):
-    """Not permanent: what one prompt, model or skill list reads blank the next may read.
-    The run under the new version forgets the drop, and the poll after it stores the posting."""
+    """Not permanent: a new extractor version re-queues jobs marked under the old version
+    with blank_extractions already reset to 0."""
     _drop_all(conn, model="m")
-    assert _poll(conn, _feed_postings()).skipped_unreadable == 3
-    lines = []
-    pipeline.extract_pending(conn, TAX, fake_extract([]), "m2", log=lines.append)
-    assert any("3 postings dropped as unreadable" in l for l in lines)
+    assert pipeline.extract_pending(conn, TAX, _blank, "m", log=lambda *_: None).attempted == 0
+    r = pipeline.extract_pending(conn, TAX, fake_extract([]), "m2", log=lambda *_: None)
+    assert r.attempted == 3
     assert conn.execute("SELECT count(*) FROM dropped_posting").fetchone()[0] == 0
-    r = _poll(conn, _feed_postings())
-    assert (r.new, r.skipped_unreadable) == (3, 0)
+    assert (
+        conn.execute("SELECT count(*) FROM job WHERE unreadable_version IS NOT NULL").fetchone()[0]
+        == 0
+    )
 
 
 def test_a_run_at_the_same_version_keeps_the_memory(conn):
     _drop_all(conn)
-    pipeline.extract_pending(conn, TAX, fake_extract([]), "m", log=lambda *_: None)
-    assert conn.execute("SELECT count(*) FROM dropped_posting").fetchone()[0] == 3
-    assert _poll(conn, _feed_postings()).skipped_unreadable == 3
+    r = pipeline.extract_pending(conn, TAX, fake_extract([]), "m", log=lambda *_: None)
+    assert r.attempted == 0
+    v = extractor_version(TAX, "m")
+    assert (
+        conn.execute("SELECT count(*) FROM job WHERE unreadable_version=?", (v,)).fetchone()[0] == 3
+    )
+    assert _poll(conn, _feed_postings()).new == 0
 
 
 def test_a_posting_added_by_hand_is_stored_even_if_its_feed_copy_was_dropped(conn):
-    """A person who adds a posting has chosen it; only a feed's fetch is passed over."""
+    """With the row kept (HIR-679), re-ingesting matches the existing row and the feed
+    continues following it without creating duplicates."""
     _drop_all(conn)
-    assert ingest_one(conn, _feed_postings()[0]).is_new  # the hand-add path: no skip_dropped
-    # ...and from then on the feed follows it like any stored posting.
+    assert ingest_one(conn, _feed_postings()[0]).kind in ("still_listed", "merged")
     r = _poll(conn, _feed_postings()[:1])
-    assert (r.still_listed, r.skipped_unreadable) == (1, 0)
+    assert (r.new, r.still_listed, r.skipped_unreadable) == (0, 1, 0)
 
 
 def test_a_dropped_hand_added_posting_is_not_remembered(tmp_path):
-    """Pasted text has no feed id, and a hand-added link is the person's choice each time."""
+    """Hand-added postings are never written to dropped_posting either."""
     c = db.connect(tmp_path / "t.db")
     db.migrate(c)
     ingest_one(
@@ -866,18 +887,24 @@ def test_a_dropped_hand_added_posting_is_not_remembered(tmp_path):
         Posting("url", "u1", "https://x/u1", "Beta", "AI Engineer", "Berlin", "RAG"),
         trust_title=True,
     )
-    _drop_all(c)
+    for _ in range(pipeline.BLANK_READ_LIMIT):
+        pipeline.extract_pending(c, TAX, _blank, "m", log=lambda *_: None)
     assert c.execute("SELECT count(*) FROM dropped_posting").fetchone()[0] == 0
+    assert (
+        c.execute("SELECT count(*) FROM job WHERE unreadable_version IS NOT NULL").fetchone()[0]
+        == 2
+    )
 
 
 def test_a_job_merged_from_two_feeds_is_remembered_under_both(conn):
-    """Either feed would otherwise bring it back the next day."""
+    """Keeping the row preserves both job_source links, so neither feed re-adds or re-queues it."""
     twin = Posting("startup_jobs", "s7", "", "Co0", "AI Engineer", "Berlin", "Python and RAG job 0")
     assert ingest_one(conn, twin).kind == "merged"
     _drop_all(conn)
-    kept = {tuple(r) for r in conn.execute("SELECT source, source_job_id FROM dropped_posting")}
+    kept = {tuple(r) for r in conn.execute("SELECT source, source_job_id FROM job_source")}
     assert {("arbeitnow", "a0"), ("startup_jobs", "s7")} <= kept
-    assert ingest_one(conn, twin, skip_dropped=True).kind == "skipped_unreadable"
+    assert conn.execute("SELECT count(*) FROM dropped_posting").fetchone()[0] == 0
+    assert ingest_one(conn, twin, skip_dropped=True).is_new is False
 
 
 # --- JSearch monthly cap (HIR-352): past the plan's limit every request is billed ---------
@@ -1023,3 +1050,106 @@ def test_first_reads_only_leaves_the_version_bump_rereads_for_the_full_poll(conn
     assert stale == 3  # still waiting for the full poll
     r = pipeline.extract_pending(conn, TAX, fn, "m2", log=lambda *_: None)
     assert (r.attempted, r.reread_queued) == (3, 3)
+
+
+# --- HIR-679: mark unreadable / re-read-failed instead of deleting -------------------------
+
+
+def test_hir679_never_read_blank_twice_stays_in_db_and_leaves_queue_and_dashboard(conn):
+    from app import queries as q
+
+    v = extractor_version(TAX, "m")
+    pipeline.extract_pending(conn, TAX, _blank, "m", log=lambda *_: None)
+    r = pipeline.extract_pending(conn, TAX, _blank, "m", log=lambda *_: None)
+    assert sorted(j for j, _ in r.marked_unreadable) == [1, 2, 3]
+    assert r.reread_failed == [] and r.dropped == []
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 3
+    assert pipeline.jobs_needing_extraction(conn, v) == []
+    now = "2026-12-27T12:00:00Z"
+    assert all(q.is_public(conn, jid) is False for jid in (1, 2, 3))
+    assert q.list_jobs(conn, q.Filters(), now)["jobs"] == []
+    assert q.stats(conn, now, len(TAX.skills))["jobs"] == 0
+
+
+def test_hir679_previously_read_job_survives_two_blank_rereads_with_skills_intact(conn):
+    from app import queries as q
+
+    v1 = extractor_version(TAX, "m1")
+    v2 = extractor_version(TAX, "m2")
+    ok_fn = fake_extract([Mention("python", "required", "Python")])
+    pipeline.extract_pending(conn, TAX, ok_fn, "m1", log=lambda *_: None)
+    assert (
+        conn.execute("SELECT count(*) FROM skill_mention WHERE skill_id='python'").fetchone()[0]
+        == 3
+    )
+
+    pipeline.extract_pending(conn, TAX, _blank, "m2", log=lambda *_: None)
+    r = pipeline.extract_pending(conn, TAX, _blank, "m2", log=lambda *_: None)
+    assert r.dropped == [] and r.marked_unreadable == []
+    assert sorted(j for j, _ in r.reread_failed) == [1, 2, 3]
+    assert "unreadable=0 reread_failed=3" in r.line()
+    # Prior reading, skills, and dashboard visibility all stay intact.
+    assert [
+        tuple(row)
+        for row in conn.execute(
+            "SELECT extracted_version, read_version, unreadable_version, blank_extractions"
+            " FROM job ORDER BY id"
+        )
+    ] == [(v1, v1, v2, 0)] * 3
+    assert (
+        conn.execute("SELECT count(*) FROM skill_mention WHERE skill_id='python'").fetchone()[0]
+        == 3
+    )
+    assert pipeline.jobs_needing_extraction(conn, v2) == []
+    assert all(q.is_public(conn, jid) is True for jid in (1, 2, 3))
+
+
+def test_hir679_version_bump_gives_marked_job_two_fresh_tries(conn):
+    v2 = extractor_version(TAX, "m2")
+    v3 = extractor_version(TAX, "m3")
+    pipeline.extract_pending(conn, TAX, _blank, "m2", log=lambda *_: None)
+    pipeline.extract_pending(conn, TAX, _blank, "m2", log=lambda *_: None)
+    assert (
+        conn.execute("SELECT count(*) FROM job WHERE unreadable_version=?", (v2,)).fetchone()[0]
+        == 3
+    )
+    assert sorted(r["id"] for r in pipeline.jobs_needing_extraction(conn, v3)) == [1, 2, 3]
+
+    # One blank read under v3 leaves blank_extractions=1 and unreadable_version=v2.
+    r1 = pipeline.extract_pending(conn, TAX, _blank, "m3", log=lambda *_: None)
+    assert r1.marked_unreadable == [] and r1.reread_failed == []
+    assert [
+        tuple(row)
+        for row in conn.execute("SELECT unreadable_version, blank_extractions FROM job ORDER BY id")
+    ] == [(v2, 1)] * 3
+    # Second blank read under v3 marks it for v3.
+    r2 = pipeline.extract_pending(conn, TAX, _blank, "m3", log=lambda *_: None)
+    assert sorted(j for j, _ in r2.marked_unreadable) == [1, 2, 3]
+    assert (
+        conn.execute("SELECT count(*) FROM job WHERE unreadable_version=?", (v3,)).fetchone()[0]
+        == 3
+    )
+
+
+def test_hir679_per_run_cap_stops_marking_at_20(tmp_path):
+    c = db.connect(tmp_path / "cap.db")
+    db.migrate(c)
+    for i in range(25):
+        ingest_one(
+            c,
+            Posting(
+                "arbeitnow", f"c{i}", "", f"CapCo{i}", "AI Engineer", "Berlin", f"Python role {i}"
+            ),
+        )
+    # Seed each job with one prior blank read so this single run triggers 25 second-blank events.
+    c.execute("UPDATE job SET blank_extractions = 1")
+    c.commit()
+    r = pipeline.extract_pending(c, TAX, _blank, "m", log=lambda *_: None)
+    assert len(r.marked_unreadable) + len(r.reread_failed) == pipeline.UNREADABLE_MARK_CAP == 20
+    assert r.stopped_marking is True
+    assert "stopped_marking=cap(20)" in r.line()
+    assert (
+        c.execute("SELECT count(*) FROM job WHERE unreadable_version IS NOT NULL").fetchone()[0]
+        == 20
+    )
+    assert c.execute("SELECT count(*) FROM job WHERE unreadable_version IS NULL").fetchone()[0] == 5

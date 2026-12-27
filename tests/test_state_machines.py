@@ -30,7 +30,7 @@ from app.extract import (
     Proposed,
     extractor_version,
 )
-from app.ingest import SKIPPED_UNREADABLE, ingest_one, now_iso
+from app.ingest import ingest_one, now_iso
 from app.pipeline import extract_pending, forget_stale_drops, store_extraction
 from app.sources import Posting
 from app.taxonomy import Taxonomy
@@ -118,10 +118,11 @@ READING = {
 
 def reading_state(conn, job_id):
     row = conn.execute(
-        "SELECT extracted_version v, read_version r, blank_extractions b FROM job WHERE id=?",
+        "SELECT extracted_version v, read_version r, blank_extractions b, unreadable_version u"
+        " FROM job WHERE id=?",
         (job_id,),
     ).fetchone()
-    if row is None:
+    if row is None or row["u"] == VERSION:
         return DROPPED
     if row["v"] == "legacy":
         return LEGACY
@@ -179,12 +180,14 @@ def test_reading_a_job_moves_it_to_exactly_one_next_state(conn, before, outcome)
             == 1
         )
     if after == DROPPED:
-        assert (
-            conn.execute(
-                "SELECT extractor_version FROM dropped_posting WHERE source_job_id='gh-1'"
-            ).fetchone()[0]
-            == VERSION
-        )
+        row = conn.execute(
+            "SELECT extracted_version, unreadable_version, blank_extractions FROM job WHERE id=?",
+            (job_id,),
+        ).fetchone()
+        assert row["unreadable_version"] == VERSION
+        assert row["blank_extractions"] == 0
+        assert row["extracted_version"] == version  # prior reading kept (HIR-679)
+        assert conn.execute("SELECT count(*) FROM dropped_posting").fetchone()[0] == 0
 
 
 def _drop(conn):
@@ -192,22 +195,31 @@ def _drop(conn):
     for _ in range(2):
         extract_pending(conn, TAX, model_that(BLANK), MODEL, log=lambda *_: None, job_ids=[job_id])
     assert reading_state(conn, job_id) == DROPPED
+    return job_id
 
 
 def test_a_dropped_posting_listed_again_by_its_feed_stays_dropped(conn):
-    _drop(conn)
-    assert ingest_one(conn, posting(), now_iso(), skip_dropped=True).kind == SKIPPED_UNREADABLE
+    job_id = _drop(conn)
+    assert ingest_one(conn, posting(), now_iso(), skip_dropped=True).is_new is False
+    assert reading_state(conn, job_id) == DROPPED
 
 
 def test_a_dropped_posting_added_by_hand_is_stored_again(conn):
-    _drop(conn)
-    assert ingest_one(conn, posting(), now_iso()).kind != SKIPPED_UNREADABLE
+    job_id = _drop(conn)
+    assert ingest_one(conn, posting(), now_iso()).job_id == job_id
 
 
 def test_a_dropped_posting_gets_fresh_tries_once_the_extractor_changes(conn):
-    _drop(conn)
-    assert forget_stale_drops(conn, "x2-next") == 1
-    assert ingest_one(conn, posting(), now_iso(), skip_dropped=True).kind != SKIPPED_UNREADABLE
+    job_id = _drop(conn)
+    # New extractor version re-queues the marked job automatically (no dropped_posting entry).
+    r = extract_pending(
+        conn, TAX, model_that(BLANK), "other-model", log=lambda *_: None, job_ids=[job_id]
+    )
+    assert r.attempted == 1
+    assert (
+        conn.execute("SELECT blank_extractions FROM job WHERE id=?", (job_id,)).fetchone()[0] == 1
+    )
+    assert forget_stale_drops(conn, "x2-next") == 0
 
 
 # --- a "doesn't belong here" flag ----------------------------------------------------
