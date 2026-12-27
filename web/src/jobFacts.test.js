@@ -298,4 +298,27 @@ describe("the opened job", () => {
     const few = job({ skills: many.slice(0, 6) });
     expect(renderToStaticMarkup(createElement(Detail, { job: few, d: few, profile: null, taxonomy: {}, cov: null }))).not.toContain("more</button>");
   });
+
+  it("shows the destination host under Apply and on its title/aria-label, with safe fallback (HIR-1314)", () => {
+    const direct = job({ apply_url: "https://boards.greenhouse.io/acme/jobs/123" });
+    const directHtml = renderToStaticMarkup(createElement(Detail, { job: direct, d: direct, profile: null, taxonomy: {}, cov: null }));
+    expect(directHtml).toContain('title="Apply on boards.greenhouse.io"');
+    expect(directHtml).toContain('aria-label="Apply on boards.greenhouse.io"');
+    expect(directHtml).toContain('<span class="apply-host">Opens on boards.greenhouse.io</span>');
+
+    const withWww = job({ apply_url: "https://www.arbeitnow.com/view/ai-engineer-1" });
+    const wwwHtml = renderToStaticMarkup(createElement(Detail, { job: withWww, d: withWww, profile: null, taxonomy: {}, cov: null }));
+    expect(wwwHtml).toContain('<span class="apply-host">Opens on arbeitnow.com</span>');
+
+    const unparseable = job({ apply_url: "not-a-valid-url", sources: [] });
+    const fallbackHtml = renderToStaticMarkup(createElement(Detail, { job: unparseable, d: unparseable, profile: null, taxonomy: {}, cov: null }));
+    expect(fallbackHtml).toContain("Apply ↗</a>");
+    expect(fallbackHtml).not.toContain("apply-host");
+    expect(fallbackHtml).not.toContain("Opens on");
+
+    const noUrl = job({ apply_url: "", sources: [] });
+    const noUrlHtml = renderToStaticMarkup(createElement(Detail, { job: noUrl, d: noUrl, profile: null, taxonomy: {}, cov: null }));
+    expect(noUrlHtml).not.toContain("btn apply");
+    expect(noUrlHtml).not.toContain("apply-host");
+  });
 });

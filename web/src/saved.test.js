@@ -2,7 +2,7 @@
 // (including that a closed job is never dropped), and the clipboard format. No DOM, no
 // network — localStorage is a plain in-memory stub, which is all load/save touch.
 import { beforeEach, describe, expect, it } from "vitest";
-import { archiveId, copyLines, jobUrl, loadArchived, loadSaved, saveArchived, saveSaved, sortJobs, toggleId } from "./saved.js";
+import { applyHost, archiveId, copyLines, jobUrl, loadArchived, loadSaved, saveArchived, saveSaved, sortJobs, toggleId } from "./saved.js";
 import { EMPTY } from "./profile.js";
 
 // What localStorage looks like to saved.js: getItem/setItem over a map.
@@ -107,6 +107,17 @@ describe("copy format", () => {
       sources: [{ source: "jsearch", url: "https://www.stepstone.de/old" }, { source: "greenhouse", url: "https://boards.greenhouse.io/acme/jobs/1" }],
     });
     expect(jobUrl(j)).toBe("https://boards.greenhouse.io/acme/jobs/1");
+  });
+
+  it("extracts a clean destination host for Apply and rejects invalid or non-web URLs (HIR-1314)", () => {
+    expect(applyHost("https://boards.greenhouse.io/acme/jobs/1")).toBe("boards.greenhouse.io");
+    expect(applyHost("https://WWW.Arbeitnow.com/view/ai-1")).toBe("arbeitnow.com");
+    expect(applyHost("http://de.trabajo.org/job/123")).toBe("de.trabajo.org");
+    expect(applyHost("javascript:alert(1)")).toBe("");
+    expect(applyHost("mailto:jobs@example.com")).toBe("");
+    expect(applyHost("not-a-url")).toBe("");
+    expect(applyHost("")).toBe("");
+    expect(applyHost(null)).toBe("");
   });
 });
 

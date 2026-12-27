@@ -23,6 +23,9 @@ describe("the About the data page", () => {
 
   it.each([
     "Where the jobs come from", "every day",
+    "company job boards (such as Greenhouse, Ashby, and Lever) and from public job feeds",
+    "Apply links to that source&#x27;s listing",
+    "shows the destination site under the Apply button before you click",
     "How a posting becomes a list of skills", "language model", "spot-check",
     "How the match works", "required skills you have, divided by the required skills the job lists",
     "Below 30% the job shows", "German, seniority, degree and production experience are not part of the number",

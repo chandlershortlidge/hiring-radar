@@ -166,4 +166,16 @@ export function sortJobs(jobs, sort, profile = null, demand = null) {
 // still lists before an old job-board copy); the first sighting's link only for a job
 // object from before the server sent one.
 export const jobUrl = (job) => job.apply_url || (job.sources || []).find((s) => s.url)?.url || "";
+// Destination hostname for the Apply button (HIR-1314): strips "www." and rejects non-http(s)
+// or malformed URLs so callers fall back cleanly when no host can be shown.
+export function applyHost(url) {
+  if (!url || typeof url !== "string") return "";
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return u.hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
 export const copyLines = (jobs) => jobs.map((j) => [j.company, j.title, jobUrl(j)].filter(Boolean).join(" — ")).join("\n");
