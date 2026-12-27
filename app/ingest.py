@@ -729,7 +729,15 @@ _NOT_AI_ROLE = re.compile(
     r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*learning\s+architect\b"
     r"|\bmarketing\s+web\s+developer"
     r"|\btechnical\s+onboarding\s+engineer"
-    r"|^\W*produktverantwortliche",
+    r"|^\W*produktverantwortliche"
+    # HIR-1317 (Swarm test, 2026-12-27): physical hardware cooling/acoustics roles for AI
+    # servers (job 5885: "Hardware Engineer Liquid Cooling & Acoustics for AI Servers") and
+    # titles that open with "(Senior/...) Hardware Engineer". AI/ML/robotics hardware titles
+    # ("AI Hardware Research Engineer", "Applied AI Engineer, Top Hardware Priorities",
+    # "ML Engineer — Adaptive Power and Thermal Systems", "Hardware Engineer / AI Engineer")
+    # do not start with plain "Hardware Engineer" or are kept by _AI_ROLE_NAMED.
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*hardware\s+engineer\b"
+    r"|\b(?:liquid|server|data[\s-]?cent(?:er|re))\s+cooling\b",
     re.I,
 )
 # HIR-938: two titles where forward-deployed (or applied AI) engineering is the team, not the

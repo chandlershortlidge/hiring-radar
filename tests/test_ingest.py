@@ -1219,6 +1219,35 @@ HIR_1073_CASES = [
 ]
 _HIR_1073_TITLES = {p.values[0] for p in HIR_1073_CASES}
 
+# HIR-1317: physical hardware/cooling roles for AI servers (job 5885) leave the AI tracks,
+# while legitimate AI/ML/robotics hardware-adjacent titles stay on their tracks.
+HIR_1317_CASES = [
+    pytest.param(
+        "Hardware Engineer Liquid Cooling & Acoustics for AI Servers (m/f/d)", SWE, id="5885"
+    ),
+    pytest.param("Senior Hardware Engineer, AI Servers", SWE, id="senior-hw-eng-ai-servers"),
+    pytest.param("Data Center Cooling Engineer – AI Infrastructure", SWE, id="dc-cooling"),
+    pytest.param("Server Cooling & Acoustics Engineer (AI Clusters)", SWE, id="server-cooling"),
+    # must not move: real AI/ML/robotics hardware-adjacent roles
+    pytest.param("Principal Engineer, AI Hardware Research Engineer", "research", id="4848"),
+    pytest.param(
+        "Forward Deployed Robotics Engineer – Hardware, Software & Customer Installations (m/f/d)",
+        FDE,
+        id="4425",
+    ),
+    pytest.param("Applied AI Engineer, Top Hardware Priorities", FDE, id="4225"),
+    pytest.param(
+        "Research Engineer - Robotic Hardware, Simulation and Data", "research", id="1448"
+    ),
+    pytest.param("Field Application Engineer - AI Software & Hardware", FDE, id="1263"),
+    pytest.param(
+        "Machine Learning Engineer — Adaptive Power and Thermal Systems", "ml-engineer", id="3523"
+    ),
+    pytest.param("AI Electrical Engineer", "ai-engineer", id="4462"),
+    pytest.param("Hardware Engineer / AI Engineer", "ai-engineer", id="hw-slash-ai-engineer"),
+]
+_HIR_1317_TITLES = {p.values[0] for p in HIR_1317_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -1237,6 +1266,7 @@ _HIR_536_MOVED = (
     | _HIR_1130_TITLES
     | _HIR_1174_TITLES
     | _HIR_1226_TITLES
+    | _HIR_1317_TITLES
 )
 
 
@@ -1257,7 +1287,8 @@ _HIR_536_MOVED = (
     + HIR_1073_CASES
     + HIR_1130_CASES
     + HIR_1174_CASES
-    + HIR_1226_CASES,
+    + HIR_1226_CASES
+    + HIR_1317_CASES,
 )
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
@@ -1280,6 +1311,7 @@ def test_family_of_only_returns_known_families():
         + HIR_1130_CASES
         + HIR_1174_CASES
         + HIR_1226_CASES
+        + HIR_1317_CASES
     )
     assert family_of("") == "ai-engineer"
 
