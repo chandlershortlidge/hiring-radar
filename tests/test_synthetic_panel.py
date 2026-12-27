@@ -961,3 +961,66 @@ def test_the_workflow_finds_the_previous_run_with_the_tested_finder():
     ).read_text()
     assert yml.count("-m evals.synthetic_panel.previous") == 2
     assert 'get("status") == "complete"' not in yml
+
+
+def test_models_and_aggregation_record_finish_reasons(tmp_path):
+    class StopResp(_Resp):
+        stop_reason = "max_tokens"
+
+    class StopAnthropic(FakeAnthropic):
+        def create(self, **kw):
+            self.calls.append(kw)
+            if "top_p" in kw and "temperature" in kw:
+                raise _Refusal("`temperature` and `top_p` cannot both be specified.")
+            return StopResp("cut off")
+
+    c = Claude(Spend(15), client=StopAnthropic())
+    assert c.generate_detailed("sys", [b"png"], "desc", "q?", 1, 10) == [("cut off", "max_tokens")]
+
+    def gemini_post(verb, body):
+        return {
+            "candidates": [
+                {"content": {"parts": []}, "finishReason": "MAX_TOKENS"},
+                {"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"},
+            ],
+            "usageMetadata": {
+                "promptTokenCount": 100,
+                "candidatesTokenCount": 5,
+                "thoughtsTokenCount": 595,
+            },
+        }
+
+    g = Gemini(Spend(15), key="k", post=gemini_post)
+    assert g.generate_detailed("sys", [b"png"], "desc", "q?", 2, 600) == [
+        ("", "MAX_TOKENS"),
+        ("ok", "STOP"),
+    ]
+
+    people = panel.draw()[:1]
+    concept = {
+        "key": "home",
+        "name": "Home",
+        "description": "Home page",
+    }
+    shots = {"home": {"pngs": [b"png"]}}
+    recs, status = rate.ask_all(
+        {CLAUDE: c, GEMINI: g}, people, [concept], shots, tmp_path, workers=1, log=lambda *_: None
+    )
+    assert status == "complete"
+    assert any(r["model"] == CLAUDE and r["finish_reason"] == "max_tokens" for r in recs)
+    assert any(
+        r["model"] == GEMINI and r["text"] == "" and r["finish_reason"] == "MAX_TOKENS"
+        for r in recs
+    )
+    saved = [json.loads(line) for line in (tmp_path / "answers.jsonl").read_text().splitlines()]
+    assert all("finish_reason" in r for r in saved)
+
+    agg = rate.aggregate(recs, people, [concept], [CLAUDE, GEMINI])
+    assert agg["home"]["models"][CLAUDE]["finish_reasons"] == {
+        "free": {"max_tokens": 2},
+        "direct": {"max_tokens": 1},
+    }
+    assert agg["home"]["models"][GEMINI]["finish_reasons"] == {
+        "free": {"MAX_TOKENS": 1, "STOP": 1},
+        "direct": {"MAX_TOKENS": 1},
+    }
