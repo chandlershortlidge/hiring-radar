@@ -1,0 +1,31 @@
+{
+  "base_commit": "e1c4f66429658171fc781420521918db255f5991",
+  "bug_memory": null,
+  "diff_loc": 157,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T16:47:48Z",
+  "files": [
+    "app/check.py",
+    "tests/test_check.py"
+  ],
+  "findings": [],
+  "id": "pr1197-r1-reviewer-pass-164748",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1197,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
