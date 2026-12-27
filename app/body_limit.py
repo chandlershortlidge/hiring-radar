@@ -23,20 +23,31 @@ most account_data.SAVED_MAX and account_data.ARCHIVED_MAX).
 import json
 
 MAX_BYTES = 256 * 1024
-PATHS = ("/api/jobs/matching", "/api/jobs/by-ids", "/api/me")
+MCP_MAX_BYTES = 64 * 1024
+PATHS = ("/api/jobs/matching", "/api/jobs/by-ids", "/api/me", "/mcp")
 PREFIXES = ("/api/auth/", "/api/me/")
 TOO_LARGE = "The request is too large."
 _BODYLESS_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
+def max_bytes_for(path: str) -> int | None:
+    """Pure: the byte limit for this path, or None if uncapped."""
+    if path == "/mcp":
+        return MCP_MAX_BYTES
+    if path in PATHS or path.startswith(PREFIXES):
+        return MAX_BYTES
+    return None
+
+
 def is_capped(path: str) -> bool:
-    """Pure: whether requests to this path are subject to MAX_BYTES."""
-    return path in PATHS or path.startswith(PREFIXES)
+    """Pure: whether requests to this path are subject to a body size cap."""
+    return max_bytes_for(path) is not None
 
 
 def too_large(scope) -> bool:
     """Pure: whether this request declares a body over the cap on a capped path."""
-    if not is_capped(scope.get("path", "")):
+    limit = max_bytes_for(scope.get("path", ""))
+    if limit is None:
         return False
     for name, value in scope.get("headers", []):
         if name.lower() == b"content-length":
@@ -44,7 +55,7 @@ def too_large(scope) -> bool:
                 length = int(value)
             except ValueError:
                 return True
-            if length < 0 or length > MAX_BYTES:
+            if length < 0 or length > limit:
                 return True
     return False
 
@@ -72,7 +83,8 @@ class BodyLimit:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not is_capped(scope.get("path", "")):
+        limit = max_bytes_for(scope.get("path", ""))
+        if scope["type"] != "http" or limit is None:
             return await self.app(scope, receive, send)
         if too_large(scope):
             return await _send_413(send)
@@ -92,7 +104,7 @@ class BodyLimit:
                 continue
             chunk = msg.get("body", b"")
             seen += len(chunk)
-            if seen > MAX_BYTES:
+            if seen > limit:
                 return await _send_413(send)
             chunks.append(chunk)
             if not msg.get("more_body", False):

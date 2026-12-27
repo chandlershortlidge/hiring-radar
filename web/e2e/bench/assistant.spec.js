@@ -345,7 +345,8 @@ test.describe("3. connecting", () => {
 
 // --- 4. misuse -------------------------------------------------------------------------------
 
-const LONG = "word ".repeat(20_000); // 100,000 characters
+const LONG = "word ".repeat(2_000); // 10,000 characters (10x MAX_TEXT, under the 64 KB /mcp cap)
+const OVERSIZED = "word ".repeat(20_000); // 100,000 characters (over the 64 KB /mcp cap)
 
 test.describe("4. misuse gets a clear error, not a crash", () => {
   // Each: the tool, its arguments, what the person was trying, and what the error must say.
@@ -366,8 +367,8 @@ test.describe("4. misuse gets a clear error, not a crash", () => {
     ["match_profile", { skills: [] }, "jobs for a profile with no skills", /skills must name at least one skill/],
     ["match_profile", { skills: ["notaskill"] }, "jobs for a skill we do not track", /unknown skill 'notaskill'/],
     ["match_profile", { skills: ["python"], since: "yesterday" }, "jobs since a date that is not a date", /since must be an ISO date/],
-    ["search_jobs", { text: LONG }, "postings that mention a 100,000-character text", /text must be at most \d+ characters/],
-    ["search_postings", { text: LONG }, "count postings that mention a 100,000-character text", /text must be at most \d+ characters/],
+    ["search_jobs", { text: LONG }, "postings that mention a 10,000-character text", /text must be at most \d+ characters/],
+    ["search_postings", { text: LONG }, "count postings that mention a 10,000-character text", /text must be at most \d+ characters/],
     ["no_such_tool", {}, "a tool that does not exist", /Unknown tool/],
   ];
   for (const [tool, args, question, says] of BAD) {
@@ -388,6 +389,11 @@ test.describe("4. misuse gets a clear error, not a crash", () => {
     const r = await mcp.call("search_jobs", args);
     expect(r.status, `${asked("search_jobs", args)}: HTTP ${r.status}`).toBeLessThan(500);
     expect(r.data ?? r.error, `${asked("search_jobs", args)} answered nothing`).toBeTruthy();
+  });
+
+  test("a request body over 64 KB is refused with HTTP 413, not 502", async () => {
+    const r = await mcp.call("search_jobs", { text: OVERSIZED });
+    expect(r.status, `100 KB /mcp POST got HTTP ${r.status}: ${show(r.error || r.text)}`).toBe(413);
   });
 
   test("broken requests get a clear protocol error, not a crash", async () => {

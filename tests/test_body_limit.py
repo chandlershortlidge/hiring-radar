@@ -304,5 +304,54 @@ def test_the_web_server_caps_mcp_requests_at_64kb():
     site = sites()["hiringradar.app"]
     block = re.search(r"handle @mcp \{(.*?)reverse_proxy", site, re.S)
     assert block, "the MCP endpoint has its own handle block"
-    size = re.search(r"request_body \{\s*max_size (\d+)KB\s*\}", block.group(1))
-    assert size and int(size.group(1)) == 64
+    assert "request_body" not in block.group(1), (
+        "Caddy 2.6.2 turns request_body max_size into 502 before reverse_proxy"
+    )
+    match = re.search(r"header_regexp\s+\w+\s+Content-Length\s+(\S+)", block.group(1))
+    assert match, "handle @mcp must reject oversized Content-Length before reverse_proxy"
+    pattern = re.compile(match.group(1))
+    for allowed in ("0", "1", "65535", "65536", "00065536"):
+        assert not pattern.search(allowed), allowed
+    for blocked in ("65537", "65540", "65600", "66000", "70000", "100104", "00065537"):
+        assert pattern.search(blocked), blocked
+    assert re.search(r"respond @mcp_too_large .* 413", block.group(1))
+
+
+def test_mcp_body_limit_is_64kb_for_content_length_and_chunked():
+    assert body_limit.max_bytes_for("/mcp") == 64 * 1024
+    assert not body_limit.too_large(
+        {"path": "/mcp", "headers": [(b"content-length", str(64 * 1024).encode())]}
+    )
+    assert body_limit.too_large(
+        {"path": "/mcp", "headers": [(b"content-length", str(64 * 1024 + 1).encode())]}
+    )
+    assert not body_limit.too_large(
+        {
+            "path": "/api/jobs/matching",
+            "headers": [(b"content-length", str(64 * 1024 + 1).encode())],
+        }
+    )
+
+    chunk = b"x" * (32 * 1024)
+    reads, sent = [], []
+
+    async def app(scope, receive, send):  # pragma: no cover - must not run
+        raise AssertionError("the app was reached")
+
+    async def receive():
+        reads.append(1)
+        return {"type": "http.request", "body": chunk, "more_body": len(reads) < 10}
+
+    async def send(msg):
+        sent.append(msg)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/mcp",
+        "headers": [(b"transfer-encoding", b"chunked")],
+    }
+    asyncio.run(body_limit.BodyLimit(app)(scope, receive, send))
+    assert sent[0]["status"] == 413
+    assert json.loads(sent[1]["body"]) == {"detail": body_limit.TOO_LARGE}
+    assert len(reads) == 3  # stopped on 3rd 32 KB chunk (96 KB > 64 KB)
