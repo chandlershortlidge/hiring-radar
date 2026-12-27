@@ -142,6 +142,22 @@ UNDO_TITLE = re.compile(r"^Undo #(\d+)\b")
 # alone is read as a yes.
 APPROVED = "approved"
 AUTHORIZED = re.compile(r"^\s*#{1,6}\s*Authori[sz]ed\b", re.IGNORECASE | re.MULTILINE)
+# Decider + Judge council gate (HIR-1322): clears only evals/LABELING.md, verified dev
+# goldens, and strictly additive doc edits to AGENTS.md when ALL three hold:
+# `council-approved` label + `**Judge: approved**` comment on exact head SHA + `decisions/*.md`.
+COUNCIL_APPROVED = "council-approved"
+JUDGE_APPROVED_PREFIX = "**Judge: approved**"
+JUDGE_REJECTED_PREFIX = "**Judge: rejected**"
+JUDGE_TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+COUNCIL_AGENTS_FORBIDDEN = (
+    "f1_floor",
+    "hard_stops",
+    "needs-chandler",
+    "governance_paths",
+    "score_paths",
+    "infra_billing_paths",
+    "council-approved",
+)
 TICKET_IN_BRANCH = re.compile(r"(?:^|[/_-])hir-(\d+)(?:\b|[-_/])", re.IGNORECASE)
 # The two path stops (HIR-610): what is Chandler's merge whatever the review said. The
 # reviewer is what normally stops them (AGENTS.md "What Chandler is asked"); this is the
@@ -909,6 +925,192 @@ def _match_patterns(names, patterns):
     return matched
 
 
+def _strict_json_loads(raw):
+    """Parse JSON while rejecting duplicate object keys (prevents split smuggling)."""
+
+    def _no_dups(pairs):
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError(f"duplicate JSON key: {k!r}")
+            out[k] = v
+        return out
+
+    return json.loads(raw, object_pairs_hook=_no_dups)
+
+
+def has_decision_record(files, read_head_file=None):
+    """True when the PR includes at least one top-level, still-present `decisions/*.md`."""
+    dest_files = getattr(files, "dest", files)
+    for f in dest_files or ():
+        if not f or not f.strip():
+            continue
+        norm = f.strip().removeprefix("./")
+        if re.fullmatch(r"decisions/[^/]+\.md", norm):
+            if read_head_file is None or bool(read_head_file(norm)):
+                return True
+    return False
+
+
+_BASE_MISSING = object()
+_ANY_HEX40 = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{40}(?![0-9a-fA-F])")
+
+
+def has_judge_approval(comments, head_sha):
+    """True when the latest trusted comment judging full 40-hex `head_sha` starts with
+    `**Judge: approved**`. A trusted `**Judge: rejected**` mentioning `head_sha` OR
+    omitting any 40-hex SHA revokes approval (untrusted commenters fail closed)."""
+    if not head_sha or not re.fullmatch(r"[0-9a-fA-F]{40}", head_sha):
+        return False
+    sha_pat = re.compile(rf"(?<![0-9a-fA-F]){re.escape(head_sha)}(?![0-9a-fA-F])", re.IGNORECASE)
+    verdict = False
+    for c in comments or ():
+        if not isinstance(c, dict):
+            continue
+        assoc = (c.get("author_association") or "").upper()
+        if assoc not in JUDGE_TRUSTED_ASSOCIATIONS:
+            continue
+        body = (c.get("body") or "").lstrip()
+        if body.startswith(JUDGE_APPROVED_PREFIX) and sha_pat.search(body):
+            verdict = True
+        elif body.startswith(JUDGE_REJECTED_PREFIX) and (
+            sha_pat.search(body) or not _ANY_HEX40.search(body)
+        ):
+            verdict = False
+    return verdict
+
+
+def _is_additive_agents_md(patch):
+    """True only for non-empty additive-only AGENTS.md doc edits with no removed non-blank
+    lines and no added lines referencing protected rule/floor identifiers (case-insensitive).
+    Splits only on `\\n` and only ignores `--- `/`+++ ` headers before the first hunk."""
+    if not patch:
+        return False
+    saw_add = False
+    in_hunk = False
+    for line in patch.split("\n"):
+        if line.startswith("@@ "):
+            in_hunk = True
+            continue
+        if not in_hunk and line.startswith(("+++ ", "--- ")):
+            continue
+        if not in_hunk:
+            continue
+        if line.startswith("-"):
+            if line[1:].strip():
+                return False
+        elif line.startswith("+"):
+            text = line[1:]
+            if text.strip():
+                saw_add = True
+            low = text.lower()
+            if any(tok in low for tok in COUNCIL_AGENTS_FORBIDDEN):
+                return False
+    return saw_add
+
+
+def _is_dev_golden(path, read_file=None, read_base_file=None):
+    """Fail-closed: True only when `path` is a top-level `evals/goldens/golden_*.json`
+    whose JSON (strict, no duplicate keys) declares `"split": "dev"` at HEAD — AND also
+    declared `"split": "dev"` at the merge base (or `read_base_file` returned `_BASE_MISSING`,
+    proving it is new). A `None` base read means a read/git error and fails closed."""
+    norm = path.strip().removeprefix("./")
+    if not re.fullmatch(r"evals/goldens/golden_[^/]+\.json", norm):
+        return False
+    raw_head = read_file(norm) if read_file is not None else None
+    if not raw_head:
+        return False
+    try:
+        head_data = _strict_json_loads(raw_head)
+    except (ValueError, TypeError):
+        return False
+    if not (isinstance(head_data, dict) and head_data.get("split") == "dev"):
+        return False
+    if read_base_file is not None:
+        raw_base = read_base_file(norm)
+        if raw_base is None:
+            return False
+        if raw_base is not _BASE_MISSING:
+            try:
+                base_data = _strict_json_loads(raw_base)
+            except (ValueError, TypeError):
+                return False
+            if not (isinstance(base_data, dict) and base_data.get("split") == "dev"):
+                return False
+    return True
+
+
+def partition_hard_stops(files, patches=None, read_file=None, read_base_file=None):
+    """Split `hard_stops` into `(always_hard, council_eligible)` (HIR-1322).
+
+    `council_eligible` may only contain: non-deleted `evals/LABELING.md`, verified
+    `"split": "dev"` goldens under `evals/goldens/golden_*.json` (never flipped from
+    `heldout`), and additive-only `AGENTS.md` doc updates. Everything else stays in
+    `always_hard` regardless of `council-approved`."""
+    patches = patches or {}
+    names = sorted({f.strip() for f in files if f and f.strip()})
+    always_hard = []
+    eligible = []
+    gov = _match_patterns(names, GOVERNANCE_PATHS)
+    if gov:
+        gov_hard = []
+        for g in gov:
+            norm = g.removeprefix("./")
+            if norm == "AGENTS.md" and _is_additive_agents_md(patches.get(g)):
+                eligible.append(g)
+            else:
+                gov_hard.append(g)
+        if gov_hard:
+            always_hard.append(
+                "it changes governance or agent-rule enforcement paths: " + ", ".join(gov_hard)
+            )
+    score = _match_patterns(names, SCORE_PATHS)
+    if score:
+        score_hard = []
+        for s in score:
+            norm = s.removeprefix("./")
+            if norm == "evals/LABELING.md" and (read_file is None or bool(read_file(norm))):
+                eligible.append(s)
+            elif _is_dev_golden(norm, read_file=read_file, read_base_file=read_base_file):
+                eligible.append(s)
+            else:
+                score_hard.append(s)
+        if score_hard:
+            always_hard.append(
+                "it changes how the score is measured (the labelling guide, the eval's rules or "
+                "stop lines, or the Goldens): " + ", ".join(score_hard)
+            )
+    infra = _match_patterns(names, INFRA_BILLING_PATHS)
+    if infra:
+        always_hard.append(
+            "it changes deploy, protection, or billing/cost-control paths: " + ", ".join(infra)
+        )
+    return always_hard, eligible
+
+
+def council_cleared(pr, files, patches, comments, read_file=None, read_base_file=None):
+    """Evaluate the Decider + Judge council gate (HIR-1322).
+
+    Returns `(hard_remaining, cleared_files)`:
+    - When `council-approved` label + trusted latest `**Judge: approved**` comment on
+      exact 40-hex head SHA + live top-level `decisions/*.md` all hold, `council_eligible`
+      files are cleared.
+    - Otherwise, falls back to the full `hard_stops(files)` list and clears nothing."""
+    labels = {lbl["name"] for lbl in pr.get("labels", [])}
+    head_sha = (pr.get("head") or {}).get("sha") or ""
+    always_hard, eligible = partition_hard_stops(
+        files, patches=patches, read_file=read_file, read_base_file=read_base_file
+    )
+    if (
+        eligible
+        and COUNCIL_APPROVED in labels
+        and has_decision_record(files, read_head_file=read_file)
+        and has_judge_approval(comments, head_sha)
+    ):
+        return always_hard, eligible
+    return hard_stops(files), []
+
+
 def hard_stops(files):
     """Hard-stop path groups (HIR-1289, Rule 5): ALWAYS require needs-chandler, NEVER
     bypassed by a blanket ticket `approved` label."""
@@ -931,7 +1133,7 @@ def hard_stops(files):
     return stops
 
 
-def path_stops(files, patches=None, extract_source=None, pipeline_source=None):
+def path_stops(files, patches=None, extract_source=None, pipeline_source=None, skip_score_files=()):
     """The plain-words reasons this PR is Chandler's merge, whatever its labels; [] when
     it is not (HIR-610, HIR-1289). `files` is the changed-file list; `patches` maps a file
     to its diff as GitHub sends it (None for a file too large to send).
@@ -943,6 +1145,7 @@ def path_stops(files, patches=None, extract_source=None, pipeline_source=None):
     `taxonomy/skills.json` require `Eval gate` (and `Dev eval` when present) to succeed.
     """
     patches = patches or {}
+    skip = {s.strip() for s in (skip_score_files or ()) if s and s.strip()}
     names = sorted({f.strip() for f in files if f.strip()})
     stops = []
     for name in names:
@@ -953,7 +1156,7 @@ def path_stops(files, patches=None, extract_source=None, pipeline_source=None):
             )
             continue
         stops.extend(destructive_sql(name, patch))
-    score = _match_patterns(names, SCORE_PATHS)
+    score = [s for s in _match_patterns(names, SCORE_PATHS) if s not in skip]
     if score:
         stops.append(
             "it changes how the score is measured (the labelling guide, the eval's rules or "
@@ -1527,17 +1730,65 @@ def _files(repo, n):
 
 
 def _base_source(pr, path):
-    """The merge base's copy of `path` — what the PR's diffs are against — or None when it
-    cannot be read. Needs the full clone the workflow checks out (fetch-depth 0)."""
+    """The merge base's copy of `path` — what the PR's diffs are against — `_BASE_MISSING`
+    when `merge-base` succeeded and `ls-tree` confirms the file did not exist at base, or
+    `None` when git could not read it (callers checking splits fail closed on `None`)."""
     head = (pr.get("head") or {}).get("sha")
     if not head:
         return None
     try:
         _git("fetch", "-q", "origin", head)
         base = _git("merge-base", "origin/main", head).stdout.strip()
+        if not base:
+            return None
+        tree = _git("ls-tree", "--name-only", base, "--", path).stdout.strip()
+        if not tree:
+            return _BASE_MISSING
         return _git("show", f"{base}:{path}").stdout
     except subprocess.CalledProcessError:
         return None
+
+
+def _issue_comments(repo, n):
+    out = _gh("api", f"repos/{repo}/issues/{n}/comments?per_page=100", "--paginate", "--slurp")
+    try:
+        pages = json.loads(out)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(pages, list):
+        return []
+    comments = []
+    for page in pages:
+        if isinstance(page, list):
+            comments.extend(page)
+        elif isinstance(page, dict):
+            comments.append(page)
+    return comments
+
+
+def _read_head_file(repo, pr, path):
+    head = (pr.get("head") or {}).get("sha")
+    if not head:
+        return None
+    try:
+        _git("fetch", "-q", "origin", head)
+        return _git("show", f"{head}:{path}").stdout
+    except subprocess.CalledProcessError:
+        return None
+
+
+def _effective_stops(repo, pr, files, patches):
+    """Compute `(hstops, stops)` applying the Decider + Judge council gate when present."""
+    labels = {lbl["name"] for lbl in pr.get("labels", [])}
+    if COUNCIL_APPROVED not in labels:
+        return hard_stops(files), _stops(repo, pr, files, patches)
+    reader = lambda p: _read_head_file(repo, pr, p)  # noqa: E731
+    base_reader = lambda p: _base_source(pr, p)  # noqa: E731
+    comments = _issue_comments(repo, pr["number"])
+    hstops, cleared = council_cleared(
+        pr, files, patches, comments, read_file=reader, read_base_file=base_reader
+    )
+    return hstops, path_stops(files, patches, skip_score_files=cleared)
 
 
 def _stops(repo, pr, names, patches):
@@ -1805,13 +2056,13 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     files, patches = _files(repo, n)
     # An undo PR's proof is the revert computed here, for the head this look saw (HIR-597).
     clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
-    hstops = hard_stops(files)
-    stops = _stops(repo, pr, files, patches)
+    hstops, stops = _effective_stops(repo, pr, files, patches)
     scope_files = getattr(files, "dest", files)
     tlabels = _ticket_labels(pr) if FEATURE_MAP_PATH in scope_files else ()
     clean_undo = is_clean_undo(pr, clean)
     scope_stops = scope_creep_stops(pr, scope_files, patches, tlabels, clean_undo=clean_undo)
     seen_head = pr["head"]["sha"]
+    seen_council = COUNCIL_APPROVED in {lbl["name"] for lbl in pr.get("labels", [])}
     # Chandler's approval ahead of time (HIR-656): asked when there is a non-hard stop or
     # scope-creep tripwire. Hard stops are NEVER bypassed by approval (HIR-1289, Rule 5).
     need_approval = bool(stops or scope_stops)
@@ -1863,8 +2114,7 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
         if pr["head"]["sha"] != seen_head:
             # A push while we waited: the revert proof and the stops were for the old head.
             clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
-            hstops = hard_stops(files)
-            stops = _stops(repo, pr, files, patches)
+            hstops, stops = _effective_stops(repo, pr, files, patches)
             scope_files = getattr(files, "dest", files)
             tlabels = _ticket_labels(pr) if FEATURE_MAP_PATH in scope_files else ()
             clean_undo = is_clean_undo(pr, clean)
@@ -1872,6 +2122,17 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
                 pr, scope_files, patches, tlabels, clean_undo=clean_undo
             )
             seen_head = pr["head"]["sha"]
+            seen_council = COUNCIL_APPROVED in {lbl["name"] for lbl in pr.get("labels", [])}
+            need_approval = bool(stops or scope_stops)
+            ticket, ok, unknown = _approval_state(pr) if need_approval else (None, False, None)
+            if need_approval and ok is None and not hstops:
+                print(f"{unknown}; not merging PR #{n}, and not labelling it.")
+                return False
+            approved_by = ticket if ok else None
+        elif COUNCIL_APPROVED in {lbl["name"] for lbl in pr.get("labels", [])} or seen_council:
+            # Re-check council label/Judge verdict during wait so a later rejection blocks merge.
+            seen_council = COUNCIL_APPROVED in {lbl["name"] for lbl in pr.get("labels", [])}
+            hstops, stops = _effective_stops(repo, pr, files, patches)
             need_approval = bool(stops or scope_stops)
             ticket, ok, unknown = _approval_state(pr) if need_approval else (None, False, None)
             if need_approval and ok is None and not hstops:
