@@ -117,8 +117,15 @@ def _is_demoted(path: Path) -> bool:
 
 def _rule_key(ref: str) -> str | None:
     """Normalize a bug-memory playbook reference to 'by-category/<name>' or 'by-area/<name>'."""
-    s = ref.strip().removeprefix("bug-memory/").removeprefix("playbook/").removesuffix(".md")
-    if s.startswith(("by-category/", "by-area/")) and "/" in s:
+    s = (
+        ref.strip()
+        .lower()
+        .removeprefix("bug-memory/")
+        .removeprefix("playbook/")
+        .removesuffix(".md")
+        .rstrip("/")
+    )
+    if re.fullmatch(r"(?:by-category|by-area)/[a-z0-9][a-z0-9_-]*", s):
         return s
     return None
 
@@ -196,48 +203,57 @@ def match(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEMO
 
 
 def count_rule_usage(records: list[dict]) -> dict[str, dict[str, int]]:
-    """Per normalized playbook rule key, count `fired` (loaded) and `accepted` findings."""
+    """Per normalized playbook rule key, count `fired` and `accepted` per unique (pr, round)."""
     prefer_reviewer = _load_prefer_reviewer()
     recs = prefer_reviewer(records)
     counts: dict[str, dict[str, int]] = {}
+    loaded_by_pr_round: dict[tuple[int, int], set[str]] = {}
     used_by_pr_round: dict[tuple[int, int], set[str]] = {}
+    accepted_pr_rounds: set[tuple[int, int]] = set()
     for r in recs:
         bm = r.get("bug_memory") or {}
         loaded = {k for ref in bm.get("loaded") or () if (k := _rule_key(ref))}
         used = {k for ref in bm.get("used") or () if (k := _rule_key(ref))}
-        for k in loaded:
-            counts.setdefault(k, {"fired": 0, "accepted": 0})["fired"] += 1
-        if used and isinstance(r.get("pr"), int) and isinstance(r.get("round"), int):
-            used_by_pr_round.setdefault((r["pr"], r["round"]), set()).update(used)
-    for r in recs:
         pr_num = r.get("pr")
         rnd = r.get("round")
-        if not isinstance(pr_num, int):
-            continue
-        for m in r.get("previous_findings") or ():
-            if str(m.get("outcome") or "").lower() != "accepted":
-                continue
-            prev_round = (
-                m.get("round")
-                if isinstance(m.get("round"), int)
-                else (rnd - 1 if isinstance(rnd, int) else None)
-            )
-            if prev_round is None:
-                continue
-            for k in used_by_pr_round.get((pr_num, prev_round), ()):
-                counts.setdefault(k, {"fired": 0, "accepted": 0})["accepted"] += 1
+        if isinstance(pr_num, int) and isinstance(rnd, int):
+            if loaded:
+                loaded_by_pr_round.setdefault((pr_num, rnd), set()).update(loaded)
+            if used:
+                used_by_pr_round.setdefault((pr_num, rnd), set()).update(used)
+        else:
+            for k in loaded:
+                counts.setdefault(k, {"fired": 0, "accepted": 0})["fired"] += 1
+        if isinstance(pr_num, int):
+            for m in r.get("previous_findings") or ():
+                if str(m.get("outcome") or "").lower() != "accepted":
+                    continue
+                prev_round = (
+                    m.get("round")
+                    if isinstance(m.get("round"), int)
+                    else (rnd - 1 if isinstance(rnd, int) else None)
+                )
+                if prev_round is not None:
+                    accepted_pr_rounds.add((pr_num, prev_round))
+    for loaded in loaded_by_pr_round.values():
+        for k in loaded:
+            counts.setdefault(k, {"fired": 0, "accepted": 0})["fired"] += 1
+    for pr_num, prev_round in accepted_pr_rounds:
+        for k in used_by_pr_round.get((pr_num, prev_round), ()):
+            counts.setdefault(k, {"fired": 0, "accepted": 0})["accepted"] += 1
     return counts
 
 
 def _update_front_matter(text: str, updates: dict[str, str]) -> str:
-    m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    m = re.match(r"---(\r?\n)(.*?)(\r?\n)---(\r?\n)", text, re.S)
     if not m:
         return text
-    lines = m.group(1).splitlines()
+    eol = m.group(1)
+    lines = m.group(2).splitlines()
     seen: set[str] = set()
     new_lines: list[str] = []
     for line in lines:
-        if ":" in line:
+        if not line.startswith((" ", "\t")) and ":" in line:
             key = line.split(":", 1)[0].strip()
             if key in updates:
                 new_lines.append(f"{key}: {updates[key]}")
@@ -247,7 +263,7 @@ def _update_front_matter(text: str, updates: dict[str, str]) -> str:
     for key, val in updates.items():
         if key not in seen:
             new_lines.append(f"{key}: {val}")
-    return f"---\n{'\n'.join(new_lines)}\n---\n" + text[m.end() :]
+    return f"---{eol}{eol.join(new_lines)}{m.group(3)}---{m.group(4)}" + text[m.end() :]
 
 
 MIN_FIRED_FOR_DEMOTION = 10
@@ -271,7 +287,7 @@ def update_counters(
         if not folder.exists():
             continue
         for rule in sorted(folder.glob("*.md")):
-            key = f"{sub}/{rule.stem}"
+            key = f"{sub}/{rule.stem.lower()}"
             text = rule.read_text()
             meta = _front(text)
             if not meta:
@@ -284,7 +300,9 @@ def update_counters(
             old_fired = meta.get("fired")
             old_accepted = meta.get("accepted")
             old_status = meta.get("status", "").lower()
-            should_demote = fired >= min_fired and (accepted / fired) < max_accept_rate
+            should_demote = (
+                fired > 0 and fired >= min_fired and (accepted / fired) < max_accept_rate
+            )
             updates: dict[str, str] = {}
             if old_fired != str(fired):
                 updates["fired"] = str(fired)

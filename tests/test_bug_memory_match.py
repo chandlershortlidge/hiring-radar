@@ -286,3 +286,102 @@ def test_update_counters_cli_reads_runs_dir(tmp_path, capsys):
     )
     assert "by-category/x: fired=1 accepted=0" in capsys.readouterr().out
     assert "fired: 1" in rule.read_text()
+
+
+def test_count_rule_usage_deduplicates_per_pr_round_and_accepted_findings():
+    records = [
+        {
+            "pr": 100,
+            "round": 1,
+            "role": "reviewer",
+            "verdict": "sent_back",
+            "source": "reviewer",
+            "bug_memory": {"loaded": ["by-category/x"], "used": ["by-category/x"]},
+        },
+        {
+            # Duplicate reviewer record for same (pr, round) must not double-count fired
+            "pr": 100,
+            "round": 1,
+            "role": "reviewer",
+            "verdict": "pass",
+            "source": "reviewer",
+            "bug_memory": {"loaded": ["by-category/x"], "used": ["by-category/x"]},
+        },
+        {
+            # Github record with mismatched verdict must not double-count fired
+            "pr": 100,
+            "round": 1,
+            "role": "reviewer",
+            "verdict": "needs_chandler",
+            "source": "github",
+            "bug_memory": {"loaded": ["by-category/x"], "used": []},
+        },
+        {
+            # Multiple accepted findings on same (pr, prev_round) count at most 1 accepted
+            "pr": 100,
+            "round": 2,
+            "role": "reviewer",
+            "verdict": "pass",
+            "source": "reviewer",
+            "previous_findings": [
+                {"round": 1, "claim": "a", "outcome": "accepted"},
+                {"round": 1, "claim": "b", "outcome": "accepted"},
+                {"round": 1, "claim": "c", "outcome": "accepted"},
+            ],
+        },
+        {
+            # Duplicate round 2 record must not double-count accepted
+            "pr": 100,
+            "round": 2,
+            "role": "bug_hunter",
+            "verdict": "pass",
+            "source": "reviewer",
+            "previous_findings": [
+                {"round": 1, "claim": "a", "outcome": "accepted"},
+            ],
+        },
+    ]
+    assert bm.count_rule_usage(records) == {"by-category/x": {"fired": 1, "accepted": 1}}
+
+
+def test_update_counters_zero_fired_guard_rule_key_and_front_matter(tmp_path):
+    assert bm._rule_key("by-category/") is None
+    assert bm._rule_key("by-area/") is None
+    assert bm._rule_key("by-category/foo/") == "by-category/foo"
+    assert bm._rule_key("BY-CATEGORY/Foo.md") == "by-category/foo"
+
+    block = "---\ncategory: x\nnotes: |\n  fired: 0\n  other: 1\n---\nbody\n"
+    updated = bm._update_front_matter(block, {"fired": "5"})
+    assert "notes: |\n  fired: 0\n  other: 1\nfired: 5\n" in updated
+
+    crlf = "---\r\ncategory: x\r\nfired: 0\r\n---\r\nbody\r\n"
+    assert (
+        bm._update_front_matter(crlf, {"fired": "2"})
+        == "---\r\ncategory: x\r\nfired: 2\r\n---\r\nbody\r\n"
+    )
+
+    mem = tmp_path / "bug-memory"
+    (mem / "playbook" / "by-category").mkdir(parents=True)
+    rule = mem / "playbook" / "by-category" / "x.md"
+    rule.write_text("---\ncategory: x\nfired: 0\naccepted: 0\n---\nbody\n")
+    records = [
+        {
+            "pr": 1,
+            "round": 1,
+            "role": "reviewer",
+            "verdict": "sent_back",
+            "source": "reviewer",
+            "bug_memory": {"loaded": [], "used": ["by-category/x"]},
+        },
+        {
+            "pr": 1,
+            "round": 2,
+            "role": "reviewer",
+            "verdict": "pass",
+            "source": "reviewer",
+            "previous_findings": [{"round": 1, "claim": "f", "outcome": "accepted"}],
+        },
+    ]
+    changes = bm.update_counters(records, memory=mem, write=True, min_fired=0)
+    assert changes[0]["fired"] == 0 and changes[0]["accepted"] == 1
+    assert changes[0]["demoted"] is False
