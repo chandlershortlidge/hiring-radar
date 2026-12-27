@@ -7,7 +7,8 @@ returns it as text, so no web page is opened.
 
 Does:
   - `thin_jobs`: the open jobs whose text is under THIN_CHARS and that hold at most
-    THIN_SKILLS skills, newest first. A job not read yet counts as holding none.
+    THIN_SKILLS skills (or are short summaries with no required skills, HIR-1062),
+    newest first. A job not read yet counts as holding none.
   - `queries`: at most two searches per job. First the employer, the role the summary's
     opening names and the city, not the board's rewritten title, which finds the board's own
     summary again. When that finds no full text of this employer, once more with the other
