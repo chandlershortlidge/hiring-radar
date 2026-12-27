@@ -977,3 +977,90 @@ def test_hir1198_findings_parser_handles_md_headings_fix_lists_and_edge_shapes()
     assert [f["claim"] for f in rr.findings_from_comment(unnumbered_md)] == [
         "A repeat that has not been run counts as zero"
     ]
+
+    summary_heading = (
+        "**Review: sent back** (bug hunt at 1234)\n\n"
+        "### Summary table drops the last row\n"
+        "- **Input:** 3 rows\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(summary_heading)] == [
+        "Summary table drops the last row"
+    ]
+
+    bold_defects_label = "**Review: sent back**\n\n**Defects:** **the login button fails.**\n"
+    assert [f["claim"] for f in rr.findings_from_comment(bold_defects_label)] == [
+        "the login button fails."
+    ]
+
+    tests_blank_line = "**Bug hunt: none found**\n\n**Tests run:**\n\n- `pytest` passed\n"
+    assert rr.findings_from_comment(tests_blank_line) == []
+
+    mixed_headings = (
+        "**Review: sent back** (bug hunt at 1234)\n\n"
+        "### 1. First defect\n- **Input:** a\n"
+        "### Second unnumbered defect\n- **Input:** b\n"
+        "### 2. Fix required\n- do x\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(mixed_headings)] == [
+        "1. First defect",
+        "Second unnumbered defect",
+    ]
+
+
+def test_hir1198_r2_dedup_prefers_later_comment_and_pairing_prefers_preceding():
+    # Label fallback (bug_hunter stale sent[-1]) fires 1s before reviewer needs-chandler comment
+    stale_label = rr.make_record(
+        pr=790,
+        round=2,
+        role="bug_hunter",
+        verdict="needs_chandler",
+        source="github",
+        ended_at="2026-12-18T14:47:38Z",
+        inputs_seen=rr.UNKNOWN_INPUTS,
+        findings=[{"claim": "stale"}],
+    )
+    fresh_comment = rr.make_record(
+        pr=790,
+        round=2,
+        role="reviewer",
+        verdict="needs_chandler",
+        source="github",
+        ended_at="2026-12-18T14:47:39Z",
+        inputs_seen=rr.UNKNOWN_INPUTS,
+        findings=[],
+    )
+    kept = rr.for_day("2026-12-18", [stale_label, fresh_comment])
+    assert len(kept) == 1
+    assert kept[0]["role"] == "reviewer" and kept[0]["findings"] == []
+
+    # Preceding github record beats closer future github record
+    g1 = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T23:55:00Z")
+    r1 = rr.from_reviewer(
+        dict(
+            REVIEWER_REPORT,
+            verdict="MERGING",
+            ended_at="2026-12-18T00:05:00Z",
+            started_at="2026-12-18T00:00:00Z",
+        ),
+        PR,
+        FILES,
+        "2026-12-18T00:05:00Z",
+    )
+    g2 = rr.from_github(PR, FILES, [], "review-passed", "2026-12-18T00:06:00Z")
+    r2 = rr.from_reviewer(
+        dict(
+            REVIEWER_REPORT,
+            verdict="MERGING",
+            ended_at="2026-12-18T00:07:00Z",
+            started_at="2026-12-18T00:02:00Z",
+        ),
+        PR,
+        FILES,
+        "2026-12-18T00:07:00Z",
+    )
+    assert [r["ended_at"] for r in rr.for_day("2026-12-17", [g1, r1, g2, r2])] == [
+        "2026-12-18T00:05:00Z"
+    ]
+    assert [r["ended_at"] for r in rr.for_day("2026-12-18", [g1, r1, g2, r2])] == [
+        "2026-12-18T00:07:00Z"
+    ]

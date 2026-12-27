@@ -180,7 +180,7 @@ GITHUB_DEDUP_S = 300  # label + comment events for one verdict fire seconds apar
 
 def _dedup_github(recs: list) -> list:
     """Collapse duplicate github records for the same (pr, round, verdict) fired within 5 minutes."""
-    kept: list[tuple[dict, datetime, datetime]] = []  # (best_rec, anchor_time, last_time)
+    kept: list[tuple[dict, datetime]] = []  # (best_rec, anchor_time)
     out = []
     for r in sorted(recs, key=lambda x: _stamp(x["ended_at"])):
         if r.get("source") != "github":
@@ -189,23 +189,23 @@ def _dedup_github(recs: list) -> list:
         ts = _stamp(r["ended_at"])
         key = (r["pr"], r["round"], r["verdict"])
         matched = False
-        for i, (best, anchor, last) in enumerate(kept):
+        for i, (best, anchor) in enumerate(kept):
             if (best["pr"], best["round"], best["verdict"]) == key and (
-                ts - last
+                ts - anchor
             ).total_seconds() <= GITHUB_DEDUP_S:
-                # Prefer bug_hunter role, then non-empty findings, then later record (comment after label).
+                # Later timestamp wins (comment fired after label beats stale fallback); tie-break by role/findings.
                 best_rank = (
+                    _stamp(best["ended_at"]),
                     best["role"] == "bug_hunter",
                     bool(best["findings"]),
-                    _stamp(best["ended_at"]),
                 )
-                cand_rank = (r["role"] == "bug_hunter", bool(r["findings"]), ts)
-                kept[i] = (r if cand_rank > best_rank else best, anchor, ts)
+                cand_rank = (ts, r["role"] == "bug_hunter", bool(r["findings"]))
+                kept[i] = (r if cand_rank > best_rank else best, anchor)
                 matched = True
                 break
         if not matched:
-            kept.append((r, ts, ts))
-    return out + [dict(best, _anchor=anchor) for best, anchor, _ in kept]
+            kept.append((r, ts))
+    return out + [dict(best, _anchor=anchor) for best, anchor in kept]
 
 
 def for_day(day: str, recs: list) -> list:
@@ -227,19 +227,20 @@ def for_day(day: str, recs: list) -> list:
     for idx, r in enumerate(reviewer_items):
         when = _stamp(r["ended_at"])
         best_g = None
-        best_anchor = None
+        best_key = None
         for gi, g in enumerate(github_items):
             if gi in used_github or same_verdict(g) != same_verdict(r):
                 continue
             anchor = g["_anchor"]
             delta = (when - anchor).total_seconds()
-            if -300 <= delta <= PAIR_WINDOW_S and (
-                best_anchor is None or abs(delta) < abs((when - best_anchor).total_seconds())
-            ):
-                best_g, best_anchor = gi, anchor
+            if -300 <= delta <= PAIR_WINDOW_S:
+                # Prefer preceding github records (delta >= 0) over future skew (delta < 0).
+                cand_key = (0 if delta >= 0 else 1, abs(delta))
+                if best_key is None or cand_key < best_key:
+                    best_g, best_key = gi, cand_key
         if best_g is not None:
             used_github.add(best_g)
-            assigned_time[idx] = min(best_anchor, when)
+            assigned_time[idx] = min(github_items[best_g]["_anchor"], when)
         else:
             assigned_time[idx] = when
     out = []
@@ -388,7 +389,7 @@ WHERE = re.compile(r"`?([\w./-]+\.[A-Za-z]{1,5})(?::(\d+))?`?")
 NON_FINDING_HEADING = re.compile(
     r"^(?:checks|cases checked|checked(?:\s+and\s+(?:fine|found\s+sound))?|not confirmed|"
     r"unconfirmed doubts?|ticket\s+[\"']?done when|[\"']?done when|"
-    r"rule changes|not a fix|bug memory|attribution|_attribution|summary)\b",
+    r"rule changes|not a fix|bug memory|attribution|_attribution)\b",
     re.I,
 )
 TESTS_RUN_LINE = re.compile(r"^\s*(?:\*\*)?tests run\s*:", re.I)
@@ -416,7 +417,7 @@ INPUT_MARKER = re.compile(
     re.I,
 )
 ANY_BOLD_LEAD = re.compile(
-    r"^\s*(?:(?:[-*]\s+)|(?:\*\*)?defects?\s*:\s*)?\*\*(.+?)\*\*(?:\s|[:.,;—-]|$)",
+    r"^\s*(?:[-*]\s+|(?:\*\*defects?\s*:\*\*\s*|defects?\s*:\s*))?\*\*(.+?)\*\*(?:\s|[:.,;—-]|$)",
     re.I,
 )
 DEFECTS_COUNT_LINE = re.compile(r"^\s*(?:\*\*)?defects?\s*:", re.I)
@@ -501,7 +502,6 @@ def _before_non_finding_sections(lines: list[str]) -> list[str]:
         plain = _plain(line)
         if skip_tests_list:
             if not line.strip():
-                skip_tests_list = False
                 continue
             if FINDING.match(line) or line.startswith((" ", "\t")):
                 continue
@@ -521,10 +521,14 @@ def _before_non_finding_sections(lines: list[str]) -> list[str]:
 
 def _explicit_defects(lines: list[str]) -> list:
     explicit = []
-    for line in lines:
+    for i, line in enumerate(lines):
         md = DEFECT_HEADING_MD.match(line)
         if md:
-            explicit.append(_finding(md.group(1)))
+            body_title = re.sub(r"^\d+[.)]\s+", "", md.group(1)).strip()
+            if not NON_FINDING_HEADING.match(body_title) and not re.match(
+                r"fix(?:es)?\b", body_title, re.I
+            ):
+                explicit.append(_finding(md.group(1)))
             continue
         lo = DEFECT_BOLD_LABEL_ONLY.match(line)
         if lo:
@@ -533,19 +537,15 @@ def _explicit_defects(lines: list[str]) -> list:
         m = DEFECT_BOLD.match(line)
         if m:
             explicit.append(_finding(m.group(1)))
-    if explicit:
-        return explicit
-    # Catch unnumbered markdown defect headings (e.g. '### A repeat that...') followed by Input/Where/Repro.
-    for i, line in enumerate(lines):
+            continue
         hm = ANY_MD_HEADING.match(line)
-        if not hm:
-            continue
-        title = hm.group(1).strip()
-        if NON_FINDING_HEADING.match(title) or re.match(r"fix(?:es)?\b", title, re.I):
-            continue
-        next_non_blank = next((ln for ln in lines[i + 1 :] if ln.strip()), "")
-        if INPUT_MARKER.match(next_non_blank):
-            explicit.append(_finding(title))
+        if hm:
+            title = hm.group(1).strip()
+            if NON_FINDING_HEADING.match(title) or re.match(r"fix(?:es)?\b", title, re.I):
+                continue
+            next_non_blank = next((ln for ln in lines[i + 1 :] if ln.strip()), "")
+            if INPUT_MARKER.match(next_non_blank):
+                explicit.append(_finding(title))
     return explicit
 
 
