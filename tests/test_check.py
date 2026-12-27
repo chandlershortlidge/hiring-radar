@@ -2511,6 +2511,10 @@ def test_an_alert_for_a_recruiter_still_matches_an_unmigrated_raw_company_row(co
         " VALUES ('Jobot', 'AI Engineer', ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
         (text,),
     )
+    conn.execute(
+        "INSERT INTO job_place (job_id, place, raw) VALUES (?, 'Berlin', 'Berlin')",
+        (cur.lastrowid,),
+    )
     conn.commit()
     alert = posting(
         source="url",
@@ -2521,6 +2525,31 @@ def test_an_alert_for_a_recruiter_still_matches_an_unmigrated_raw_company_row(co
     )
     r = check.check_posting(conn, alert.url, alert, FEEDS)
     assert r.verdict == "found" and r.job_id == cur.lastrowid
+
+
+def test_hir_1303_placeless_job_is_not_reported_as_found(conn):
+    text = "SAP is hiring an AI Special Projects Engineer in Berlin to build Python and LLM tools."
+    cur = conn.execute(
+        "INSERT INTO job (company, title, city, description_text, first_seen, last_seen)"
+        " VALUES ('SAP', 'AI Special Projects Engineer (f/m/d)', NULL, ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+        (text,),
+    )
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, 'jsearch', 'sap-3214', 'https://jobs.sap.com/en/jobs/744000164989478/', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+        (cur.lastrowid,),
+    )
+    conn.commit()
+    r = check._found(
+        conn,
+        check.CheckResult(url="https://jobs.sap.com/", verdict="not_found", how=""),
+        cur.lastrowid,
+        "text 1.00",
+    )
+    assert r.verdict == "not_found"
+    assert r.job_id == cur.lastrowid
+    assert "no place" in r.diagnosis
+    assert "invisible on the dashboard" in r.diagnosis
 
 
 def test_recruiter_normalization_does_not_match_genuinely_missing_or_different_jobs(conn):

@@ -1833,11 +1833,27 @@ def _dropped(conn: sqlite3.Connection, ref: AtsRef | None) -> bool:
 
 
 def _found(conn, result: CheckResult, job_id: int, how: str) -> CheckResult:
-    result.verdict, result.how, result.job_id = "found", how, job_id
+    result.job_id = job_id
     result.job_title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()[
         "title"
     ]
     result.sources = sources_of(conn, job_id)
+    has_place = (
+        conn.execute("SELECT 1 FROM job_place WHERE job_id=? LIMIT 1", (job_id,)).fetchone()
+        is not None
+    )
+    if not has_place:
+        # HIR-1303: a job with no job_place row is hidden from the dashboard and MCP, so
+        # reporting it as "found" masks invisible postings (e.g. SAP 3214).
+        via = ", ".join(result.sources) or "?"
+        result.verdict = "not_found"
+        result.how = how
+        result.diagnosis = (
+            f"stored as job {job_id} {result.job_title!r} ({how}; via {via}),"
+            " but has no place — invisible on the dashboard"
+        )
+        return result
+    result.verdict, result.how = "found", how
     return result
 
 
