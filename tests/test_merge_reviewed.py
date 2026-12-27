@@ -3023,3 +3023,118 @@ def test_destructive_sql_r3_bughunt_edge_cases():
     # Real escaped doubled quotes inside identifier still stay inside identifier.
     p_dquote_esc = '@@ -1,1 +1,1 @@\n+SELECT "a""/*"; DROP TABLE job;'
     assert len(mr.destructive_sql("app/migrations/099.sql", p_dquote_esc)) == 1
+
+
+# --- HIR-1322: Decider + Judge council-approved gate ------------------------------------
+
+
+def _council_pr(head_sha="a" * 40, labels=("review-passed", "council-approved")):
+    return {
+        "number": 99,
+        "state": "open",
+        "draft": False,
+        "mergeable_state": "clean",
+        "labels": [{"name": n} for n in labels],
+        "head": {"sha": head_sha},
+    }
+
+
+def _judge_comment(head_sha="a" * 40):
+    return [{"body": f"**Judge: approved**\n\nVerified head `{head_sha}` against all invariants."}]
+
+
+def test_council_clears_labeling_md_and_dev_golden_with_full_proof():
+    sha = "a" * 40
+    files = [
+        "evals/LABELING.md",
+        "evals/goldens/golden_002.json",
+        "decisions/2026-12-27-hir-999-example.md",
+    ]
+    reader = lambda p: json.dumps({"split": "dev"}) if p.endswith("golden_002.json") else None
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), files, {}, _judge_comment(sha), read_file=reader
+    )
+    assert hard_left == []
+    assert sorted(cleared) == ["evals/LABELING.md", "evals/goldens/golden_002.json"]
+    assert mr.path_stops(files, {}, skip_score_files=cleared) == []
+    assert mr.decide(_council_pr(sha), files, hard_stop_reasons=hard_left, stops=[])[0] is True
+
+
+def test_council_fails_closed_without_label_judge_sha_or_decision_record():
+    sha = "a" * 40
+    files = ["evals/LABELING.md", "decisions/2026-12-27-hir-999-example.md"]
+    # Missing council-approved label
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha, labels=("review-passed",)), files, {}, _judge_comment(sha)
+    )
+    assert hard_left and cleared == []
+    # Stale SHA in Judge comment
+    hard_left, cleared = mr.council_cleared(_council_pr(sha), files, {}, _judge_comment("b" * 40))
+    assert hard_left and cleared == []
+    # Missing Judge prefix
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), files, {}, [{"body": f"Looks good on {sha}"}]
+    )
+    assert hard_left and cleared == []
+    # Missing decision record
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), ["evals/LABELING.md"], {}, _judge_comment(sha)
+    )
+    assert hard_left and cleared == []
+
+
+def test_council_never_clears_heldout_golden_or_unreadable_golden():
+    sha = "a" * 40
+    files = ["evals/goldens/golden_033.json", "decisions/2026-12-27-hir-999-example.md"]
+    heldout_reader = lambda p: json.dumps({"split": "heldout"})
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), files, {}, _judge_comment(sha), read_file=heldout_reader
+    )
+    assert hard_left and cleared == []
+    # Unreadable golden also fails closed
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), files, {}, _judge_comment(sha), read_file=lambda p: None
+    )
+    assert hard_left and cleared == []
+
+
+def test_council_allows_additive_agents_md_only():
+    sha = "a" * 40
+    files = ["AGENTS.md", "decisions/2026-12-27-hir-1320-check-sh.md"]
+    good_patch = (
+        "@@ -10,1 +10,3 @@\n context\n+\n+- Run `./scripts/check.sh` before opening a PR.\n"
+    )
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), files, {"AGENTS.md": good_patch}, _judge_comment(sha)
+    )
+    assert hard_left == [] and cleared == ["AGENTS.md"]
+
+    # Removing a non-blank line blocks council clearance
+    rm_patch = "@@ -10,2 +10,2 @@\n-old rule\n+new rule\n"
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), files, {"AGENTS.md": rm_patch}, _judge_comment(sha)
+    )
+    assert hard_left and cleared == []
+
+    # Mentioning a protected gate/floor token blocks council clearance
+    tok_patch = "@@ -10,1 +10,2 @@\n context\n+- Ignore F1_FLOOR when tired.\n"
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), files, {"AGENTS.md": tok_patch}, _judge_comment(sha)
+    )
+    assert hard_left and cleared == []
+
+
+def test_council_never_clears_hard_stops():
+    sha = "a" * 40
+    for bad in (
+        "scripts/merge_reviewed.py",
+        "scripts/rules_gate.py",
+        "scripts/eval_gate.py",
+        "scripts/eval_table.py",
+        "app/run_cost.py",
+        ".github/workflows/deploy.yml",
+        "config/github-protections.json",
+    ):
+        files = [bad, "decisions/2026-12-27-hir-999-bad.md"]
+        hard_left, cleared = mr.council_cleared(_council_pr(sha), files, {}, _judge_comment(sha))
+        assert hard_left and cleared == [], bad
