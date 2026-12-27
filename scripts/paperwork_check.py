@@ -219,6 +219,91 @@ def _short(text: str, n: int = 90) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
+PLAYBOOK_PREFIX = "bug-memory/playbook/"
+CURATOR_BRANCH_PREFIX = "bug-memory/curate-"
+CURATOR_AGENT = re.compile(r"^curator/\S+$", re.IGNORECASE)
+CURATOR_FOOTER = "Written by scripts/bug_curator.py curate from "
+CURATOR_FOOTER_LINE = re.compile(
+    r"^Written by scripts/bug_curator\.py curate from \S+(?: \(HIR-\d+\))?\.?$", re.MULTILINE
+)
+UNDO_BRANCH = re.compile(r"^undo/pr-(\d+)$")
+
+
+def _is_verified_undo(pr: dict, branch: str, commits: list[dict]) -> bool:
+    """True only for bot-made revert PRs: `undo/pr-N`, title `Undo #N`, label `undo`, single `Revert \"...\"` commit."""
+    m = UNDO_BRANCH.fullmatch(branch)
+    if not m or len(commits) != 1:
+        return False
+    if not re.match(rf"^Undo #{m.group(1)}\b", pr.get("title") or ""):
+        return False
+    labels = {lb.get("name") or "" for lb in (pr.get("labels") or ()) if isinstance(lb, dict)}
+    if "undo" not in labels:
+        return False
+    msg = (commits[0].get("commit") or {}).get("message") or commits[0].get("message") or ""
+    first_line = msg.splitlines()[0] if msg else ""
+    return first_line.startswith('Revert "')
+
+
+def _is_main_merge_commit(commit: dict, branch: str) -> bool:
+    """True only for GitHub's verified `update-branch` merge of `main` into `branch`."""
+    parents = commit.get("parents") or ()
+    committer = (commit.get("committer") or {}).get("login")
+    verified = ((commit.get("commit") or {}).get("verification") or {}).get("verified") is True
+    msg = (commit.get("commit") or {}).get("message") or commit.get("message") or ""
+    return (
+        len(parents) == 2
+        and committer == "web-flow"
+        and verified
+        and msg.strip() == f"Merge branch 'main' into {branch}"
+    )
+
+
+def _is_curator_commit(commit: dict) -> bool:
+    msg = (commit.get("commit") or {}).get("message") or commit.get("message") or ""
+    agents = AGENT_LINE.findall(msg)
+    if agents:
+        return all(CURATOR_AGENT.match(a) for a in agents)
+    body = "\n".join(msg.splitlines()[1:])
+    return bool(CURATOR_FOOTER_LINE.search(body))
+
+
+def playbook_problems(branch: str, commits: list[dict], files: list[dict]) -> list[str]:
+    """Fail if any changed/renamed file touches `bug-memory/playbook/` outside a curator PR (HIR-1219)."""
+    touched: list[str] = []
+    for f in files:
+        for key in ("filename", "previous_filename"):
+            name = f.get(key) or ""
+            if name.startswith(PLAYBOOK_PREFIX) and name not in touched:
+                touched.append(name)
+    if not touched:
+        return []
+    who = (
+        "Only the bug-memory curator (`scripts/bug_curator.py` on a "
+        f"`{CURATOR_BRANCH_PREFIX}<name>` branch, with commits carrying an `Agent: curator/...` line "
+        f"or `{CURATOR_FOOTER}...`) may change `{PLAYBOOK_PREFIX}`"
+    )
+    if not branch.startswith(CURATOR_BRANCH_PREFIX) or len(branch) <= len(CURATOR_BRANCH_PREFIX):
+        return [
+            f"{who}. This pull request edits {', '.join(touched)} from branch '{branch}'. "
+            "Fix: drop the edits under `bug-memory/playbook/` from this branch."
+        ]
+    non_merge = [c for c in commits if not _is_main_merge_commit(c, branch)]
+    bad: list[str] = []
+    if not non_merge:
+        bad.append("(no curator commits)")
+    for c in non_merge:
+        if not _is_curator_commit(c):
+            bad.append((c.get("sha") or "")[:7] or "(unknown)")
+    if bad:
+        return [
+            f"{who}. This pull request edits {', '.join(touched)}, but commit(s) "
+            f"{', '.join(bad)} are not marked as written by the curator. "
+            "Fix: commit playbook edits via `scripts/bug_curator.py` (with `Agent: curator/...` "
+            f"or the `{CURATOR_FOOTER}...` line)."
+        ]
+    return []
+
+
 def problems(
     pr: dict,
     commits: list[dict],
@@ -246,10 +331,16 @@ def problems(
     branch = (pr.get("head") or {}).get("ref") or ""
 
     if branch.startswith("undo/"):
+        if _is_verified_undo(pr, branch, commits):
+            return [], ["an undo branch: the merger checks it against a fresh revert; nothing here"]
+        out.extend(playbook_problems(branch, commits, files))
+        if out:
+            return out, []
         return [], ["an undo branch: the merger checks it against a fresh revert; nothing here"]
+    out.extend(playbook_problems(branch, commits, files))
     ticket_id = merger.ticket_of(pr)
     if not ticket_id:
-        return [], [
+        return out, [
             f"the branch '{branch}' names no ticket, so this is not an agent's pull request"
         ]
 

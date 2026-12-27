@@ -413,3 +413,308 @@ def test_pipeline_batch_builder_stops_and_unrelated_pipeline_edit_passes():
         pipeline_source=started,
     )
     assert found_ok == []
+
+
+# --- curator-only bug-memory/playbook/ guard (HIR-1219) -------------------------------
+
+PLAYBOOK_FILE = [
+    {"filename": "bug-memory/playbook/by-category/cache.md", "patch": "@@ -1 +1 @@\n-a\n+b"}
+]
+
+
+def test_playbook_edit_from_ordinary_branch_fails_and_names_file():
+    found, _ = run(
+        pr(ref="chandlershortlidge/hir-900-fix-thing"),
+        commits=[commit("a" * 40, "worker/HIR-900")],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found) == 1
+    assert "bug-memory/playbook/by-category/cache.md" in found[0]
+    assert "bug_curator.py" in found[0]
+
+
+def test_playbook_edit_from_branch_without_ticket_still_fails():
+    found, _ = run(
+        pr(ref="fix-typo"),
+        commits=[commit("a" * 40, "worker/fix-typo")],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found) == 1
+    assert "bug-memory/playbook/by-category/cache.md" in found[0]
+
+
+def test_playbook_rename_out_of_playbook_still_fails():
+    found, _ = run(
+        pr(ref="chandlershortlidge/hir-900-move"),
+        commits=[commit("a" * 40, "worker/HIR-900")],
+        files=[
+            {
+                "filename": "notes/cache.md",
+                "previous_filename": "bug-memory/playbook/by-category/cache.md",
+                "status": "renamed",
+            }
+        ],
+    )
+    assert len(found) == 1
+    assert "bug-memory/playbook/by-category/cache.md" in found[0]
+
+
+def test_playbook_edit_on_curator_branch_without_curator_commit_fails():
+    found, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[commit("a" * 40, "worker/HIR-1219")],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found) == 1
+    assert "not marked as written by the curator" in found[0]
+
+
+def test_playbook_edit_on_curator_branch_with_curator_agent_passes():
+    found, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[commit("a" * 40, "curator/HIR-1219")],
+        files=PLAYBOOK_FILE,
+    )
+    assert found == []
+
+
+def test_playbook_edit_on_curator_branch_with_workflow_footer_passes():
+    c = {
+        "sha": "b" * 40,
+        "commit": {
+            "message": "Playbook: add rule\n\nWritten by scripts/bug_curator.py curate from bug-memory/cases/hir-1.md (HIR-1216).\n"
+        },
+    }
+    found, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[c],
+        files=PLAYBOOK_FILE,
+    )
+    assert found == []
+
+
+def test_cases_and_drafts_remain_editable_on_ordinary_branches():
+    for path in (
+        "bug-memory/cases/2026-12-27-hir-1.md",
+        "bug-memory/drafts/2026-12-27-hir-1.md",
+    ):
+        found, _ = run(
+            pr(ref="chandlershortlidge/hir-900-notes"),
+            commits=[commit("a" * 40, "worker/HIR-900")],
+            files=[{"filename": path, "patch": "@@ -0,0 +1 @@\n+note"}],
+        )
+        assert found == []
+
+
+def test_undo_spoof_branch_cannot_edit_playbook():
+    found, _ = run(
+        pr(ref="undo/spoof-playbook"),
+        commits=[commit("a" * 40, "worker/spoof")],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found) == 1 and "bug-memory/playbook/by-category/cache.md" in found[0]
+
+
+def test_verified_undo_pr_may_revert_playbook():
+    undo_pr = {
+        "head": {"ref": "undo/pr-999"},
+        "title": "Undo #999: Playbook: add rule",
+        "labels": [{"name": "undo"}],
+        "body": "",
+    }
+    revert_commit = {
+        "sha": "c" * 40,
+        "commit": {"message": 'Revert "Playbook: add rule"\n\nReverts abc123.'},
+    }
+    found, _ = run(undo_pr, commits=[revert_commit], files=PLAYBOOK_FILE)
+    assert found == []
+    # Unlabeled undo/pr-999 must NOT bypass playbook_problems:
+    undo_pr_no_label = dict(undo_pr, labels=[])
+    assert len(run(undo_pr_no_label, commits=[revert_commit], files=PLAYBOOK_FILE)[0]) == 1
+    # Fails when title does not match branch PR number:
+    assert (
+        len(
+            run(dict(undo_pr, title="Sneaky edit"), commits=[revert_commit], files=PLAYBOOK_FILE)[0]
+        )
+        == 1
+    )
+
+
+def test_update_branch_merge_commit_allowed_alongside_curator_commit_only():
+    merge_commit = {
+        "sha": "d" * 40,
+        "parents": [{"sha": "1" * 40}, {"sha": "2" * 40}],
+        "committer": {"login": "web-flow"},
+        "commit": {
+            "message": "Merge branch 'main' into bug-memory/curate-hir-1219-rule",
+            "verification": {"verified": True},
+        },
+    }
+    found_with_curator, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[commit("a" * 40, "curator/HIR-1219"), merge_commit],
+        files=PLAYBOOK_FILE,
+    )
+    assert found_with_curator == []
+    # web-flow merge commit with extra body lines (e.g. conflict resolution) must fail:
+    conflict_merge = dict(
+        merge_commit,
+        commit={
+            "message": merge_commit["commit"]["message"] + "\n\n# Conflicts:\n# x.md\n",
+            "verification": {"verified": True},
+        },
+    )
+    assert (
+        len(
+            run(
+                pr(ref="bug-memory/curate-hir-1219-rule"),
+                commits=[commit("a" * 40, "curator/HIR-1219"), conflict_merge],
+                files=PLAYBOOK_FILE,
+            )[0]
+        )
+        == 1
+    )
+    # Unverified local merge commit must fail:
+    local_merge = dict(
+        merge_commit,
+        committer={"login": "someone"},
+        commit={"message": merge_commit["commit"]["message"], "verification": {"verified": False}},
+    )
+    found_local, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[commit("a" * 40, "curator/HIR-1219"), local_merge],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found_local) == 1
+    found_only_merge, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[merge_commit],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found_only_merge) == 1 and "no curator commits" in found_only_merge[0]
+
+
+def test_mixed_curator_and_worker_commits_and_empty_commits_fail():
+    found_mixed, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[commit("a" * 40, "curator/HIR-1219"), commit("b" * 40, "worker/HIR-1219")],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found_mixed) == 1 and "bbbbbbb" in found_mixed[0]
+    found_empty, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found_empty) == 1 and "no curator commits" in found_empty[0]
+    # Bare branch prefix with empty suffix must fail:
+    assert (
+        len(
+            run(
+                pr(ref="bug-memory/curate-"),
+                commits=[commit("a" * 40, "curator/HIR-1219")],
+                files=PLAYBOOK_FILE,
+            )[0]
+        )
+        == 1
+    )
+
+
+def test_bare_curator_agent_and_spoofed_footer_fail():
+    found_bare, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[commit("a" * 40, "curator/")],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found_bare) == 1
+    spoof = {
+        "sha": "e" * 40,
+        "commit": {
+            "message": "Playbook edit\n\nAgent: worker/HIR-1219\nWritten by scripts/bug_curator.py curate from x\n"
+        },
+    }
+    found_spoof, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[spoof],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found_spoof) == 1
+    # Footer placed in the subject line (not body) must fail:
+    subj_footer = {
+        "sha": "f" * 40,
+        "commit": {"message": "Written by scripts/bug_curator.py curate from draft.md (HIR-1216)."},
+    }
+    assert (
+        len(
+            run(
+                pr(ref="bug-memory/curate-hir-1219-rule"),
+                commits=[subj_footer],
+                files=PLAYBOOK_FILE,
+            )[0]
+        )
+        == 1
+    )
+    # Real curator footer with arbitrary trailing text must fail:
+    bad_tail = {
+        "sha": "1" * 40,
+        "commit": {
+            "message": "Curate rule\n\nWritten by scripts/bug_curator.py curate from draft.md extra junk"
+        },
+    }
+    assert (
+        len(
+            run(
+                pr(ref="bug-memory/curate-hir-1219-rule"),
+                commits=[bad_tail],
+                files=PLAYBOOK_FILE,
+            )[0]
+        )
+        == 1
+    )
+    # Valid bug-curator.yml footer format must pass:
+    good_footer = {
+        "sha": "2" * 40,
+        "commit": {
+            "message": "Curate rule\n\nWritten by scripts/bug_curator.py curate from draft.md (HIR-1216)."
+        },
+    }
+    assert (
+        run(
+            pr(ref="bug-memory/curate-hir-1219-rule"),
+            commits=[good_footer],
+            files=PLAYBOOK_FILE,
+        )[0]
+        == []
+    )
+
+
+def test_playbook_delete_and_rename_into_playbook_fail():
+    for f in (
+        {"filename": "bug-memory/playbook/by-category/cache.md", "status": "removed"},
+        {
+            "filename": "bug-memory/playbook/by-category/cache.md",
+            "previous_filename": "notes/cache.md",
+            "status": "renamed",
+        },
+    ):
+        found, _ = run(
+            pr(ref="chandlershortlidge/hir-900-del"),
+            commits=[commit("a" * 40, "worker/HIR-900")],
+            files=[f],
+        )
+        assert len(found) == 1
+
+
+def test_curator_branch_without_ticket_id_still_checks_commits():
+    found_bad, _ = run(
+        pr(ref="bug-memory/curate-no-ticket"),
+        commits=[commit("a" * 40, "worker/other")],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found_bad) == 1
+    found_ok, _ = run(
+        pr(ref="bug-memory/curate-no-ticket"),
+        commits=[commit("a" * 40, "curator/rule-1")],
+        files=PLAYBOOK_FILE,
+    )
+    assert found_ok == []
