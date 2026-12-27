@@ -821,3 +821,159 @@ def test_hir1198_held_verdict_is_accepted_with_no_label():
     assert rec["verdict"] == "held"
     assert rec["label"] is None
     assert "- Held: 1" in rr.summarize("2026-12-17", [rec])
+
+
+def test_hir1198_bug_hunter_needs_chandler_role_and_stale_comment_guard():
+    old_nc = {
+        "body": "**Review: needs Chandler**\n\n**Old round 1 escalation.**\n",
+        "created_at": "2026-12-18T10:00:00Z",
+    }
+    new_sb = {
+        "body": "**Review: sent back** (bug hunt at def)\n\n**New round 2 defect.**\n",
+        "created_at": "2026-12-18T11:00:00Z",
+    }
+    rec = rr.from_github(PR, FILES, [old_nc, new_sb], "needs-chandler", "2026-12-18T12:00:00Z")
+    assert rec["round"] == 2
+    assert rec["role"] == "bug_hunter"
+    assert [f["claim"] for f in rec["findings"]] == ["New round 2 defect."]
+
+    bh_nc = {
+        "body": "**Review: needs Chandler** (bug hunt at aaa)\n\n### Defect: parser drops row.\n",
+        "created_at": "2026-12-18T14:47:38Z",
+    }
+    rec2 = rr.from_github(PR, FILES, [bh_nc], "needs-chandler", "2026-12-18T14:47:38Z")
+    assert rec2["role"] == "bug_hunter"
+    assert [f["claim"] for f in rec2["findings"]] == ["Defect: parser drops row."]
+
+
+def test_hir1198_duplicate_github_needs_chandler_records_collapse_to_one():
+    label_rec = rr.make_record(
+        pr=790,
+        round=2,
+        role="reviewer",
+        verdict="needs_chandler",
+        source="github",
+        ended_at="2026-12-18T14:47:38Z",
+        inputs_seen=rr.UNKNOWN_INPUTS,
+        findings=[],
+    )
+    comment_rec = rr.make_record(
+        pr=790,
+        round=2,
+        role="bug_hunter",
+        verdict="needs_chandler",
+        source="github",
+        ended_at="2026-12-18T14:47:39Z",
+        inputs_seen=rr.UNKNOWN_INPUTS,
+        findings=[{"claim": "real bug"}],
+    )
+    kept = rr.for_day("2026-12-18", [label_rec, comment_rec])
+    assert len(kept) == 1
+    assert kept[0]["role"] == "bug_hunter"
+    assert [f["claim"] for f in kept[0]["findings"]] == ["real bug"]
+
+
+def test_hir1198_for_day_keeps_unpaired_github_and_pairs_nearest_preceding():
+    g_d1 = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T10:00:00Z")
+    r_d2 = rr.from_reviewer(
+        dict(
+            REVIEWER_REPORT,
+            verdict="MERGING",
+            ended_at="2026-12-18T15:00:00Z",
+            started_at="2026-12-18T14:50:00Z",
+        ),
+        PR,
+        FILES,
+        "2026-12-18T15:00:00Z",
+    )
+    assert len(rr.for_day("2026-12-17", [g_d1, r_d2])) == 1
+    assert len(rr.for_day("2026-12-18", [g_d1, r_d2])) == 1
+
+    g1 = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T23:55:00Z")
+    r1 = rr.from_reviewer(
+        dict(
+            REVIEWER_REPORT,
+            verdict="MERGING",
+            ended_at="2026-12-18T00:05:00Z",
+            started_at="2026-12-18T00:00:00Z",
+        ),
+        PR,
+        FILES,
+        "2026-12-18T00:05:00Z",
+    )
+    g2 = rr.from_github(PR, FILES, [], "review-passed", "2026-12-18T14:00:00Z")
+    r2 = rr.from_reviewer(
+        dict(
+            REVIEWER_REPORT,
+            verdict="MERGING",
+            ended_at="2026-12-18T14:01:00Z",
+            started_at="2026-12-18T13:55:00Z",
+        ),
+        PR,
+        FILES,
+        "2026-12-18T14:01:00Z",
+    )
+    assert [r["ended_at"] for r in rr.for_day("2026-12-17", [g1, r1, g2, r2])] == [
+        "2026-12-18T00:05:00Z"
+    ]
+    assert [r["ended_at"] for r in rr.for_day("2026-12-18", [g1, r1, g2, r2])] == [
+        "2026-12-18T14:01:00Z"
+    ]
+
+
+def test_hir1198_findings_parser_handles_md_headings_fix_lists_and_edge_shapes():
+    per_defect_fix = (
+        "**Review: sent back**\n\n"
+        "**Defect 1: alpha fails.**\n\n**Fix:**\n- do A\n- do B\n\n"
+        "---\n\n"
+        "**Defect 2: beta breaks.**\n\n**Fix:**\n- do C\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(per_defect_fix)] == [
+        "Defect 1: alpha fails.",
+        "Defect 2: beta breaks.",
+    ]
+
+    md_headings = (
+        "**Review: sent back** (bug hunt at abc)\n\n"
+        "### Defect: hidden tag leaks text\n- **Input (CV text):** x\n- **Why it is new:** y\n"
+        "### 2. Second problem\n- **Repro 1:** z\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(md_headings)] == [
+        "Defect: hidden tag leaks text",
+        "2. Second problem",
+    ]
+
+    label_only = "**Review: sent back**\n\n**Defect:** foo breaks on empty input.\n"
+    assert [f["claim"] for f in rr.findings_from_comment(label_only)] == [
+        "Defect: foo breaks on empty input."
+    ]
+
+    punct_after = "**Review: sent back**\n\n**Defect: foo fails**: details.\n"
+    assert [f["claim"] for f in rr.findings_from_comment(punct_after)] == ["Defect: foo fails"]
+
+    inline_defects = "**Review: sent back**\n\nDefects: **the login button fails.**\n"
+    assert [f["claim"] for f in rr.findings_from_comment(inline_defects)] == [
+        "the login button fails."
+    ]
+
+    tests_bullets = "**Bug hunt: none found**\n\nTests run:\n- `pytest` passed\n- `ruff` passed\n"
+    assert rr.findings_from_comment(tests_bullets) == []
+
+    nested_fixes = (
+        "**Review: sent back**\n\nFixes:\n"
+        "1. Fix outer bug.\n  - sub detail A\n  - sub detail B\n"
+        "2. Add test.\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(nested_fixes)] == [
+        "Fix outer bug.",
+        "Add test.",
+    ]
+
+    unnumbered_md = (
+        "**Review: sent back** (bug hunt at b93f)\n\n"
+        "### A repeat that has not been run counts as zero\n"
+        "- **Input:** empty folder\n"
+    )
+    assert [f["claim"] for f in rr.findings_from_comment(unnumbered_md)] == [
+        "A repeat that has not been run counts as zero"
+    ]
