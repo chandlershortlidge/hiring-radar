@@ -1093,6 +1093,9 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
           {isNew(job.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}
           {job.company} · <span title={placeLabel(job).title}>{placeLabel(job).text}</span> · {timeAgo(job.first_seen)}
         </span>
+        {(d?.status || job?.status) === "closed" && (
+          <p className="closed-notice" role="status">This job is no longer listed by the employer.</p>
+        )}
         <h2 id="job-title">{job.title}</h2>
       </div>
       <div className="pane-acts">
