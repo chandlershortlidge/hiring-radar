@@ -1,0 +1,31 @@
+{
+  "base_commit": "e1c4f66429658171fc781420521918db255f5991",
+  "bug_memory": null,
+  "diff_loc": 37,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T16:50:23Z",
+  "files": [
+    "app/pipeline.py",
+    "tests/test_pipeline_batch.py"
+  ],
+  "findings": [],
+  "id": "pr1194-r1-reviewer-pass-165023",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1194,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
