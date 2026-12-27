@@ -15,6 +15,11 @@ From `taxonomy/README.md`, which is the source of truth:
 > tool, platform, technique, or technical practice. Spoken languages, degrees, years of
 > experience, domain knowledge, and soft skills are not skills here.
 
+**The CV test** (`HIR-247`, Chandler 2026-11-11): when deciding whether a phrase counts as
+a skill worth charting, ask whether a developer or engineer would write it, or something
+close to it, on their CV. If yes, keep it; if no, drop it. This test does not invent new
+taxonomy ids or override the broad-skill rule below.
+
 Label only skills the candidate is asked to have — requirements, qualifications, "nice to
 have" lists, or a dedicated tech-stack section (a stack-only tool is `nice_to_have`, rule 4
 below). A technology that appears only in the
@@ -93,7 +98,10 @@ Four rules, in order of precedence:
 1. **The section heading sets the default.** A heading that marks its section optional —
    "Nice to have", "Bonus", "Strongly Preferred", "Preferred qualifications" — makes every
    item under it `nice_to_have`, until the next heading. A heading that marks its section
-   as requirements, or no heading at all, defaults to `required`.
+   as requirements, or no heading at all, defaults to `required`. A single qualification
+   heading reading `"DESIRABLE CANDIDATES"` does not make its whole list `nice_to_have`
+   (`HIR-375`, Chandler 2026-11-19): each bullet stays `required` unless the bullet itself
+   carries an optional marker (e.g. `"strongly preferred"`, `"a plus"`, `"nice to have"`).
 
    **A part scoped to a more senior level counts as optional** (HIR-541, 2026-12-19). A
    heading, line or clause that asks something only of a level above the lowest level the
@@ -104,6 +112,14 @@ Four rules, in order of precedence:
    evaluation, so `rag`, `fine-tuning` and `evaluation` are `nice_to_have`.
 2. **An inline marker on the item overrides the heading**, in either direction. The markers
    are: preferred, plus, bonus, nice to have, ideally, is an advantage.
+   - **Ranking inside one requirement vs softening an addition** (`HIR-244`, Chandler
+     2026-11-10): a marker that ranks options inside a single required demand keeps every
+     option `required` (`"Strong programming skills in Python (preferred), R, Spark, SQL"`
+     — all four are `required`). A marker that softens an addition on top of the ask makes
+     only the addition `nice_to_have` (`"Strong knowledge of SQL (preferably Redshift,
+     Snowflake, BigQuery)"` — `sql` stays `required`, the three products are
+     `nice_to_have`; `"Strong programming skills, ideally in Python or Java"` — `python`
+     and `java` are `nice_to_have`, `golden_017`).
 3. **Wanting a skill is not having it.** Wording that asks only for *appetite* toward the
    skill makes it `nice_to_have`, whatever the heading says. The appetite words are: eager
    to, eagerness to, interest in, interested in, keen to, curious about, excited by, hungry
@@ -279,6 +295,10 @@ One label per posting, or none (`null`) when no degree is mentioned.
   ("ein Master oder Ph.D. ist von Vorteil"), the level is still the lowest named, with
   `nice_to_have`. A higher level the posting also welcomes is not recorded: one label per
   posting (decision of 2026-11-19, HIR-245).
+- **German education wording** (`HIR-354`, approved 2026-12-15): record a degree only when
+  a degree word is present (`Studium`, `Hochschulabschluss`, `Bachelor`, `Master`,
+  `Diplom`). `"Bildungsweg"`, `"Ausbildung"`, or `"Qualifikation"` on its own records no
+  degree (`null`).
 - **Current enrolment is not a completed degree requirement** (decision of 2026-12-26,
   HIR-571): when the role itself accepts a current student — "currently studying",
   "enrolled in", "currently pursuing", including "currently studying or recently completed

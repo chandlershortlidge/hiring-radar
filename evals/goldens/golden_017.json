@@ -48,7 +48,7 @@
     },
     {
       "skill_id": "java",
-      "requirement": "required",
+      "requirement": "nice_to_have",
       "raw_text": "Strong programming skills, ideally in Python or Java"
     },
     {
@@ -68,7 +68,7 @@
     },
     {
       "skill_id": "python",
-      "requirement": "required",
+      "requirement": "nice_to_have",
       "raw_text": "Strong programming skills, ideally in Python or Java"
     },
     {
@@ -82,6 +82,20 @@
       "requirement": "nice_to_have",
       "raw_text": "Familiarity with deep learning frameworks such as TensorFlow or PyTorch",
       "alternative_group": 1
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-244",
+      "date": "2026-12-27",
+      "field": "expected",
+      "skills": [
+        "java",
+        "python"
+      ],
+      "from": "required",
+      "to": "nice_to_have",
+      "reason": "'ideally in Python or Java' softens an addition to 'Strong programming skills'."
     }
   ]
 }
