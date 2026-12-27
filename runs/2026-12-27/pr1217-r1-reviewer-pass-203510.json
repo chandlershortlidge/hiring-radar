@@ -1,0 +1,41 @@
+{
+  "base_commit": "669e2b6099629c2713dbd33846a58d8f21d81a87",
+  "bug_memory": null,
+  "diff_loc": 511,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T20:35:10Z",
+  "files": [
+    "app/full_text.py",
+    "app/ingest.py",
+    "app/migrations/067_job_unreadable_version.sql",
+    "app/pipeline.py",
+    "app/queries.py",
+    "decisions/2026-12-27-hir-679-mark-unreadable-jobs.md",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_langsmith_live.py",
+    "tests/test_pipeline_poll.py",
+    "tests/test_pipeline_wiring_hir951.py",
+    "tests/test_reread_cost.py",
+    "tests/test_state_machines.py"
+  ],
+  "findings": [],
+  "id": "pr1217-r1-reviewer-pass-203510",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1217,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
