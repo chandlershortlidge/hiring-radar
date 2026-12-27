@@ -405,6 +405,35 @@ def test_robot_learning_postings_ingest_while_plain_robotics_are_skipped(conn):
     ]
 
 
+# HIR-1308: "computer vision" (exact phrase) and word-bounded "vlm" satisfy DOMAIN_PATTERN
+# while bare "vision" titles stay out.
+@pytest.mark.parametrize(
+    "title,family",
+    [
+        ("Computer Vision Engineer – Video & VLM (m/f/d)", "ai-engineer"),
+        ("Senior Computer Vision Engineer", "ai-engineer"),
+        ("VLM Research Scientist", "research"),
+        ("Multimodal VLM Engineer", "ai-engineer"),
+    ],
+)
+def test_hir_1308_computer_vision_and_vlm_titles_are_in_scope(title, family):
+    assert in_scope_title(title) is True
+    assert family_of(title) == family
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Product Vision Manager",
+        "Vision Systems Technician",
+        "Vision Engineer",
+        "Computer Vision Manager",
+    ],
+)
+def test_hir_1308_bare_vision_and_non_technical_cv_titles_stay_out(title):
+    assert in_scope_title(title) is False
+
+
 @pytest.mark.parametrize("title", LEAKED_TITLES)
 def test_leaked_titles_are_not_ingested(conn, title):
     assert ingest_one(conn, posting(title=title)).kind == "skipped_title"
