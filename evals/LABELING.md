@@ -301,6 +301,36 @@ One label per posting, or none (`null`) when no degree is mentioned.
 - `attrs_reviewed: false` marks pre-filled German/degree labels not yet checked by a person.
 
 
+## Production
+
+One label per posting: `required`, `nice_to_have`, or none (`null`).
+
+- `required`: the candidate is asked to build, ship, operate, deploy, or run software that
+  real users depend on, and the ask is not marked optional. Past record, present ability,
+  and stated expectation count equally (decision of 2026-12-27, HIR-572):
+  - **Building alone is enough** (`"you have built production data pipelines"` is
+    `required` with no shipping or operating clause beside it), and a hyphenated modifier
+    on the object does not weaken it (`production-grade`, `production-ready`,
+    `production-oriented` software/systems are production software).
+  - `"you've shipped … into production"` / `"you have shipped X to production"`
+  - `"you've shipped analytics or models into production, not just notebooks"`
+    (`"in production, not just notebooks"` as part of a requirement, never a responsibility)
+  - German `"im produktiven Einsatz"` in a requirements list (including past work such as
+    `"Prompts… im produktiven Einsatz verbessert"`)
+- `nice_to_have`: the same demand marked optional — explicit markers (`plus`, `preferred`,
+  `ideally`, `advantage`, `bonus`) or soft phrasing (`relevant`, `welcome`, `helpful`,
+  `appreciated`, `of interest`).
+- `null`:
+  - Responsibilities or duties only (`"you will deploy models to production"`,
+    `"von der Idee bis zum produktiven Einsatz"`, `"sichere, skalierbare Systeme bereitstellen"`).
+  - Building a product without production wording (`"hands-on building the product… Python, RAG, and agentic workflows"`).
+  - A code-quality bar alone (`"write production-grade code"`).
+  - Knowledge *about* production alone (`"familiar with MLOps"`).
+  - A demand scoped to one seniority level in a posting open to several levels (e.g. a
+    senior-only bullet in an "all levels" posting, as in `golden_006`).
+- `production_basis` is `stated` whenever a value is set; `production_signal` quotes the phrase.
+
+
 ## Career track: not labeled
 
 A posting's career track (AI Engineer, ML Engineer, Data Scientist, ML Platform, Research,

@@ -211,8 +211,9 @@ Also report whether the posting demands production work of the candidate:
   software that real users depend on. Test the verb against its object: one of
   build / ship / operate / deploy / run, applied to production systems, services,
   applications, pipelines or workflows, is "required". **The verb carries the demand, not the tense**:
-  a past record ("you have shipped X to production"), a present ability ("able to take a
-  service to production") and a stated expectation count equally.
+  a past record ("you have shipped X to production", "you've shipped analytics or models
+  into production, not just notebooks"), a present ability ("able to take a service to
+  production") and a stated expectation count equally.
   **Building alone is enough** — "you have built production data pipelines" is "required"
   with no shipping or operating clause beside it — and a hyphenated modifier on the
   object does not weaken it: production-grade, production-ready and production-oriented
@@ -220,7 +221,9 @@ Also report whether the posting demands production work of the candidate:
   optional — "track record of building and running production systems", "experience
   building and operating production systems", "commercial experience in production
   environments". In German: "Du hast bereits Produkte in den produktiven Betrieb
-  gebracht", "Erfahrung mit produktiven Anwendungen", "Erfahrung im produktiven Einsatz".
+  gebracht", "Erfahrung mit produktiven Anwendungen", and "im produktiven Einsatz" in a
+  requirements list (including past work such as "Prompts… im produktiven Einsatz
+  verbessert").
 - "nice_to_have" when that same demand is marked optional. The marker may be explicit
   (plus, preferred, ideally, advantage, bonus) or soft phrasing that frames the demand as
   welcome rather than expected (relevant, welcome, helpful, appreciated, of interest).

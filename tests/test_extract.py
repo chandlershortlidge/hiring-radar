@@ -1742,3 +1742,41 @@ def test_hir634_prompt_and_guide_use_midpoint_matching_seniority_py():
         golden["job_description"],
     )
     assert (settled, basis) == (golden["seniority"], golden["seniority_basis"])
+
+
+# --- production rules: shipped, not just notebooks, im produktiven Einsatz (HIR-572) --
+
+
+def test_hir572_prompt_and_guide_cover_shipped_notebooks_and_produktiven_einsatz():
+    from pathlib import Path
+
+    flat = " ".join(ex.PRINCIPLES.split())
+    guide = " ".join(
+        (Path(__file__).resolve().parent.parent / "evals/LABELING.md").read_text().split()
+    )
+    for phrase in (
+        "you've shipped",
+        "into production, not just notebooks",
+        "im produktiven Einsatz",
+        "Prompts… im produktiven Einsatz verbessert",
+    ):
+        assert phrase in flat, f"missing in PRINCIPLES: {phrase!r}"
+        assert phrase in guide, f"missing in LABELING.md: {phrase!r}"
+    for reverse in (
+        "you will deploy models to production",
+        "von der Idee bis zum produktiven Einsatz",
+        "write production-grade code",
+    ):
+        assert reverse in flat, f"missing reverse rule in PRINCIPLES: {reverse!r}"
+        assert reverse in guide, f"missing reverse rule in LABELING.md: {reverse!r}"
+    assert "sichere, skalierbare Systeme bereitstellen" in guide
+    assert "hands-on building the product" in guide
+    for rule in (
+        "Building alone is enough",
+        "production-oriented",
+        "appreciated",
+        "of interest",
+        "scoped to one seniority level in a posting open to several levels",
+    ):
+        assert rule in flat, f"missing existing rule in PRINCIPLES: {rule!r}"
+        assert rule in guide, f"missing existing rule in LABELING.md: {rule!r}"
