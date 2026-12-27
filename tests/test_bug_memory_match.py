@@ -139,3 +139,150 @@ def test_a_rule_written_from_a_hidden_case_keeps_its_signal_but_not_the_id(tmp_p
     assert "HIR-1:" not in text and "hir-1-" not in text and "| HIR-1 |" not in text
     assert "HIR-12: the cache is never read" in text
     assert bm.bundle(["app/queries.py"], memory=mem).count("HIR-1:") == 1
+
+
+# --- HIR-1218: fired/accepted counters and demoted rules --------------------------------
+
+
+def test_demoted_rules_are_excluded_from_match(tmp_path):
+    mem = tmp_path / "bug-memory"
+    (mem / "cases").mkdir(parents=True)
+    (mem / "playbook" / "by-area").mkdir(parents=True)
+    (mem / "playbook" / "by-category").mkdir(parents=True)
+    (mem / "INDEX.md").write_text("| Case |\n| HIR-1 |\n")
+    (mem / "cases" / "2026-12-01-hir-1-x.md").write_text(
+        "---\nid: HIR-1\narea: search\ncategory: noisy\nfiles: [app/queries.py]\n---\n# HIR-1\n"
+    )
+    (mem / "playbook" / "by-category" / "noisy.md").write_text(
+        "---\ncategory: noisy\ncases: [HIR-1]\nareas: [search]\nfiles: [app/queries.py]\n"
+        "fired: 12\naccepted: 1\nescaped: 0\nstatus: demoted\n---\n## Signals\n- noisy signal\n"
+    )
+    (mem / "playbook" / "by-area" / "search.md").write_text(
+        "---\narea: search\nstatus: demoted\n---\narea note\n"
+    )
+    found = bm.match(["app/queries.py"], memory=mem)
+    assert ids(found) == ["HIR-1"]
+    assert found["sections"] == []
+    # Also excluded when pinned via exclude:
+    assert bm.match(["app/queries.py"], {"HIR-1"}, memory=mem)["sections"] == []
+
+
+def test_update_counters_counts_fired_accepted_and_demotes_at_threshold(tmp_path):
+    mem = tmp_path / "bug-memory"
+    (mem / "playbook" / "by-category").mkdir(parents=True)
+    noisy = mem / "playbook" / "by-category" / "noisy.md"
+    noisy.write_text(
+        "---\ncategory: noisy\ncases: [HIR-1]\nareas: [search]\nfiles: [app/queries.py]\n"
+        "fired: 0\naccepted: 0\nescaped: 2\n---\n## Signals\n- keep this exact body\n"
+    )
+    helpful = mem / "playbook" / "by-category" / "helpful.md"
+    helpful.write_text(
+        "---\ncategory: helpful\ncases: [HIR-2]\nareas: [search]\nfiles: [app/queries.py]\n"
+        "fired: 0\naccepted: 0\nescaped: 0\n---\n## Signals\n- keep helpful body\n"
+    )
+    # 10 PRs load noisy (only 1 accepted); 5 PRs load helpful (2 accepted -> 40%, not demoted).
+    records = []
+    for pr in range(1, 11):
+        records.append(
+            {
+                "pr": pr,
+                "round": 1,
+                "role": "reviewer",
+                "verdict": "sent_back",
+                "source": "reviewer",
+                "bug_memory": {
+                    "loaded": [
+                        "by-category/noisy",
+                        *(["bug-memory/playbook/by-category/helpful.md"] if pr <= 5 else []),
+                    ],
+                    "used": ["by-category/noisy", *(["by-category/helpful"] if pr <= 2 else [])],
+                },
+            }
+        )
+        # Duplicate GitHub record must not double-count.
+        records.append(
+            {
+                "pr": pr,
+                "round": 1,
+                "role": "reviewer",
+                "verdict": "sent_back",
+                "source": "github",
+                "bug_memory": {"loaded": ["by-category/noisy"], "used": []},
+            }
+        )
+    records.append(
+        {
+            "pr": 1,
+            "round": 2,
+            "role": "reviewer",
+            "verdict": "pass",
+            "source": "reviewer",
+            "previous_findings": [{"round": 1, "claim": "fix", "outcome": "accepted"}],
+        }
+    )
+    records.append(
+        {
+            "pr": 2,
+            "round": 2,
+            "role": "reviewer",
+            "verdict": "pass",
+            "source": "reviewer",
+            "previous_findings": [{"round": 1, "claim": "fix2", "outcome": "accepted"}],
+        }
+    )
+    # Wait: pr 1 and pr 2 both used noisy and helpful; pr 1 accepted -> 1 each, pr 2 accepted -> 2 each.
+    # For noisy: fired=10, accepted=2 -> 20% (not < 20%); add pr 11 loading noisy without acceptance!
+    records.append(
+        {
+            "pr": 11,
+            "round": 1,
+            "role": "reviewer",
+            "verdict": "pass",
+            "source": "reviewer",
+            "bug_memory": {"loaded": ["by-category/noisy"], "used": []},
+        }
+    )
+    changes = bm.update_counters(records, memory=mem, write=True)
+    by_rule = {c["rule"]: c for c in changes}
+    assert by_rule["by-category/noisy"]["fired"] == 11
+    assert by_rule["by-category/noisy"]["accepted"] == 2
+    assert by_rule["by-category/noisy"]["demoted"] is True
+    assert by_rule["by-category/helpful"]["fired"] == 5
+    assert by_rule["by-category/helpful"]["accepted"] == 2
+    assert by_rule["by-category/helpful"]["demoted"] is False
+
+    noisy_text = noisy.read_text()
+    assert "fired: 11" in noisy_text
+    assert "accepted: 2" in noisy_text
+    assert "escaped: 2" in noisy_text
+    assert "status: demoted" in noisy_text
+    assert "## Signals\n- keep this exact body\n" in noisy_text
+    assert "status: demoted" not in helpful.read_text()
+
+
+def test_update_counters_cli_reads_runs_dir(tmp_path, capsys):
+    import json
+
+    mem = tmp_path / "bug-memory"
+    (mem / "playbook" / "by-category").mkdir(parents=True)
+    rule = mem / "playbook" / "by-category" / "x.md"
+    rule.write_text("---\ncategory: x\nfired: 0\naccepted: 0\n---\nbody\n")
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    (runs / "r1.json").write_text(
+        json.dumps(
+            {
+                "pr": 1,
+                "round": 1,
+                "role": "reviewer",
+                "verdict": "pass",
+                "source": "reviewer",
+                "bug_memory": {"loaded": ["by-category/x"], "used": []},
+            }
+        )
+    )
+    assert (
+        bm.main(["update-counters", "--runs-dir", str(runs), "--memory", str(mem), "--write"]) == 0
+    )
+    assert "by-category/x: fired=1 accepted=0" in capsys.readouterr().out
+    assert "fired: 1" in rule.read_text()

@@ -111,11 +111,34 @@ def load_cases(folder: Path = MEMORY / "cases") -> list[dict]:
     return cases
 
 
+def _is_demoted(path: Path) -> bool:
+    return path.exists() and _front(path.read_text()).get("status", "").lower() == "demoted"
+
+
+def _rule_key(ref: str) -> str | None:
+    """Normalize a bug-memory playbook reference to 'by-category/<name>' or 'by-area/<name>'."""
+    s = ref.strip().removeprefix("bug-memory/").removeprefix("playbook/").removesuffix(".md")
+    if s.startswith(("by-category/", "by-area/")) and "/" in s:
+        return s
+    return None
+
+
+def _load_prefer_reviewer():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "review_runs", Path(__file__).resolve().parent / "review_runs.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.prefer_reviewer
+
+
 def match(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEMORY) -> dict:
     """The cases and playbook sections to read for a change touching `files`.
 
     Returns {"cases": [{"id", "path", "why"}], "sections": [path]}; both empty when nothing
-    matches.
+    matches. Demoted playbook rules (`status: demoted`) are excluded (HIR-1218).
     """
     touched = set(files)
     areas = {a for a in (area_of(f) for f in files) if a}
@@ -147,7 +170,10 @@ def match(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEMO
     # hidden cases than MAX_SECTIONS names all of their rules. A live review hides
     # nothing, so this never applies there.
     pinned, own = [], []
-    for rule in sorted((memory / "playbook" / "by-category").glob("*.md")):
+    by_cat = memory / "playbook" / "by-category"
+    for rule in sorted(by_cat.glob("*.md")) if by_cat.exists() else ():
+        if _is_demoted(rule):
+            continue
         meta = _front(rule.read_text())
         shared = len(touched & set(_list(meta.get("files", ""))))
         same_area = bool(areas & set(_list(meta.get("areas", ""))))
@@ -161,12 +187,155 @@ def match(files: list[str], exclude: set[str] = frozenset(), memory: Path = MEMO
     wanted += [memory / "playbook" / "by-category" / f"{c['category']}.md" for c in chosen]
     sections = []
     for p in wanted:
-        if p.exists() and p not in sections and p not in pinned:
+        if p.exists() and not _is_demoted(p) and p not in sections and p not in pinned:
             sections.append(p)
     return {
         "cases": [{k: c[k] for k in ("id", "path", "why")} for c in chosen],
         "sections": pinned + sections[: max(0, MAX_SECTIONS - len(pinned))],
     }
+
+
+def count_rule_usage(records: list[dict]) -> dict[str, dict[str, int]]:
+    """Per normalized playbook rule key, count `fired` (loaded) and `accepted` findings."""
+    prefer_reviewer = _load_prefer_reviewer()
+    recs = prefer_reviewer(records)
+    counts: dict[str, dict[str, int]] = {}
+    used_by_pr_round: dict[tuple[int, int], set[str]] = {}
+    for r in recs:
+        bm = r.get("bug_memory") or {}
+        loaded = {k for ref in bm.get("loaded") or () if (k := _rule_key(ref))}
+        used = {k for ref in bm.get("used") or () if (k := _rule_key(ref))}
+        for k in loaded:
+            counts.setdefault(k, {"fired": 0, "accepted": 0})["fired"] += 1
+        if used and isinstance(r.get("pr"), int) and isinstance(r.get("round"), int):
+            used_by_pr_round.setdefault((r["pr"], r["round"]), set()).update(used)
+    for r in recs:
+        pr_num = r.get("pr")
+        rnd = r.get("round")
+        if not isinstance(pr_num, int):
+            continue
+        for m in r.get("previous_findings") or ():
+            if str(m.get("outcome") or "").lower() != "accepted":
+                continue
+            prev_round = (
+                m.get("round")
+                if isinstance(m.get("round"), int)
+                else (rnd - 1 if isinstance(rnd, int) else None)
+            )
+            if prev_round is None:
+                continue
+            for k in used_by_pr_round.get((pr_num, prev_round), ()):
+                counts.setdefault(k, {"fired": 0, "accepted": 0})["accepted"] += 1
+    return counts
+
+
+def _update_front_matter(text: str, updates: dict[str, str]) -> str:
+    m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    if not m:
+        return text
+    lines = m.group(1).splitlines()
+    seen: set[str] = set()
+    new_lines: list[str] = []
+    for line in lines:
+        if ":" in line:
+            key = line.split(":", 1)[0].strip()
+            if key in updates:
+                new_lines.append(f"{key}: {updates[key]}")
+                seen.add(key)
+                continue
+        new_lines.append(line)
+    for key, val in updates.items():
+        if key not in seen:
+            new_lines.append(f"{key}: {val}")
+    return f"---\n{'\n'.join(new_lines)}\n---\n" + text[m.end() :]
+
+
+MIN_FIRED_FOR_DEMOTION = 10
+MAX_ACCEPT_RATE = 0.20
+
+
+def update_counters(
+    records: list[dict],
+    memory: Path = MEMORY,
+    *,
+    write: bool = False,
+    min_fired: int = MIN_FIRED_FOR_DEMOTION,
+    max_accept_rate: float = MAX_ACCEPT_RATE,
+) -> list[dict]:
+    """Update `fired`, `accepted`, and `status: demoted` lines on playbook rules (HIR-1218)."""
+    counts = count_rule_usage(records)
+    changes: list[dict] = []
+    playbook = memory / "playbook"
+    for sub in ("by-category", "by-area"):
+        folder = playbook / sub
+        if not folder.exists():
+            continue
+        for rule in sorted(folder.glob("*.md")):
+            key = f"{sub}/{rule.stem}"
+            text = rule.read_text()
+            meta = _front(text)
+            if not meta:
+                continue
+            stat = counts.get(key)
+            if not stat:
+                continue
+            fired = stat["fired"]
+            accepted = stat["accepted"]
+            old_fired = meta.get("fired")
+            old_accepted = meta.get("accepted")
+            old_status = meta.get("status", "").lower()
+            should_demote = fired >= min_fired and (accepted / fired) < max_accept_rate
+            updates: dict[str, str] = {}
+            if old_fired != str(fired):
+                updates["fired"] = str(fired)
+            if old_accepted != str(accepted):
+                updates["accepted"] = str(accepted)
+            reason = None
+            if should_demote and old_status != "demoted":
+                updates["status"] = "demoted"
+                reason = f"fired {fired} times with {accepted} accepted (< {max_accept_rate:.0%})"
+            if not updates:
+                continue
+            if write:
+                rule.write_text(_update_front_matter(text, updates))
+            changes.append(
+                {
+                    "path": rule,
+                    "rule": key,
+                    "fired": fired,
+                    "accepted": accepted,
+                    "demoted": should_demote and old_status != "demoted",
+                    "reason": reason,
+                }
+            )
+    return changes
+
+
+def _load_records_from_dir(runs_dir: Path) -> list[dict]:
+    return [json.loads(p.read_text()) for p in sorted(runs_dir.rglob("*.json"))]
+
+
+def _load_records_from_ref(ref: str) -> list[dict]:
+    names = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", ref, "runs/"],
+        check=True,
+        text=True,
+        capture_output=True,
+        cwd=ROOT,
+    ).stdout.splitlines()
+    out = []
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        raw = subprocess.run(
+            ["git", "show", f"{ref}:{name}"],
+            check=True,
+            text=True,
+            capture_output=True,
+            cwd=ROOT,
+        ).stdout
+        out.append(json.loads(raw))
+    return out
 
 
 def _rel(p: Path) -> str:
@@ -245,7 +414,37 @@ def main(argv: list[str] | None = None) -> int:
     src.add_argument("--files", nargs="+", help="the changed files")
     m.add_argument("--exclude", default="", help="case ids to hide, comma-separated")
     m.add_argument("--json", action="store_true", help="print JSON instead of lines")
+
+    u = sub.add_parser(
+        "update-counters",
+        help="count fired/accepted per playbook rule from review records and mark noisy rules demoted",
+    )
+    rsrc = u.add_mutually_exclusive_group()
+    rsrc.add_argument("--runs-dir", type=Path, help="directory containing review-run JSON files")
+    rsrc.add_argument("--ref", default="origin/review-runs", help="git ref of review-runs branch")
+    u.add_argument("--memory", type=Path, default=MEMORY, help="bug-memory directory")
+    u.add_argument("--min-fired", type=int, default=MIN_FIRED_FOR_DEMOTION)
+    u.add_argument("--max-accept-rate", type=float, default=MAX_ACCEPT_RATE)
+    u.add_argument("--write", action="store_true", help="write counter and status updates")
+
     a = ap.parse_args(argv)
+    if a.cmd == "update-counters":
+        records = (
+            _load_records_from_dir(a.runs_dir) if a.runs_dir else _load_records_from_ref(a.ref)
+        )
+        changes = update_counters(
+            records,
+            a.memory,
+            write=a.write,
+            min_fired=a.min_fired,
+            max_accept_rate=a.max_accept_rate,
+        )
+        if not changes:
+            print("No playbook rule counters changed.")
+        for ch in changes:
+            extra = f" -> demoted ({ch['reason']})" if ch["demoted"] else ""
+            print(f"{ch['rule']}: fired={ch['fired']} accepted={ch['accepted']}{extra}")
+        return 0
     files = pr_files(a.pr) if a.pr else a.files
     exclude = {x.strip() for x in a.exclude.split(",") if x.strip()}
     found = match(files, exclude)
