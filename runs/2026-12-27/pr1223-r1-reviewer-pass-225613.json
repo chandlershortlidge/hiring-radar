@@ -1,0 +1,42 @@
+{
+  "base_commit": "267d562d7cc599da812874abf9ab4602e11476f8",
+  "bug_memory": null,
+  "diff_loc": 1983,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T22:56:13Z",
+  "files": [
+    "app/extract.py",
+    "decisions/2026-12-27-hir-993-summary-skills-nice-to-have.md",
+    "evals/redteam/results/20261227T224736Z_redteam_x2-c6bf156c03/rows.jsonl",
+    "evals/redteam/results/20261227T224736Z_redteam_x2-c6bf156c03/summary.json",
+    "evals/redteam/results/20261227T224736Z_redteam_x2-c6bf156c03/summary.md",
+    "evals/results/20261227T211117Z_dev_x2-c6bf156c03/predictions.jsonl",
+    "evals/results/20261227T211117Z_dev_x2-c6bf156c03/summary.json",
+    "evals/results/20261227T211117Z_dev_x2-c6bf156c03/summary.md",
+    "evals/results/20261227T215922Z_dev_x2-c6bf156c03/predictions.jsonl",
+    "evals/results/20261227T215922Z_dev_x2-c6bf156c03/summary.json",
+    "evals/results/20261227T215922Z_dev_x2-c6bf156c03/summary.md",
+    "scripts/summary_skills_nice_to_have_hir993.py",
+    "tests/test_summary_read.py"
+  ],
+  "findings": [],
+  "id": "pr1223-r1-reviewer-pass-225613",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1223,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
