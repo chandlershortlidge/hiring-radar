@@ -1490,9 +1490,11 @@ def _extract_pending_batch(
         return {**params, "system": system}
 
     requests = [
-        {"custom_id": str(job_id), "params": _with_batch_cache(build_request(tax, sent, model))}
+        {"custom_id": str(job_id), "params": build_request(tax, sent, model)}
         for job_id, sent in sent_by_id.items()
     ]
+    for req in requests:
+        req["params"] = _with_batch_cache(req["params"])
     log(f"  batch: submitting {len(requests)} reading{'' if len(requests) == 1 else 's'}")
     submitted: list[str] = []
 
