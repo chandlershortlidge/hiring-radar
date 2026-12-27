@@ -912,8 +912,13 @@ def _apply_batch_results(conn, rows, results, version, model, report, log, expec
     for r in rows:
         expected_hash = expected_hashes.get(r["id"]) if expected_hashes is not None else None
         if expected_hash is not None:
-            sent = extraction_input(r["title"], r["description_text"])
-            if _input_sha256(sent) != expected_hash:
+            cur = conn.execute(
+                "SELECT title, description_text FROM job WHERE id = ?", (r["id"],)
+            ).fetchone()
+            sent = (
+                extraction_input(cur["title"], cur["description_text"]) if cur is not None else ""
+            )
+            if cur is None or _input_sha256(sent) != expected_hash:
                 log(
                     f"  facts job {r['id']}: posting text changed since batch was sent;"
                     " skipping stale reading"

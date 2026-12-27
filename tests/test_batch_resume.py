@@ -700,3 +700,36 @@ def test_facts_gone_and_stale_and_wait_false(tmp_path):
     lines = pipeline.open_batch_lines(c)
     assert any("[facts]" in ln and "msgbatch_busy" in ln for ln in lines)
     assert any("[skills]" in ln and "msgbatch_skill" in ln for ln in lines)
+
+
+def test_facts_same_run_skips_job_whose_text_changed_while_waiting(tmp_path):
+    from app import job_facts
+
+    c = db.connect(tmp_path / "facts3.db")
+    db.migrate(c)
+    job_ids = _seed_facts_jobs(c, 2)
+    changed_id, kept_id = job_ids[0], job_ids[1]
+
+    batches = FakeBatches()
+    orig_create = batches.create
+
+    def create_and_mutate(requests):
+        orig_create(requests)
+        bid = f"msgbatch_new{len(batches.created)}"
+        batches.status[bid] = "ended"
+        batches.items[bid] = [
+            SimpleNamespace(custom_id=r["custom_id"], result=_facts_succeeded()) for r in requests
+        ]
+        # Mutate changed_id's posting text while the batch is in flight.
+        with c:
+            c.execute(
+                "UPDATE job SET description_text = ? WHERE id = ?",
+                ("Completely different replacement posting text. " * 20, changed_id),
+            )
+        return SimpleNamespace(id=bid, processing_status="ended")
+
+    batches.create = create_and_mutate
+    r = job_facts.read_pending(c, batch=True, batch_fn=_make_facts_batch_fn(batches), model="m")
+    assert (r.attempted, r.succeeded) == (1, 1)
+    assert job_facts.facts_for(c, changed_id) is None
+    assert job_facts.facts_for(c, kept_id) is not None
