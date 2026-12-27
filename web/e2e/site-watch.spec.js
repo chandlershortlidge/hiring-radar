@@ -184,8 +184,11 @@ test("each filter reaches the server and the page redraws", async ({ page, probl
 // had not yet, so an unstarted download can't make this resolve early.
 async function waitForBoxFonts(page) {
   await page.evaluate(async () => {
-    const els = document.querySelectorAll(".qbar.landing .qb, .qbar.landing .qb *");
-    await Promise.all([...els].map((e) => {
+    const els = [
+      ...document.querySelectorAll(".qbar.landing .qb, .qbar.landing .qb *"),
+      ...document.querySelectorAll(".hero h1"),
+    ];
+    await Promise.all(els.map((e) => {
       const s = getComputedStyle(e);
       return document.fonts.load(`${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`);
     }));
@@ -202,8 +205,14 @@ test.describe("desktop width only", () => {
     await page.goto("/");
     await expect(page.locator(".qb-go")).toBeInViewport();
     await waitForBoxFonts(page);
-    const pick = await page.locator(".hero .picker .qb-btn").first().boundingBox();
-    const go = await page.locator(".qb-go").boundingBox();
+    const { pick, go } = await page.evaluate(() => {
+      const p = document.querySelector(".hero .picker .qb-btn").getBoundingClientRect();
+      const g = document.querySelector(".qb-go").getBoundingClientRect();
+      return {
+        pick: { y: p.y, height: p.height },
+        go: { y: g.y, height: g.height },
+      };
+    });
     expect(Math.abs((pick.y + pick.height) - (go.y + go.height))).toBeLessThanOrEqual(2);
   });
 
