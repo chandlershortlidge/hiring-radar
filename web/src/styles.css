@@ -573,6 +573,7 @@ button.ring { cursor: pointer; }
 .btn.match-go { width: 100%; height: auto; min-height: 40px; justify-content: center; padding: 6px 8px; font-weight: 600; line-height: 1.25; text-align: center; }
 .pane-title { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .pane-lede { font-size: 13px; color: var(--text-quiet); }
+.closed-notice { margin: 2px 0 0; font-size: 13px; font-weight: 500; color: var(--text-quiet); }
 .pane-title h2 { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; color: var(--text); overflow-wrap: anywhere; }
 .pane-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 /* Apply is the main action (solid plum); Save is quiet (white, grey edge); "Add your

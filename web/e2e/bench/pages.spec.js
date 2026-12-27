@@ -480,6 +480,7 @@ test("an old link to a closed job still opens the job, and Saved says it closed"
   await expect(page.locator("#job-title")).toHaveText("AI Engineer");
   await expect(page).toHaveTitle("Lantern Works · AI Engineer · Hiring Radar");
   await expect(page.locator(".pane-lede")).toContainText("Lantern Works · Chicago");
+  await expect(page.locator(".closed-notice")).toHaveText("This job is no longer listed by the employer.");
   await expect(page.locator(".sec.skills")).toContainText("Python");
   await expect(page.locator(".sec.skills")).toContainText("RAG");
   await expect(page.locator(".posting")).toContainText("Our shift assistant answers workers' questions");
@@ -487,9 +488,11 @@ test("an old link to a closed job still opens the job, and Saved says it closed"
   await expect(page.locator("main")).not.toContainText(`There is no job #${id}`);
 
   // The old link inside a city page: the closed job still opens in the pane (HIR-853),
-  // while the default "Currently open" list beside it holds open jobs only (HIR-1316).
+  // shows the closed-job notice above its title (HIR-1248), while the default
+  // "Currently open" list beside it holds open jobs only (HIR-1316).
   await page.goto(`/chicago/jobs/${id}`);
   await expect(page.locator("#job-title")).toHaveText("AI Engineer");
+  await expect(page.locator(".closed-notice")).toHaveText("This job is no longer listed by the employer.");
   const row = page.locator(`.jobs .row[data-job="${id}"]`);
   await expectList(page, listOf(jobs, { cities: ["Chicago"] }), "Chicago open list leaves out the closed job");
   await expect(row).toHaveCount(0);
