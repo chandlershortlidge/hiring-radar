@@ -263,7 +263,7 @@ describe("Connect Claude", () => {
     const named = [];
     for (const [file, src] of [["index.html", html], ...files]) {
       const left = src.replace(/"hiring-radar[.:][\w.:-]+"/g, "")
-        .replace(/github\.com\/chandlershortlidge\/hiring-radar\//g, "")
+        .replace(/github\.com\/chandlershortlidge\/hiring-radar\b\/?/g, "")
         .replace(/`\[hiring-radar\] /g, "");
       if (/hiring-radar/i.test(left)) named.push(file);
     }
