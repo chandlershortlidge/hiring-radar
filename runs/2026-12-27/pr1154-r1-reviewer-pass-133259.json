@@ -1,0 +1,33 @@
+{
+  "base_commit": "7ef001f09a2967341ef18743a53e1c445b6d1f15",
+  "bug_memory": null,
+  "diff_loc": 561,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T13:32:59Z",
+  "files": [
+    ".github/workflows/ci.yml",
+    "scripts/ci_scope.py",
+    "scripts/rules_gate.py",
+    "tests/test_ci_scope.py"
+  ],
+  "findings": [],
+  "id": "pr1154-r1-reviewer-pass-133259",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1154,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
