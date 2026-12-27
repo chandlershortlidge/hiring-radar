@@ -1,0 +1,34 @@
+{
+  "base_commit": "0e533da5de090059823d4c9f92e303b850f12abc",
+  "bug_memory": null,
+  "diff_loc": 366,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T17:23:30Z",
+  "files": [
+    "app/job_facts.py",
+    "app/migrations/066_extraction_batch_kind.sql",
+    "app/pipeline.py",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_batch_resume.py"
+  ],
+  "findings": [],
+  "id": "pr1206-r1-reviewer-pass-172330",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1206,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
