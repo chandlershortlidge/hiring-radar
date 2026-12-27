@@ -206,16 +206,30 @@ def count_rule_usage(records: list[dict]) -> dict[str, dict[str, int]]:
     """Per normalized playbook rule key, count `fired` and `accepted` per unique (pr, round)."""
     prefer_reviewer = _load_prefer_reviewer()
     recs = prefer_reviewer(records)
+    reviewer_has_bm = {
+        (r["pr"], r["round"])
+        for r in recs
+        if r.get("source") == "reviewer"
+        and r.get("bug_memory") is not None
+        and isinstance(r.get("pr"), int)
+        and isinstance(r.get("round"), int)
+    }
     counts: dict[str, dict[str, int]] = {}
     loaded_by_pr_round: dict[tuple[int, int], set[str]] = {}
     used_by_pr_round: dict[tuple[int, int], set[str]] = {}
     accepted_pr_rounds: set[tuple[int, int]] = set()
     for r in recs:
-        bm = r.get("bug_memory") or {}
-        loaded = {k for ref in bm.get("loaded") or () if (k := _rule_key(ref))}
-        used = {k for ref in bm.get("used") or () if (k := _rule_key(ref))}
         pr_num = r.get("pr")
         rnd = r.get("round")
+        bm = r.get("bug_memory") or {}
+        use_bm = not (
+            r.get("source") == "github"
+            and isinstance(pr_num, int)
+            and isinstance(rnd, int)
+            and (pr_num, rnd) in reviewer_has_bm
+        )
+        loaded = {k for ref in bm.get("loaded") or () if (k := _rule_key(ref))} if use_bm else set()
+        used = {k for ref in bm.get("used") or () if (k := _rule_key(ref))} if use_bm else set()
         if isinstance(pr_num, int) and isinstance(rnd, int):
             if loaded:
                 loaded_by_pr_round.setdefault((pr_num, rnd), set()).update(loaded)

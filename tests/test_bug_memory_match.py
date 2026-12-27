@@ -385,3 +385,41 @@ def test_update_counters_zero_fired_guard_rule_key_and_front_matter(tmp_path):
     changes = bm.update_counters(records, memory=mem, write=True, min_fired=0)
     assert changes[0]["fired"] == 0 and changes[0]["accepted"] == 1
     assert changes[0]["demoted"] is False
+
+
+def test_stale_github_bug_memory_ignored_when_reviewer_has_explicit_bug_memory():
+    records = [
+        {
+            "pr": 955,
+            "round": 4,
+            "role": "reviewer",
+            "verdict": "needs_chandler",
+            "source": "reviewer",
+            "bug_memory": {"loaded": [], "used": []},
+        },
+        {
+            "pr": 955,
+            "round": 4,
+            "role": "reviewer",
+            "verdict": "pass",
+            "source": "github",
+            "bug_memory": {"loaded": ["by-category/ghost"], "used": ["by-category/ghost"]},
+        },
+        {
+            "pr": 945,
+            "round": 3,
+            "role": "reviewer",
+            "verdict": "pass",
+            "source": "reviewer",
+            "bug_memory": None,
+        },
+        {
+            "pr": 945,
+            "round": 3,
+            "role": "reviewer",
+            "verdict": "sent_back",
+            "source": "github",
+            "bug_memory": {"loaded": ["by-category/kept"], "used": []},
+        },
+    ]
+    assert bm.count_rule_usage(records) == {"by-category/kept": {"fired": 1, "accepted": 0}}
