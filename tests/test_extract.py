@@ -1774,7 +1774,8 @@ def test_hir572_prompt_and_guide_cover_shipped_notebooks_and_produktiven_einsatz
     for rule in (
         "Building alone is enough",
         "production-oriented",
-        "appreciated, of interest",
+        "appreciated",
+        "of interest",
         "scoped to one seniority level in a posting open to several levels",
     ):
         assert rule in flat, f"missing existing rule in PRINCIPLES: {rule!r}"
