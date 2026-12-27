@@ -93,7 +93,7 @@ describe("the home page's headline and chart", () => {
     expect(at(false)).toContain("No jobs here yet");
   });
 
-  it("starts the pickers on the lead market, so Find jobs is one press away", () => {
+  it("starts the pickers on the lead market, so View jobs is one press away", () => {
     const html = firstPaint("/");
     expect(html).toMatch(/<button[^>]*class="qb-btn"[^>]*><span class="qb-steady"><span>Berlin</);
     expect(html).not.toMatch(/<span>Pick a city</); // only the hidden sizer carries it
@@ -129,7 +129,7 @@ describe("the home page's headline and chart", () => {
   // Chandler, 1 Dec / HIR-1313: the home page is the tagline, subheader, and search box
   // only, centred on a photo. Role / in labels with Find jobs beside them; no compare link,
   // no chart, no market grid.
-  it("puts Find jobs beside the labelled pickers, with nothing else on the page", () => {
+  it("puts View jobs beside the labelled pickers, with nothing else on the page", () => {
     const html = firstPaint("/");
     expect(html).toMatch(/<label class="qb-lbl" for="qb-family">Role<\/label><select id="qb-family"/);
     expect(html).toMatch(/<span class="qb-lbl">in<\/span><div class="picker"/);
@@ -143,7 +143,7 @@ describe("the home page's headline and chart", () => {
 
   // HIR-671: a city page's row holds the filters where "+ Compare with…" was; the cities to
   // compare are picked inside the Compare cities tab.
-  it("puts the filters, and no compare picker or Find jobs, in a city page's row", () => {
+  it("puts the filters, and no compare picker or View jobs, in a city page's row", () => {
     const html = firstPaint("/berlin");
     expect(html).not.toContain("Compare with");
     expect(html).not.toContain("Find jobs");
@@ -162,7 +162,7 @@ describe("the home page's headline and chart", () => {
     expect(html).not.toContain('class="fpills"');
   });
 
-  it("styles Find jobs plum with white text, and the hero as a shaded photo with a butter-highlighted mark", () => {
+  it("styles View jobs plum with white text, and the hero as a shaded photo with a white headline", () => {
     expect(css).toMatch(/\.qb-go \{[^}]*height: 56px;/);
     expect(css).toMatch(/\.btn\.primary, [^{]*\.qb-go, [^{]*\{ border-color: var\(--action\); background: var\(--action\); color: var\(--text-inverse\); \}/);
     expect(css).toMatch(/\.qbar\.landing \.qb-btn \{ height: 56px;/);
