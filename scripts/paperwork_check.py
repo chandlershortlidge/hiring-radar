@@ -219,6 +219,52 @@ def _short(text: str, n: int = 90) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
+PLAYBOOK_PREFIX = "bug-memory/playbook/"
+CURATOR_BRANCH_PREFIX = "bug-memory/curate-"
+CURATOR_AGENT = re.compile(r"^curator/", re.IGNORECASE)
+CURATOR_FOOTER = "Written by scripts/bug_curator.py curate from "
+
+
+def playbook_problems(branch: str, commits: list[dict], files: list[dict]) -> list[str]:
+    """Fail if any changed/renamed file touches `bug-memory/playbook/` outside a curator PR (HIR-1219)."""
+    touched: list[str] = []
+    for f in files:
+        for key in ("filename", "previous_filename"):
+            name = f.get(key) or ""
+            if name.startswith(PLAYBOOK_PREFIX) and name not in touched:
+                touched.append(name)
+    if not touched:
+        return []
+    who = (
+        "Only the bug-memory curator (`scripts/bug_curator.py` on a "
+        f"`{CURATOR_BRANCH_PREFIX}*` branch, with commits carrying an `Agent: curator/...` line "
+        f"or `{CURATOR_FOOTER}...`) may change `{PLAYBOOK_PREFIX}`"
+    )
+    if not branch.startswith(CURATOR_BRANCH_PREFIX):
+        return [
+            f"{who}. This pull request edits {', '.join(touched)} from branch '{branch}'. "
+            "Fix: drop the edits under `bug-memory/playbook/` from this branch."
+        ]
+    bad: list[str] = []
+    if not commits:
+        bad.append("(no commits)")
+    for c in commits:
+        msg = (c.get("commit") or {}).get("message") or c.get("message") or ""
+        is_curator = any(CURATOR_AGENT.match(a) for a in AGENT_LINE.findall(msg)) or (
+            CURATOR_FOOTER in msg
+        )
+        if not is_curator:
+            bad.append((c.get("sha") or "")[:7] or "(unknown)")
+    if bad:
+        return [
+            f"{who}. This pull request edits {', '.join(touched)}, but commit(s) "
+            f"{', '.join(bad)} are not marked as written by the curator. "
+            "Fix: commit playbook edits via `scripts/bug_curator.py` (with `Agent: curator/...` "
+            f"or the `{CURATOR_FOOTER}...` line)."
+        ]
+    return []
+
+
 def problems(
     pr: dict,
     commits: list[dict],
@@ -247,9 +293,10 @@ def problems(
 
     if branch.startswith("undo/"):
         return [], ["an undo branch: the merger checks it against a fresh revert; nothing here"]
+    out.extend(playbook_problems(branch, commits, files))
     ticket_id = merger.ticket_of(pr)
     if not ticket_id:
-        return [], [
+        return out, [
             f"the branch '{branch}' names no ticket, so this is not an agent's pull request"
         ]
 

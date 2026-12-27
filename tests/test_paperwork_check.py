@@ -413,3 +413,94 @@ def test_pipeline_batch_builder_stops_and_unrelated_pipeline_edit_passes():
         pipeline_source=started,
     )
     assert found_ok == []
+
+
+# --- curator-only bug-memory/playbook/ guard (HIR-1219) -------------------------------
+
+PLAYBOOK_FILE = [
+    {"filename": "bug-memory/playbook/by-category/cache.md", "patch": "@@ -1 +1 @@\n-a\n+b"}
+]
+
+
+def test_playbook_edit_from_ordinary_branch_fails_and_names_file():
+    found, _ = run(
+        pr(ref="chandlershortlidge/hir-900-fix-thing"),
+        commits=[commit("a" * 40, "worker/HIR-900")],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found) == 1
+    assert "bug-memory/playbook/by-category/cache.md" in found[0]
+    assert "bug_curator.py" in found[0]
+
+
+def test_playbook_edit_from_branch_without_ticket_still_fails():
+    found, _ = run(
+        pr(ref="fix-typo"),
+        commits=[commit("a" * 40, "worker/fix-typo")],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found) == 1
+    assert "bug-memory/playbook/by-category/cache.md" in found[0]
+
+
+def test_playbook_rename_out_of_playbook_still_fails():
+    found, _ = run(
+        pr(ref="chandlershortlidge/hir-900-move"),
+        commits=[commit("a" * 40, "worker/HIR-900")],
+        files=[
+            {
+                "filename": "notes/cache.md",
+                "previous_filename": "bug-memory/playbook/by-category/cache.md",
+                "status": "renamed",
+            }
+        ],
+    )
+    assert len(found) == 1
+    assert "bug-memory/playbook/by-category/cache.md" in found[0]
+
+
+def test_playbook_edit_on_curator_branch_without_curator_commit_fails():
+    found, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[commit("a" * 40, "worker/HIR-1219")],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found) == 1
+    assert "not marked as written by the curator" in found[0]
+
+
+def test_playbook_edit_on_curator_branch_with_curator_agent_passes():
+    found, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[commit("a" * 40, "curator/HIR-1219")],
+        files=PLAYBOOK_FILE,
+    )
+    assert found == []
+
+
+def test_playbook_edit_on_curator_branch_with_workflow_footer_passes():
+    c = {
+        "sha": "b" * 40,
+        "commit": {
+            "message": "Playbook: add rule\n\nWritten by scripts/bug_curator.py curate from bug-memory/cases/hir-1.md (HIR-1216).\n"
+        },
+    }
+    found, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[c],
+        files=PLAYBOOK_FILE,
+    )
+    assert found == []
+
+
+def test_cases_and_drafts_remain_editable_on_ordinary_branches():
+    for path in (
+        "bug-memory/cases/2026-12-27-hir-1.md",
+        "bug-memory/drafts/2026-12-27-hir-1.md",
+    ):
+        found, _ = run(
+            pr(ref="chandlershortlidge/hir-900-notes"),
+            commits=[commit("a" * 40, "worker/HIR-900")],
+            files=[{"filename": path, "patch": "@@ -0,0 +1 @@\n+note"}],
+        )
+        assert found == []
