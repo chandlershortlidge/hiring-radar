@@ -1,0 +1,31 @@
+{
+  "base_commit": "e938d624c21949525b3bec55b3464e1c05d012f2",
+  "bug_memory": null,
+  "diff_loc": 82,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T20:19:02Z",
+  "files": [
+    "tests/test_site_watch_fonts_before_shape.py",
+    "web/e2e/site-watch.spec.js"
+  ],
+  "findings": [],
+  "id": "pr1216-r1-reviewer-pass-201902",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1216,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
