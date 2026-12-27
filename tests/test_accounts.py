@@ -96,10 +96,15 @@ def env(tmp_path, monkeypatch):
     github = FakeGitHub("4242", ADA_ON_GITHUB)
     monkeypatch.setattr("app.api.now_iso", clock)
 
+    apps = {}
+
     def client(settings=ON, **kw):
-        app = create_app(
-            path, TAX, {}, account_settings=settings, mailer=mail, google=google, github=github
-        )
+        app = apps.get(settings)
+        if app is None:
+            app = create_app(
+                path, TAX, {}, account_settings=settings, mailer=mail, google=google, github=github
+            )
+            apps[settings] = app
         return TestClient(app, base_url=SITE, follow_redirects=False, **kw)
 
     class Env:
