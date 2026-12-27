@@ -96,10 +96,16 @@ def env(tmp_path, monkeypatch):
     github = FakeGitHub("4242", ADA_ON_GITHUB)
     monkeypatch.setattr("app.api.now_iso", clock)
 
-    def client(settings=ON, **kw):
-        app = create_app(
-            path, TAX, {}, account_settings=settings, mailer=mail, google=google, github=github
-        )
+    apps = {}
+
+    def client(settings=ON, fresh=False, **kw):
+        app = None if fresh else apps.get(settings)
+        if app is None:
+            app = create_app(
+                path, TAX, {}, account_settings=settings, mailer=mail, google=google, github=github
+            )
+            if not fresh:
+                apps[settings] = app
         return TestClient(app, base_url=SITE, follow_redirects=False, **kw)
 
     class Env:
@@ -342,9 +348,10 @@ def test_twenty_links_per_visitor_address_per_hour(env):
 
 
 def test_twenty_links_per_visitor_address_across_both_server_processes(env):
-    """The live site runs two server processes (HIR-801); each env.client() is its own app,
+    """The live site runs two server processes (HIR-801); each env.client(fresh=True) is its own app,
     as each process is. Their count is one: the 21st request is refused (HIR-866)."""
-    one, two = env.client(), env.client()
+    one, two = env.client(fresh=True), env.client(fresh=True)
+    assert one.app is not two.app
     for i in range(20):
         assert ask((one, two)[i % 2], f"p{i}@example.com").status_code == 200
     assert ask(one, "p20@example.com").status_code == 429
