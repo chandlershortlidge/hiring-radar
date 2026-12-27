@@ -1,0 +1,35 @@
+{
+  "base_commit": "1e00e29a34e7f630594c1ce83cd9ffc7840833a2",
+  "bug_memory": null,
+  "diff_loc": 154,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T16:54:48Z",
+  "files": [
+    "app/ingest.py",
+    "app/posting_check.py",
+    "app/queries.py",
+    "tests/test_ingest.py",
+    "tests/test_posting_check.py",
+    "tests/test_queries.py"
+  ],
+  "findings": [],
+  "id": "pr1202-r1-reviewer-pass-165448",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1202,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
