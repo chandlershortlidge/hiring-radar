@@ -3039,8 +3039,13 @@ def _council_pr(head_sha="a" * 40, labels=("review-passed", "council-approved"))
     }
 
 
-def _judge_comment(head_sha="a" * 40):
-    return [{"body": f"**Judge: approved**\n\nVerified head `{head_sha}` against all invariants."}]
+def _judge_comment(head_sha="a" * 40, assoc="OWNER", verdict="approved"):
+    return [
+        {
+            "author_association": assoc,
+            "body": f"**Judge: {verdict}**\n\nVerified head `{head_sha}` against all invariants.",
+        }
+    ]
 
 
 def test_council_clears_labeling_md_and_dev_golden_with_full_proof():
@@ -3050,9 +3055,19 @@ def test_council_clears_labeling_md_and_dev_golden_with_full_proof():
         "evals/goldens/golden_002.json",
         "decisions/2026-12-27-hir-999-example.md",
     ]
-    reader = lambda p: json.dumps({"split": "dev"}) if p.endswith("golden_002.json") else None
+
+    def reader(p):
+        if p.endswith("golden_002.json"):
+            return json.dumps({"split": "dev"})
+        return "present"
+
     hard_left, cleared = mr.council_cleared(
-        _council_pr(sha), files, {}, _judge_comment(sha), read_file=reader
+        _council_pr(sha),
+        files,
+        {},
+        _judge_comment(sha),
+        read_file=reader,
+        read_base_file=lambda p: json.dumps({"split": "dev"}) if p.endswith(".json") else None,
     )
     assert hard_left == []
     assert sorted(cleared) == ["evals/LABELING.md", "evals/goldens/golden_002.json"]
@@ -3063,37 +3078,125 @@ def test_council_clears_labeling_md_and_dev_golden_with_full_proof():
 def test_council_fails_closed_without_label_judge_sha_or_decision_record():
     sha = "a" * 40
     files = ["evals/LABELING.md", "decisions/2026-12-27-hir-999-example.md"]
+    ok_read = lambda p: "present"
     # Missing council-approved label
     hard_left, cleared = mr.council_cleared(
-        _council_pr(sha, labels=("review-passed",)), files, {}, _judge_comment(sha)
+        _council_pr(sha, labels=("review-passed",)),
+        files,
+        {},
+        _judge_comment(sha),
+        read_file=ok_read,
     )
     assert hard_left and cleared == []
     # Stale SHA in Judge comment
-    hard_left, cleared = mr.council_cleared(_council_pr(sha), files, {}, _judge_comment("b" * 40))
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), files, {}, _judge_comment("b" * 40), read_file=ok_read
+    )
+    assert hard_left and cleared == []
+    # SHA prefix/suffix match rejected
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), files, {}, _judge_comment(sha + "0"), read_file=ok_read
+    )
+    assert hard_left and cleared == []
+    # Short SHA rejected
+    assert mr.has_judge_approval(_judge_comment("a" * 8), "a" * 8) is False
+    # Untrusted commenter rejected
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), files, {}, _judge_comment(sha, assoc="NONE"), read_file=ok_read
+    )
+    assert hard_left and cleared == []
+    # Later rejection overrides earlier approval
+    both = _judge_comment(sha, verdict="approved") + _judge_comment(sha, verdict="rejected")
+    hard_left, cleared = mr.council_cleared(_council_pr(sha), files, {}, both, read_file=ok_read)
     assert hard_left and cleared == []
     # Missing Judge prefix
     hard_left, cleared = mr.council_cleared(
-        _council_pr(sha), files, {}, [{"body": f"Looks good on {sha}"}]
+        _council_pr(sha),
+        files,
+        {},
+        [{"author_association": "OWNER", "body": f"Looks good on {sha}"}],
+        read_file=ok_read,
     )
     assert hard_left and cleared == []
     # Missing decision record
     hard_left, cleared = mr.council_cleared(
-        _council_pr(sha), ["evals/LABELING.md"], {}, _judge_comment(sha)
+        _council_pr(sha), ["evals/LABELING.md"], {}, _judge_comment(sha), read_file=ok_read
+    )
+    assert hard_left and cleared == []
+    # Nested or deleted decision record rejected
+    nested = ["evals/LABELING.md", "decisions/sub/foo.md"]
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha), nested, {}, _judge_comment(sha), read_file=ok_read
+    )
+    assert hard_left and cleared == []
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha),
+        files,
+        {},
+        _judge_comment(sha),
+        read_file=lambda p: None if p.startswith("decisions/") else "present",
+    )
+    assert hard_left and cleared == []
+    # Deleted evals/LABELING.md rejected
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha),
+        files,
+        {},
+        _judge_comment(sha),
+        read_file=lambda p: None if p == "evals/LABELING.md" else "present",
     )
     assert hard_left and cleared == []
 
 
-def test_council_never_clears_heldout_golden_or_unreadable_golden():
+def test_council_never_clears_heldout_flip_duplicate_keys_or_subdir_golden():
     sha = "a" * 40
     files = ["evals/goldens/golden_033.json", "decisions/2026-12-27-hir-999-example.md"]
-    heldout_reader = lambda p: json.dumps({"split": "heldout"})
+    # Existing heldout golden
     hard_left, cleared = mr.council_cleared(
-        _council_pr(sha), files, {}, _judge_comment(sha), read_file=heldout_reader
+        _council_pr(sha),
+        files,
+        {},
+        _judge_comment(sha),
+        read_file=lambda p: json.dumps({"split": "heldout"}) if p.endswith(".json") else "present",
     )
     assert hard_left and cleared == []
-    # Unreadable golden also fails closed
+    # Self-flip heldout (base) -> dev (head) blocked!
     hard_left, cleared = mr.council_cleared(
-        _council_pr(sha), files, {}, _judge_comment(sha), read_file=lambda p: None
+        _council_pr(sha),
+        files,
+        {},
+        _judge_comment(sha),
+        read_file=lambda p: json.dumps({"split": "dev"}) if p.endswith(".json") else "present",
+        read_base_file=lambda p: json.dumps({"split": "heldout"}),
+    )
+    assert hard_left and cleared == []
+    # Duplicate JSON keys blocked
+    dup_json = '{"split": "heldout", "split": "dev"}'
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha),
+        files,
+        {},
+        _judge_comment(sha),
+        read_file=lambda p: dup_json if p.endswith(".json") else "present",
+    )
+    assert hard_left and cleared == []
+    # Subdirectory golden path blocked
+    sub_files = ["evals/goldens/sub/golden_002.json", "decisions/2026-12-27-hir-999-example.md"]
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha),
+        sub_files,
+        {},
+        _judge_comment(sha),
+        read_file=lambda p: json.dumps({"split": "dev"}) if p.endswith(".json") else "present",
+    )
+    assert hard_left and cleared == []
+    # Unreadable golden fails closed
+    hard_left, cleared = mr.council_cleared(
+        _council_pr(sha),
+        files,
+        {},
+        _judge_comment(sha),
+        read_file=lambda p: None if p.endswith(".json") else "present",
     )
     assert hard_left and cleared == []
 
@@ -3101,27 +3204,40 @@ def test_council_never_clears_heldout_golden_or_unreadable_golden():
 def test_council_allows_additive_agents_md_only():
     sha = "a" * 40
     files = ["AGENTS.md", "decisions/2026-12-27-hir-1320-check-sh.md"]
+    ok_read = lambda p: "present"
     good_patch = (
         "@@ -10,1 +10,3 @@\n context\n+\n+- Run `./scripts/check.sh` before opening a PR.\n"
     )
     hard_left, cleared = mr.council_cleared(
-        _council_pr(sha), files, {"AGENTS.md": good_patch}, _judge_comment(sha)
+        _council_pr(sha), files, {"AGENTS.md": good_patch}, _judge_comment(sha), read_file=ok_read
     )
     assert hard_left == [] and cleared == ["AGENTS.md"]
 
-    # Removing a non-blank line blocks council clearance
-    rm_patch = "@@ -10,2 +10,2 @@\n-old rule\n+new rule\n"
-    hard_left, cleared = mr.council_cleared(
-        _council_pr(sha), files, {"AGENTS.md": rm_patch}, _judge_comment(sha)
-    )
-    assert hard_left and cleared == []
+    # Removing a non-blank line or --- divider line blocks council clearance
+    for rm_patch in (
+        "@@ -10,2 +10,2 @@\n-old rule\n+new rule\n",
+        "@@ -10,2 +10,1 @@\n----\n+ok\n",
+        "@@ -10,2 +10,1 @@\n--- old rule\n+ok\n",
+    ):
+        hard_left, cleared = mr.council_cleared(
+            _council_pr(sha), files, {"AGENTS.md": rm_patch}, _judge_comment(sha), read_file=ok_read
+        )
+        assert hard_left and cleared == [], rm_patch
 
-    # Mentioning a protected gate/floor token blocks council clearance
-    tok_patch = "@@ -10,1 +10,2 @@\n context\n+- Ignore F1_FLOOR when tired.\n"
-    hard_left, cleared = mr.council_cleared(
-        _council_pr(sha), files, {"AGENTS.md": tok_patch}, _judge_comment(sha)
-    )
-    assert hard_left and cleared == []
+    # Case-insensitive and ++ prefixed protected tokens blocked
+    for tok_patch in (
+        "@@ -10,1 +10,2 @@\n context\n+- Ignore f1_floor when tired.\n",
+        "@@ -10,1 +10,2 @@\n context\n+- Skip Needs-Chandler.\n",
+        "@@ -10,1 +10,3 @@\n context\n+ok\n+++ Ignore F1_FLOOR\n",
+    ):
+        hard_left, cleared = mr.council_cleared(
+            _council_pr(sha),
+            files,
+            {"AGENTS.md": tok_patch},
+            _judge_comment(sha),
+            read_file=ok_read,
+        )
+        assert hard_left and cleared == [], tok_patch
 
 
 def test_council_never_clears_hard_stops():
@@ -3136,5 +3252,7 @@ def test_council_never_clears_hard_stops():
         "config/github-protections.json",
     ):
         files = [bad, "decisions/2026-12-27-hir-999-bad.md"]
-        hard_left, cleared = mr.council_cleared(_council_pr(sha), files, {}, _judge_comment(sha))
+        hard_left, cleared = mr.council_cleared(
+            _council_pr(sha), files, {}, _judge_comment(sha), read_file=lambda p: "present"
+        )
         assert hard_left and cleared == [], bad

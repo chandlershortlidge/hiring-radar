@@ -147,13 +147,15 @@ AUTHORIZED = re.compile(r"^\s*#{1,6}\s*Authori[sz]ed\b", re.IGNORECASE | re.MULT
 # `council-approved` label + `**Judge: approved**` comment on exact head SHA + `decisions/*.md`.
 COUNCIL_APPROVED = "council-approved"
 JUDGE_APPROVED_PREFIX = "**Judge: approved**"
+JUDGE_REJECTED_PREFIX = "**Judge: rejected**"
+JUDGE_TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 COUNCIL_AGENTS_FORBIDDEN = (
-    "F1_FLOOR",
+    "f1_floor",
     "hard_stops",
     "needs-chandler",
-    "GOVERNANCE_PATHS",
-    "SCORE_PATHS",
-    "INFRA_BILLING_PATHS",
+    "governance_paths",
+    "score_paths",
+    "infra_billing_paths",
     "council-approved",
 )
 TICKET_IN_BRANCH = re.compile(r"(?:^|[/_-])hir-(\d+)(?:\b|[-_/])", re.IGNORECASE)
@@ -923,34 +925,64 @@ def _match_patterns(names, patterns):
     return matched
 
 
-def has_decision_record(files):
-    """True when the PR includes at least one decision file under `decisions/*.md`."""
-    return any(
-        (n := f.strip().removeprefix("./")).startswith("decisions/") and n.endswith(".md")
-        for f in files or ()
-        if f and f.strip()
-    )
+def _strict_json_loads(raw):
+    """Parse JSON while rejecting duplicate object keys (prevents split smuggling)."""
+
+    def _no_dups(pairs):
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError(f"duplicate JSON key: {k!r}")
+            out[k] = v
+        return out
+
+    return json.loads(raw, object_pairs_hook=_no_dups)
+
+
+def has_decision_record(files, read_head_file=None):
+    """True when the PR includes at least one top-level, still-present `decisions/*.md`."""
+    dest_files = getattr(files, "dest", files)
+    for f in dest_files or ():
+        if not f or not f.strip():
+            continue
+        norm = f.strip().removeprefix("./")
+        if re.fullmatch(r"decisions/[^/]+\.md", norm):
+            if read_head_file is None or bool(read_head_file(norm)):
+                return True
+    return False
 
 
 def has_judge_approval(comments, head_sha):
-    """True when an issue comment starts with `**Judge: approved**` and cites full `head_sha`."""
-    if not head_sha:
+    """True when the latest trusted comment judging full 40-hex `head_sha` starts with
+    `**Judge: approved**` (untrusted commenters and later rejections fail closed)."""
+    if not head_sha or not re.fullmatch(r"[0-9a-fA-F]{40}", head_sha):
         return False
+    sha_pat = re.compile(rf"(?<![0-9a-fA-F]){re.escape(head_sha)}(?![0-9a-fA-F])", re.IGNORECASE)
+    verdict = False
     for c in comments or ():
-        body = (c.get("body") if isinstance(c, dict) else str(c)) or ""
-        if body.lstrip().startswith(JUDGE_APPROVED_PREFIX) and head_sha in body:
-            return True
-    return False
+        if not isinstance(c, dict):
+            continue
+        assoc = (c.get("author_association") or "").upper()
+        if assoc not in JUDGE_TRUSTED_ASSOCIATIONS:
+            continue
+        body = (c.get("body") or "").lstrip()
+        if not sha_pat.search(body):
+            continue
+        if body.startswith(JUDGE_APPROVED_PREFIX):
+            verdict = True
+        elif body.startswith(JUDGE_REJECTED_PREFIX):
+            verdict = False
+    return verdict
 
 
 def _is_additive_agents_md(patch):
     """True only for non-empty additive-only AGENTS.md doc edits with no removed non-blank
-    lines and no added lines referencing protected rule/floor identifiers."""
+    lines and no added lines referencing protected rule/floor identifiers (case-insensitive)."""
     if not patch:
         return False
     saw_add = False
     for line in patch.splitlines():
-        if line.startswith(("+++", "---", "@@")):
+        if line.startswith(("+++ /dev/null", "+++ b/", "--- /dev/null", "--- a/", "@@ ")):
             continue
         if line.startswith("-"):
             if line[1:].strip():
@@ -959,35 +991,47 @@ def _is_additive_agents_md(patch):
             text = line[1:]
             if text.strip():
                 saw_add = True
-            if any(tok in text for tok in COUNCIL_AGENTS_FORBIDDEN):
+            low = text.lower()
+            if any(tok in low for tok in COUNCIL_AGENTS_FORBIDDEN):
                 return False
     return saw_add
 
 
-def _is_dev_golden(path, read_file=None):
-    """Fail-closed: True only when `path` is `evals/goldens/golden_*.json` and its JSON
-    explicitly declares `"split": "dev"`. Unreadable or heldout files return False."""
+def _is_dev_golden(path, read_file=None, read_base_file=None):
+    """Fail-closed: True only when `path` is a top-level `evals/goldens/golden_*.json`
+    whose JSON (strict, no duplicate keys) declares `"split": "dev"` at HEAD — AND also
+    declared `"split": "dev"` at the merge base when the file already existed on `main`."""
     norm = path.strip().removeprefix("./")
-    if not (norm.startswith("evals/goldens/golden_") and norm.endswith(".json")):
+    if not re.fullmatch(r"evals/goldens/golden_[^/]+\.json", norm):
         return False
-    raw = read_file(norm) if read_file is not None else None
-    if not raw:
+    raw_head = read_file(norm) if read_file is not None else None
+    if not raw_head:
         return False
     try:
-        data = json.loads(raw)
+        head_data = _strict_json_loads(raw_head)
     except (ValueError, TypeError):
         return False
-    return isinstance(data, dict) and data.get("split") == "dev"
+    if not (isinstance(head_data, dict) and head_data.get("split") == "dev"):
+        return False
+    if read_base_file is not None:
+        raw_base = read_base_file(norm)
+        if raw_base is not None:
+            try:
+                base_data = _strict_json_loads(raw_base)
+            except (ValueError, TypeError):
+                return False
+            if not (isinstance(base_data, dict) and base_data.get("split") == "dev"):
+                return False
+    return True
 
 
-def partition_hard_stops(files, patches=None, read_file=None):
+def partition_hard_stops(files, patches=None, read_file=None, read_base_file=None):
     """Split `hard_stops` into `(always_hard, council_eligible)` (HIR-1322).
 
-    `council_eligible` may only contain: `evals/LABELING.md`, verified `"split": "dev"`
-    goldens under `evals/goldens/golden_*.json`, and additive-only `AGENTS.md` doc updates.
-    Everything else (incl. held-out goldens, scoring scripts, `merge_reviewed.py`,
-    `rules_gate.py`, `guardrail_lint.py`, CI workflows, and `INFRA_BILLING_PATHS`) stays
-    in `always_hard` regardless of `council-approved`."""
+    `council_eligible` may only contain: non-deleted `evals/LABELING.md`, verified
+    `"split": "dev"` goldens under `evals/goldens/golden_*.json` (never flipped from
+    `heldout`), and additive-only `AGENTS.md` doc updates. Everything else stays in
+    `always_hard` regardless of `council-approved`."""
     patches = patches or {}
     names = sorted({f.strip() for f in files if f and f.strip()})
     always_hard = []
@@ -1010,7 +1054,9 @@ def partition_hard_stops(files, patches=None, read_file=None):
         score_hard = []
         for s in score:
             norm = s.removeprefix("./")
-            if norm == "evals/LABELING.md" or _is_dev_golden(norm, read_file=read_file):
+            if norm == "evals/LABELING.md" and (read_file is None or bool(read_file(norm))):
+                eligible.append(s)
+            elif _is_dev_golden(norm, read_file=read_file, read_base_file=read_base_file):
                 eligible.append(s)
             else:
                 score_hard.append(s)
@@ -1027,20 +1073,23 @@ def partition_hard_stops(files, patches=None, read_file=None):
     return always_hard, eligible
 
 
-def council_cleared(pr, files, patches, comments, read_file=None):
+def council_cleared(pr, files, patches, comments, read_file=None, read_base_file=None):
     """Evaluate the Decider + Judge council gate (HIR-1322).
 
     Returns `(hard_remaining, cleared_files)`:
-    - When `council-approved` label + `**Judge: approved**` comment on exact head SHA +
-      `decisions/*.md` all hold, `council_eligible` files are cleared.
+    - When `council-approved` label + trusted latest `**Judge: approved**` comment on
+      exact 40-hex head SHA + live top-level `decisions/*.md` all hold, `council_eligible`
+      files are cleared.
     - Otherwise, falls back to the full `hard_stops(files)` list and clears nothing."""
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
     head_sha = (pr.get("head") or {}).get("sha") or ""
-    always_hard, eligible = partition_hard_stops(files, patches=patches, read_file=read_file)
+    always_hard, eligible = partition_hard_stops(
+        files, patches=patches, read_file=read_file, read_base_file=read_base_file
+    )
     if (
         eligible
         and COUNCIL_APPROVED in labels
-        and has_decision_record(files)
+        and has_decision_record(files, read_head_file=read_file)
         and has_judge_approval(comments, head_sha)
     ):
         return always_hard, eligible
@@ -1713,8 +1762,11 @@ def _effective_stops(repo, pr, files, patches):
     if COUNCIL_APPROVED not in labels:
         return hard_stops(files), _stops(repo, pr, files, patches)
     reader = lambda p: _read_head_file(repo, pr, p)  # noqa: E731
+    base_reader = lambda p: _base_source(pr, p)  # noqa: E731
     comments = _issue_comments(repo, pr["number"])
-    hstops, cleared = council_cleared(pr, files, patches, comments, read_file=reader)
+    hstops, cleared = council_cleared(
+        pr, files, patches, comments, read_file=reader, read_base_file=base_reader
+    )
     return hstops, path_stops(files, patches, skip_score_files=cleared)
 
 
@@ -1989,6 +2041,7 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     clean_undo = is_clean_undo(pr, clean)
     scope_stops = scope_creep_stops(pr, scope_files, patches, tlabels, clean_undo=clean_undo)
     seen_head = pr["head"]["sha"]
+    seen_council = COUNCIL_APPROVED in {lbl["name"] for lbl in pr.get("labels", [])}
     # Chandler's approval ahead of time (HIR-656): asked when there is a non-hard stop or
     # scope-creep tripwire. Hard stops are NEVER bypassed by approval (HIR-1289, Rule 5).
     need_approval = bool(stops or scope_stops)
@@ -2048,6 +2101,16 @@ def run(repo, n, sleep=time.sleep, nested=False, joins=None):
                 pr, scope_files, patches, tlabels, clean_undo=clean_undo
             )
             seen_head = pr["head"]["sha"]
+            need_approval = bool(stops or scope_stops)
+            ticket, ok, unknown = _approval_state(pr) if need_approval else (None, False, None)
+            if need_approval and ok is None and not hstops:
+                print(f"{unknown}; not merging PR #{n}, and not labelling it.")
+                return False
+            approved_by = ticket if ok else None
+        elif COUNCIL_APPROVED in {lbl["name"] for lbl in pr.get("labels", [])} or seen_council:
+            # Re-check council label/Judge verdict during wait so a later rejection blocks merge.
+            seen_council = COUNCIL_APPROVED in {lbl["name"] for lbl in pr.get("labels", [])}
+            hstops, stops = _effective_stops(repo, pr, files, patches)
             need_approval = bool(stops or scope_stops)
             ticket, ok, unknown = _approval_state(pr) if need_approval else (None, False, None)
             if need_approval and ok is None and not hstops:
