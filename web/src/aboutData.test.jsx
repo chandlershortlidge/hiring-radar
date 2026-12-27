@@ -46,6 +46,12 @@ describe("the About the data page", () => {
   it("speaks to people, not to agents or developers", () => {
     for (const word of ["MCP", "llms.txt", "taxonomy", "extractor", "API"]) expect(html).not.toContain(word);
   });
+
+  it("links to the public GitHub repository for the skill list, instructions, and accuracy checks (HIR-1318)", () => {
+    expect(html).toContain('href="https://github.com/chandlershortlidge/hiring-radar"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+  });
 });
 
 describe("the links to it", () => {

@@ -47,6 +47,10 @@ export function AboutPage({ onBack, backHref = "/" }) {
         <h2>Your profile</h2>
         <p>Your profile stays in this browser, and in your account if you sign in. The match is
           worked out in your browser, not on our server.</p>
+
+        <h2>Open source</h2>
+        <p>The full skill list, model instructions, and accuracy checks are public on{" "}
+          <a href="https://github.com/chandlershortlidge/hiring-radar" target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
       </section>
     </main>
   );
