@@ -912,8 +912,10 @@ def _apply_batch_results(conn, rows, results, version, model, report, log, expec
     for r in rows:
         expected_hash = expected_hashes.get(r["id"]) if expected_hashes is not None else None
         if expected_hash is not None:
+            from app.db import LIVE_JOB
+
             cur = conn.execute(
-                "SELECT title, description_text FROM job WHERE id = ?", (r["id"],)
+                f"SELECT title, description_text FROM job WHERE {LIVE_JOB} AND id = ?", (r["id"],)
             ).fetchone()
             sent = (
                 extraction_input(cur["title"], cur["description_text"]) if cur is not None else ""
