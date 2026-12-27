@@ -77,8 +77,8 @@ describe("the Market tab's own pieces", () => {
   it("heads the page with the count you have, or the job count without a profile", () => {
     const at = (p) => marketHeading({ place: "Berlin", role: "AI Engineer", profile: p, data });
     expect(at(profile)).toBe("Berlin · AI Engineer · you have 3 of the top 15 skills");
-    expect(at(null)).toBe("Berlin · AI Engineer · 200 jobs");
-    expect(at({ skills: [] })).toBe("Berlin · AI Engineer · 200 jobs");
+    expect(at(null)).toBe("Berlin · AI Engineer");
+    expect(at({ skills: [] })).toBe("Berlin · AI Engineer");
   });
 
   it("lists five gaps, and no panel without a profile", () => {
@@ -212,6 +212,7 @@ describe("the tabs, driven as a visitor would", () => {
     const tip = host.querySelector(".chart-note .info-tip");
     expect(tip).not.toBeNull();
     expect(tip.getAttribute("aria-label")).toBe(CHART_LEAVES_OUT);
+    expect(tip.getAttribute("aria-label")).toContain("postings not yet read");
     await click(tab("Compare cities"));
     expect(host.querySelector(".chart-note .info-tip")).toBeNull();
     await click(tab("Jobs"));
