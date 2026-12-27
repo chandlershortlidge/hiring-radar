@@ -392,6 +392,7 @@ def public_clause() -> tuple[str, list]:
         + "))",
         f"NOT {pure_snip}",
         thin_no_skill,
+        "NOT (j.extracted_version IS NULL AND j.read_version IS NULL AND j.unreadable_version IS NOT NULL)",
         f"coalesce({_SQUASHED_COMPANY}, '') NOT IN ({_marks(BLOCKED_EMPLOYERS)})",
         "(EXISTS (SELECT 1 FROM job_place pl WHERE pl.job_id = j.id)"
         " OR NOT EXISTS (SELECT 1 FROM job_place_removed pr WHERE pr.job_id = j.id))",

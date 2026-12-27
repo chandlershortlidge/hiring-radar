@@ -61,5 +61,6 @@
   "063_job_pay_bands.sql": "2cb6c5eb68f438d1935879a5d2815820bd6ee1edb8e0afa2555de567b29e677c",
   "064_extraction_batch_input_hashes.sql": "c5d42aaa3424dedccbf05e1e311b2bd82328d558e6c14fd3c870ae1bfcf68119",
   "065_non_ai_other_family.sql": "2fdd8262d4a24fb7475aab062d13ea62a11f397c45460b9a8f4683c7fbda8736",
-  "066_extraction_batch_kind.sql": "17e2258e6a38d1c37bc5709beb1a5d913b84844a1b4d40211b083e91dbd7f3c4"
+  "066_extraction_batch_kind.sql": "17e2258e6a38d1c37bc5709beb1a5d913b84844a1b4d40211b083e91dbd7f3c4",
+  "067_job_unreadable_version.sql": "c2ffe66c5a8e334920a46d60f6d86de2133f2805f258d8cc74ea6a6ff4fdbb1c"
 }

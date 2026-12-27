@@ -919,8 +919,8 @@ def _set_text(conn: sqlite3.Connection, job_id: int, old: str, new: str) -> bool
     """Swap the stored text and have the job read again. The blank readings counted so far
     were of the other text, and a second one would drop the job, so they start at 0."""
     changed = conn.execute(
-        "UPDATE job SET description_text = ?, extracted_version = NULL, blank_extractions = 0"
-        " WHERE id = ? AND description_text = ?",
+        "UPDATE job SET description_text = ?, extracted_version = NULL, blank_extractions = 0,"
+        " unreadable_version = NULL WHERE id = ? AND description_text = ?",
         (new, job_id, old),
     ).rowcount
     if changed:

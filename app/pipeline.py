@@ -81,11 +81,13 @@ from app.extract import (
 from app.grounding import grounding
 from app.ingest import now_iso
 from app.queries import RISING_DAYS, _days_ago, open_clause
-from app.sources import registry
 from app.reread_cost import MODEL_PRICES_USD_PER_MTOK, BATCH_DISCOUNT, Tokens, USAGE_KEYS, price_eur
 from app.taxonomy import Taxonomy
 
-BLANK_READ_LIMIT = 2  # reads that come back with nothing at all before the posting is dropped
+BLANK_READ_LIMIT = (
+    2  # reads that come back with nothing at all before the posting is marked unreadable
+)
+UNREADABLE_MARK_CAP = 20  # max jobs marked unreadable / re-read-failed in one run (HIR-679)
 ALL_BLANK_MIN = 3  # a run at least this big where no job yields a single skill is an outage, not sparse postings
 BATCH_POLL_INTERVAL_S = 20  # how often a batch run checks whether the Batch API has finished
 
@@ -99,6 +101,9 @@ class ExtractReport:
     proposed: int = 0
     skipped_busy: bool = False
     dropped: list[tuple[int, str]] = field(default_factory=list)
+    marked_unreadable: list[tuple[int, str]] = field(default_factory=list)
+    reread_failed: list[tuple[int, str]] = field(default_factory=list)
+    stopped_marking: bool = False
     logged: int = 0
     reread_queued: int = 0  # stale-stamped jobs in this run's queue (open in the re-read window)
     carried_over: int = 0  # stale-stamped open jobs moved to the new stamp unread (HIR-224)
@@ -135,10 +140,19 @@ class ExtractReport:
     def line(self) -> str:
         if self.skipped_busy:
             return "extract: skipped, another extraction is running on this database (jobs stay pending)"
-        return (
-            f"extracted={self.succeeded}/{self.attempted} mentions={self.mentions} "
-            f"proposed={self.proposed} failed={len(self.failed)} dropped={len(self.dropped)}"
-        )
+        parts = [
+            f"extracted={self.succeeded}/{self.attempted}",
+            f"mentions={self.mentions}",
+            f"proposed={self.proposed}",
+            f"failed={len(self.failed)}",
+            f"dropped={len(self.dropped)}",
+        ]
+        if self.marked_unreadable or self.reread_failed or self.stopped_marking:
+            parts.append(f"unreadable={len(self.marked_unreadable)}")
+            parts.append(f"reread_failed={len(self.reread_failed)}")
+        if self.stopped_marking:
+            parts.append(f"stopped_marking=cap({UNREADABLE_MARK_CAP})")
+        return " ".join(parts)
 
     def log_line(self, unlogged: int) -> str:
         """The second line of the poll report (HIR-170 step 4): how much of the model's own
@@ -244,8 +258,9 @@ def _pending_clause(
         f"{live_job_clause()}"
         f" AND (j.extracted_version IS NULL OR (j.extracted_version != ? AND {open_sql}))"
         " AND j.extracted_version IS NOT 'legacy'"
+        " AND (j.unreadable_version IS NULL OR j.unreadable_version != ?)"
     )
-    params = [version, *open_params]
+    params = [version, *open_params, version]
     if scope.HIDDEN_FAMILIES:
         placeholders = ",".join("?" * len(scope.HIDDEN_FAMILIES))
         sql += f" AND (j.family IS NULL OR j.family NOT IN ({placeholders}))"
@@ -351,7 +366,7 @@ def pending_jobs(
         first_reads_only=first_reads_only,
     )
     sql = (
-        f"SELECT j.id, j.extracted_version, j.title, j.description_text, j.family"
+        f"SELECT j.id, j.extracted_version, j.read_version, j.title, j.description_text, j.family"
         f" FROM job j WHERE {where}"
     )
     sql += (
@@ -538,12 +553,16 @@ def _record_blank_read(
     job_id: int,
     version: str,
     expected_input_hash: str | None = None,
+    *,
+    allow_mark: bool = True,
 ) -> tuple[int, bool] | None:
-    """Record one blank read and drop the job if it hit BLANK_READ_LIMIT, in one transaction.
+    """Record one blank read and mark the job unreadable if it hit BLANK_READ_LIMIT, in one
+    transaction (HIR-679: never deletes the job row).
 
-    Returns (blanks, dropped), or None without mutating anything if the job was deleted or
+    Returns (blanks, marked), or None without mutating anything if the job was deleted or
     (when `expected_input_hash` is given) its `extraction_input` hash no longer matches
-    inside the transaction (HIR-897)."""
+    inside the transaction (HIR-897). When `allow_mark` is False (per-run cap hit), the
+    blank read is counted without setting `unreadable_version`."""
     with conn:
         if not conn.in_transaction:
             conn.execute("BEGIN IMMEDIATE")
@@ -558,10 +577,10 @@ def _record_blank_read(
         if row is None:
             return None
         blanks = row[0]
-        dropped = blanks >= BLANK_READ_LIMIT
-        if dropped:
-            _drop_job(conn, job_id, version, expected_input_hash=expected_input_hash)
-        return blanks, dropped
+        if blanks >= BLANK_READ_LIMIT and allow_mark:
+            marked = _drop_job(conn, job_id, version, expected_input_hash=expected_input_hash)
+            return blanks, marked
+        return blanks, False
 
 
 def _drop_job(
@@ -570,20 +589,16 @@ def _drop_job(
     version: str,
     expected_input_hash: str | None = None,
 ) -> bool:
-    """Delete a posting the model has read as blank twice in a row; its rows cascade with it.
+    """Mark a posting unreadable (or re-read failed) for `version` after BLANK_READ_LIMIT
+    blank reads in a row, leaving the job row and all prior skills, places, and sources intact
+    (HIR-679; supersedes the HIR-172 auto-delete rule).
 
-    The ids its feeds listed it under are remembered first, in the same transaction, so
-    ingest can pass over the feed's next listing of it (HIR-176). Hand-added sightings are
-    not remembered: a person adding the posting again has chosen it. When
-    `expected_input_hash` is given, returns False without deleting if the job was deleted,
-    its `extraction_input` hash changed, or `blank_extractions` is below BLANK_READ_LIMIT
-    (HIR-897)."""
-    if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
-        raise RuntimeError(
-            "foreign keys are off: dropping a job would orphan its rows. "
-            "Open the database with app.db.connect."
-        )
-    manual = registry.MANUAL_SOURCES
+    Does NOT write to `dropped_posting`: keeping the row and its `job_source` rows in place
+    prevents feeds from re-inserting it while keeping `app.invariants.dropped_but_stored`
+    clean. Resets `blank_extractions = 0` so a future extractor version gets two fresh tries.
+    When `expected_input_hash` is given, returns False without updating if the job was
+    removed, its `extraction_input` hash changed, or `blank_extractions` is below
+    BLANK_READ_LIMIT (HIR-897)."""
     with contextlib.nullcontext() if conn.in_transaction else conn:
         if expected_input_hash is not None:
             if not conn.in_transaction:
@@ -595,14 +610,11 @@ def _drop_job(
             ).fetchone()
             if row is None or row["blank_extractions"] < BLANK_READ_LIMIT:
                 return False
-        conn.execute(
-            "INSERT OR REPLACE INTO dropped_posting (source, source_job_id, extractor_version, dropped_at)"
-            " SELECT source, source_job_id, ?, ? FROM job_source"
-            f" WHERE job_id = ? AND source_job_id IS NOT NULL AND source NOT IN ({','.join('?' * len(manual))})",
-            (version, now_iso(), job_id, *manual),
+        cur = conn.execute(
+            "UPDATE job SET unreadable_version = ?, blank_extractions = 0 WHERE id = ?",
+            (version, job_id),
         )
-        conn.execute("DELETE FROM job WHERE id = ?", (job_id,))
-    return True
+        return cur.rowcount == 1
 
 
 def forget_stale_drops(conn: sqlite3.Connection, version: str) -> int:
@@ -754,6 +766,7 @@ def store_extraction(
             # read_version: this is a real reading, so the job's skills now come from it
             # (HIR-224; a carry-over moves extracted_version alone).
             "UPDATE job SET extracted_version=?, read_version=?, blank_extractions=0,"
+            " unreadable_version=NULL,"
             " seniority=?, seniority_basis=?, seniority_signal=?,"
             " german=?, german_basis=?, german_signal=?,"
             " degree=?, degree_requirement=?, degree_or_equivalent=?, degree_signal=?,"
@@ -960,7 +973,7 @@ def resume_open_batches(
             continue
         rows = (
             conn.execute(
-                "SELECT id, title, description_text, extracted_version FROM job"
+                "SELECT id, title, description_text, extracted_version, read_version FROM job"
                 f" WHERE {LIVE_JOB} AND id IN ({','.join('?' * len(job_ids))})"
                 " AND extracted_version IS NOT ?",
                 [*job_ids, version],
@@ -1133,26 +1146,55 @@ def _apply_job_result(
             e = ex_or_exc
             if isinstance(e, EmptyExtractionError):
                 # A blank read is the posting's own failure, not the connection's: try it twice,
-                # then drop it (HIR-172, Chandler's decision of 5 Nov). Count and drop run in one
-                # immediate transaction so a concurrent text replacement cannot lose the job.
+                # then mark it unreadable for this version without deleting the row (HIR-679).
+                # Once UNREADABLE_MARK_CAP jobs are marked in one run, stop marking (outage guard).
+                marked_so_far = len(report.marked_unreadable) + len(report.reread_failed)
+                allow_mark = not report.stopped_marking and marked_so_far < UNREADABLE_MARK_CAP
                 recorded = _record_blank_read(
-                    conn, row["id"], version, expected_input_hash=expected_input_hash
+                    conn,
+                    row["id"],
+                    version,
+                    expected_input_hash=expected_input_hash,
+                    allow_mark=allow_mark,
                 )
                 if recorded is None:
                     reason = "posting text changed since reading was requested"
                     log(f"  job {row['id']}: {reason}; skipping stale blank read")
                     span.skipped(reason)
                     return False
-                blanks, dropped = recorded
+                blanks, marked = recorded
                 report.failed.append((row["id"], f"{type(e).__name__}: {e}"))
                 log(
                     f"  job {row['id']}: FAILED {type(e).__name__}: {str(e)[:200]}"
                     f" (blank read {blanks} of {BLANK_READ_LIMIT})"
                 )
-                if dropped:
-                    report.dropped.append((row["id"], f"{blanks} blank reads"))
-                    log(f"  job {row['id']}: DROPPED after {blanks} blank reads")
-                span.failed(f"{type(e).__name__}: {e}", dropped=dropped)
+                if marked:
+                    had_reading = row["extracted_version"] is not None or (
+                        "read_version" in row.keys() and row["read_version"] is not None
+                    )
+                    if had_reading:
+                        report.reread_failed.append((row["id"], f"{blanks} blank re-reads"))
+                        log(
+                            f"  job {row['id']}: RE-READ FAILED after {blanks} blank reads"
+                            f" (kept previous reading for version {row['extracted_version']})"
+                        )
+                    else:
+                        report.marked_unreadable.append((row["id"], f"{blanks} blank reads"))
+                        log(
+                            f"  job {row['id']}: MARKED UNREADABLE for {version}"
+                            f" after {blanks} blank reads (row kept)"
+                        )
+                    span.failed(f"{type(e).__name__}: {e}", dropped=False)
+                elif blanks >= BLANK_READ_LIMIT and not allow_mark:
+                    if not report.stopped_marking:
+                        report.stopped_marking = True
+                        log(
+                            f"  STOPPED MARKING unreadable jobs after hitting cap"
+                            f" ({UNREADABLE_MARK_CAP}) in this run"
+                        )
+                    span.failed(f"{type(e).__name__}: {e}")
+                else:
+                    span.failed(f"{type(e).__name__}: {e}")
             else:  # keep going; the job stays pending for the next run
                 if expected_input_hash is not None and not _job_input_matches(
                     conn, row["id"], expected_input_hash
@@ -1295,6 +1337,9 @@ def extract_pending(
                     "succeeded": report.succeeded,
                     "failed": len(report.failed),
                     "dropped": len(report.dropped),
+                    "marked_unreadable": len(report.marked_unreadable),
+                    "reread_failed": len(report.reread_failed),
+                    "stopped_marking": report.stopped_marking,
                     "mentions": report.mentions,
                     "proposed": report.proposed,
                     "reread_queued": report.reread_queued,

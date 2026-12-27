@@ -244,9 +244,13 @@ def test_a_dropped_posting_says_so_on_its_job_child(conn, traced):
 
     pipeline.extract_pending(conn, TAX, blank, "m", log=lambda *_: None)  # blank read 1 of 2
     traced.clear()
-    pipeline.extract_pending(conn, TAX, blank, "m", log=lambda *_: None)  # 2 of 2 -> dropped
-    assert traced[1].outputs["dropped"] is True
-    assert "dropped" in traced[1].tags
+    r = pipeline.extract_pending(
+        conn, TAX, blank, "m", log=lambda *_: None
+    )  # 2 of 2 -> marked unreadable
+    assert len(r.marked_unreadable) == 1 and r.dropped == []
+    assert traced[1].outputs["dropped"] is False
+    assert "extraction-failure" in traced[1].tags
+    assert "dropped" not in traced[1].tags
 
 
 def test_a_re_read_run_is_tagged_and_counted(conn, traced):
