@@ -1,0 +1,35 @@
+{
+  "base_commit": "d26fcc30c2601e76b12eb0ad6efd3b841c43dfe5",
+  "bug_memory": null,
+  "diff_loc": 116,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T17:23:29Z",
+  "files": [
+    "AGENTS.md",
+    "decisions/2026-12-16-hir-904-three-readings-for-every-gated-run.md",
+    "scripts/eval_gate.py",
+    "scripts/eval_table.py",
+    "tests/test_eval_gate.py",
+    "tests/test_eval_table.py"
+  ],
+  "findings": [],
+  "id": "pr1208-r1-reviewer-pass-172329",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1208,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
