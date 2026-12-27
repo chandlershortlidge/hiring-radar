@@ -1,0 +1,31 @@
+{
+  "base_commit": "669e2b6099629c2713dbd33846a58d8f21d81a87",
+  "bug_memory": null,
+  "diff_loc": 521,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T20:45:57Z",
+  "files": [
+    "scripts/bug_memory.py",
+    "tests/test_bug_memory_match.py"
+  ],
+  "findings": [],
+  "id": "pr1220-r1-reviewer-pass-204557",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1220,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
