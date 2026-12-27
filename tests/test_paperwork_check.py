@@ -518,6 +518,7 @@ def test_undo_spoof_branch_cannot_edit_playbook():
 def test_verified_undo_pr_may_revert_playbook():
     undo_pr = {
         "head": {"ref": "undo/pr-999"},
+        "title": "Undo #999: Playbook: add rule",
         "labels": [{"name": "undo"}],
         "body": "",
     }
@@ -527,13 +528,27 @@ def test_verified_undo_pr_may_revert_playbook():
     }
     found, _ = run(undo_pr, commits=[revert_commit], files=PLAYBOOK_FILE)
     assert found == []
+    # Also works during the label-timing window before 'undo' is attached:
+    undo_pr_no_label = dict(undo_pr, labels=[])
+    assert run(undo_pr_no_label, commits=[revert_commit], files=PLAYBOOK_FILE)[0] == []
+    # Fails when title does not match branch PR number:
+    assert (
+        len(
+            run(dict(undo_pr, title="Sneaky edit"), commits=[revert_commit], files=PLAYBOOK_FILE)[0]
+        )
+        == 1
+    )
 
 
 def test_update_branch_merge_commit_allowed_alongside_curator_commit_only():
     merge_commit = {
         "sha": "d" * 40,
         "parents": [{"sha": "1" * 40}, {"sha": "2" * 40}],
-        "commit": {"message": "Merge branch 'main' into bug-memory/curate-hir-1219-rule"},
+        "committer": {"login": "web-flow"},
+        "commit": {
+            "message": "Merge branch 'main' into bug-memory/curate-hir-1219-rule",
+            "verification": {"verified": True},
+        },
     }
     found_with_curator, _ = run(
         pr(ref="bug-memory/curate-hir-1219-rule"),
@@ -541,6 +556,18 @@ def test_update_branch_merge_commit_allowed_alongside_curator_commit_only():
         files=PLAYBOOK_FILE,
     )
     assert found_with_curator == []
+    # Unverified local merge commit must fail:
+    local_merge = dict(
+        merge_commit,
+        committer={"login": "someone"},
+        commit={"message": merge_commit["commit"]["message"], "verification": {"verified": False}},
+    )
+    found_local, _ = run(
+        pr(ref="bug-memory/curate-hir-1219-rule"),
+        commits=[commit("a" * 40, "curator/HIR-1219"), local_merge],
+        files=PLAYBOOK_FILE,
+    )
+    assert len(found_local) == 1
     found_only_merge, _ = run(
         pr(ref="bug-memory/curate-hir-1219-rule"),
         commits=[merge_commit],
