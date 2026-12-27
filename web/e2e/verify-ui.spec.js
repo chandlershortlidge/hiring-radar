@@ -385,8 +385,8 @@ test.describe("Runtime UI verification (process/FEATURE_MAP.md)", () => {
     await expect(page.locator("#chart-title")).toBeVisible();
     await page.screenshot({ path: join(OUT, "07-compare-cities.png"), fullPage: false });
 
-    // 7. Connect MCP page
-    await page.getByRole("link", { name: "Connect MCP" }).click();
+    // 7. Connect your AI page
+    await page.getByRole("link", { name: "Connect your AI" }).click();
     await expect(page).toHaveURL(/\/connect$/);
     await expect(page.getByRole("heading", { name: /Connect your assistant to Hiring Radar/i })).toBeVisible();
     await page.screenshot({ path: join(OUT, "08-connect-mcp.png"), fullPage: false });

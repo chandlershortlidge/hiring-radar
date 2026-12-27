@@ -166,7 +166,7 @@ describe("one job is '1 job'", () => {
   it("the market heading without a profile", async () => {
     const { marketHeading } = await import("./MarketTab.jsx");
     expect(marketHeading({ place: "Berlin", role: "Data scientist", profile: null, data: { total: 1, skills: [] } }))
-      .toBe("Berlin · Data scientist · 1 job");
+      .toBe("Berlin · Data scientist");
   });
 });
 

@@ -14,10 +14,11 @@ export const FIT_TAGS = 3;     // missing skills the line above the job list nam
 export const PANEL_GAPS = 5;   // gaps the Market tab's panel lists
 
 // Why this tab's job count can be lower than the Jobs tab's for the same place and filters
-// (HIR-614): the chart leaves out three kinds of job the list shows — postings too short to
-// read skills from, sales roles, and jobs carried over from the first tracker, whose skills
-// were never read by today's model (app/queries.py job_set_clause, include_legacy).
-export const CHART_LEAVES_OUT = "The Jobs tab can list more: this chart leaves out very short postings, sales roles and jobs carried over from the first version of the tracker.";
+// (HIR-614, HIR-1312): the chart leaves out four kinds of job the list shows — postings the
+// model has not read yet (HIR-914), postings too short to read skills from, sales roles, and
+// jobs carried over from the first tracker, whose skills were never read by today's model
+// (app/queries.py job_set_clause, include_legacy).
+export const CHART_LEAVES_OUT = "The Jobs tab can list more: this chart leaves out postings not yet read, very short postings, sales roles and jobs carried over from the first version of the tracker.";
 
 // `skills` are the chart's rows, most asked for first; `total` is the job count behind them.
 // `gaps` is every charted skill not in the profile; `topGaps` only those in the top 15.
@@ -91,11 +92,12 @@ export function FitLine({ place, profile, data, requirement, selected, names, on
   );
 }
 
-// "Berlin · AI Engineer · you have 10 of the top 15 skills", or the job count without a profile.
+// "Berlin · AI Engineer · you have 10 of the top 15 skills", or "Berlin · AI Engineer"
+// without a profile (HIR-1312: no competing job count beside the query bar's total; the
+// chart's own sample size stays in the footer note and bar tooltips).
 export function marketHeading({ place, role, profile, data }) {
   const head = `${place} · ${role}`;
-  if (!data) return head;
-  if (!hasSkills(profile) || !data.total) return `${head} · ${data.total} ${data.total === 1 ? "job" : "jobs"}`;
+  if (!data || !hasSkills(profile) || !data.total) return head;
   const f = cityFit(profile, data.skills, data.total);
   return `${head} · you have ${f.have} of the top ${f.of} skills`;
 }
