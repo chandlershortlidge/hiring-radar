@@ -1,0 +1,32 @@
+{
+  "base_commit": "e204e5597f4cd9639d5d0a294ae5cdf918ea6737",
+  "bug_memory": null,
+  "diff_loc": 52,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T18:43:41Z",
+  "files": [
+    "decisions/2026-12-27-hir-244-eval-labeling-batch.md",
+    "evals/LABELING.md",
+    "evals/goldens/golden_017.json"
+  ],
+  "findings": [],
+  "id": "pr1214-r1-reviewer-pass-184341",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1214,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
