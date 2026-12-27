@@ -26,11 +26,6 @@
       "raw_text": "Practical experience with AI / LLM-based applications: workflow automation, agents, copilots, retrieval-based solutions, or related internal productivity tools"
     },
     {
-      "skill_id": "apis",
-      "requirement": "required",
-      "raw_text": "Experience integrating APIs, tools, and enterprise systems into cohesive workflows"
-    },
-    {
       "skill_id": "ci-cd",
       "requirement": "required",
       "raw_text": "Solid command of software development workflows: Git, CI/CD, issue tracking, code review, and test automation"
@@ -64,6 +59,17 @@
       "skill_id": "workflow-automation",
       "requirement": "required",
       "raw_text": "workflow automation"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-517",
+      "date": "2026-12-27",
+      "field": "expected",
+      "removed": [
+        "apis"
+      ],
+      "reason": "HIR-87 rule 3: integrating APIs into workflows (consuming)."
     }
   ]
 }

@@ -34,11 +34,6 @@
       "raw_text": "agentic workflows"
     },
     {
-      "skill_id": "apis",
-      "requirement": "required",
-      "raw_text": "integrate across enterprise APIs"
-    },
-    {
       "skill_id": "ci-cd",
       "requirement": "nice_to_have",
       "raw_text": "familiar with CI/CD"
@@ -109,6 +104,17 @@
       "skill_id": "software-engineering",
       "requirement": "required",
       "raw_text": "software engineering"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-517",
+      "date": "2026-12-27",
+      "field": "expected",
+      "removed": [
+        "apis"
+      ],
+      "reason": "HIR-87 rule 3: integrate across enterprise APIs (consuming)."
     }
   ]
 }

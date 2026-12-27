@@ -31,11 +31,6 @@
       "raw_text": "Spark/PySpark"
     },
     {
-      "skill_id": "apis",
-      "requirement": "nice_to_have",
-      "raw_text": "LLM APIs"
-    },
-    {
       "skill_id": "aws",
       "requirement": "nice_to_have",
       "raw_text": "AWS/Azure/GCP",
@@ -127,6 +122,15 @@
         "requirement": "nice_to_have",
         "raw_text": "production ML"
       }
+    },
+    {
+      "ticket": "HIR-517",
+      "date": "2026-12-27",
+      "field": "expected",
+      "removed": [
+        "apis"
+      ],
+      "reason": "HIR-87 rule 3: LLM APIs (model API -> llms already present)."
     }
   ]
 }

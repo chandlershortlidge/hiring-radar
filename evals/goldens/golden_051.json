@@ -38,11 +38,6 @@
       "raw_text": "agents"
     },
     {
-      "skill_id": "apis",
-      "requirement": "required",
-      "raw_text": "APIs"
-    },
-    {
       "skill_id": "aws",
       "requirement": "nice_to_have",
       "raw_text": "AWS"
@@ -136,6 +131,17 @@
       "requirement": "required",
       "raw_text": "TypeScript",
       "alternative_group": 1
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-517",
+      "date": "2026-12-27",
+      "field": "expected",
+      "removed": [
+        "apis"
+      ],
+      "reason": "HIR-87 rule 3: comfort working across APIs/integrations (consuming)."
     }
   ]
 }

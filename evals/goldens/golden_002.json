@@ -38,11 +38,6 @@
       "alternative_group": 1
     },
     {
-      "skill_id": "apis",
-      "requirement": "required",
-      "raw_text": "Strong Python skills and comfort working with APIs, SDKs, notebooks, and developer tools"
-    },
-    {
       "skill_id": "git",
       "requirement": "required",
       "raw_text": "Experience with GitHub"
@@ -107,6 +102,17 @@
       "skill_id": "vector-databases",
       "requirement": "nice_to_have",
       "raw_text": "Interest in LLMs, AI agents, RAG, vector databases, knowledge graphs, and AI infrastructure"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-517",
+      "date": "2026-12-27",
+      "field": "expected",
+      "removed": [
+        "apis"
+      ],
+      "reason": "HIR-87 rule 3: comfort working with APIs/SDKs (consuming)."
     }
   ]
 }
