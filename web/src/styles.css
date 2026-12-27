@@ -741,8 +741,10 @@ button.age-head:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .hero { position: relative; isolation: isolate; background: var(--photo-under) url(/hero.webp) center 35% / cover no-repeat; color: var(--card); }
 .hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse 60% 70% at 50% 50%, var(--photo-shade-in) 0%, var(--photo-shade-mid) 55%, var(--photo-shade-out) 100%); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
 .hero-in { max-width: 1200px; min-height: max(480px, calc(100svh - 180px)); margin: 0 auto; padding: 56px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; text-align: center; }
-.hero h1 { margin: 0; font-size: 46px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; color: var(--on-photo); text-shadow: 0 2px 12px var(--photo-text-shadow); }
-.hero h1 mark { box-shadow: none; text-decoration: underline; text-decoration-color: var(--highlight); text-decoration-thickness: 3px; text-underline-offset: 8px; }
+.hero-head { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 960px; }
+.hero h1 { margin: 0; font-size: 46px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; color: var(--on-photo); text-shadow: 0 2px 12px var(--photo-text-shadow); text-wrap: balance; }
+.hero h1 mark { background: var(--highlight); color: var(--on-highlight); padding: 0 8px; border-radius: 6px; text-shadow: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.hero-sub { margin: 0; max-width: 560px; font-size: 16px; line-height: 1.45; color: var(--on-photo-quiet); text-shadow: 0 1px 8px var(--photo-text-shadow); }
 
 /* the connect page (HIR-339) */
 .connect-page .card { padding: 20px; }

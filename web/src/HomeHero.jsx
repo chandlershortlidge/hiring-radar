@@ -39,10 +39,14 @@ export function heroFacts(data, counts, place) {
   return { open, top, roles: heroRoles(data?.family) };
 }
 
-// The headline: what the site is for, in Chandler's words (HIR-474). It replaced a sentence
-// built from the lead market's two top shares, which the chart beside it already shows.
+// The headline: what the site is for, aligned with landing on Jobs (HIR-474, HIR-1313).
 export function Tagline() {
-  return <h1>See what skills employers <mark>actually</mark> want.</h1>;
+  return <h1>Find the right job based on <mark>your</mark> skills.</h1>;
+}
+
+// One-line freshness and coverage cue directly beneath the headline (HIR-1313).
+export function HeroSubhead() {
+  return <p className="hero-sub">Refreshed daily with AI, ML, and data roles across Europe and the US.</p>;
 }
 
 // The chart beside the tagline: the same bars the city page opens with, cut to the top

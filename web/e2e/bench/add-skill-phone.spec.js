@@ -26,7 +26,7 @@ for (const width of [320, 390]) {
     test("the Add skill box stays on screen as skills are added and when reopened", async ({ page, problems }) => {
       await page.goto("/");
       await expect(page.locator(".hero .picker .qb-btn").first()).toBeVisible();
-      await page.getByRole("button", { name: "View jobs →" }).tap();
+      await page.getByRole("button", { name: "Find jobs →" }).tap();
       await expect(page).not.toHaveURL(/\/$/);
       await expect(page.locator(".jobs-head.city .chip-add")).toBeVisible();
 

@@ -73,7 +73,7 @@ describe('pressing "View jobs" on the home page', () => {
     expect(host.querySelector(".hero")).not.toBeNull();
     expect(asked.map((u) => u.pathname).sort()).toEqual(["/api/auth/state", "/api/jobs/places"]);
     asked = [];
-    const go = [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("View jobs"));
+    const go = [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("Find jobs"));
     act(() => go.click());
     await settle();
     expect(window.location.pathname).not.toBe("/");

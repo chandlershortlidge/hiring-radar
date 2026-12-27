@@ -337,10 +337,11 @@ test.describe("Runtime UI verification (process/FEATURE_MAP.md)", () => {
 
     // 1. Home view -> navigate to Berlin AI Engineer Jobs tab
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: /See what skills employers actually want/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Find the right job based on your skills/i })).toBeVisible();
+    await expect(page.getByText(/Refreshed daily with AI, ML, and data roles across Europe and the US/i)).toBeVisible();
     await page.screenshot({ path: join(OUT, "01-home.png"), fullPage: false });
 
-    await page.getByRole("button", { name: /View jobs/i }).click();
+    await page.getByRole("button", { name: /Find jobs/i }).click();
     await expect(page).toHaveURL(/\/berlin\/ai-engineer$/);
     await expect(page.locator(".by-co", { hasText: "Nebula Labs" })).toBeVisible();
     await expect(page.locator(".by-co", { hasText: "Kestrel Robotics" })).toBeVisible();

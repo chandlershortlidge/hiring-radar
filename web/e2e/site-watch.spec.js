@@ -70,7 +70,7 @@ test.describe.configure({ mode: "serial" });
 async function openBusiestCity(page) {
   await page.goto("/");
   await expect(page.locator(".hero .picker .qb-btn").first()).toBeVisible();
-  await page.getByRole("button", { name: "View jobs →" }).click();
+  await page.getByRole("button", { name: "Find jobs →" }).click();
   await expect(page).not.toHaveURL(/\/$/);
   await expectJobs(page);
 }
@@ -96,8 +96,8 @@ async function openMarket(page) {
 test("home loads; pick a city and a job type; chart and job list have data", async ({ page, problems }) => {
   await page.goto("/");
   // The tagline (HIR-474) over the labelled pickers (1 Dec), and the photo behind them.
-  await expect(page.locator(".hero h1")).toHaveText("See what skills employers actually want.");
-  await expect(page.locator(".hero .qb-lbl").first()).toHaveText("Find a job as");
+  await expect(page.locator(".hero h1")).toHaveText("Find the right job based on your skills.");
+  await expect(page.locator(".hero .qb-lbl").first()).toHaveText("Role");
   const photo = await page.request.get("/hero.webp");
   expect(photo.status(), "the hero photo").toBe(200);
 
@@ -116,7 +116,7 @@ test("home loads; pick a city and a job type; chart and job list have data", asy
   await other.click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".hero .picker .qb-btn").first()).toContainText(name);
-  await page.getByRole("button", { name: "View jobs →" }).click();
+  await page.getByRole("button", { name: "Find jobs →" }).click();
   await expect(page).toHaveURL(new RegExp(`/[^/]+/${fam}$`));
   const slug = new URL(page.url()).pathname.split("/")[1];
   await expect(page.locator(".card.jobs")).toBeInViewport();
@@ -246,7 +246,7 @@ test.describe("touch screen only", () => {
     await expect(page.locator(".pop-search .esc")).toHaveText("Close", { useInnerText: true });
     await list.getByRole("option", { name: /^Hamburg\b/ }).first().tap();
     await expect(page.locator(".hero .picker .qb-btn").first()).toContainText("Hamburg");
-    await page.getByRole("button", { name: "View jobs →" }).tap();
+    await page.getByRole("button", { name: "Find jobs →" }).tap();
     await expect(page).toHaveURL(/\/hamburg(\/|$)/);
   });
 

@@ -100,7 +100,7 @@ describe("coming back to the main address", () => {
     expect(host.querySelector(".hero")).not.toBeNull();
     expect(window.location.pathname).toBe("/");
     expect(localStorage.getItem(SEARCH_KEY)).toBeNull();
-    await click([...host.querySelectorAll(".hero button")].find((b) => /view jobs/i.test(b.textContent)));
+    await click([...host.querySelectorAll(".hero button")].find((b) => /find jobs/i.test(b.textContent)));
     const picked = window.location.pathname;
     expect(picked).not.toBe("/");
     await reopen("/");                  // the first search is remembered from then on
@@ -113,7 +113,7 @@ describe("coming back to the main address", () => {
     await click(host.querySelector("a.home"));
     expect(host.querySelector(".hero")).not.toBeNull();
     expect(window.location.pathname).toBe("/");
-    await click([...host.querySelectorAll(".hero button")].find((b) => /view jobs/i.test(b.textContent)));
+    await click([...host.querySelectorAll(".hero button")].find((b) => /find jobs/i.test(b.textContent)));
     expect(host.querySelector(".hero")).toBeNull();
     const picked = window.location.pathname;
     expect(picked).not.toBe("/");
