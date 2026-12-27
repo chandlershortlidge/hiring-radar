@@ -569,3 +569,167 @@ def test_hir897_text_replaced_after_first_blank_read_never_drops_the_job(conn):
     assert report.failed == [] and report.dropped == []
     assert conn.execute("SELECT count(*) FROM dropped_posting").fetchone()[0] == 0
     _assert_job_untouched_with_full_text(conn, 1, full_body, v)
+
+
+# --- HIR-617: summary-and-facts reader shares extraction_batch with kind='facts' ---------
+
+
+def _make_facts_batch_fn(batches):
+    from app import job_facts
+
+    client = SimpleNamespace(messages=SimpleNamespace(batches=batches))
+    return job_facts.default_batch_fn(client, poll_interval=0)
+
+
+def _facts_succeeded():
+    from tests.test_job_facts import message
+
+    return SimpleNamespace(type="succeeded", message=message())
+
+
+def _seed_facts_jobs(conn, n=3):
+    from app.sources import Posting
+
+    for i in range(n):
+        ingest_one(
+            conn=conn,
+            p=Posting(
+                "arbeitnow",
+                f"f{i}",
+                "",
+                f"FactsCo{i}",
+                "AI Engineer",
+                "Berlin",
+                "Build retrieval pipelines for search. " * 20,
+            ),
+        )
+    return [r[0] for r in conn.execute("SELECT id FROM job ORDER BY id").fetchall()]
+
+
+def test_facts_killed_run_is_collected_by_next_and_not_resubmitted(tmp_path):
+    from app import job_facts
+
+    c = db.connect(tmp_path / "facts.db")
+    db.migrate(c)
+    job_ids = _seed_facts_jobs(c, 3)
+
+    batches = FakeBatches()
+    orig_create = batches.create
+
+    def create_facts(requests):
+        orig_create(requests)
+        bid = f"msgbatch_new{len(batches.created)}"
+        batches.items[bid] = [
+            SimpleNamespace(custom_id=r["custom_id"], result=_facts_succeeded()) for r in requests
+        ]
+        return SimpleNamespace(id=bid, processing_status="in_progress")
+
+    batches.create = create_facts
+    batches.die_after_create = True
+    with pytest.raises(Killed):
+        job_facts.read_pending(c, batch=True, batch_fn=_make_facts_batch_fn(batches), model="m")
+
+    row = c.execute("SELECT * FROM extraction_batch WHERE kind = 'facts'").fetchone()
+    assert row is not None and row["batch_id"] == "msgbatch_new1" and row["applied_at"] is None
+    assert sorted(json.loads(row["job_ids_json"])) == job_ids
+    assert row["version"] == job_facts.facts_version("m")
+    assert c.execute("SELECT count(*) FROM job_facts").fetchone()[0] == 0
+    assert "[facts]" in pipeline.open_batch_lines(c)[0]
+    # Skills reader does not see facts batches.
+    assert pipeline.open_batches(c, kind="skills") == []
+    assert len(pipeline.open_batches(c, kind="facts")) == 1
+
+    batches.die_after_create = False
+    batches.status["msgbatch_new1"] = "ended"
+    r = job_facts.read_pending(c, batch=True, batch_fn=_make_facts_batch_fn(batches), model="m")
+    assert len(batches.created) == 1
+    assert (r.attempted, r.succeeded) == (3, 3)
+    assert c.execute("SELECT count(*) FROM job_facts").fetchone()[0] == 3
+    assert c.execute("SELECT outcome FROM extraction_batch").fetchone()[0] == "applied"
+
+
+def test_facts_gone_and_stale_and_wait_false(tmp_path):
+    from app import job_facts
+
+    c = db.connect(tmp_path / "facts2.db")
+    db.migrate(c)
+    job_ids = _seed_facts_jobs(c, 3)
+    v = job_facts.facts_version("m")
+
+    # 1. Stale version facts batch is closed unread.
+    pipeline.record_batch(c, "msgbatch_stale", "old-facts-v", [job_ids[0]], kind="facts")
+    # 2. Gone (404) facts batch is closed as gone and its jobs remain queued.
+    pipeline.record_batch(c, "msgbatch_gone", v, [job_ids[0]], kind="facts")
+    # 3. Still-processing batch with wait_open_batches=False excludes its jobs from new batch.
+    pipeline.record_batch(c, "msgbatch_busy", v, [job_ids[1]], kind="facts")
+
+    batches = FakeBatches()
+    batches.gone.add("msgbatch_gone")
+    batches.status["msgbatch_busy"] = "in_progress"
+    orig_create = batches.create
+
+    def create_facts(requests):
+        orig_create(requests)
+        bid = f"msgbatch_new{len(batches.created)}"
+        batches.status[bid] = "ended"
+        batches.items[bid] = [
+            SimpleNamespace(custom_id=r["custom_id"], result=_facts_succeeded()) for r in requests
+        ]
+        return SimpleNamespace(id=bid, processing_status="ended")
+
+    batches.create = create_facts
+    # A skills batch must not be touched by job_facts.
+    pipeline.record_batch(c, "msgbatch_skill", "some-skill-v", [job_ids[2]], kind="skills")
+
+    r = job_facts.read_pending(
+        c,
+        batch=True,
+        batch_fn=_make_facts_batch_fn(batches),
+        model="m",
+        wait_open_batches=False,
+    )
+    outcomes = dict(c.execute("SELECT batch_id, outcome FROM extraction_batch").fetchall())
+    assert outcomes["msgbatch_stale"] == "stale_version"
+    assert outcomes["msgbatch_gone"] == "gone"
+    assert outcomes["msgbatch_busy"] is None
+    assert outcomes["msgbatch_skill"] is None  # untouched
+    # Only job_ids[0] and job_ids[2] submitted (job_ids[1] is in msgbatch_busy).
+    submitted_ids = sorted(int(x["custom_id"]) for x in batches.created[0])
+    assert submitted_ids == sorted([job_ids[0], job_ids[2]])
+    assert (r.attempted, r.succeeded) == (2, 2)
+    lines = pipeline.open_batch_lines(c)
+    assert any("[facts]" in ln and "msgbatch_busy" in ln for ln in lines)
+    assert any("[skills]" in ln and "msgbatch_skill" in ln for ln in lines)
+
+
+def test_facts_same_run_skips_job_whose_text_changed_while_waiting(tmp_path):
+    from app import job_facts
+
+    c = db.connect(tmp_path / "facts3.db")
+    db.migrate(c)
+    job_ids = _seed_facts_jobs(c, 2)
+    changed_id, kept_id = job_ids[0], job_ids[1]
+
+    batches = FakeBatches()
+    orig_create = batches.create
+
+    def create_and_mutate(requests):
+        orig_create(requests)
+        bid = f"msgbatch_new{len(batches.created)}"
+        batches.status[bid] = "ended"
+        batches.items[bid] = [
+            SimpleNamespace(custom_id=r["custom_id"], result=_facts_succeeded()) for r in requests
+        ]
+        # Mutate changed_id's posting text while the batch is in flight.
+        with c:
+            c.execute(
+                "UPDATE job SET description_text = ? WHERE id = ?",
+                ("Completely different replacement posting text. " * 20, changed_id),
+            )
+        return SimpleNamespace(id=bid, processing_status="ended")
+
+    batches.create = create_and_mutate
+    r = job_facts.read_pending(c, batch=True, batch_fn=_make_facts_batch_fn(batches), model="m")
+    assert (r.attempted, r.succeeded) == (1, 1)
+    assert job_facts.facts_for(c, changed_id) is None
+    assert job_facts.facts_for(c, kept_id) is not None

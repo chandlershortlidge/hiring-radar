@@ -840,19 +840,38 @@ def default_call_fn(client=None):
 
 
 def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
+    from app.pipeline import BatchGone
+
     held = {"client": client}
 
-    def call(requests: list[dict]) -> dict:
+    def _client():
         if held["client"] is None:
             held["client"] = make_client()
-        b = held["client"].messages.batches.create(requests=requests)
-        while b.processing_status != "ended":
-            time.sleep(poll_interval)
-            b = held["client"].messages.batches.retrieve(b.id)
-        return {
-            item.custom_id: item.result for item in held["client"].messages.batches.results(b.id)
-        }
+        return held["client"]
 
+    def _until_ended(b, wait: bool = True):
+        while b.processing_status != "ended":
+            if not wait:
+                return None
+            time.sleep(poll_interval)
+            b = _client().messages.batches.retrieve(b.id)
+        return {item.custom_id: item.result for item in _client().messages.batches.results(b.id)}
+
+    def call(requests: list[dict], on_submit=None) -> dict:
+        b = _client().messages.batches.create(requests=requests)
+        if on_submit is not None:
+            on_submit(b.id)
+        return _until_ended(b)
+
+    def resume(batch_id: str, wait: bool = True) -> dict | None:
+        import anthropic
+
+        try:
+            return _until_ended(_client().messages.batches.retrieve(batch_id), wait)
+        except anthropic.NotFoundError as e:
+            raise BatchGone(batch_id) from e
+
+    call.resume = resume
     return call
 
 
@@ -887,6 +906,85 @@ def _apply(conn, row, response_or_exc, version, model, report, batch, log):
         report.cost_eur += price_eur(t, model, batch=batch)
 
 
+def _apply_batch_results(conn, rows, results, version, model, report, log, expected_hashes=None):
+    from app.pipeline import _input_sha256
+
+    for r in rows:
+        expected_hash = expected_hashes.get(r["id"]) if expected_hashes is not None else None
+        if expected_hash is not None:
+            from app.db import LIVE_JOB
+
+            cur = conn.execute(
+                f"SELECT title, description_text FROM job WHERE {LIVE_JOB} AND id = ?", (r["id"],)
+            ).fetchone()
+            sent = (
+                extraction_input(cur["title"], cur["description_text"]) if cur is not None else ""
+            )
+            if cur is None or _input_sha256(sent) != expected_hash:
+                log(
+                    f"  facts job {r['id']}: posting text changed since batch was sent;"
+                    " skipping stale reading"
+                )
+                continue
+        res = results.get(str(r["id"]))
+        if res is None:
+            outcome = RuntimeError("batch result missing for this job")
+        elif res.type == "succeeded":
+            outcome = res.message
+        else:
+            outcome = RuntimeError(f"batch item {res.type}")
+        _apply(conn, r, outcome, version, model, report, True, log)
+
+
+def resume_open_batches(
+    conn: sqlite3.Connection, batch_fn, model: str, log, report: FactsReport, wait: bool = True
+) -> set[int]:
+    """Collect every facts batch an earlier run submitted and never applied (HIR-617)."""
+    from app.pipeline import BatchGone, close_batch, open_batches
+
+    resume = getattr(batch_fn, "resume", None)
+    version = facts_version(model)
+    in_flight: set[int] = set()
+    for b in open_batches(conn, kind="facts"):
+        batch_id, job_ids = b["batch_id"], json.loads(b["job_ids_json"])
+        if resume is None:
+            in_flight.update(job_ids)
+            continue
+        if b["version"] != version:
+            log(f"  facts batch {batch_id}: read with an older facts version; closed unread")
+            close_batch(conn, batch_id, "stale_version")
+            continue
+        try:
+            results = resume(batch_id, wait)
+        except BatchGone:
+            log(
+                f"  facts batch {batch_id}: Anthropic no longer has it;"
+                f" its {len(job_ids)} jobs go back in the queue"
+            )
+            close_batch(conn, batch_id, "gone")
+            continue
+        if results is None:
+            log(f"  facts batch {batch_id}: still processing; its {len(job_ids)} jobs wait for it")
+            in_flight.update(job_ids)
+            continue
+        rows = pending_jobs(conn, version, job_ids=job_ids) if job_ids else []
+        log(
+            f"  facts batch {batch_id}: collecting {len(rows)}"
+            f" reading{'' if len(rows) == 1 else 's'} from an earlier run"
+        )
+        raw_hashes = b["input_hashes_json"]
+        expected_hashes = (
+            {int(k): v for k, v in json.loads(raw_hashes).items()}
+            if raw_hashes is not None
+            else None
+        )
+        _apply_batch_results(
+            conn, rows, results, version, model, report, log, expected_hashes=expected_hashes
+        )
+        close_batch(conn, batch_id, "applied")
+    return in_flight
+
+
 def switched_off() -> bool:
     """HIRING_RADAR_FACTS=off in the server's environment stops every facts reading: the
     switch that turns this recurring cost off (AGENTS.md, "Money"). The page then shows
@@ -904,13 +1002,24 @@ def read_pending(
     batch_fn=None,
     model: str = DEFAULT_MODEL,
     log=print,
+    wait_open_batches: bool = True,
 ) -> FactsReport:
     """Read every queued job (or the named ones). `batch=True` sends one Message Batch."""
+    from app.pipeline import _input_sha256, close_batch, record_batch
+
     report = FactsReport(model=model)
     if switched_off():
         return report
     version = facts_version(model)
-    rows = pending_jobs(conn, version, job_ids=job_ids, limit=limit)
+    in_flight: set[int] = set()
+    if batch:
+        batch_fn = batch_fn or default_batch_fn()
+        in_flight = resume_open_batches(conn, batch_fn, model, log, report, wait_open_batches)
+    rows = [
+        r
+        for r in pending_jobs(conn, version, job_ids=job_ids, limit=limit)
+        if r["id"] not in in_flight
+    ]
     if not rows:
         return report
     eur, _ = estimate_eur(conn, len(rows), model, batch)
@@ -931,23 +1040,42 @@ def read_pending(
         for r in rows
     }
     if batch:
-        batch_fn = batch_fn or default_batch_fn()
+        sent_hashes = {
+            r["id"]: _input_sha256(extraction_input(r["title"], r["description_text"]))
+            for r in rows
+        }
+        submitted: list[str] = []
+
+        def on_submit(batch_id: str) -> None:
+            record_batch(
+                conn,
+                batch_id,
+                version,
+                [r["id"] for r in rows],
+                input_hashes=sent_hashes,
+                kind="facts",
+            )
+            submitted.append(batch_id)
+
         log(f"  facts batch: submitting {len(rows)} reading{'' if len(rows) == 1 else 's'}")
         try:
-            results = batch_fn([{"custom_id": k, "params": v} for k, v in requests.items()])
+            payload = [{"custom_id": k, "params": v} for k, v in requests.items()]
+            results = (
+                batch_fn(payload, on_submit=on_submit)
+                if hasattr(batch_fn, "resume")
+                else batch_fn(payload)
+            )
         except Exception as e:  # the batch itself failed: every job stays queued
+            if submitted:
+                raise
             for r in rows:
                 _apply(conn, r, e, version, model, report, batch, log)
             return report
-        for r in rows:
-            res = results.get(str(r["id"]))
-            if res is None:
-                outcome = RuntimeError("batch result missing for this job")
-            elif res.type == "succeeded":
-                outcome = res.message
-            else:
-                outcome = RuntimeError(f"batch item {res.type}")
-            _apply(conn, r, outcome, version, model, report, batch, log)
+        _apply_batch_results(
+            conn, rows, results, version, model, report, log, expected_hashes=sent_hashes
+        )
+        for batch_id in submitted:
+            close_batch(conn, batch_id, "applied")
         return report
     call_fn = call_fn or default_call_fn()
     for r in rows:
