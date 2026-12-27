@@ -167,6 +167,8 @@ _WORKABLE_PATH_RE = re.compile(
 # (optional /apply). Like Workable, read through the vendor's public job API rather than
 # the page, and stored as a page (source=url) — see `posting_from_workday` (HIR-329).
 _WORKDAY_HOST_RE = re.compile(r"^(?P<tenant>[a-z0-9_-]+)\.(?:wd\d+\.)?myworkdayjobs\.com$")
+_SMARTRECRUITERS_HOST_RE = re.compile(r"^(?:jobs|careers)\.smartrecruiters\.com$")
+_SMARTRECRUITERS_PATH_RE = re.compile(r"^/(?P<company>[^/?#]+)/(?P<id>\d+)(?:-[^/?#]*)?/?$")
 _WORKDAY_PATH_RE = re.compile(
     r"^/(?:[a-z]{2}-[A-Z]{2}/)?(?P<site>[^/]+)/job/(?P<job>.+?)(?:/apply(?:/.*)?)?/?$"
 )
@@ -1287,6 +1289,68 @@ def posting_from_workable(
     )
 
 
+def smartrecruiters_api_url(url: str) -> str | None:
+    """A SmartRecruiters job link (`jobs.smartrecruiters.com/<company>/<id>-...`) →
+    the public posting API URL that returns full metadata and location as JSON.
+    Anything else → None (HIR-1302)."""
+    u = urllib.parse.urlsplit(url.strip())
+    if not _SMARTRECRUITERS_HOST_RE.match((u.hostname or "").lower()):
+        return None
+    m = _SMARTRECRUITERS_PATH_RE.match(u.path)
+    if not m:
+        return None
+    return f"https://api.smartrecruiters.com/v1/companies/{m['company']}/postings/{m['id']}"
+
+
+def posting_from_smartrecruiters(
+    url: str,
+    payload: dict,
+    company: str | None = None,
+    title: str | None = None,
+    location: str | None = None,
+) -> Posting:
+    """Build a Posting from SmartRecruiters' public posting API (HIR-1302). Pure.
+
+    SmartRecruiters pages often omit structured location from extracted page text,
+    leaving `app check` to read `location=None` and flag valid Berlin/Munich roles as
+    dropped. Raises ValueError when the payload has no title or no text so the caller
+    falls back to the page.
+    """
+    sections_dict = (payload.get("jobAd") or {}).get("sections") or {}
+    parts = [
+        sections_dict[k].get("text") or ""
+        for k in (
+            "companyDescription",
+            "jobDescription",
+            "qualifications",
+            "additionalInformation",
+        )
+        if isinstance(sections_dict.get(k), dict) and sections_dict[k].get("text")
+    ]
+    text = html_to_text("".join(parts))
+    api_title = (payload.get("name") or "").strip()
+    if not text or not (title or api_title):
+        raise ValueError("SmartRecruiters API returned no title or no text")
+    loc = payload.get("location") if isinstance(payload.get("location"), dict) else {}
+    full_loc = (loc.get("fullLocation") or "").strip()
+    if not full_loc:
+        city = (loc.get("city") or "").strip()
+        country = (loc.get("country") or "").strip().upper()
+        full_loc = ", ".join(p for p in (city, country) if p)
+    places = [p for p in (full_loc, "Remote" if loc.get("remote") is True else None) if p]
+    api_company = ((payload.get("company") or {}).get("name") or "").strip() or None
+    return Posting(
+        source="url",
+        source_job_id="",
+        url=url,
+        company=company or api_company,
+        title=title or api_title,
+        location_raw=location or "; ".join(dict.fromkeys(places)) or None,
+        description_text=text,
+        posted_at=payload.get("releasedDate"),
+    )
+
+
 def workday_api_url(url: str) -> str | None:
     """A Workday job link (`<tenant>.wdN.myworkdayjobs.com/<site>/job/...`) → the public API
     address that returns that posting as JSON. Anything else → None."""
@@ -1736,8 +1800,21 @@ def check_url(
             result.notes.append("read posting from the Workday API")
         except Exception as e:  # API unreachable or empty → read the page instead
             result.notes.append(f"Workday API read failed: {type(e).__name__}: {str(e)[:120]}")
+    # SmartRecruiters pages often omit structured location from extracted text; read the
+    # public posting API first and fall back to the page on error (HIR-1302).
+    sr_api = smartrecruiters_api_url(url) if posting is None else None
+    if sr_api:
+        try:
+            posting = posting_from_smartrecruiters(
+                url, json.loads(fetch_page(sr_api)), company, title, location
+            )
+            result.notes.append("read posting from the SmartRecruiters API")
+        except Exception as e:  # API unreachable or empty → read the page instead
+            result.notes.append(
+                f"SmartRecruiters API read failed: {type(e).__name__}: {str(e)[:120]}"
+            )
     if posting is not None and ref is None:
-        pass  # read from the Workday API, nothing to add
+        pass  # read from the Workday or SmartRecruiters API, nothing to add
     elif posting is None:
         posting, how = posting_from_html(
             url,

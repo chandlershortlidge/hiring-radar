@@ -2793,3 +2793,81 @@ def test_locations_heading_and_prose_label_do_not_fabricate_location(conn, snipp
     assert r.posting.location_raw is None
     assert r.miss is not None
     assert any(s.name == check.ingest.SKIPPED_CITY for s in r.miss.stops)
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        (
+            "https://jobs.smartrecruiters.com/DeliveryHero/744000168863049-principal-data-scientist-ranking-vendor-",
+            "https://api.smartrecruiters.com/v1/companies/DeliveryHero/postings/744000168863049",
+        ),
+        (
+            "https://jobs.smartrecruiters.com/DeliveryHero/744000164261846",
+            "https://api.smartrecruiters.com/v1/companies/DeliveryHero/postings/744000164261846",
+        ),
+        (
+            "https://careers.smartrecruiters.com/AcmeCorp/123456-ml-engineer/",
+            "https://api.smartrecruiters.com/v1/companies/AcmeCorp/postings/123456",
+        ),
+        ("https://jobs.ashbyhq.com/acme/abc", None),
+        ("https://jobs.smartrecruiters.com/DeliveryHero", None),
+    ],
+)
+def test_hir_1302_smartrecruiters_api_url(url, expected):
+    assert check.smartrecruiters_api_url(url) == expected
+
+
+def test_hir_1302_smartrecruiters_link_reads_location_from_api(conn):
+    url = "https://jobs.smartrecruiters.com/DeliveryHero/744000168863049-principal-data-scientist-ranking-vendor-"
+    payload = {
+        "name": "Principal Data Scientist, Ranking (Vendor)",
+        "company": {"name": "Delivery Hero"},
+        "location": {
+            "city": "Berlin",
+            "country": "de",
+            "remote": False,
+            "fullLocation": "Berlin, , Germany",
+        },
+        "releasedDate": "2026-12-20T10:00:00Z",
+        "jobAd": {
+            "sections": {
+                "jobDescription": {"text": "<p>Build Python and ranking ML models in Berlin.</p>"},
+                "qualifications": {"text": "<p>5+ years ML experience.</p>"},
+            }
+        },
+    }
+    calls = []
+
+    def fake_fetch(u):
+        calls.append(u)
+        if u.startswith("https://api.smartrecruiters.com/"):
+            return json.dumps(payload)
+        raise AssertionError(f"unexpected page fetch: {u}")
+
+    r = check.check_url(conn, url, FEEDS, fetch_page=fake_fetch, fetch_board=no_fetch)
+    assert calls == [
+        "https://api.smartrecruiters.com/v1/companies/DeliveryHero/postings/744000168863049"
+    ]
+    assert r.posting is not None
+    assert r.posting.company == "Delivery Hero"
+    assert r.posting.location_raw == "Berlin, , Germany"
+    assert r.posting.title == "Principal Data Scientist, Ranking (Vendor)"
+    assert any("SmartRecruiters API" in n for n in r.notes)
+
+
+def test_hir_1302_smartrecruiters_api_failure_falls_back_to_page(conn):
+    url = "https://jobs.smartrecruiters.com/DeliveryHero/744000164261846"
+    html = (
+        "<html><head><title>Data Scientist - Delivery Hero</title></head>"
+        "<body><h1>Data Scientist</h1><p>Python and ML in Berlin.</p></body></html>"
+    )
+
+    def fake_fetch(u):
+        if u.startswith("https://api.smartrecruiters.com/"):
+            raise RuntimeError("503")
+        return html
+
+    r = check.check_url(conn, url, FEEDS, fetch_page=fake_fetch, fetch_board=no_fetch)
+    assert r.posting is not None
+    assert any("SmartRecruiters API read failed" in n for n in r.notes)
