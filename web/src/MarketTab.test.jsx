@@ -74,7 +74,7 @@ describe("the skills line above the job list", () => {
 });
 
 describe("the Market tab's own pieces", () => {
-  it("heads the page with the count you have, or place and role alone without a profile (HIR-1312)", () => {
+  it("heads the page with the count you have, or the job count without a profile", () => {
     const at = (p) => marketHeading({ place: "Berlin", role: "AI Engineer", profile: p, data });
     expect(at(profile)).toBe("Berlin · AI Engineer · you have 3 of the top 15 skills");
     expect(at(null)).toBe("Berlin · AI Engineer");
