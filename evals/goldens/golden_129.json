@@ -22,5 +22,40 @@
   "adjudicated_by_model": [],
   "spot_checked_by": "human",
   "job_description": "AI Inference Engineer (all genders)\n\nAls **AI Inference Engineer** konzipierst und betreibst du produktive **LLM-Inferenzplattformen** on-premises und in privaten Clouds. Du optimierst **GPU-Ressourcen**, Quantisierung und Latenz und integrierst **Kubernetes**, Docker sowie Observability in sichere, skalierbare AI-Systeme für regulierte Produktivumgebungen.",
-  "expected": []
+  "expected": [
+    {
+      "skill_id": "docker",
+      "requirement": "nice_to_have",
+      "raw_text": "Docker"
+    },
+    {
+      "skill_id": "kubernetes",
+      "requirement": "nice_to_have",
+      "raw_text": "Kubernetes"
+    },
+    {
+      "skill_id": "llms",
+      "requirement": "nice_to_have",
+      "raw_text": "LLM-Inferenzplattformen"
+    },
+    {
+      "skill_id": "observability",
+      "requirement": "nice_to_have",
+      "raw_text": "Observability"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-994",
+      "date": "2026-12-27",
+      "field": "expected",
+      "added": [
+        "docker",
+        "kubernetes",
+        "llms",
+        "observability"
+      ],
+      "reason": "Short job-board summary rule (HIR-920, approved 2026-12-23): list named skills as nice_to_have."
+    }
+  ]
 }

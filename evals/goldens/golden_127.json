@@ -33,11 +33,6 @@
       "raw_text": "Interesse an Conversational AI, Chatbots, Voicebots oder AI Agents"
     },
     {
-      "skill_id": "apis",
-      "requirement": "required",
-      "raw_text": "REST APIs"
-    },
-    {
       "skill_id": "azure",
       "requirement": "required",
       "raw_text": "kennst dich aus mit Azure"
@@ -104,6 +99,15 @@
         "requirement": "required",
         "raw_text": "praktische Erfahrung mit AI"
       }
+    },
+    {
+      "ticket": "HIR-517",
+      "date": "2026-12-27",
+      "field": "expected",
+      "removed": [
+        "apis"
+      ],
+      "reason": "HIR-87 rule 3: connecting data sources over APIs (consuming)."
     }
   ]
 }

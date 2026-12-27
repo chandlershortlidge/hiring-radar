@@ -36,11 +36,6 @@
       "raw_text": "including applications and agents"
     },
     {
-      "skill_id": "apis",
-      "requirement": "required",
-      "raw_text": "limitations, APIs"
-    },
-    {
       "skill_id": "data-privacy-and-security",
       "requirement": "required",
       "raw_text": "data flows, security, governance"
@@ -57,6 +52,15 @@
         "requirement": "required",
         "raw_text": "Technical fluency across modern AI systems"
       }
+    },
+    {
+      "ticket": "HIR-517",
+      "date": "2026-12-27",
+      "field": "expected",
+      "removed": [
+        "apis"
+      ],
+      "reason": "HIR-87 rule 3: discussing APIs/integrations (fluency, not building)."
     }
   ]
 }
