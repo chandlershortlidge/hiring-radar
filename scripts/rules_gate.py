@@ -72,6 +72,8 @@ RULE_FILES = (
     "scripts/eval_budget.py",
     "scripts/guardrail_lint.py",
     "tests/test_guardrail_lint.py",
+    "scripts/ci_scope.py",
+    "tests/test_ci_scope.py",
 )
 
 # The block's fixed wording (kept from when rule files needed it too, so the reviewer's

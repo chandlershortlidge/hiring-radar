@@ -28,13 +28,33 @@ jobs:
   test:
     name: Python tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
+      - name: Classify PR scope (HIR-1291)
+        id: scope
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/ci_scope.py \
+            --event "${{ github.event_name }}" \
+            --repo "${{ github.repository }}" \
+            --pr "${{ github.event.pull_request.number }}" \
+            --github-output "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
       - run: uv sync --frozen
-      - run: uv run pytest -n auto -q
+      - name: Run Python tests (full suite)
+        if: steps.scope.outputs.docs_only != 'true'
+        run: uv run pytest -n auto -q
+      - name: Run Python tests (docs-only validation)
+        if: steps.scope.outputs.docs_only == 'true'
+        env:
+          TARGETS: ${{ steps.scope.outputs.pytest_targets }}
+        run: uv run pytest -q $TARGETS
       # Formatting and real-error lint (HIR-308). Steps of this job, not a job of their own,
       # so they count as "Python tests", which is already a required check: an unformatted
       # PR cannot merge. They run even when a test failed, so one run reports both.
@@ -51,18 +71,35 @@ jobs:
   build-web:
     name: Frontend build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+      - name: Classify PR scope (HIR-1291)
+        id: scope
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/ci_scope.py \
+            --event "${{ github.event_name }}" \
+            --repo "${{ github.repository }}" \
+            --pr "${{ github.event.pull_request.number }}" \
+            --github-output "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.docs_only != 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npm run build
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: npm ci
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: npm run build
 
   # The web code's own tests (vitest: fit score, ranking, CV reader, job list), HIR-373.
   # Until then they ran only by hand, so a PR breaking the fit score passed every check.
@@ -73,18 +110,35 @@ jobs:
     name: Web tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+      - name: Classify PR scope (HIR-1291)
+        id: scope
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/ci_scope.py \
+            --event "${{ github.event_name }}" \
+            --repo "${{ github.repository }}" \
+            --pr "${{ github.event.pull_request.number }}" \
+            --github-output "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.docs_only != 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npm test
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: npm ci
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: npm test
 
   # The end-to-end test bench (HIR-1007): about 40 made-up postings with their right answers
   # written down go through the real daily collection into a fresh database, the site is
@@ -102,13 +156,27 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
+      - name: Classify PR scope (HIR-1291)
+        id: scope
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/ci_scope.py \
+            --event "${{ github.event_name }}" \
+            --repo "${{ github.repository }}" \
+            --pr "${{ github.event.pull_request.number }}" \
+            --github-output "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v6
+        if: steps.scope.outputs.docs_only != 'true'
         with:
           python-version: "3.13"
-      - run: uv sync --frozen
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: uv sync --frozen
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.docs_only != 'true'
         with:
           node-version: 22
           cache: npm
@@ -116,19 +184,22 @@ jobs:
       # The web server the live site runs (deploy/Caddyfile). The package starts a service
       # of its own on install; the bench starts its own copy with its own config instead.
       - name: Install the web server
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q caddy
           sudo systemctl disable --now caddy || true
           caddy version
       - name: Install the site's packages and a browser
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: web
         run: npm ci && npx playwright install --with-deps chromium
       - name: Build the site, start the bench, check every known job in the browser
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: web
         run: npm run bench
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.scope.outputs.docs_only != 'true'
         with:
           name: test-bench
           path: |
