@@ -1,0 +1,32 @@
+{
+  "base_commit": "669e2b6099629c2713dbd33846a58d8f21d81a87",
+  "bug_memory": null,
+  "diff_loc": 813,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-27T20:55:16Z",
+  "files": [
+    ".github/workflows/review-runs.yml",
+    "scripts/review_runs.py",
+    "tests/test_review_runs.py"
+  ],
+  "findings": [],
+  "id": "pr1219-r1-reviewer-pass-205516",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1219,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
