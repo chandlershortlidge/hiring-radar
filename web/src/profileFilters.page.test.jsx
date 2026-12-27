@@ -92,7 +92,7 @@ describe("the Berlin page with a Junior + Mid, English-only profile", () => {
 
   it("never changes the German filter when languages on the profile change (HIR-1143)", async () => {
     await click(chip("Language"));
-    await click(option("Hide jobs that require German"));
+    await click(option("No German required"));
     expect(lastJobs().get("german")).toBe("not_required");
     act(() => {
       localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...juniorMid, languages: ["English", "German"] }));
@@ -152,7 +152,7 @@ describe("a profile added after the visitor set filters by hand", () => {
 
   it("lists German from German (A2) and keeps 'No German required' on when set by hand (Kofi)", async () => {
     await click(chip("Language"));
-    await click(option("Hide jobs that require German"));
+    await click(option("No German required"));
     expect(lastJobs().get("german")).toBe("not_required");
     const { languages } = readCvProfile("Kofi Mensah\nLanguages\nEnglish (C1), German (A2)");
     expect(languages).toEqual(["English", "German"]);
@@ -172,7 +172,7 @@ describe("a profile added after the visitor set filters by hand", () => {
 
   it("keeps 'No German required' on even with German in the profile, and Arjun's CV adds no German", async () => {
     await click(chip("Language"));
-    await click(option("Hide jobs that require German"));
+    await click(option("No German required"));
     expect(readCvProfile("Languages: English (fluent), Hindi (native), No German").languages).toEqual(["English", "Hindi"]);
     // A senior profile, so the save moves the level menu while the language menu stays.
     await saveProfile({ ...juniorMid, seniority: ["senior"], languages: ["English", "German"] });
@@ -207,7 +207,7 @@ describe("a profile added after the visitor set filters by hand", () => {
 
   it("says nothing when the profile moves no filter", async () => {
     await click(chip("Language"));
-    await click(option("Hide jobs that require German"));
+    await click(option("No German required"));
     await saveProfile({ ...juniorMid, seniority: [], languages: ["English"] });
     expect(note()).toBeNull();
   });

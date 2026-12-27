@@ -265,7 +265,7 @@ test.describe("the filter menus keep exactly the jobs they name", () => {
     const germany = PLACES.filter((p) => p.group === "Germany").map((p) => p.name);
     await page.goto("/all-germany");
     await readList(page);
-    await pick(page, "Language", "Hide jobs that require German");
+    await pick(page, "Language", "No German required");
     const all = listOf(jobs, { cities: germany });
     const want = listOf(jobs, { cities: germany, keep: (j) => j.german !== "required" });
     expect(all.some((j) => j.german === "required"), "a German job that requires German").toBe(true);

@@ -73,7 +73,8 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
 
   it("say the change leaves the profile alone and switch Language back to Any language on Reset", async () => {
     await open("Language");
-    await act(async () => option("Hide jobs that require German").click());
+    expect([...host.querySelectorAll(".qopt .t")].map((t) => t.textContent)).toEqual(["Any language", "No German required"]);
+    await act(async () => option("No German required").click());
     expect(page.filters.german).toBe("not_required");
     expect(chip("Language").textContent).toBe("No German required▾");
     expect(chip("Language").className).toBe("qchip on");
@@ -284,7 +285,7 @@ describe("on a phone", () => {
     phone(true);
     await draw(juniorMid);
     await open("Language");
-    await act(async () => option("Hide jobs that require German").click());
+    await act(async () => option("No German required").click());
     expect(page.filters.german).toBe("not_required");
     expect(pop()).toBeNull();
   });
