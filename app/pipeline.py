@@ -871,6 +871,7 @@ def record_batch(
     version: str,
     job_ids: list[int],
     input_hashes: dict[int, str] | None = None,
+    kind: str = "skills",
 ) -> None:
     """Write a just-submitted batch down, in its own transaction, before anything waits on it."""
     hashes_json = (
@@ -881,9 +882,9 @@ def record_batch(
     with conn:
         conn.execute(
             "INSERT INTO extraction_batch"
-            " (batch_id, submitted_at, version, job_ids_json, input_hashes_json)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (batch_id, now_iso(), version, json.dumps(list(job_ids)), hashes_json),
+            " (batch_id, submitted_at, version, job_ids_json, input_hashes_json, kind)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (batch_id, now_iso(), version, json.dumps(list(job_ids)), hashes_json, kind),
         )
 
 
@@ -896,22 +897,28 @@ def close_batch(conn: sqlite3.Connection, batch_id: str, outcome: str) -> None:
         )
 
 
-def open_batches(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def open_batches(conn: sqlite3.Connection, kind: str | None = "skills") -> list[sqlite3.Row]:
     """Batches submitted but not yet collected, oldest first."""
+    if kind is None:
+        return conn.execute(
+            "SELECT batch_id, submitted_at, version, job_ids_json, input_hashes_json, kind"
+            " FROM extraction_batch WHERE applied_at IS NULL ORDER BY submitted_at, batch_id"
+        ).fetchall()
     return conn.execute(
-        "SELECT batch_id, submitted_at, version, job_ids_json, input_hashes_json"
-        " FROM extraction_batch WHERE applied_at IS NULL ORDER BY submitted_at, batch_id"
+        "SELECT batch_id, submitted_at, version, job_ids_json, input_hashes_json, kind"
+        " FROM extraction_batch WHERE applied_at IS NULL AND kind = ? ORDER BY submitted_at, batch_id",
+        (kind,),
     ).fetchall()
 
 
 def open_batch_lines(conn: sqlite3.Connection) -> list[str]:
     """`python -m app batches`: one line per batch still to collect, for a person to look at."""
-    rows = open_batches(conn)
+    rows = open_batches(conn, kind=None)
     if not rows:
         return ["no batches waiting to be collected"]
     return [
-        f"{r['batch_id']}  submitted {r['submitted_at']}  {len(json.loads(r['job_ids_json']))} jobs"
-        f"  version {r['version']}"
+        f"{r['batch_id']}  [{r['kind']}]  submitted {r['submitted_at']}"
+        f"  {len(json.loads(r['job_ids_json']))} jobs  version {r['version']}"
         for r in rows
     ]
 
