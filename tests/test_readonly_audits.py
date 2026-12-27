@@ -25,9 +25,10 @@ def _seed_db(tmp_path: Path) -> Path:
         conn.execute(
             """
             INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,
-                             first_seen, last_seen, repost_count, created_at, family)
+                             first_seen, last_seen, repost_count, created_at, family,
+                             extracted_version, read_version)
             VALUES (1, 'OpenAI', 'AI Engineer', 'ai engineer', 'San Francisco', 'San Francisco',
-                    ?, ?, ?, 0, ?, 'ai-engineer')
+                    ?, ?, ?, 0, ?, 'ai-engineer', 'test-v1', 'test-v1')
             """,
             ("Requirements: Python, PyTorch, strong collaboration. " * 20, now, now, now),
         )
@@ -72,6 +73,49 @@ def _seed_db(tmp_path: Path) -> Path:
             "VALUES (3, 'ashby', 'ash-3', 'https://jobs.ashbyhq.com/euroai/3', ?, ?)",
             (now, now),
         )
+        # Unread OpenAI SF posting (longer than job 1) must not crowd out read postings in HIR-156.
+        conn.execute(
+            """
+            INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,
+                             first_seen, last_seen, repost_count, created_at, family)
+            VALUES (4, 'OpenAI', 'Unread Engineer', 'unread engineer', 'San Francisco', 'San Francisco',
+                    ?, ?, ?, 0, ?, 'ai-engineer')
+            """,
+            ("Requirements: Unread long posting. " * 40, now, now, now),
+        )
+        conn.execute("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (4, 'San Francisco')")
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen) "
+            "VALUES (4, 'greenhouse', 'gh-4', 'https://boards.greenhouse.io/openai/jobs/4', ?, ?)",
+            (now, now),
+        )
+        # Manual LinkedIn posting must be excluded from HIR-682 company-page hits.
+        conn.execute(
+            """
+            INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,
+                             first_seen, last_seen, repost_count, created_at, family)
+            VALUES (5, 'ManualCo', 'AI Engineer', 'ai engineer', 'Berlin', 'Remote EU',
+                    ?, '2026-12-05T10:00:00Z', ?, 0, '2026-12-05T10:00:00Z', 'ai-engineer')
+            """,
+            ("Remote EU position working with Python and LLMs. " * 15, now),
+        )
+        conn.execute("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (5, 'Berlin')")
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen) "
+            "VALUES (5, 'url', NULL, 'https://www.linkedin.com/jobs/view/5', 'linkedin', ?, ?)",
+            (now, now),
+        )
+        # Retired job violating constraints 12 (timestamp-shape) and 24 (whole-answers).
+        conn.execute(
+            """
+            INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,
+                             first_seen, last_seen, repost_count, created_at, family,
+                             duplicate_of, seniority, seniority_basis)
+            VALUES (6, 'OldCo', 'Old AI', 'old ai', 'Berlin', 'Berlin', 'Short',
+                    ?, ?, 0, 'bad-ts', 'ai-engineer', 1, 'senior', NULL)
+            """,
+            (now, now),
+        )
         conn.execute(
             "INSERT INTO proposed_skill (job_id, label, raw_text, status) "
             "VALUES (1, 'datadog', 'Monitoring with Datadog', 'pending')"
@@ -93,6 +137,9 @@ def test_audit_invariants_hir496_runs_and_apply_is_noop(tmp_path, monkeypatch, c
     out = capsys.readouterr().out
     assert "### Invariants audit" in out
     assert "Proposed constraint violation counts" in out
+    assert "- 9 known-place (job_place outside PLACE_STATE): 0" in out
+    assert "- 12 timestamp-shape job: 1" in out
+    assert "- 24 whole-answers (job half answer): 1" in out
     assert mod.main(["--apply"]) == 0
     assert "read-only audit; nothing modified" in capsys.readouterr().out
 
@@ -100,10 +147,10 @@ def test_audit_invariants_hir496_runs_and_apply_is_noop(tmp_path, monkeypatch, c
 def test_audit_live_checks_hir1023_counts_and_detects_truncation(tmp_path, monkeypatch, capsys):
     db_path = _seed_db(tmp_path)
     mod = _load("audit_live_checks_hir1023")
+    # Omit stellenangebotsTitel from details to verify the fallback to r["title"].
     lines = mod.run_audit(
         str(db_path),
         fetch_details=lambda refnr: {
-            "stellenangebotsTitel": "ML Engineer",
             "stellenangebotsBeschreibung": "Short text before Latenz <ca. 50 ms and lots more requirements after the stray bracket!",
         },
     )
@@ -111,8 +158,20 @@ def test_audit_live_checks_hir1023_counts_and_detects_truncation(tmp_path, monke
     assert "HIR-418: board_to_add WHERE ticket IS NULL = 1" in text
     assert "HIR-131: proposed_skill datadog distinct jobs = 1" in text
     assert "HIR-327: open job_flag rows = 0" in text
-    assert "likely_truncated=1" in text
+    assert "checked=1/1 skipped=0 errors=0 likely_truncated=1" in text
+
+    # Empty details yields posting=None and increments skipped.
+    skipped_lines = mod.run_audit(str(db_path), fetch_details=lambda refnr: {})
+    assert "checked=1/1 skipped=1 errors=0 likely_truncated=0" in "\n".join(skipped_lines)
+
     monkeypatch.setenv("HIRING_RADAR_DB", str(db_path))
+    monkeypatch.setattr(
+        mod.sources,
+        "fetch_json",
+        lambda url, headers=None, timeout=30: {"stellenangebotsBeschreibung": "Short text before"},
+    )
+    assert mod.main([]) == 0
+    assert "checked=1/1 skipped=0 errors=0 likely_truncated=0" in capsys.readouterr().out
     assert mod.main(["--apply"]) == 0
     assert "read-only audit; nothing modified" in capsys.readouterr().out
 
@@ -123,11 +182,14 @@ def test_audit_postings_hir156_hir35_hir682(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HIRING_RADAR_DB", str(db_path))
     assert mod.main([]) == 0
     out = capsys.readouterr().out
-    assert "#### OpenAI (1 sampled)" in out
-    assert "HIR-35: 30-posting work-practice sample (from 2 open jobs)" in out
-    assert (
-        "HIR-682: Company-page remote EU/Europe/Germany postings since 2026-12-01 (1 hits)" in out
-    )
-    assert "job=3 EuroAI" in out
+    hir156, rest = out.split("### HIR-35:", 1)
+    hir35, hir682 = rest.split("### HIR-682:", 1)
+    assert "#### OpenAI (1 sampled)" in hir156
+    assert "Unread Engineer" not in hir156
+    assert "[job=1] OpenAI" in hir156
+    assert "30-posting work-practice sample (from 4 open jobs)" in hir35
+    assert "Company-page remote EU/Europe/Germany postings since 2026-12-01 (1 hits)" in hir682
+    assert "job=3 EuroAI" in hir682
+    assert "ManualCo" not in hir682
     assert mod.main(["--apply"]) == 0
     assert "read-only audit; nothing modified" in capsys.readouterr().out

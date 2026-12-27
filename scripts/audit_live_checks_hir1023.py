@@ -19,6 +19,10 @@ from app.queries import open_clause  # noqa: E402
 from app.sources import arbeitsagentur  # noqa: E402
 
 
+def _one_line(text: str | None) -> str:
+    return " ".join((text or "").split())
+
+
 def _hir418_boards(conn: sqlite3.Connection) -> list[str]:
     rows = conn.execute(
         "SELECT id, source, company, url, recorded_at FROM board_to_add WHERE ticket IS NULL ORDER BY id"
@@ -26,7 +30,8 @@ def _hir418_boards(conn: sqlite3.Connection) -> list[str]:
     lines = [f"### HIR-418: board_to_add WHERE ticket IS NULL = {len(rows)}"]
     for r in rows[:20]:
         lines.append(
-            f"- id={r['id']} source={r['source']} company={r['company']} url={r['url']} recorded={r['recorded_at']}"
+            f"- id={r['id']} source={r['source']} company={_one_line(r['company'])} "
+            f"url={_one_line(r['url'])} recorded={r['recorded_at']}"
         )
     return lines
 
@@ -45,39 +50,20 @@ def _hir131_datadog(conn: sqlite3.Connection) -> list[str]:
         f"### HIR-131: proposed_skill datadog distinct jobs = {len(job_ids)} (rows={len(rows)})"
     ]
     for r in rows[:15]:
-        quote = " ".join((r["raw_text"] or "").split())[:140]
+        quote = _one_line(r["raw_text"])[:140]
         lines.append(f"- job={r['job_id']} status={r['status']} label={r['label']!r}: {quote}")
     return lines
 
 
 def _hir327_flags(conn: sqlite3.Connection) -> list[str]:
-    open_rows = conn.execute(
-        """
-        SELECT f.id, f.job_id, f.created_at, f.view, f.job, f.note, j.description_text
-        FROM job_flag f
-        LEFT JOIN job j ON j.id = f.job_id
-        WHERE f.closed_at IS NULL
-        ORDER BY f.id
-        """
-    ).fetchall()
-    lines = [f"### HIR-327: open job_flag rows = {len(open_rows)}"]
-    if not open_rows:
+    parsed = flags.open_flags(conn)
+    lines = [f"### HIR-327: open job_flag rows = {len(parsed)}"]
+    if not parsed:
         return lines
-    import json
-
-    parsed = [
-        {
-            "id": r["id"],
-            "job_id": r["job_id"],
-            "created_at": r["created_at"],
-            "view": json.loads(r["view"]),
-            "job": json.loads(r["job"]),
-            "note": r["note"],
-            "text": r["description_text"],
-        }
-        for r in open_rows
-    ]
-    lines += flags.report_lines(parsed)[:60]
+    report = [_one_line(line) for line in flags.report_lines(parsed)]
+    lines += report[:60]
+    if len(report) > 60:
+        lines.append(f"- ... ({len(report) - 60} more lines omitted)")
     return lines
 
 
@@ -92,25 +78,35 @@ def _hir1023_arbeitsagentur(
     open_sql, open_params = open_clause(now)
     rows = conn.execute(
         f"""
-        SELECT j.id, j.title, j.company, j.description_text, s.source_job_id
+        SELECT j.id, j.title, j.company, j.description_text, min(s.source_job_id) AS source_job_id
         FROM job j
         JOIN job_source s ON s.job_id = j.id
         WHERE ({open_sql})
           AND j.duplicate_of IS NULL
           AND s.source = 'arbeitsagentur'
           AND s.source_job_id IS NOT NULL
+          AND trim(s.source_job_id) != ''
         GROUP BY j.id
         ORDER BY j.id
         """,
         open_params,
     ).fetchall()
     lines = [f"### HIR-1023: open arbeitsagentur jobs = {len(rows)}"]
-    if fetch_details is None:
-        fetch_details = lambda refnr: sources.fetch_json(  # noqa: E731
-            arbeitsagentur.details_url(refnr), headers=arbeitsagentur.HEADERS
-        )
+    if len(rows) > max_jobs:
+        lines.append(f"- capped at max_jobs={max_jobs} of {len(rows)} open jobs")
     started = time.monotonic()
+    if fetch_details is None:
+
+        def fetch_details(refnr: str):
+            remaining = max(1, min(30, int(max_seconds - (time.monotonic() - started))))
+            return sources.fetch_json(
+                arbeitsagentur.details_url(refnr),
+                headers=arbeitsagentur.HEADERS,
+                timeout=remaining,
+            )
+
     checked = 0
+    skipped = 0
     truncated: list[tuple[int, int, int, str]] = []
     errors = 0
     for r in rows[:max_jobs]:
@@ -120,22 +116,26 @@ def _hir1023_arbeitsagentur(
         checked += 1
         try:
             details = fetch_details(r["source_job_id"])
-            posting = arbeitsagentur.parse({"refnr": r["source_job_id"]}, details)
+            listing = {"refnr": r["source_job_id"], "stellenangebotsTitel": r["title"]}
+            posting = arbeitsagentur.parse(listing, details)
         except Exception as exc:  # noqa: BLE001
             errors += 1
             if errors <= 5:
-                lines.append(f"- fetch error job={r['id']} refnr={r['source_job_id']}: {exc}")
+                lines.append(
+                    f"- fetch error job={r['id']} refnr={r['source_job_id']}: {_one_line(str(exc))}"
+                )
             continue
         if posting is None:
+            skipped += 1
             continue
         stored = r["description_text"] or ""
         fresh = posting.description_text or ""
         # Truncation happened when a stray '<' cut off the tail of the stored text.
         if "<" in fresh and len(fresh) > len(stored) + 20:
-            truncated.append((r["id"], len(stored), len(fresh), r["title"] or ""))
+            truncated.append((r["id"], len(stored), len(fresh), _one_line(r["title"])))
     cost = reread_cost.cost_of_reading(conn, len(truncated))
     lines.append(
-        f"- checked={checked}/{len(rows)} errors={errors} likely_truncated={len(truncated)}"
+        f"- checked={checked}/{len(rows)} skipped={skipped} errors={errors} likely_truncated={len(truncated)}"
     )
     lines.append(
         f"- reread_cost for {len(truncated)} jobs: eur={cost.eur_total:.2f} "

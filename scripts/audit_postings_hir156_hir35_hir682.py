@@ -15,20 +15,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import db  # noqa: E402
-from app.queries import open_clause  # noqa: E402
+from app.queries import _READ_NOT_LEGACY, MIN_TEXT_CHARS, open_clause  # noqa: E402
+from app.sources import registry  # noqa: E402
 
-AGGREGATOR_SOURCES = frozenset(
-    {
-        "arbeitnow",
-        "arbeitsagentur",
-        "brave",
-        "jsearch",
-        "startup_jobs",
-        "linkedin",
-        "indeed",
-        "stepstone",
-    }
-)
+BOARD_SOURCES = frozenset(registry.BOARD_SOURCES)
 REMOTE_EU_RE = re.compile(
     r"\bremote\b.{0,80}\b(?:eu|europe|european|germany|deutschland|emea)\b"
     r"|\b(?:eu|europe|european|germany|deutschland|emea)\b.{0,80}\bremote\b",
@@ -81,6 +71,8 @@ def _hir156_thin_sf(conn: sqlite3.Connection, now: str) -> list[str]:
             JOIN job_place jp ON jp.job_id = j.id
             WHERE ({open_sql})
               AND j.duplicate_of IS NULL
+              AND {_READ_NOT_LEGACY}
+              AND length(j.description_text) >= ?
               AND jp.place = 'San Francisco'
               AND lower(j.company) = lower(?)
               AND j.description_text IS NOT NULL
@@ -88,7 +80,7 @@ def _hir156_thin_sf(conn: sqlite3.Connection, now: str) -> list[str]:
             ORDER BY length(j.description_text) DESC, j.id
             LIMIT 5
             """,
-            [*open_params, company],
+            [*open_params, MIN_TEXT_CHARS, company],
         ).fetchall()
         lines.append(f"\n#### {company} ({len(rows)} sampled)")
         for r in rows:
@@ -146,7 +138,7 @@ def _hir682_remote_eu_company_pages(conn: sqlite3.Connection) -> list[str]:
     hits = []
     for r in rows:
         srcs = _sources_for_job(conn, r["id"])
-        if not srcs or all(s in AGGREGATOR_SOURCES for s in srcs):
+        if not any(s in BOARD_SOURCES for s in srcs):
             continue
         m = REMOTE_EU_RE.search(r["description_text"] or "")
         if not m:
