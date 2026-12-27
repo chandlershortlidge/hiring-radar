@@ -706,3 +706,118 @@ def test_a_bad_mark_is_refused(marks, rnd):
 def test_the_reviewer_is_told_to_mark_the_rounds_before():
     text = (ROOT / ".claude" / "agents" / "reviewer.md").read_text()
     assert "previous_findings" in text and '"rejected"' in text and '"reason"' in text
+
+
+# --- HIR-1198: real send-back shapes, needs-Chandler, bug_hunter, cross-day repeats, HELD --
+
+
+def test_hir1198_pr829_style_skips_checks_and_extracts_defect():
+    body = (
+        "**Review: sent back**\n\nDefects: one found.\n\n"
+        '- **The "matching your filters" label is not fixed, though the PR says it is.** Details.\n\n'
+        "  **Fix:** make the flag match the helper.\n\n"
+        "Cases checked: empty, spaces.\n\n"
+        "Checks:\n- Rules gate: ok.\n- Path stops: none.\n"
+    )
+    found = rr.findings_from_comment(body)
+    assert [f["claim"] for f in found] == [
+        'The "matching your filters" label is not fixed, though the PR says it is.'
+    ]
+
+
+def test_hir1198_pr827_style_ignores_detail_bullets():
+    body = (
+        "**Review: sent back**\n\nDefects: one found.\n\n"
+        "**The first search after signing out is still not remembered.** Reproduced:\n\n"
+        "- Input: signed in.\n- What happens: nothing stored.\n- Where: web/src/App.jsx.\n\n"
+        "Fix (plain words): remember the page.\n\nCases checked: all.\n"
+    )
+    found = rr.findings_from_comment(body)
+    assert [f["claim"] for f in found] == [
+        "The first search after signing out is still not remembered."
+    ]
+
+
+def test_hir1198_bug_hunter_defect_header_with_italics_and_inline_fix():
+    body = (
+        "**Review: sent back** (bug hunt at 7b80b80)\n\n"
+        "**Defect: a CV that says the owner is *learning* to deploy fills Yes.**\n\n"
+        "- **Input:** Currently learning: deploying ML models.\n"
+        "- **Where:** `web/src/cvProfile.js`.\n\n"
+        "**Fix:** preserve the label's meaning.\n\n"
+        "Checked and fine: drawer race test.\n\n"
+        "Bug memory: none matched\n"
+    )
+    rec = rr.from_github(
+        PR,
+        FILES,
+        [{"body": body, "created_at": "2026-12-18T20:24:36Z"}],
+        "sent-back",
+        "2026-12-18T20:24:36Z",
+    )
+    assert rec["role"] == "bug_hunter"
+    assert [f["claim"] for f in rec["findings"]] == [
+        "Defect: a CV that says the owner is *learning* to deploy fills Yes."
+    ]
+
+
+def test_hir1198_tests_run_line_does_not_hide_numbered_defects():
+    body = (
+        "**Review: sent back** (bug hunt at 80d18d4)\n\n"
+        "Tests run: `uv run pytest -q` (415 passed).\n\n"
+        "Two regressions remain:\n\n"
+        '**1. Total pay "including bonus" is stored as base salary.**\n- Repro: €60,000.\n\n'
+        "**2. Bonus before figure is stored when >= 20,000.**\n- Repro: $20,000.\n"
+    )
+    found = rr.findings_from_comment(body)
+    assert len(found) == 2
+    assert found[0]["claim"].startswith("1. Total pay")
+    assert found[1]["claim"].startswith("2. Bonus before figure")
+
+
+def test_hir1198_needs_chandler_keeps_findings_from_comment_or_last_send_back():
+    hunt_sb = {
+        "body": (
+            "**Review: sent back** (bug hunt at abc)\n\n"
+            "**The strip removes the holiday label.**\n\n**Fix:** keep the label.\n"
+        ),
+        "created_at": "2026-12-18T14:05:19Z",
+    }
+    rec = rr.from_github(PR, FILES, [hunt_sb], "needs-chandler", "2026-12-18T14:47:39Z")
+    assert rec["verdict"] == "needs_chandler"
+    assert rec["role"] == "bug_hunter"
+    assert [f["claim"] for f in rec["findings"]] == ["The strip removes the holiday label."]
+
+
+def test_hir1198_workflow_records_needs_chandler_comments():
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "review-runs.yml").read_text())
+    cond = wf["jobs"]["record"]["if"]
+    assert "'**Review: needs Chandler**'" in cond
+    label_env = wf["jobs"]["record"]["steps"][1]["env"]["LABEL"]
+    assert "'needs-chandler'" in label_env and "'**Review: needs Chandler**'" in label_env
+
+
+def test_hir1198_cross_day_reviewer_repeats_stay_on_their_own_days():
+    r1 = rr.from_reviewer(
+        dict(REVIEWER_REPORT, ended_at="2026-12-17T10:00:00Z", started_at="2026-12-17T09:50:00Z"),
+        PR,
+        FILES,
+        "2026-12-17T10:00:00Z",
+    )
+    r2 = rr.from_reviewer(
+        dict(REVIEWER_REPORT, ended_at="2026-12-18T15:00:00Z", started_at="2026-12-18T14:50:00Z"),
+        PR,
+        FILES,
+        "2026-12-18T15:00:00Z",
+    )
+    assert len(rr.for_day("2026-12-17", [r1, r2])) == 1
+    assert len(rr.for_day("2026-12-18", [r1, r2])) == 1
+
+
+def test_hir1198_held_verdict_is_accepted_with_no_label():
+    rec = rr.from_reviewer(dict(REVIEWER_REPORT, verdict="HELD"), PR, FILES, "2026-12-17T20:10:00Z")
+    assert rec["verdict"] == "held"
+    assert rec["label"] is None
+    assert "- Held: 1" in rr.summarize("2026-12-17", [rec])
