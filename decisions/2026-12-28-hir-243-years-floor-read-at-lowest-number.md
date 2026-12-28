@@ -16,12 +16,12 @@ Option 1 — authorized by Chandler on `HIR-243` (`approved` label + `## Authori
 - Relabeling `golden_050` eliminates the sole golden outlier without modifying `app/extract.py` or any `heldout` golden.
 - `evals/LABELING.md` also removes the stale slash-marker caveat on line 248 (already shipped in `HIR-414` / PR #1226) and spells out the `0–2` / `3–4` / `5+` bands for open-ended counts.
 - `tests/test_goldens_consistency.py` locks the open-ended 1–2 year floor invariant across all 134 goldens.
-- Because `golden_050` is in `dev`, `tests/test_eval_noise.py` will be updated to a fresh 2-run dev eval pair on the current extractor (`x2-a2eb1ccd51`) on this PR before merge.
+- Because `golden_050` is in `dev`, `tests/test_eval_noise.py` is updated to the fresh 2-run dev eval pair on `x2-3ad4711b59` (`20261228T092833Z` & `20261228T101626Z`, `€0.79` total, `f1=0.934/0.933`, `top10_overlap=1.000`, zero confirmed stops).
 
 ### Blast radius & cost
 
-- **Files changed:** `evals/LABELING.md`, `evals/goldens/golden_050.json` (`dev` only; no `heldout` goldens touched), `tests/test_goldens_consistency.py`, this decision record, and (on subsequent workflow commits) the fresh 2-run dev eval pair + `tests/test_eval_noise.py` update.
-- **Dev eval:** 2 fresh dev runs via `eval-run.yml` (`~€0.80` total, within the `€5/day` cap) to refresh the matched baseline pair for `tests/test_eval_noise.py`.
+- **Files changed:** `evals/LABELING.md`, `evals/goldens/golden_050.json` (`dev` only; no `heldout` goldens touched), `tests/test_goldens_consistency.py`, `tests/test_eval_noise.py`, the fresh 2-run dev eval pair (`evals/results/20261228T092833Z_dev_x2-3ad4711b59/` & `evals/results/20261228T101626Z_dev_x2-3ad4711b59/`) + red-team run, and this decision record.
+- **Dev eval:** 2 fresh dev runs via `eval-run.yml` (`52266194648`, measured `€0.79` total, within the `€5/day` cap) to refresh the matched baseline pair for `tests/test_eval_noise.py`.
 - **Live re-read:** None (`app/extract.py` and `taxonomy/skills.json` are unchanged).
 
 ### How to revert
