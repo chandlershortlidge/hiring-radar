@@ -1,7 +1,7 @@
 // The "what does this mean for me" profile. Lives in this browser (localStorage); the
 // server never sees it, unless the visitor signs in: then each save is also sent to their
 // account and the account's copy is written back here (HIR-563, accountSync.js, account.js). Shape (HIR-668, spec §7a):
-//   { role, seniority: [junior | mid | senior] (any that fit; empty = any level),
+//   { role, seniority: [intern | junior | mid | senior] (any that fit; empty = any level),
 //     languages: [language name] (as on a CV: "English", "German"; no levels),
 //     degree: '' | bachelor | master | phd, degree_field: free text ("Journalism"),
 //     production: bool (has shipped to production), skills: [skill_id] }.
@@ -30,7 +30,7 @@ import { typedLanguages } from "./cvProfile.js";
 // profile removes OLD_KEY, so a cleared profile cannot come back from it.
 const KEY = "hiring-radar.profile.v2";
 const OLD_KEY = "hiring-radar.profile.v1";
-export const LEVELS = ["junior", "mid", "senior"];
+export const LEVELS = ["intern", "junior", "mid", "senior"];
 export const EMPTY = { role: "AI engineer", seniority: [], languages: [], degree: "", degree_field: "", production: false, skills: [] };
 
 const strings = (xs) => (Array.isArray(xs) ? xs.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()) : []);
@@ -110,24 +110,28 @@ export const roleFamily = (role) => ROLE_FAMILY[(role || "").trim().toLowerCase(
 export const GATES = ["german", "production", "degree", "seniority"];
 
 // Level words a title can carry. Whole words only, so "Internal Tools" is not an
-// internship and "Leading" is not a Lead. These are the words HIR-113 lists and nothing
-// more: the list is deliberately short, because a wrong guess here hides a job.
+// internship and "Leading" is not a Lead. These are the words HIR-113 / HIR-241 list and
+// nothing more: the list is deliberately short, because a wrong guess here hides a job.
 const SENIOR_TITLE = /\b(senior|staff|principal|lead|head)\b/i;
-const JUNIOR_TITLE = /\b(junior|werkstudent|working student|intern)\b/i;
+const JUNIOR_TITLE = /\b(junior)\b/i;
+const INTERN_TITLE = /\b(intern|internship|werkstudent(?:in)?|working\s*student|pflichtpraktikum|praktik(?:um|ant(?:in)?))\b/i;
 
 // The level a job names: the extractor's stored level when it found one, otherwise the
 // title's own word. Returns null when nothing names a level, and also when the title names
-// both ("Junior Lead") — ambiguous is as good as silent, and a null level never gates.
+// more than one ("Junior Lead", "Junior Intern") — ambiguous is as good as silent, and a
+// null level never gates.
 //
 // The stored level wins on purpose. It was read from the whole posting, where the title is
 // one line; when the two disagree the body is the better evidence (HIR-113).
 export function jobSeniority(job) {
   if (job.seniority) return job.seniority;
   const title = job.title || "";
-  const senior = SENIOR_TITLE.test(title);
-  const junior = JUNIOR_TITLE.test(title);
-  if (senior === junior) return null;
-  return senior ? "senior" : "junior";
+  const matched = [
+    INTERN_TITLE.test(title) && "intern",
+    JUNIOR_TITLE.test(title) && "junior",
+    SENIOR_TITLE.test(title) && "senior",
+  ].filter(Boolean);
+  return matched.length === 1 ? matched[0] : null;
 }
 
 // Does the profile list German among its languages? A language counts when any word of

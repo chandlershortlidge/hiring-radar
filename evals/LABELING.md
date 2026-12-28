@@ -259,12 +259,25 @@ This matches extraction rule 9 in `PRINCIPLES` (`app/extract.py`).
 
 ## Seniority
 
-One label per posting: `junior`, `mid`, `senior`, or none.
+One label per posting: `intern`, `junior`, `mid`, `senior`, or none.
 
-- **Basis `stated`**: the title or text names the level. Intern, working student, graduate,
-  entry-level, "(Junior)" → junior. Lead, principal, staff, head, architect → senior.
+- **Basis `stated`**: the title or text names the level.
+  - **`intern`**: internships (`Praktikum`, `Pflichtpraktikum`, `intern`, `internship`,
+    `Praktikant`) and student jobs (`Werkstudent`, `Werkstudentin`, `working student`,
+    `workingstudent`). `intern` is **only ever `stated`** (from the title or an explicit
+    internship/Werkstudent line), never `inferred` from years of experience.
+    - *Example (Praktikum)*: `"Pflichtpraktikum Machine Learning / KI-Entwicklung (m/w/d)"`
+      → `seniority: "intern"`, `seniority_basis: "stated"`,
+      `seniority_signal: "Pflichtpraktikum Machine Learning / KI-Entwicklung (m/w/d)"`.
+    - *Example (Werkstudent)*: `"AI Engineering - Workingstudent"` (or
+      `"Werkstudent AI Engineering (m/w/d)"`) → `seniority: "intern"`,
+      `seniority_basis: "stated"`, `seniority_signal: "AI Engineering - Workingstudent"`
+      (e.g. `golden_002`).
+  - **`junior`**: graduate, entry-level, trainee programmes, and `"(Junior)"` stay `junior`
+    (not `intern`).
+  - **`senior`**: lead, principal, staff, head, architect → `senior`.
 - **Basis `inferred`**: read only from years of experience, "proven experience", or lead
-  or mentoring duty. A range ("X–Y years") is read at its midpoint (decision of 2026-12-27,
+  or mentoring duty (never used for `intern`). A range ("X–Y years") is read at its midpoint (decision of 2026-12-27,
   HIR-634, matching `app/seniority.py` / HIR-537): under 3 years or "first experience" →
   `junior`; 3 to under 5 years or "proven experience" → `mid`; 5 or more years, or
   lead/mentoring duty → `senior`. A range spanning 0 or 1 to 10+ years, or qualified as

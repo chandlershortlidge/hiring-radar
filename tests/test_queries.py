@@ -1712,7 +1712,13 @@ def test_option_counts_say_what_each_choice_would_leave(conn):
         == q.list_jobs(conn, q.Filters(cities=("Berlin",), window="open"), NOW)["total"]
         == 2
     )
-    assert r["options"]["seniorities"] == {"junior": 1, "mid": 1, "senior": 1, "unstated": 1}
+    assert r["options"]["seniorities"] == {
+        "intern": 0,
+        "junior": 1,
+        "mid": 1,
+        "senior": 1,
+        "unstated": 1,
+    }
     assert r["options"]["window"] == {"open": 2, "30d": 2, "90d": 2, "all": 2}
     assert r["options"]["german"] == {"any": 2, "not_required": 2}
     assert set(r["options"]["degree"]) == set(q.DEGREE_FILTERS)

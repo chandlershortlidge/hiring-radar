@@ -1,7 +1,7 @@
 {
   "id": "golden_002",
   "split": "dev",
-  "seniority": "junior",
+  "seniority": "intern",
   "seniority_basis": "stated",
   "seniority_signal": "AI Engineering - Workingstudent",
   "seniority_reviewed": true,
@@ -113,6 +113,14 @@
         "apis"
       ],
       "reason": "HIR-87 rule 3: comfort working with APIs/SDKs (consuming)."
+    },
+    {
+      "ticket": "HIR-241",
+      "date": "2026-12-28",
+      "field": "seniority",
+      "from": "junior",
+      "to": "intern",
+      "reason": "HIR-241: working student ('AI Engineering - Workingstudent') is intern (stated)."
     }
   ]
 }

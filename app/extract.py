@@ -9,8 +9,9 @@ add or change taxonomy entries, or contain rules about specific job descriptions
 Policy belongs in taxonomy/skills.json; the prompt stays general (AGENTS.md).
 
 Invariants:
-  - Seniority is one of junior/mid/senior with a basis, or absent; never a guess without a
-    basis, and a "stated" level always carries its quoted signal.
+  - Seniority is one of intern/junior/mid/senior with a basis, or absent; never a guess
+    without a basis, a "stated" level always carries its quoted signal, and "intern" is only
+    ever "stated" (never inferred).
   - German, degree and production experience follow the same rule: a value needs its quoted
     signal from the text. The posting's own language is never a signal (HIR-535: German
     once had an "inferred" case for postings written in German; it is gone). Anything
@@ -173,13 +174,17 @@ You extract the technical skills a job description asks candidates to have.
      (Python / AWS)") is not tracks.
 
 Also report the seniority the posting targets:
-- "junior", "mid", or "senior". Intern, working student, graduate, entry-level, and "(Junior)"
-  are junior. Lead, principal, staff, head, and architect are senior.
-- seniority_basis is "stated" when the title or text names the level outright. Otherwise
-  "inferred", and only from: years of experience (under 3 junior, 3 to under 5 mid, 5 or
-  more senior; read a range at its midpoint), "proven experience" (mid), or lead or
-  mentoring responsibility (senior). Words like experienced, expert, advanced, autonomous,
-  or production experience are not level signals on their own.
+- "intern", "junior", "mid", or "senior". Internships (Praktikum, Pflichtpraktikum, intern,
+  internship) and student jobs (Werkstudent, working student, workingstudent) are intern.
+  Graduate, entry-level, trainee programmes, and "(Junior)" stay junior. Lead, principal,
+  staff, head, and architect are senior.
+- seniority_basis is "stated" when the title or text names the level outright. "intern" is
+  only ever "stated" (from the title or an explicit internship/Werkstudent line), never
+  "inferred" from years of experience. Otherwise "inferred", and only from: years of
+  experience (under 3 junior, 3 to under 5 mid, 5 or more senior; read a range at its
+  midpoint), "proven experience" (mid), or lead or mentoring responsibility (senior). Words
+  like experienced, expert, advanced, autonomous, or production experience are not level
+  signals on their own.
 - A posting open to several levels ("all levels", or separate requirements per level) has
   no single level: null. If the posting gives no usable signal, set seniority to null and
   basis to null.
@@ -346,7 +351,7 @@ work names, the ones the person hired will use or work on.
 
 UNNAMED_REASON = "the quote does not name the skill"
 
-SENIORITY_LEVELS = ("junior", "mid", "senior")
+SENIORITY_LEVELS = ("intern", "junior", "mid", "senior")
 REQUIREMENT_LEVELS = ("required", "nice_to_have")
 DEGREE_LEVELS = ("bachelor", "master", "phd")
 
@@ -380,10 +385,18 @@ TOOL = {
             # A nullable enum must be anyOf: the API rejects an enum whose values do not all
             # match a union `type` (400 "Enum value 'junior' does not match declared type").
             "seniority": {
-                "anyOf": [{"type": "string", "enum": list(SENIORITY_LEVELS)}, {"type": "null"}]
+                "anyOf": [{"type": "string", "enum": list(SENIORITY_LEVELS)}, {"type": "null"}],
+                "description": (
+                    "intern (internships, Praktikum, Werkstudent, working student), "
+                    "junior (incl. graduate, entry-level, trainee), mid, senior, or null."
+                ),
             },
             "seniority_basis": {
-                "anyOf": [{"type": "string", "enum": ["stated", "inferred"]}, {"type": "null"}]
+                "anyOf": [{"type": "string", "enum": ["stated", "inferred"]}, {"type": "null"}],
+                "description": (
+                    "'stated' when named outright (always required for intern), "
+                    "'inferred' from years/mentoring, or null."
+                ),
             },
             "seniority_signal": {"type": ["string", "null"]},
             "german": {
@@ -464,8 +477,8 @@ class Proposed:
 
 @dataclass(frozen=True)
 class Seniority:
-    level: str | None  # junior | mid | senior | None
-    basis: str | None  # stated | inferred | None
+    level: str | None  # intern | junior | mid | senior | None
+    basis: str | None  # stated | inferred | None (intern is only ever stated)
     signal: str | None  # verbatim phrase, or None
 
 
@@ -714,7 +727,8 @@ def parse_seniority(data: dict, jd_text: str) -> Seniority:
     """Validate the model's seniority fields; anything inconsistent collapses to NO_SENIORITY.
 
     A level needs a basis; a signal must be quoted from the text (else it is dropped, the
-    level is kept); "stated" requires a signal, since a stated level is by definition visible.
+    level is kept); "stated" requires a signal, since a stated level is by definition visible;
+    "intern" is only ever "stated", never inferred from years of experience (HIR-241).
     """
     level = data.get("seniority")
     basis = data.get("seniority_basis")
@@ -723,6 +737,8 @@ def parse_seniority(data: dict, jd_text: str) -> Seniority:
     if isinstance(basis, str):
         basis = basis.strip(" \"'") or None
     if level not in SENIORITY_LEVELS or basis not in ("stated", "inferred"):
+        return NO_SENIORITY
+    if level == "intern" and basis != "stated":
         return NO_SENIORITY
     signal = _quoted(data.get("seniority_signal"), jd_text)
     if basis == "stated" and signal is None:

@@ -51,7 +51,7 @@ from app.accounts import SESSION_COOKIE, Settings, session_user, site_check
 # picked yet. Levels and degrees as web/src/profile.js and web/src/format.js store them ("" is
 # "None / bootcamp").
 ROLES = ("", "AI engineer", "ML engineer", "Data scientist", "LLM / applied scientist", "Other")
-LEVELS = ("junior", "mid", "senior")
+LEVELS = q.SENIORITIES
 DEGREES = ("", "bachelor", "master", "phd")
 FIELDS = ("role", "seniority", "languages", "degree", "degree_field", "production", "skills")
 

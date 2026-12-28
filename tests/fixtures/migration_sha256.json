@@ -62,5 +62,6 @@
   "064_extraction_batch_input_hashes.sql": "c5d42aaa3424dedccbf05e1e311b2bd82328d558e6c14fd3c870ae1bfcf68119",
   "065_non_ai_other_family.sql": "2fdd8262d4a24fb7475aab062d13ea62a11f397c45460b9a8f4683c7fbda8736",
   "066_extraction_batch_kind.sql": "17e2258e6a38d1c37bc5709beb1a5d913b84844a1b4d40211b083e91dbd7f3c4",
-  "067_job_unreadable_version.sql": "2973cf91035da8343c648d8182c62265c8beecffa860889d82dbee92e2cf21ae"
+  "067_job_unreadable_version.sql": "2973cf91035da8343c648d8182c62265c8beecffa860889d82dbee92e2cf21ae",
+  "068_intern_seniority.sql": "53b4209fa397f71d018797d3a3217fc7e6e02f164badbc0049a7db6ab1149c86"
 }

@@ -3374,7 +3374,7 @@ def main(argv=None):
         action="append",
         default=[],
         metavar="LEVEL=N",
-        help="at least N at that stored level (junior/mid/senior/none), repeatable",
+        help="at least N at that stored level (intern/junior/mid/senior/none), repeatable",
     )
     lab.add_argument("--provider-a", default="anthropic", choices=sorted(PROVIDERS))
     lab.add_argument(

@@ -92,8 +92,8 @@ def test_job_counts_for_the_filter_menus(api):
     )
     assert body["all"] == api.get("/api/jobs", params={"city": "Berlin"}).json()["total"]
     assert set(body["options"]) == {"seniorities", "german", "degree", "production", "window"}
-    assert set(body["options"]["seniorities"]) == {"junior", "mid", "senior", "unstated"}
-    assert api.get("/api/jobs/counts", params={"seniority": "intern"}).status_code == 422
+    assert set(body["options"]["seniorities"]) == {"intern", "junior", "mid", "senior", "unstated"}
+    assert api.get("/api/jobs/counts", params={"seniority": "principal"}).status_code == 422
 
 
 def test_the_city_pickers_numbers_match_the_list_in_each_place(api):
@@ -104,7 +104,7 @@ def test_the_city_pickers_numbers_match_the_list_in_each_place(api):
     assert body["by_place"].get("Berlin", 0) == berlin
     both = api.get("/api/jobs", params={**params, "city": ["Berlin", "Munich"]}).json()["total"]
     assert body["total"] == both
-    assert api.get("/api/jobs/places", params={"seniority": "intern"}).status_code == 422
+    assert api.get("/api/jobs/places", params={"seniority": "principal"}).status_code == 422
 
 
 def test_jobs_matching_names_the_given_jobs_the_list_holds(api):
@@ -179,7 +179,7 @@ def test_filter_validation(api):
     assert client.get("/api/skills", params={"window": "yesterday"}).status_code == 422
     assert client.get("/api/skills", params={"skill": "cobol"}).status_code == 422
     assert client.get("/api/jobs", params={"sort": "random"}).status_code == 422
-    assert client.get("/api/jobs", params={"seniority": "intern"}).status_code == 422
+    assert client.get("/api/jobs", params={"seniority": "principal"}).status_code == 422
     assert client.get("/api/jobs", params={"german": "fluent"}).status_code == 422
     assert client.get("/api/jobs", params={"production": "shipped"}).status_code == 422
     assert (

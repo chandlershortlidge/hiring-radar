@@ -192,10 +192,14 @@ FAMILY_LABELS = {
     "non-ai-other": "Non-AI (other)",
 }
 
-# The title's own level word. The same two lists the dashboard's fit badge reads
-# (web/src/profile.js SENIOR_TITLE / JUNIOR_TITLE, HIR-113): short on purpose.
+# The title's own level word. The same lists the dashboard's fit badge reads
+# (web/src/profile.js SENIOR_TITLE / JUNIOR_TITLE / INTERN_TITLE, HIR-113, HIR-241): short on purpose.
 _SENIOR_TITLE = re.compile(r"\b(senior|staff|principal|lead|head)\b", re.I)
-_JUNIOR_TITLE = re.compile(r"\b(junior|werkstudent|working student|intern)\b", re.I)
+_JUNIOR_TITLE = re.compile(r"\b(junior)\b", re.I)
+_INTERN_TITLE = re.compile(
+    r"\b(intern|internship|werkstudent(?:in)?|working\s*student|pflichtpraktikum|praktik(?:um|ant(?:in)?))\b",
+    re.I,
+)
 
 # What the posting text talks about, for the one family that is a remainder: a title lands
 # in AI Engineer when it names no other family, so the text is the only other evidence.
@@ -247,14 +251,20 @@ def _quoted(text: str | None, quote: str | None) -> bool | None:
 
 
 def title_level(title: str | None) -> tuple[str | None, str]:
-    """('senior' | 'junior' | None, the level words found). None when the title names no
-    level, or both."""
-    senior = [m.group(0) for m in _SENIOR_TITLE.finditer(title or "")]
+    """('intern' | 'junior' | 'senior' | None, the level words found). None when the title
+    names no level, or more than one."""
+    intern = [m.group(0) for m in _INTERN_TITLE.finditer(title or "")]
     junior = [m.group(0) for m in _JUNIOR_TITLE.finditer(title or "")]
-    words = " ".join(senior + junior)
-    if bool(senior) == bool(junior):
+    senior = [m.group(0) for m in _SENIOR_TITLE.finditer(title or "")]
+    words = " ".join(senior + junior + intern)
+    matched = [
+        level
+        for level, hits in (("intern", intern), ("junior", junior), ("senior", senior))
+        if hits
+    ]
+    if len(matched) != 1:
         return None, words
-    return ("senior" if senior else "junior"), words
+    return matched[0], words
 
 
 def _fam(key: str | None) -> str:
