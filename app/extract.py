@@ -73,7 +73,10 @@ You extract the technical skills a job description asks candidates to have.
    for them.
 2. A skill is a programming language, framework, library, tool, platform, technique, or
    technical practice. Spoken languages, degrees, years of experience, industry or domain
-   knowledge, and soft skills are not skills.
+   knowledge, and soft skills are not skills. Academic fields listed inside a degree
+   requirement ("Master's or PhD in machine learning, computer science, statistics, or related
+   fields") are part of the degree, not standalone skills — report a skill only when the
+   posting asks for it outside the degree clause.
 3. Map each skill to an id from the taxonomy below. Use the id the text actually supports.
    If the text names both a broad skill and specific ones, include each. Do not add a broad
    skill the text does not ask for.
@@ -81,7 +84,9 @@ You extract the technical skills a job description asks candidates to have.
    a translation, or a phrase that clearly means that skill. A word spelled like a skill
    that means something else in the posting ("pipeline" in a sales pipeline, "model" in a
    business model) does not name it, and neither does an abbreviation that stands for
-   something else in the posting's field.
+   something else in the posting's field. A bare "orchestration" or "workflow orchestration"
+   in an infrastructure or data-pipeline list ("Distributed systems, model serving,
+   orchestration") is not llm-orchestration unless the context is LLM or agent orchestration.
 4. Concrete technologies given as examples ("e.g.", "such as", in parentheses) count as
    skills in their own right. Rule 9 says how required each one is.
 5. If no taxonomy entry fits, use "new:<Label>" with a short, conventional name for the skill.
