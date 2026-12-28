@@ -1204,6 +1204,16 @@ def test_prompt_says_grouping_never_drops_the_broad_skill(tax):
     assert "is still\n   reported, with alternative_group null" in ex.PRINCIPLES
 
 
+def test_prompt_names_slash_alternative_group_marker():
+    """HIR-414: extraction rule 9 must match evals/LABELING.md on X/Y pairs."""
+    flat = " ".join(ex.PRINCIPLES.split())
+    assert "A slash between two skills of the same kind" in flat
+    assert '"Terraform/CloudFormation"' in flat
+    assert '"PyTorch/TensorFlow"' in flat
+    assert '"CI/CD" is one skill' in flat
+    assert '"Power BI/DAX"' in flat
+
+
 # --- the degree level (HIR-245, HIR-335) ---------------------------------------------
 
 

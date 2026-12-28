@@ -124,7 +124,11 @@ You extract the technical skills a job description asks candidates to have.
    in the posting, 2 for the next. Markers: "at least one of", "one or more of",
    "X, Y or Z", "X and/or Y", and examples offered for a single ask ("a language such as
    X, Y, or Z", "a framework like X or Y"): the posting wants the ask, and any one example
-   meets it. Every member takes the requirement of the ask as a whole, by rule 6.
+   meets it. A slash between two skills of the same kind ("Terraform/CloudFormation",
+   "PyTorch/TensorFlow") also offers either one, so both share a group; a slash that does
+   not join two skills of the same kind is not a pair ("CI/CD" is one skill, "Power BI/DAX"
+   is a tool and its formula language). Every member takes the requirement of the ask as a
+   whole, by rule 6.
    Grouping never removes a skill: report every skill rules 3 and 4 call for, then mark
    the groups. A broad skill named with its examples ("B such as X, Y or Z") is still
    reported, with alternative_group null; only X, Y and Z share a group. "or other",
