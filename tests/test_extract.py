@@ -1214,6 +1214,16 @@ def test_prompt_names_slash_alternative_group_marker():
     assert '"Power BI/DAX"' in flat
 
 
+def test_prompt_excludes_degree_fields_and_bare_orchestration():
+    """HIR-148: degree fields are not standalone skills and bare infrastructure
+    orchestration is not llm-orchestration."""
+    flat = " ".join(ex.PRINCIPLES.split())
+    assert "Academic fields listed inside a degree requirement" in flat
+    assert "outside the degree clause" in flat
+    assert 'bare "orchestration" or "workflow orchestration"' in flat
+    assert "is not llm-orchestration" in flat
+
+
 # --- the degree level (HIR-245, HIR-335) ---------------------------------------------
 
 
