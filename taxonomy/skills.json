@@ -1,5 +1,5 @@
 {
-  "version": 20,
+  "version": 21,
   "skills": [
     {
       "id": "a-b-testing",
@@ -10,6 +10,19 @@
         "split testing"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "a2a",
+      "display": "A2A",
+      "aliases": [
+        "agent-to-agent",
+        "agent2agent",
+        "a2a protocol"
+      ],
+      "parents": [
+        "agents"
+      ],
       "reviewed": true
     },
     {
@@ -178,6 +191,20 @@
       "reviewed": true
     },
     {
+      "id": "amazon-ecs",
+      "display": "Amazon ECS",
+      "aliases": [
+        "aws ecs",
+        "amazon elastic container service",
+        "elastic container service"
+      ],
+      "parents": [
+        "aws",
+        "containerization"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "amazon-eks",
       "display": "Amazon EKS",
       "aliases": [
@@ -187,6 +214,19 @@
       "parents": [
         "aws",
         "kubernetes"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "amazon-redshift",
+      "display": "Amazon Redshift",
+      "aliases": [
+        "redshift",
+        "aws redshift"
+      ],
+      "parents": [
+        "aws",
+        "data-warehousing"
       ],
       "reviewed": true
     },
@@ -302,6 +342,18 @@
         "bedrock"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "aws-lambda",
+      "display": "AWS Lambda",
+      "aliases": [
+        "amazon lambda"
+      ],
+      "parents": [
+        "aws",
+        "serverless"
+      ],
       "reviewed": true
     },
     {
@@ -782,6 +834,15 @@
       "reviewed": true
     },
     {
+      "id": "django",
+      "display": "Django",
+      "aliases": [],
+      "parents": [
+        "python"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "docker",
       "display": "Docker",
       "aliases": [],
@@ -1110,6 +1171,15 @@
       "reviewed": true
     },
     {
+      "id": "grpc",
+      "display": "gRPC",
+      "aliases": [],
+      "parents": [
+        "apis"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "hallucination-detection",
       "display": "Hallucination detection",
       "aliases": [
@@ -1416,6 +1486,15 @@
       "reviewed": true
     },
     {
+      "id": "looker",
+      "display": "Looker",
+      "aliases": [],
+      "parents": [
+        "business-intelligence"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "lora",
       "display": "LoRA",
       "aliases": [
@@ -1481,6 +1560,17 @@
         "microservice architecture"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "microsoft-copilot-studio",
+      "display": "Microsoft Copilot Studio",
+      "aliases": [
+        "copilot studio"
+      ],
+      "parents": [
+        "agents"
+      ],
       "reviewed": true
     },
     {
@@ -2454,6 +2544,21 @@
       "aliases": [],
       "parents": [
         "gcp"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "vision-language-action-models",
+      "display": "Vision-Language-Action Models",
+      "aliases": [
+        "vla",
+        "vlas",
+        "vision-language-action",
+        "vision language action models",
+        "vision language action"
+      ],
+      "parents": [
+        "deep-learning"
       ],
       "reviewed": true
     },

@@ -71,9 +71,14 @@
       "raw_text": "DevOps-Spezialisierung"
     },
     {
+      "skill_id": "django",
+      "requirement": "required",
+      "raw_text": "beispielsweise mit Django, FastAPI oder vergleichbaren Frameworks"
+    },
+    {
       "skill_id": "fastapi",
-      "requirement": "nice_to_have",
-      "raw_text": "FastAPI oder vergleichbaren Frameworks"
+      "requirement": "required",
+      "raw_text": "beispielsweise mit Django, FastAPI oder vergleichbaren Frameworks"
     },
     {
       "skill_id": "frontend-development",
@@ -162,6 +167,16 @@
         "requirement": "required",
         "raw_text": "Automatisierungslösungen"
       }
+    },
+    {
+      "ticket": "HIR-1338",
+      "date": "2026-12-28",
+      "change": "added django, updated fastapi nice_to_have -> required",
+      "skill_ids": [
+        "django",
+        "fastapi"
+      ],
+      "why": "Taxonomy v21 Batch 1: with both django and fastapi now in taxonomy under 'Das wünschen wir uns', HIR-507 (two or more options with ids keep the ask's label) makes both required."
     }
   ]
 }

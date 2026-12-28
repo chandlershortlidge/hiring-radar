@@ -63,6 +63,12 @@
       "skill_id": "lightgbm",
       "requirement": "required",
       "raw_text": "related libraries such as LightGBM and XGBoost",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "looker",
+      "requirement": "required",
+      "raw_text": "business intelligence tools (Looker, Tableau, Hex, or similar)",
       "alternative_group": 1
     },
     {
@@ -112,14 +118,27 @@
     },
     {
       "skill_id": "tableau",
-      "requirement": "nice_to_have",
-      "raw_text": "business intelligence tools (Looker, Tableau, Hex, or similar)"
+      "requirement": "required",
+      "raw_text": "business intelligence tools (Looker, Tableau, Hex, or similar)",
+      "alternative_group": 1
     },
     {
       "skill_id": "xgboost",
       "requirement": "required",
       "raw_text": "related libraries such as LightGBM and XGBoost",
-      "alternative_group": 1
+      "alternative_group": 2
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1338",
+      "date": "2026-12-28",
+      "change": "added looker, promoted tableau nice_to_have -> required in alternative_group 1, renumbered lightgbm/xgboost -> alternative_group 2",
+      "skill_ids": [
+        "looker",
+        "tableau"
+      ],
+      "why": "Taxonomy v21 Batch 1: with both looker and tableau now in taxonomy alongside off-list Hex, HIR-507 (two or more options with ids form a group and keep the ask's label) makes both required in alternative_group 1."
     }
   ]
 }
