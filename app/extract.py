@@ -76,7 +76,11 @@ You extract the technical skills a job description asks candidates to have.
    knowledge, and soft skills are not skills. Academic fields listed inside a degree
    requirement ("Master's or PhD in machine learning, computer science, statistics, or related
    fields") are part of the degree, not standalone skills — report a skill only when the
-   posting asks for it outside the degree clause.
+   posting asks for it outside the degree clause. By contrast, technical skills named inside
+   a years-of-experience requirement ("4+ years of software engineering, machine learning, or
+   applied AI experience", "7+ years of data science experience") are still skills — report
+   each skill named there. The year count itself and job titles ("3+ years as a software
+   engineer") remain excluded.
 3. Map each skill to an id from the taxonomy below. Use the id the text actually supports.
    If the text names both a broad skill and specific ones, include each. Do not add a broad
    skill the text does not ask for.

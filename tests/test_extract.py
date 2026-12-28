@@ -1800,3 +1800,22 @@ def test_hir572_prompt_and_guide_cover_shipped_notebooks_and_produktiven_einsatz
     ):
         assert rule in flat, f"missing existing rule in PRINCIPLES: {rule!r}"
         assert rule in guide, f"missing existing rule in LABELING.md: {rule!r}"
+
+
+# --- Rule 2 YoE-skill clarification (HIR-334) ----------------------------------------
+
+
+def test_hir334_rule2_extracts_skills_inside_yoe_clauses_but_excludes_titles():
+    """HIR-334: Rule 2 clarifies that technical skills named inside years-of-experience
+    clauses are still skills, while the year count and job titles stay excluded."""
+    flat = " ".join(ex.PRINCIPLES.split())
+    rule2 = flat.split("2. A skill is")[1].split("3. Map each skill")[0]
+    assert "outside the degree clause." in rule2
+    assert "technical skills named inside a years-of-experience requirement" in rule2
+    assert '"4+ years of software engineering, machine learning, or applied AI experience"' in rule2
+    assert '"7+ years of data science experience"' in rule2
+    assert "report each skill named there" in rule2
+    assert '"3+ years as a software engineer"' in rule2
+    assert rule2.index("outside the degree clause.") < rule2.index(
+        "technical skills named inside a years-of-experience requirement"
+    )
