@@ -779,11 +779,16 @@ _ML_ENGINEER_DATA_SCIENCE_TEAM = re.compile(
 # HIR-688: an AI-engineer title whose team is a mobile app, named after a comma ("Helix AI
 # Engineer, Android" builds the consumer Android app), is the app role. An AI engineer
 # who builds on-device AI on Android ("Android Full-stack AI Engineer") keeps the AI title.
-# HIR-701: a data-lakehouse title is data engineering even when it says "Data AI Engineer";
-# a paid expert or survey panel is a gig, not a job, even when it names an AI engineer.
+# HIR-701: a paid expert or survey panel is a gig, not a job, for any track (even with no AI
+# word in the title, HIR-399). Tried alongside _PROGRAM_MANAGER before added_track.
+_PAID_PANEL = re.compile(r"\b(?:expert|survey|paid)\s+panel\b", re.I)
+# HIR-701: a data-lakehouse title without a Data Engineer role word is still data engineering
+# even when it says "Data AI Engineer"; tried after `data-engineer` (HIR-399) so real Data
+# Engineer titles naming Lakehouse land in `data-engineer` while non-DE lakehouse roles stay
+# in `non-ai-other`.
+_LAKEHOUSE_NON_AI = re.compile(r"\blakehouse\b", re.I)
 _NOT_AI_EVEN_IF_NAMED = re.compile(
     r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$"
-    r"|\blakehouse\b|\b(?:expert|survey|paid)\s+panel\b"
     # HIR-744: a systems administrator is IT work, even when the title names the AI
     # engineering team it looks after ("AI Engineering Ecosystem & Systems Administrator").
     r"|\bsystems?\s+administrator\b"
@@ -804,12 +809,14 @@ _NOT_AI_EVEN_IF_NAMED = re.compile(
 # HIR-744: "Machine Learning Infrastructure" written out is the same work as "ML infra",
 # which the rows below already file as ML platform.
 _ML_PLATFORM_EXTRA = re.compile(
-    r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b|\bmachine[\s-]learning\s+infra", re.I
+    r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b|\bmachine[\s-]learning\s+(?:infra|platform)",
+    re.I,
 )
 # HIR-399: boundary between ML Platform and Data Engineer — pipelines/platforms for models
 # stay in ml-platform; pipelines/platforms for data go to data-engineer.
 _ML_PLATFORM_EXPLICIT = re.compile(
-    r"\b(?:ml[\s-]?ops|ml[\s-]+platform|ml[\s-]+infra|machine[\s-]+learning[\s-]+(?:platform|infra))\b",
+    r"\b(?:ml[\s-]?ops|ml[\s-]+platforms?|ml[\s-]+infra(?:structure)?"
+    r"|machine[\s-]+learning[\s-]+(?:platforms?|infra(?:structure)?))\b",
     re.I,
 )
 # HIR-938: "ML & Optimization Engineer" is a machine learning engineer. Tried last too.
@@ -893,6 +900,8 @@ def family_of(title: str, company: str | None = None, urls: Iterable[str | None]
         return NOT_AI_FAMILY
     if _PROGRAM_MANAGER.search(title or ""):
         return NOT_AI_FAMILY
+    if _PAID_PANEL.search(title or ""):
+        return NOT_AI_FAMILY
     if _FDE_TEAM_DATA_SCIENTIST.search(title or ""):
         return "data-scientist"
     added = added_track(title)
@@ -910,6 +919,8 @@ def family_of(title: str, company: str | None = None, urls: Iterable[str | None]
         and not _ML_PLATFORM_EXPLICIT.search(title or "")
     ):
         return "data-engineer"
+    if _LAKEHOUSE_NON_AI.search(title or ""):
+        return NOT_AI_FAMILY
     if _RESEARCH_MISSPELT.search(title or ""):
         return "research"
     if _ML_ENGINEER_DATA_SCIENCE_TEAM.search(title or ""):

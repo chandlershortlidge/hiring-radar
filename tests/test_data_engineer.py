@@ -67,6 +67,8 @@ def conn(tmp_path):
         "Daten-Ingenieur",
         "Data Engineer BI / Softwareentwickler BI (m/w/d)",
         "Data Engineer (Azure Databricks / Lakehouse)",
+        "AI Data Engineer (Azure Databricks / Lakehouse)",
+        "Senior Data Engineer - AI & Lakehouse (m/w/d)",
         # Data engineer titles with AI words land in data-engineer (no explicit AI/ML role)
         "Data Engineer – Data Warehouse & AI Foundation (m/w/d)",
         "Cloud AI & Data Engineer – Snowflake m/w/d - remote - deutschlandweit",
@@ -123,7 +125,12 @@ def test_excluded_and_sales_titles_are_not_collected(title):
         ("Machine Learning Platform Engineer", "ml-platform"),
         ("MLOps & Data Engineer", "ml-platform"),
         ("ML Platform & Data Platform Engineer", "ml-platform"),
+        ("ML Platforms & Data Engineer", "ml-platform"),
         ("ML Infra & Data Engineer", "ml-platform"),
+        ("ML Infrastructure & Data Engineer", "ml-platform"),
+        ("Machine Learning Infrastructure & Data Engineer", "ml-platform"),
+        ("Machine Learning Platform & Data Engineer", "ml-platform"),
+        ("Senior Data Engineer (ML Infrastructure)", "ml-platform"),
         # Explicit AI/ML role titles stay in their track
         ("Senior Data Engineer* / Machine Learning Engineer*", "ml-engineer"),
         ("Machine Learning Scientist / Data Engineer", "ml-engineer"),
@@ -132,8 +139,11 @@ def test_excluded_and_sales_titles_are_not_collected(title):
         ("Seattle ML Engineer", "ml-engineer"),
         # Plain software platform engineer (not data platform) stays software-engineer
         ("Platform Engineer, Payments", "software-engineer"),
-        # Non-AI trainer gigs and paid panels still go to non-ai-other
+        # Non-DE lakehouse titles, trainer gigs, and paid panels (with or without AI words) stay non-ai-other
+        ("DATA AI ENGINEER (M/F/D) || AZURE DATABRICKS / LAKEHOUSE", "non-ai-other"),
+        ("AI Lakehouse Architect", "non-ai-other"),
         ("Data Engineer - AI Training (Freelance)", "non-ai-other"),
+        ("Data Engineer, Paid Expert Panel", "non-ai-other"),
         ("AI Data Engineer, Paid Expert Panel", "non-ai-other"),
     ],
 )
