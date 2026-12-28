@@ -1,0 +1,39 @@
+{
+  "base_commit": "d6bcd1eaccf51378c8dc91b7a5e13abd06751175",
+  "bug_memory": null,
+  "diff_loc": 451,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-28T17:01:56Z",
+  "files": [
+    "decisions/2026-12-28-hir-323-sf-dev-alternative-groups.md",
+    "evals/goldens/golden_079.json",
+    "evals/goldens/golden_081.json",
+    "evals/goldens/golden_082.json",
+    "evals/goldens/golden_084.json",
+    "evals/goldens/golden_086.json",
+    "evals/goldens/golden_087.json",
+    "evals/goldens/golden_091.json",
+    "evals/goldens/golden_092.json",
+    "tests/test_new_goldens.py"
+  ],
+  "findings": [],
+  "id": "pr1244-r1-reviewer-pass-170156",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1244,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
