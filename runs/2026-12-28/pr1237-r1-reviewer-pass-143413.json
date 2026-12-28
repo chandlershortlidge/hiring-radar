@@ -1,0 +1,36 @@
+{
+  "base_commit": "33f9d0ca473072649aafb35cdcaadda248de7714",
+  "bug_memory": null,
+  "diff_loc": 221,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-28T14:34:13Z",
+  "files": [
+    "decisions/2026-12-28-hir-349-experience-or-interest-required.md",
+    "evals/LABELING.md",
+    "evals/goldens/golden_020.json",
+    "evals/goldens/golden_065.json",
+    "evals/goldens/golden_068.json",
+    "evals/goldens/golden_092.json",
+    "tests/test_new_goldens.py"
+  ],
+  "findings": [],
+  "id": "pr1237-r1-reviewer-pass-143413",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1237,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
