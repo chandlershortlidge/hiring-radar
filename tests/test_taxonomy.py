@@ -383,8 +383,9 @@ def test_v11_adds_the_queue_batch_after_the_german_launch():
 def test_v11_leaves_out_what_is_below_the_bar_or_not_a_skill():
     # At 2 distinct postings once a posting stored twice is counted once; Scrum is a working
     # method (HIR-72); bare Argo may be Argo Workflows. DECISIONS 2026-11-11 (HIR-219).
+    # Neo4j graduated in v20 (HIR-351/HIR-360, 23 distinct jobs globally).
     t = Taxonomy.load()
-    for label in ["AWS Glue", "Power Platform", "Neo4j", "Scrum", "Argo", "sentence-transformers"]:
+    for label in ["AWS Glue", "Power Platform", "Scrum", "Argo", "sentence-transformers"]:
         assert t.resolve(label) is None, label
 
 
@@ -808,4 +809,93 @@ def test_hir334_fp_prone_generic_phrases_stay_out():
     """HIR-334: bare 'memory' and 'technical architectures' remain unmapped to avoid FPs."""
     tax = Taxonomy.load()
     for label in ("memory", "Memory", "technical architectures", "Technical Architectures"):
+        assert tax.resolve(label) is None, label
+
+
+def test_hir351_hir360_city_proposed_skills_added():
+    """HIR-351 & HIR-360: all 22 verified city-batch skills landed in v20 with expected parents."""
+    tax = Taxonomy.load()
+    assert tax.version >= 20
+    expected = [
+        ("amazon-eks", ("aws", "kubernetes"), ["Amazon EKS", "aws eks", "eks"]),
+        ("amazon-sqs", ("aws",), ["Amazon SQS", "aws sqs", "sqs"]),
+        ("anomaly-detection", ("machine-learning",), ["Anomaly Detection"]),
+        (
+            "azure-machine-learning",
+            ("azure",),
+            ["Azure Machine Learning", "azure ml", "azureml"],
+        ),
+        ("diffusion-models", ("deep-learning",), ["Diffusion Models", "diffusion model"]),
+        ("dpo", ("fine-tuning",), ["DPO", "direct preference optimization"]),
+        ("feature-stores", ("mlops",), ["Feature Stores", "feature store"]),
+        ("graph-databases", (), ["Graph Databases", "graph database", "graph db"]),
+        (
+            "hpc",
+            (),
+            ["HPC", "high-performance computing", "high performance computing"],
+        ),
+        ("imitation-learning", ("machine-learning",), ["Imitation Learning"]),
+        ("infiniband", ("networking",), ["InfiniBand"]),
+        (
+            "microsoft-graph",
+            ("apis",),
+            ["Microsoft Graph", "microsoft graph api", "ms graph"],
+        ),
+        ("milvus", ("vector-databases",), ["Milvus"]),
+        ("mlir", (), ["MLIR"]),
+        ("neo4j", ("graph-databases",), ["Neo4j"]),
+        ("off-policy-evaluation", ("evaluation",), ["Off-Policy Evaluation"]),
+        ("powershell", (), ["PowerShell"]),
+        ("rdma", ("networking",), ["RDMA", "remote direct memory access"]),
+        (
+            "rlhf",
+            ("fine-tuning", "reinforcement-learning"),
+            ["RLHF", "reinforcement learning from human feedback"],
+        ),
+        ("scipy", ("python",), ["SciPy"]),
+        ("spark-ml", ("apache-spark", "machine-learning"), ["Spark ML", "spark mllib", "mllib"]),
+        (
+            "synthetic-data-generation",
+            ("machine-learning",),
+            ["Synthetic Data Generation", "synthetic data"],
+        ),
+    ]
+    for sid, parents, labels in expected:
+        assert sid in tax.skills, sid
+        entry = tax.skills[sid]
+        assert entry.reviewed is True, sid
+        assert entry.parents == parents, (sid, entry.parents)
+        for alias in entry.aliases:
+            assert len(alias) >= 3, (sid, alias)
+            assert alias == alias.strip().lower(), (sid, alias)
+        for label in labels:
+            assert tax.resolve(label) == sid, (label, sid)
+
+    assert "graph-databases" in tax.ancestors("neo4j")
+    assert {"aws", "cloud", "kubernetes", "containerization"} <= tax.ancestors("amazon-eks")
+    assert {"fine-tuning", "reinforcement-learning", "machine-learning", "ai-ml"} <= tax.ancestors(
+        "rlhf"
+    )
+
+
+def test_hir351_hir360_turned_down_city_labels_stay_out():
+    """HIR-351 & HIR-360: ambiguous, umbrella, and collision-prone labels stay out."""
+    tax = Taxonomy.load()
+    for label in (
+        "Triton",
+        "Responsible AI",
+        "C",
+        "Data Structures and Algorithms",
+        "Workflow Orchestration",
+        "Performance Profiling",
+        "Performance Optimization",
+        "Caching",
+        "Simulation",
+        "Embedded Systems",
+        "GPU Computing",
+        "Microsoft 365",
+        "Diffusion",
+        "Alignment",
+        "Feast",
+    ):
         assert tax.resolve(label) is None, label
