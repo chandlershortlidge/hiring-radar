@@ -13,7 +13,6 @@
   "degree_or_equivalent": false,
   "degree_signal": null,
   "attrs_reviewed": false,
-  "groups_reviewed": true,
   "source_sha256": "87627a3ef3bd40ea4750b67a26f57aa70337603a3782225e59135c42999f4d0c",
   "labeled_by": [
     "claude-opus-5-5",
@@ -71,14 +70,6 @@
         "requirement": "required",
         "raw_text": "Strong practical experience working with AI"
       }
-    },
-    {
-      "ticket": "HIR-323",
-      "date": "2026-12-28",
-      "field": "alternative_group",
-      "groups_reviewed": true,
-      "groups": {},
-      "reason": "Reviewed for alternative groups under HIR-323: no multi-skill 'any of' alternatives in qualifications or tech stack; marked groups_reviewed=true."
     }
   ]
 }

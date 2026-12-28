@@ -42,7 +42,7 @@
       "skill_id": "agents",
       "requirement": "required",
       "raw_text": "agent frameworks",
-      "alternative_group": 3
+      "alternative_group": 2
     },
     {
       "skill_id": "ai-ml",
@@ -60,13 +60,13 @@
       "skill_id": "aws",
       "requirement": "nice_to_have",
       "raw_text": "AWS",
-      "alternative_group": 6
+      "alternative_group": 5
     },
     {
       "skill_id": "azure",
       "requirement": "nice_to_have",
       "raw_text": "Azure",
-      "alternative_group": 6
+      "alternative_group": 5
     },
     {
       "skill_id": "ci-cd",
@@ -97,25 +97,25 @@
       "skill_id": "fine-tuning",
       "requirement": "nice_to_have",
       "raw_text": "fine-tuning",
-      "alternative_group": 5
+      "alternative_group": 4
     },
     {
       "skill_id": "gcp",
       "requirement": "nice_to_have",
       "raw_text": "GCP",
-      "alternative_group": 6
+      "alternative_group": 5
     },
     {
       "skill_id": "knowledge-distillation",
       "requirement": "nice_to_have",
       "raw_text": "distillation",
-      "alternative_group": 5
+      "alternative_group": 4
     },
     {
       "skill_id": "knowledge-graphs",
       "requirement": "nice_to_have",
       "raw_text": "knowledge graphs",
-      "alternative_group": 4
+      "alternative_group": 3
     },
     {
       "skill_id": "kubernetes",
@@ -158,13 +158,13 @@
       "skill_id": "rag",
       "requirement": "required",
       "raw_text": "retrieval systems",
-      "alternative_group": 3
+      "alternative_group": 2
     },
     {
       "skill_id": "reinforcement-learning",
       "requirement": "nice_to_have",
       "raw_text": "reinforcement learning",
-      "alternative_group": 5
+      "alternative_group": 4
     },
     {
       "skill_id": "software-architecture",
@@ -186,13 +186,13 @@
       "skill_id": "vector-databases",
       "requirement": "required",
       "raw_text": "vector databases",
-      "alternative_group": 3
+      "alternative_group": 2
     },
     {
       "skill_id": "vector-search",
       "requirement": "nice_to_have",
       "raw_text": "semantic search",
-      "alternative_group": 4
+      "alternative_group": 3
     }
   ],
   "relabeled": [
@@ -207,31 +207,29 @@
           "software-engineering"
         ],
         "2": [
+          "agents",
           "anthropic-api",
           "mcp",
-          "openai-api"
-        ],
-        "3": [
-          "agents",
+          "openai-api",
           "rag",
           "vector-databases"
         ],
-        "4": [
+        "3": [
           "knowledge-graphs",
           "vector-search"
         ],
-        "5": [
+        "4": [
           "fine-tuning",
           "knowledge-distillation",
           "reinforcement-learning"
         ],
-        "6": [
+        "5": [
           "aws",
           "azure",
           "gcp"
         ]
       },
-      "reason": "Added 6 alternative groups: 1 (ai-ml, software-engineering; machine-learning leaves because asked standalone in bullet 5), 2 (anthropic-api, mcp, openai-api) & 3 (agents, rag, vector-databases) for 'including OpenAI, Claude, MCP, agent frameworks, vector databases, or retrieval systems' kept uniform-requirement without changing pre-HIR-507 requirement labels, 4 (knowledge-graphs, vector-search; rag already required), 5 (fine-tuning, knowledge-distillation, reinforcement-learning), and 6 (aws, azure, gcp; broad parent cloud excluded); marked groups_reviewed=true."
+      "reason": "Added 5 alternative groups: 1 (ai-ml, software-engineering; machine-learning leaves because asked standalone in bullet 5), 2 (agents, anthropic-api, mcp, openai-api, rag, vector-databases for 'including OpenAI, Claude, MCP, agent frameworks, vector databases, or retrieval systems'; existing requirement values kept unchanged per evals/LABELING.md), 3 (knowledge-graphs, vector-search; rag already required), 4 (fine-tuning, knowledge-distillation, reinforcement-learning), and 5 (aws, azure, gcp; broad parent cloud excluded); marked groups_reviewed=true."
     }
   ]
 }

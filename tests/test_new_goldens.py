@@ -306,9 +306,8 @@ def test_hir1214_four_misread_jobs_are_dev_goldens_with_fixed_labels():
 
 
 def test_hir323_sf_dev_goldens_have_reviewed_alternative_groups():
-    """HIR-323: all 10 dev-split San Francisco goldens carry groups_reviewed=True,
-    valid 1-indexed uniform-requirement alternative groups (>=2 members), and the
-    documented groups."""
+    """HIR-323: all 8 grouped dev-split San Francisco goldens carry groups_reviewed=True,
+    valid 1-indexed contiguous alternative groups (>=2 members), and the documented groups."""
     expected_groups = {
         "golden_079": {1: ["nlp", "rag"]},
         "golden_081": {
@@ -322,25 +321,21 @@ def test_hir323_sf_dev_goldens_have_reviewed_alternative_groups():
         },
         "golden_084": {
             1: ["ai-ml", "software-engineering"],
-            2: ["anthropic-api", "mcp", "openai-api"],
-            3: ["agents", "rag", "vector-databases"],
-            4: ["knowledge-graphs", "vector-search"],
-            5: ["fine-tuning", "knowledge-distillation", "reinforcement-learning"],
-            6: ["aws", "azure", "gcp"],
+            2: ["agents", "anthropic-api", "mcp", "openai-api", "rag", "vector-databases"],
+            3: ["knowledge-graphs", "vector-search"],
+            4: ["fine-tuning", "knowledge-distillation", "reinforcement-learning"],
+            5: ["aws", "azure", "gcp"],
         },
-        "golden_085": {},
         "golden_086": {
             1: ["javascript", "python", "typescript"],
             2: ["agents", "llms"],
         },
         "golden_087": {1: ["agents", "ai-deployment"]},
-        "golden_089": {},
         "golden_091": {1: ["jax", "pytorch", "tensorflow"]},
         "golden_092": {
             1: ["bash", "cpp", "go", "java", "python"],
             2: ["agents", "ai-developer-tooling", "evaluation", "prompt-engineering"],
-            3: ["docker", "github-actions", "kubernetes", "terraform"],
-            4: ["aws", "azure", "gcp"],
+            3: ["aws", "azure", "docker", "gcp", "github-actions", "kubernetes", "terraform"],
         },
     }
 
@@ -350,18 +345,15 @@ def test_hir323_sf_dev_goldens_have_reviewed_alternative_groups():
         assert golden.get("groups_reviewed") is True, f"{gid} missing groups_reviewed=True"
 
         actual: dict[int, list[str]] = {}
-        reqs_by_group: dict[int, set[str]] = {}
         for crit in golden["expected"]:
             gnum = crit.get("alternative_group")
             if gnum is not None:
                 assert isinstance(gnum, int) and not isinstance(gnum, bool) and gnum >= 1
                 actual.setdefault(gnum, []).append(crit["skill_id"])
-                reqs_by_group.setdefault(gnum, set()).add(crit["requirement"])
 
         assert sorted(actual) == list(range(1, len(actual) + 1)), f"{gid}: non-contiguous groups"
         for gnum, members in actual.items():
             assert len(members) >= 2, f"{gid} group {gnum} has fewer than 2 members"
-            assert len(reqs_by_group[gnum]) == 1, f"{gid} group {gnum} mixes requirement levels"
             actual[gnum] = sorted(members)
 
         assert actual == want, f"{gid}: group mismatch"

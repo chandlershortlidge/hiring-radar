@@ -45,13 +45,13 @@
       "skill_id": "aws",
       "requirement": "nice_to_have",
       "raw_text": "AWS",
-      "alternative_group": 4
+      "alternative_group": 3
     },
     {
       "skill_id": "azure",
       "requirement": "nice_to_have",
       "raw_text": "Azure",
-      "alternative_group": 4
+      "alternative_group": 3
     },
     {
       "skill_id": "bash",
@@ -101,7 +101,7 @@
       "skill_id": "gcp",
       "requirement": "nice_to_have",
       "raw_text": "GCP",
-      "alternative_group": 4
+      "alternative_group": 3
     },
     {
       "skill_id": "git",
@@ -217,18 +217,16 @@
           "prompt-engineering"
         ],
         "3": [
+          "aws",
+          "azure",
           "docker",
+          "gcp",
           "github-actions",
           "kubernetes",
           "terraform"
-        ],
-        "4": [
-          "aws",
-          "azure",
-          "gcp"
         ]
       },
-      "reason": "Added 4 alternative groups: 1 (bash, cpp, go, java, python for 'Python, Go, Java, C++, Bash, or similar'), 2 (agents, ai-developer-tooling, evaluation, prompt-engineering for 'prompting, agents, evals, or AI-assisted developer tooling'; overarching ask llms stays standalone), 3 (docker, github-actions, kubernetes, terraform for 'Kubernetes, Docker, Terraform, GitHub Actions, or a major cloud'; cloud already required standalone), and 4 (aws, azure, gcp for 'a major cloud (AWS, GCP, Azure)', matching golden_151); marked groups_reviewed=true."
+      "reason": "Added 3 alternative groups: 1 (bash, cpp, go, java, python for 'Python, Go, Java, C++, Bash, or similar'), 2 (agents, ai-developer-tooling, evaluation, prompt-engineering for 'prompting, agents, evals, or AI-assisted developer tooling'; overarching ask llms stays standalone), and 3 (aws, azure, docker, gcp, github-actions, kubernetes, terraform for 'Exposure to Kubernetes, Docker, Terraform, GitHub Actions, or a major cloud (AWS, GCP, Azure)'; cloud already required standalone); marked groups_reviewed=true."
     }
   ]
 }
