@@ -1,0 +1,52 @@
+{
+  "base_commit": "6565cb578976fe98dc255b2b830a56b5e221f5b8",
+  "bug_memory": {
+    "loaded": [
+      "HIR-643",
+      "HIR-642"
+    ],
+    "used": [
+      "HIR-643",
+      "HIR-642"
+    ]
+  },
+  "diff_loc": 1994,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-28T13:41:53Z",
+  "files": [
+    "decisions/2026-12-28-hir-475-fde-proposed-skills.md",
+    "evals/redteam/results/20261228T132554Z_redteam_x2-864ed61173/rows.jsonl",
+    "evals/redteam/results/20261228T132554Z_redteam_x2-864ed61173/summary.json",
+    "evals/redteam/results/20261228T132554Z_redteam_x2-864ed61173/summary.md",
+    "evals/results/20261228T114716Z_dev_x2-864ed61173/predictions.jsonl",
+    "evals/results/20261228T114716Z_dev_x2-864ed61173/summary.json",
+    "evals/results/20261228T114716Z_dev_x2-864ed61173/summary.md",
+    "evals/results/20261228T123625Z_dev_x2-864ed61173/predictions.jsonl",
+    "evals/results/20261228T123625Z_dev_x2-864ed61173/summary.json",
+    "evals/results/20261228T123625Z_dev_x2-864ed61173/summary.md",
+    "taxonomy/added.json",
+    "taxonomy/skills.json",
+    "tests/fixtures/skill_ids.json",
+    "tests/test_taxonomy.py"
+  ],
+  "findings": [],
+  "id": "pr1233-r1-reviewer-pass-134153",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1233,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
