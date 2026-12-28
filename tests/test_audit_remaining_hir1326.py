@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 from pathlib import Path
 
 from app import db, geo
 from scripts import audit_remaining_hir1326 as audit
-from scripts import repair_guard
+from scripts import repair_guard, repair_report
 
 NOW = "2026-12-28T09:00:00Z"
 RECENT = "2026-12-27T12:00:00Z"
@@ -213,7 +215,7 @@ def _seed_db(conn: sqlite3.Connection) -> None:
         """
     )
 
-    # HIR-1214: 4 misread golden candidates (one > 4000 chars)
+    # HIR-1214: 4 misread golden candidates (one > 10000 chars)
     _insert_job(
         conn, job_id=1063, company="GoldA", title="Golden 1063", description_text="Text 1063"
     )
@@ -223,7 +225,7 @@ def _seed_db(conn: sqlite3.Connection) -> None:
         job_id=2856,
         company="GoldC",
         title="Golden 2856",
-        description_text="X" * 4500,
+        description_text="X" * 10500,
     )
     _insert_job(
         conn, job_id=2814, company="GoldD", title="Golden 2814", description_text="Text 2814"
@@ -307,12 +309,13 @@ def test_run_audit_conn_covers_all_six_sections() -> None:
     assert "id=1206 " not in output
 
     # HIR-1214
+    expected_sha = hashlib.sha256(("X" * 10500).encode("utf-8")).hexdigest()
     assert "### HIR-1214: misread golden candidates = 4/4" in output
     assert "#### job=1063 " in output
     assert "#### job=393 " in output
-    assert "#### job=2856 " in output
+    assert f"#### job=2856 status=open len=10500 truncated=true sha256={expected_sha} " in output
     assert "#### job=2814 " in output
-    assert "[truncated at 4000 of 4500 chars]" in output
+    assert '  text="Text 1063"' in output
 
     # HIR-475
     assert (
@@ -324,6 +327,56 @@ def test_run_audit_conn_covers_all_six_sections() -> None:
     assert "ignored accepted" not in output
     assert "ignored rejected" not in output
     assert "not fde" not in output
+
+
+def test_hir1214_multiline_and_backticks_stay_within_repair_report_limit() -> None:
+    conn = db.connect(":memory:")
+    try:
+        _seed_db(conn)
+        expected_texts: dict[int, str] = {}
+        for jid in audit.HIR1214_TARGET_IDS:
+            multiline = "\n".join(
+                [f"Job {jid} line {i}" for i in range(120)]
+                + ["```python", f"print({jid})", "```", "Nice to have: PyTorch & CUDA"]
+            )
+            expected_texts[jid] = multiline
+            conn.execute(
+                "UPDATE job SET description_text = ? WHERE id = ?",
+                (multiline, jid),
+            )
+        conn.commit()
+        lines = audit.run_audit_conn(conn, now=NOW)
+    finally:
+        conn.close()
+
+    output = "\n".join(lines)
+    split_lines = output.splitlines()
+    assert len(split_lines) < repair_report.MAX_LINES - 60
+    assert not any(line.startswith("```") for line in split_lines)
+    assert "```" not in output
+
+    text_lines = [line for line in split_lines if line.startswith("  text=")]
+    assert len(text_lines) == len(audit.HIR1214_TARGET_IDS)
+    for jid, line in zip(audit.HIR1214_TARGET_IDS, text_lines, strict=True):
+        parsed = json.loads(line.removeprefix("  text="))
+        assert parsed == expected_texts[jid]
+
+    rendered = repair_report.comment(
+        "audit_remaining_hir1326.py",
+        "dry",
+        0,
+        output,
+        "https://github.com/chandlershortlidge/hiring-radar/actions/runs/1",
+    )
+    for header in (
+        "### HIR-1326:",
+        "### HIR-1327:",
+        "### HIR-1328:",
+        "### HIR-1330:",
+        "### HIR-1214:",
+        "### HIR-475:",
+    ):
+        assert header in rendered
 
 
 def test_repair_guard_allows_audit_script() -> None:

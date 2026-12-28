@@ -7,6 +7,8 @@ Does NOT write to the database, remove rows, call a model, or re-read jobs.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import sqlite3
 import sys
@@ -22,11 +24,21 @@ from app.queries import LEGACY_VERSION, MIN_TEXT_CHARS, open_clause  # noqa: E40
 HIR1326_TARGET_IDS = (95, 705, 706)
 HIR1328_TARGET_IDS = (1073, 1122)
 HIR1214_TARGET_IDS = (1063, 393, 2856, 2814)
-HIR1214_MAX_DESC_CHARS = 4000
+HIR1214_MAX_DESC_CHARS = 10000
 
 
 def _one_line(text: str | None) -> str:
     return " ".join((text or "").split())
+
+
+def _safe_json_str(text: str) -> str:
+    """Encode as a single-line JSON string with no raw linebreaks or unescaped backticks."""
+    return (
+        json.dumps(text, ensure_ascii=False)
+        .replace("`", "\\u0060")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
 
 
 def _utc_now() -> str:
@@ -234,15 +246,15 @@ def _hir1214_misread_goldens(conn: sqlite3.Connection, now: str) -> list[str]:
             lines.append(f"- id={jid}: not found")
             continue
         raw = (r["description_text"] or "").strip()
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         truncated = len(raw) > HIR1214_MAX_DESC_CHARS
         body = raw[:HIR1214_MAX_DESC_CHARS]
         lines.append(
             f"#### job={jid} status={r['status']} len={r['desc_len']} "
+            f"truncated={'true' if truncated else 'false'} sha256={digest} "
             f"company={_one_line(r['company'])!r} title={_one_line(r['title'])!r}"
         )
-        lines.append(body)
-        if truncated:
-            lines.append(f"[truncated at {HIR1214_MAX_DESC_CHARS} of {len(raw)} chars]")
+        lines.append(f"  text={_safe_json_str(body)}")
     return lines
 
 
@@ -271,7 +283,9 @@ def _hir475_fde_proposed_skills(conn: sqlite3.Connection) -> list[str]:
         f"top_pending_proposed_skills={len(rows)}"
     ]
     for r in rows:
-        lines.append(f"- {r['norm_label']}: jobs={r['job_count']} mentions={r['mention_count']}")
+        lines.append(
+            f"- {_one_line(r['norm_label'])}: jobs={r['job_count']} mentions={r['mention_count']}"
+        )
     return lines
 
 
