@@ -1,0 +1,37 @@
+{
+  "base_commit": "79395df24926cf16c73aaf4f387354dbcdadc2e2",
+  "bug_memory": null,
+  "diff_loc": 968,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-28T05:33:03Z",
+  "files": [
+    "app/extract.py",
+    "evals/redteam/results/20261228T052534Z_redteam_x2-a0f418dab3/rows.jsonl",
+    "evals/redteam/results/20261228T052534Z_redteam_x2-a0f418dab3/summary.json",
+    "evals/redteam/results/20261228T052534Z_redteam_x2-a0f418dab3/summary.md",
+    "evals/results/20261228T043902Z_dev_x2-a0f418dab3/predictions.jsonl",
+    "evals/results/20261228T043902Z_dev_x2-a0f418dab3/summary.json",
+    "evals/results/20261228T043902Z_dev_x2-a0f418dab3/summary.md",
+    "tests/test_extract.py"
+  ],
+  "findings": [],
+  "id": "pr1226-r1-reviewer-pass-053303",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1226,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
