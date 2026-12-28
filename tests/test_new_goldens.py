@@ -226,3 +226,80 @@ def test_hir349_experience_or_interest_dev_goldens_are_required():
         by_id = {c["skill_id"]: c for c in golden["expected"]}
         for sid in ("langchain", "llm-orchestration", "vector-databases"):
             assert by_id[sid]["requirement"] == "nice_to_have", f"{gid}/{sid}"
+
+
+def test_hir1214_four_misread_jobs_are_dev_goldens_with_fixed_labels():
+    """HIR-1214: jobs 1063, 393, 2856, and 2814 live in the dev split with the HIR-541
+    and HIR-349 rules locked in and every quote verbatim in the posting text."""
+    from app.extract import _norm
+    from app.taxonomy import Taxonomy
+
+    tax = Taxonomy.load()
+    expected_meta = {
+        "golden_152": (
+            1063,
+            "ffdc9dc13450b9ed158c71b3999c1eff188967e4201983a89f1cf6909edc66ba",
+        ),
+        "golden_153": (
+            393,
+            "d91c8451be72cb51eb7b6db923b07b9bf000b35b0f014bc4146dc1bba92ce444",
+        ),
+        "golden_154": (
+            2856,
+            "0ab7573ce5e9fa6a6de5929d2e3892b2ab6d200e325cf2a7c14d2e0e3fd2470e",
+        ),
+        "golden_155": (
+            2814,
+            "bb4f6d71d60d017a8c9eb359f1fa80ee3cff92ca7bbe99a8c8a75ed83cb5c9f2",
+        ),
+    }
+
+    loaded = {}
+    goldens = {}
+    for gid, (job_id, sha) in expected_meta.items():
+        path = ROOT / "evals" / "goldens" / f"{gid}.json"
+        assert path.exists(), f"missing {path.name}"
+        g = json.loads(path.read_text())
+        assert g["id"] == gid
+        assert g["split"] == "dev"
+        assert g.get("draft") is not True
+        assert g["source_job_id"] == job_id
+        assert g["source_sha256"] == sha
+        jd_norm = _norm(g["job_description"])
+        skill_ids = [c["skill_id"] for c in g["expected"]]
+        assert skill_ids == sorted(set(skill_ids)), f"{gid}: skills must be unique and sorted"
+        for crit in g["expected"]:
+            assert crit["skill_id"] in tax.skills, f"{gid}: unknown skill {crit['skill_id']}"
+            assert _norm(crit["raw_text"]) in jd_norm, (
+                f"{gid}/{crit['skill_id']}: quote not found in job_description"
+            )
+        for sig_key in ("seniority_signal", "german_signal", "degree_signal", "production_signal"):
+            sig = g.get(sig_key)
+            if sig is not None:
+                assert _norm(sig) in jd_norm, f"{gid}/{sig_key}: signal not found"
+        loaded[gid] = {c["skill_id"]: c for c in g["expected"]}
+        goldens[gid] = g
+
+    # Job 1063: dbt and business-intelligence are nice_to_have under "Nice to have"
+    assert loaded["golden_152"]["dbt"]["requirement"] == "nice_to_have"
+    assert loaded["golden_152"]["business-intelligence"]["requirement"] == "nice_to_have"
+
+    # Job 393: Adjudication Rule 4 — bullet 2 ("hands-on experience with dbt and a cloud
+    # data warehouse") wins over bullet 1 ("ideally"), so data-warehousing is required;
+    # bullet 3 ("understanding ... — or the motivation to deepen") is required under HIR-349
+    # Option 2; seniority is stated ("strong mid-level engineer").
+    assert loaded["golden_153"]["data-warehousing"]["requirement"] == "required"
+    assert (
+        loaded["golden_153"]["data-warehousing"]["raw_text"]
+        == "hands-on experience with dbt and a cloud data warehouse"
+    )
+    assert loaded["golden_153"]["data-modeling"]["requirement"] == "required"
+    assert goldens["golden_153"]["seniority"] == "mid"
+    assert goldens["golden_153"]["seniority_basis"] == "stated"
+    assert goldens["golden_153"]["seniority_signal"] == "strong mid-level engineer"
+
+    # Job 2856 (KAYAK): "feature management" is NOT feature-engineering
+    assert "feature-engineering" not in loaded["golden_154"]
+
+    # Job 2814: tomography "ASR" is NOT speech-recognition
+    assert "speech-recognition" not in loaded["golden_155"]
