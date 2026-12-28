@@ -1,5 +1,5 @@
 {
-  "version": 19,
+  "version": 20,
   "skills": [
     {
       "id": "a-b-testing",
@@ -178,6 +178,40 @@
       "reviewed": true
     },
     {
+      "id": "amazon-eks",
+      "display": "Amazon EKS",
+      "aliases": [
+        "aws eks",
+        "eks"
+      ],
+      "parents": [
+        "aws",
+        "kubernetes"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "amazon-sqs",
+      "display": "Amazon SQS",
+      "aliases": [
+        "aws sqs",
+        "sqs"
+      ],
+      "parents": [
+        "aws"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "anomaly-detection",
+      "display": "Anomaly Detection",
+      "aliases": [],
+      "parents": [
+        "machine-learning"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "ansible",
       "display": "Ansible",
       "aliases": [],
@@ -303,6 +337,18 @@
       "parents": [
         "azure",
         "infrastructure-as-code"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "azure-machine-learning",
+      "display": "Azure Machine Learning",
+      "aliases": [
+        "azure ml",
+        "azureml"
+      ],
+      "parents": [
+        "azure"
       ],
       "reviewed": true
     },
@@ -707,6 +753,17 @@
       "reviewed": true
     },
     {
+      "id": "diffusion-models",
+      "display": "Diffusion Models",
+      "aliases": [
+        "diffusion model"
+      ],
+      "parents": [
+        "deep-learning"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "distributed-systems",
       "display": "Distributed Systems",
       "aliases": [
@@ -738,6 +795,17 @@
       "display": "Docling",
       "aliases": [],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "dpo",
+      "display": "DPO",
+      "aliases": [
+        "direct preference optimization"
+      ],
+      "parents": [
+        "fine-tuning"
+      ],
       "reviewed": true
     },
     {
@@ -844,6 +912,17 @@
       "aliases": [],
       "parents": [
         "machine-learning"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "feature-stores",
+      "display": "Feature Stores",
+      "aliases": [
+        "feature store"
+      ],
+      "parents": [
+        "mlops"
       ],
       "reviewed": true
     },
@@ -1012,6 +1091,16 @@
       "reviewed": true
     },
     {
+      "id": "graph-databases",
+      "display": "Graph Databases",
+      "aliases": [
+        "graph database",
+        "graph db"
+      ],
+      "parents": [],
+      "reviewed": true
+    },
+    {
       "id": "graphql",
       "display": "GraphQL",
       "aliases": [],
@@ -1039,6 +1128,16 @@
       "reviewed": true
     },
     {
+      "id": "hpc",
+      "display": "HPC",
+      "aliases": [
+        "high-performance computing",
+        "high performance computing"
+      ],
+      "parents": [],
+      "reviewed": true
+    },
+    {
       "id": "hugging-face",
       "display": "Hugging Face",
       "aliases": [
@@ -1048,10 +1147,28 @@
       "reviewed": true
     },
     {
+      "id": "imitation-learning",
+      "display": "Imitation Learning",
+      "aliases": [],
+      "parents": [
+        "machine-learning"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "inference-optimization",
       "display": "Inference optimization",
       "aliases": [],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "infiniband",
+      "display": "InfiniBand",
+      "aliases": [],
+      "parents": [
+        "networking"
+      ],
       "reviewed": true
     },
     {
@@ -1367,6 +1484,27 @@
       "reviewed": true
     },
     {
+      "id": "microsoft-graph",
+      "display": "Microsoft Graph",
+      "aliases": [
+        "microsoft graph api",
+        "ms graph"
+      ],
+      "parents": [
+        "apis"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "milvus",
+      "display": "Milvus",
+      "aliases": [],
+      "parents": [
+        "vector-databases"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "mitre-att-and-ck",
       "display": "MITRE ATT&CK",
       "aliases": [],
@@ -1399,6 +1537,13 @@
         "experiment-tracking",
         "mlops"
       ],
+      "reviewed": true
+    },
+    {
+      "id": "mlir",
+      "display": "MLIR",
+      "aliases": [],
+      "parents": [],
       "reviewed": true
     },
     {
@@ -1509,6 +1654,15 @@
       "reviewed": true
     },
     {
+      "id": "neo4j",
+      "display": "Neo4j",
+      "aliases": [],
+      "parents": [
+        "graph-databases"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "networking",
       "display": "Networking",
       "aliases": [
@@ -1597,6 +1751,15 @@
         "tracing"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "off-policy-evaluation",
+      "display": "Off-Policy Evaluation",
+      "aliases": [],
+      "parents": [
+        "evaluation"
+      ],
       "reviewed": true
     },
     {
@@ -1704,6 +1867,13 @@
       "parents": [
         "sql"
       ],
+      "reviewed": true
+    },
+    {
+      "id": "powershell",
+      "display": "PowerShell",
+      "aliases": [],
+      "parents": [],
       "reviewed": true
     },
     {
@@ -1829,6 +1999,17 @@
       "reviewed": true
     },
     {
+      "id": "rdma",
+      "display": "RDMA",
+      "aliases": [
+        "remote direct memory access"
+      ],
+      "parents": [
+        "networking"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "react",
       "display": "React",
       "aliases": [],
@@ -1875,6 +2056,18 @@
       ],
       "parents": [
         "machine-learning"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "rlhf",
+      "display": "RLHF",
+      "aliases": [
+        "reinforcement learning from human feedback"
+      ],
+      "parents": [
+        "fine-tuning",
+        "reinforcement-learning"
       ],
       "reviewed": true
     },
@@ -1926,6 +2119,15 @@
       "aliases": [
         "sklearn"
       ],
+      "parents": [
+        "python"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "scipy",
+      "display": "SciPy",
+      "aliases": [],
       "parents": [
         "python"
       ],
@@ -1998,6 +2200,19 @@
         "building and maintaining scalable codebases"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "spark-ml",
+      "display": "Spark ML",
+      "aliases": [
+        "spark mllib",
+        "mllib"
+      ],
+      "parents": [
+        "apache-spark",
+        "machine-learning"
+      ],
       "reviewed": true
     },
     {
@@ -2089,6 +2304,17 @@
       ],
       "parents": [
         "llms"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "synthetic-data-generation",
+      "display": "Synthetic Data Generation",
+      "aliases": [
+        "synthetic data"
+      ],
+      "parents": [
+        "machine-learning"
       ],
       "reviewed": true
     },
