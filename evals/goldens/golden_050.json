@@ -1,7 +1,7 @@
 {
   "id": "golden_050",
   "split": "dev",
-  "seniority": "mid",
+  "seniority": "junior",
   "seniority_basis": "inferred",
   "seniority_signal": "two or more years work experience",
   "seniority_reviewed": true,
