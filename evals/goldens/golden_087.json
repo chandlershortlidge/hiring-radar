@@ -13,6 +13,7 @@
   "degree_or_equivalent": true,
   "degree_signal": "Bachelor’s degree or an equivalent combination of education, training, and/or experience",
   "attrs_reviewed": false,
+  "groups_reviewed": true,
   "source_sha256": "4f67a32fe52babbb4998b4c6740eec4d46eb9cfe54dba6c729a2f4d7d9515958",
   "labeled_by": [
     "claude-opus-5-5",
@@ -30,12 +31,14 @@
     {
       "skill_id": "agents",
       "requirement": "required",
-      "raw_text": "developing agents"
+      "raw_text": "developing agents",
+      "alternative_group": 1
     },
     {
       "skill_id": "ai-deployment",
       "requirement": "required",
-      "raw_text": "integrating models into production systems"
+      "raw_text": "integrating models into production systems",
+      "alternative_group": 1
     },
     {
       "skill_id": "evaluation",
@@ -46,6 +49,21 @@
       "skill_id": "llms",
       "requirement": "required",
       "raw_text": "experience building with large language models"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-323",
+      "date": "2026-12-28",
+      "field": "alternative_group",
+      "groups_reviewed": true,
+      "groups": {
+        "1": [
+          "agents",
+          "ai-deployment"
+        ]
+      },
+      "reason": "Added alternative_group 1 (agents, ai-deployment for 'whether shipping LLM-powered products, developing agents or workflows, or integrating models into production systems'; overarching ask llms stays standalone); marked groups_reviewed=true."
     }
   ]
 }

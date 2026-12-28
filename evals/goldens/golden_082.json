@@ -13,6 +13,7 @@
   "degree_or_equivalent": true,
   "degree_signal": "PhD in Computer Science, Machine Learning, Physics, Mathematics, or a related discipline; or equivalent industry research experience",
   "attrs_reviewed": true,
+  "groups_reviewed": true,
   "source_sha256": "937771e5a5776daa99c87f444ec0dee282eea8037bb1869379bc3295441009f9",
   "labeled_by": [
     "claude-opus-5-5",
@@ -35,17 +36,20 @@
     {
       "skill_id": "evaluation",
       "requirement": "required",
-      "raw_text": "Hands-on work on evaluations"
+      "raw_text": "Hands-on work on evaluations",
+      "alternative_group": 1
     },
     {
       "skill_id": "explainable-ai",
       "requirement": "required",
-      "raw_text": "interpretability"
+      "raw_text": "interpretability",
+      "alternative_group": 1
     },
     {
       "skill_id": "jax",
       "requirement": "required",
-      "raw_text": "(or JAX)"
+      "raw_text": "(or JAX)",
+      "alternative_group": 2
     },
     {
       "skill_id": "python",
@@ -55,7 +59,27 @@
     {
       "skill_id": "pytorch",
       "requirement": "required",
-      "raw_text": "PyTorch"
+      "raw_text": "PyTorch",
+      "alternative_group": 2
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-323",
+      "date": "2026-12-28",
+      "field": "alternative_group",
+      "groups_reviewed": true,
+      "groups": {
+        "1": [
+          "evaluation",
+          "explainable-ai"
+        ],
+        "2": [
+          "jax",
+          "pytorch"
+        ]
+      },
+      "reason": "Added alternative_group 1 (evaluation, explainable-ai for 'Hands-on work on evaluations, red-teaming, alignment, or interpretability') and 2 (jax, pytorch for 'PyTorch (or JAX)'); marked groups_reviewed=true."
     }
   ]
 }

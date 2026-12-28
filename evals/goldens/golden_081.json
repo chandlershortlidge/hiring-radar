@@ -13,6 +13,7 @@
   "degree_or_equivalent": false,
   "degree_signal": "(Bachelor's, Master's, or PhD)",
   "attrs_reviewed": true,
+  "groups_reviewed": true,
   "source_sha256": "54531e852014d4ace894247b5fe1f8a4b9a1d1c7777fc78a70d53913a4b8d6bb",
   "labeled_by": [
     "claude-opus-5-5",
@@ -49,27 +50,32 @@
     {
       "skill_id": "airflow",
       "requirement": "required",
-      "raw_text": "Airflow"
+      "raw_text": "Airflow",
+      "alternative_group": 1
     },
     {
       "skill_id": "apache-spark",
       "requirement": "required",
-      "raw_text": "Spark"
+      "raw_text": "Spark",
+      "alternative_group": 1
     },
     {
       "skill_id": "claude-code",
       "requirement": "nice_to_have",
-      "raw_text": "Claude Code"
+      "raw_text": "Claude Code",
+      "alternative_group": 3
     },
     {
       "skill_id": "codex",
       "requirement": "nice_to_have",
-      "raw_text": "Codex"
+      "raw_text": "Codex",
+      "alternative_group": 3
     },
     {
       "skill_id": "cursor",
       "requirement": "nice_to_have",
-      "raw_text": "Cursor"
+      "raw_text": "Cursor",
+      "alternative_group": 3
     },
     {
       "skill_id": "deep-learning",
@@ -79,7 +85,8 @@
     {
       "skill_id": "llms",
       "requirement": "required",
-      "raw_text": "Large Language Models (LLMs)"
+      "raw_text": "Large Language Models (LLMs)",
+      "alternative_group": 2
     },
     {
       "skill_id": "machine-learning",
@@ -114,12 +121,37 @@
     {
       "skill_id": "reinforcement-learning",
       "requirement": "required",
-      "raw_text": "Reinforcement Learning"
+      "raw_text": "Reinforcement Learning",
+      "alternative_group": 2
     },
     {
       "skill_id": "software-engineering",
       "requirement": "required",
       "raw_text": "Strong software engineering skills"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-323",
+      "date": "2026-12-28",
+      "field": "alternative_group",
+      "groups_reviewed": true,
+      "groups": {
+        "1": [
+          "airflow",
+          "apache-spark"
+        ],
+        "2": [
+          "llms",
+          "reinforcement-learning"
+        ],
+        "3": [
+          "claude-code",
+          "codex",
+          "cursor"
+        ]
+      },
+      "reason": "Added alternative_group 1 (airflow, apache-spark for 'distributed data processing technologies such as Spark and Airflow'), 2 (llms, reinforcement-learning for 'Deep expertise in at least one of the following areas'; deep-learning excluded because asked standalone in bullet 2), and 3 (claude-code, codex, cursor for 'AI-assisted development tools (e.g. Claude Code, Codex, Cursor)'; broad parent ai-developer-tooling excluded); marked groups_reviewed=true."
     }
   ]
 }

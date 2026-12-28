@@ -13,6 +13,7 @@
   "degree_or_equivalent": false,
   "degree_signal": null,
   "attrs_reviewed": true,
+  "groups_reviewed": true,
   "source_sha256": "4b14fc5c45db29a4119b8436baffa49469b7e134f0bb83495a5b2cb6208a13a0",
   "labeled_by": [
     "claude-opus-5-5",
@@ -40,27 +41,32 @@
     {
       "skill_id": "agents",
       "requirement": "required",
-      "raw_text": "agent frameworks"
+      "raw_text": "agent frameworks",
+      "alternative_group": 2
     },
     {
       "skill_id": "ai-ml",
       "requirement": "required",
-      "raw_text": "applied AI experience"
+      "raw_text": "applied AI experience",
+      "alternative_group": 1
     },
     {
       "skill_id": "anthropic-api",
       "requirement": "nice_to_have",
-      "raw_text": "Claude"
+      "raw_text": "Claude",
+      "alternative_group": 2
     },
     {
       "skill_id": "aws",
       "requirement": "nice_to_have",
-      "raw_text": "AWS"
+      "raw_text": "AWS",
+      "alternative_group": 5
     },
     {
       "skill_id": "azure",
       "requirement": "nice_to_have",
-      "raw_text": "Azure"
+      "raw_text": "Azure",
+      "alternative_group": 5
     },
     {
       "skill_id": "ci-cd",
@@ -90,22 +96,26 @@
     {
       "skill_id": "fine-tuning",
       "requirement": "nice_to_have",
-      "raw_text": "fine-tuning"
+      "raw_text": "fine-tuning",
+      "alternative_group": 4
     },
     {
       "skill_id": "gcp",
       "requirement": "nice_to_have",
-      "raw_text": "GCP"
+      "raw_text": "GCP",
+      "alternative_group": 5
     },
     {
       "skill_id": "knowledge-distillation",
       "requirement": "nice_to_have",
-      "raw_text": "distillation"
+      "raw_text": "distillation",
+      "alternative_group": 4
     },
     {
       "skill_id": "knowledge-graphs",
       "requirement": "nice_to_have",
-      "raw_text": "knowledge graphs"
+      "raw_text": "knowledge graphs",
+      "alternative_group": 3
     },
     {
       "skill_id": "kubernetes",
@@ -125,7 +135,8 @@
     {
       "skill_id": "mcp",
       "requirement": "nice_to_have",
-      "raw_text": "MCP"
+      "raw_text": "MCP",
+      "alternative_group": 2
     },
     {
       "skill_id": "observability",
@@ -135,7 +146,8 @@
     {
       "skill_id": "openai-api",
       "requirement": "nice_to_have",
-      "raw_text": "OpenAI"
+      "raw_text": "OpenAI",
+      "alternative_group": 2
     },
     {
       "skill_id": "python",
@@ -145,12 +157,14 @@
     {
       "skill_id": "rag",
       "requirement": "required",
-      "raw_text": "retrieval systems"
+      "raw_text": "retrieval systems",
+      "alternative_group": 2
     },
     {
       "skill_id": "reinforcement-learning",
       "requirement": "nice_to_have",
-      "raw_text": "reinforcement learning"
+      "raw_text": "reinforcement learning",
+      "alternative_group": 4
     },
     {
       "skill_id": "software-architecture",
@@ -160,7 +174,8 @@
     {
       "skill_id": "software-engineering",
       "requirement": "required",
-      "raw_text": "software engineering"
+      "raw_text": "software engineering",
+      "alternative_group": 1
     },
     {
       "skill_id": "tool-calling",
@@ -170,12 +185,51 @@
     {
       "skill_id": "vector-databases",
       "requirement": "required",
-      "raw_text": "vector databases"
+      "raw_text": "vector databases",
+      "alternative_group": 2
     },
     {
       "skill_id": "vector-search",
       "requirement": "nice_to_have",
-      "raw_text": "semantic search"
+      "raw_text": "semantic search",
+      "alternative_group": 3
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-323",
+      "date": "2026-12-28",
+      "field": "alternative_group",
+      "groups_reviewed": true,
+      "groups": {
+        "1": [
+          "ai-ml",
+          "software-engineering"
+        ],
+        "2": [
+          "agents",
+          "anthropic-api",
+          "mcp",
+          "openai-api",
+          "rag",
+          "vector-databases"
+        ],
+        "3": [
+          "knowledge-graphs",
+          "vector-search"
+        ],
+        "4": [
+          "fine-tuning",
+          "knowledge-distillation",
+          "reinforcement-learning"
+        ],
+        "5": [
+          "aws",
+          "azure",
+          "gcp"
+        ]
+      },
+      "reason": "Added 5 alternative groups: 1 (ai-ml, software-engineering; machine-learning leaves because asked standalone in bullet 5), 2 (agents, anthropic-api, mcp, openai-api, rag, vector-databases for 'including OpenAI, Claude, MCP, agent frameworks, vector databases, or retrieval systems'; existing requirement values kept unchanged per evals/LABELING.md), 3 (knowledge-graphs, vector-search; rag already required), 4 (fine-tuning, knowledge-distillation, reinforcement-learning), and 5 (aws, azure, gcp; broad parent cloud excluded); marked groups_reviewed=true."
     }
   ]
 }
