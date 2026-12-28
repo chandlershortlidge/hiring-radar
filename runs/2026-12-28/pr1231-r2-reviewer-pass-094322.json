@@ -1,0 +1,31 @@
+{
+  "base_commit": "167948a9891bd9543fd9d55de29622d32e8dba6b",
+  "bug_memory": null,
+  "diff_loc": 741,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-28T09:43:22Z",
+  "files": [
+    "scripts/audit_remaining_hir1326.py",
+    "tests/test_audit_remaining_hir1326.py"
+  ],
+  "findings": [],
+  "id": "pr1231-r2-reviewer-pass-094322",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1231,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
