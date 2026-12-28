@@ -113,7 +113,7 @@ describe("gates", () => {
   it("reads a junior title the same way, so a Mid profile is not shown internships", () => {
     expect(jobSeniority(job({ title: "Junior AI Engineer" }))).toBe("junior");
     expect(gates(me(), job({ title: "Junior AI Engineer" }))).toEqual(["seniority"]);
-    for (const t of ["Werkstudent Machine Learning", "Working Student AI", "AI Engineering - Workingstudent", "Praktikum ML", "Intern, AI Engineering"]) {
+    for (const t of ["Werkstudent Machine Learning", "Werkstudenten AI", "Working Student AI", "Working-Student AI", "AI Engineering - Workingstudent", "Praktikum ML", "Praktikanten ML", "Intern, AI Engineering"]) {
       expect(jobSeniority(job({ title: t }))).toBe("intern");
       expect(gates(me(), job({ title: t }))).toEqual(["seniority"]);
       expect(gates(me({ seniority: ["junior"] }), job({ title: t }))).toEqual(["seniority"]);

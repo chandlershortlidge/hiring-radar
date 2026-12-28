@@ -297,6 +297,12 @@ def auto_check(parsed: dict, posting: str, tax: Taxonomy) -> list[dict]:
             'german_basis is "inferred"; the language a posting is written in is never '
             'evidence (HIR-535), so German is "stated" with a quote or null',
         )
+    if parsed.get("seniority") == "intern" and parsed.get("seniority_basis") != "stated":
+        add(
+            "field:seniority",
+            'seniority is "intern" with a non-stated basis; intern is only ever "stated" '
+            "(from the title or an explicit internship/Werkstudent line, HIR-241)",
+        )
     if parsed.get("seniority_basis") == "inferred" and parsed.get("seniority_signal") is None:
         add(
             "field:seniority",

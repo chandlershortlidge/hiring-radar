@@ -48,7 +48,7 @@ import re
 
 _INTERN = re.compile(
     r"\(intern\)|\bintern(?:ship)?\b|\bwerkstudent(?:in|en)?\b"
-    r"|\bworking\s*student\b|\b(?:pflicht)?praktik(?:um|ant(?:in|en)?)\b",
+    r"|\bworking[\s-]*student\b|\b(?:pflicht)?praktik(?:um|ant(?:in|en)?)\b",
     re.I,
 )
 _JUNIOR = re.compile(
@@ -309,11 +309,18 @@ def settle(
             return level, basis, signal
         return named[0], "stated", named[1]
     if level == "intern" and basis != "stated":
-        return None, None, None
+        level = basis = signal = None
     if level and basis == "inferred":
         ranged = _range_level(signal)
         if ranged:
             return ranged[0], "inferred", signal
+    if (
+        level in ("intern", "junior")
+        and signal
+        and _INTERNAL.search(signal)
+        and not (_INTERN.search(signal) or _JUNIOR.search(signal))
+    ):
+        level = basis = signal = None
     if level is None:
         t = text or ""
         found: dict[tuple[int, int], tuple[str, bool]] = {}
@@ -337,13 +344,6 @@ def settle(
                 and not (low <= _ALL_LEVELS_LOW and high >= _ALL_LEVELS_HIGH)
             ):
                 return _level_of_years((low + high) / 2), "inferred", raw
-    if (
-        level in ("intern", "junior")
-        and signal
-        and _INTERNAL.search(signal)
-        and not (_INTERN.search(signal) or _JUNIOR.search(signal))
-    ):
-        return None, None, None
     if level == "senior" and basis == "stated" and signal and _SENIOR_ASSOCIATE.search(signal):
         return "mid", "stated", signal
     return level, basis, signal

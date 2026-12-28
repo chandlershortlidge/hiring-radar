@@ -197,7 +197,7 @@ FAMILY_LABELS = {
 _SENIOR_TITLE = re.compile(r"\b(senior|staff|principal|lead|head)\b", re.I)
 _JUNIOR_TITLE = re.compile(r"\b(junior)\b", re.I)
 _INTERN_TITLE = re.compile(
-    r"\b(intern|internship|werkstudent(?:in)?|working\s*student|pflichtpraktikum|praktik(?:um|ant(?:in)?))\b",
+    r"\b(intern|internship|werkstudent(?:in|en)?|working[\s-]*student|pflichtpraktikum|praktik(?:um|ant(?:in|en)?))\b",
     re.I,
 )
 

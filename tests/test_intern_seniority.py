@@ -356,3 +356,100 @@ def test_dev_golden_002_is_relabeled_to_intern_and_eval_scores_intern_separately
     miss = evaluation.attribute_hits(g, {"seniority": {"level": "junior", "basis": "stated"}})
     assert hit["seniority_accuracy"] is True
     assert miss["seniority_accuracy"] is False
+
+
+# --- 5. Bug Hunter regressions (idempotency, agent_label, hyphenated/plural titles) ---------
+
+
+@pytest.mark.parametrize(
+    "title, initial, text, expected",
+    [
+        (
+            "AI Engineer",
+            ("intern", "inferred", "0-1 years"),
+            "We require 3-5 years of experience in ML.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "Internal Tools AI Engineer",
+            ("intern", "stated", "Internal"),
+            "We require 3-5 years of experience in ML.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "Internal Tools AI Engineer",
+            ("junior", "stated", "Internal"),
+            "We require 3-5 years of experience in ML.",
+            ("mid", "inferred", "3-5 years"),
+        ),
+        (
+            "AI Engineer",
+            ("intern", "inferred", "0-1 years"),
+            "Build Python agents.",
+            (None, None, None),
+        ),
+    ],
+)
+def test_settle_is_strictly_idempotent_after_clearing_intern_or_internal(
+    title, initial, text, expected
+):
+    first = seniority.settle(title, *initial, text)
+    second = seniority.settle(title, *first, text)
+    assert first == expected
+    assert second == first
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Working-Student AI Engineering",
+        "Werkstudenten Machine Learning",
+        "Praktikanten AI Research",
+    ],
+)
+def test_hyphenated_working_student_and_plural_german_titles_align_across_modules(title):
+    from app import fit
+
+    assert seniority.title_level(title)[0] == "intern"
+    assert fit.job_seniority({"title": title, "seniority": None}) == "intern"
+    assert flags.title_level(title)[0] == "intern"
+
+
+def test_agent_label_auto_check_rejects_inferred_intern_and_accepts_stated_intern():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "agent_label", ROOT / "scripts" / "agent_label.py"
+    )
+    agent_label = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(agent_label)
+
+    tax = Taxonomy.load()
+    posting = "AI Engineering - Workingstudent. Requires Python and 0-1 years experience."
+    base = {
+        "expected": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"}],
+        "unmapped": [],
+        "german": None,
+        "german_basis": None,
+        "german_signal": None,
+        "degree": None,
+        "degree_requirement": None,
+        "degree_or_equivalent": False,
+        "degree_signal": None,
+    }
+    inferred = {
+        **base,
+        "seniority": "intern",
+        "seniority_basis": "inferred",
+        "seniority_signal": "0-1 years experience",
+    }
+    problems = agent_label.auto_check(inferred, posting, tax)
+    assert any(p["scope"] == "field:seniority" and "non-stated" in p["problem"] for p in problems)
+
+    stated = {
+        **base,
+        "seniority": "intern",
+        "seniority_basis": "stated",
+        "seniority_signal": "AI Engineering - Workingstudent",
+    }
+    assert agent_label.auto_check(stated, posting, tax) == []

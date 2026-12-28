@@ -96,7 +96,7 @@ def skills_rank_scorer(covered, total):
 # tests/test_fit_cases.py both read it, so a change on one side fails the other's tests.
 #
 # A profile is a dict shaped like the browser's was before HIR-668: {"skills": [skill
-# ids], "seniority": "" | junior | mid | senior, "german": bool, "production": bool,
+# ids], "seniority": "" | intern | junior | mid | senior, "german": bool, "production": bool,
 # "degree": "" | bachelor | master | phd}. The browser now keeps a list of levels and a
 # list of languages; its fit-case test converts these profiles the way it converts an old
 # saved one, and gets the same answers, so the two sides still agree on every case. A job is a dict as app/queries.py's list_jobs returns it (or a job
@@ -112,7 +112,7 @@ DEGREE_RANK = {"": 0, "bachelor": 1, "master": 2, "phd": 3}
 SENIOR_TITLE = re.compile(r"\b(senior|staff|principal|lead|head)\b", re.IGNORECASE)
 JUNIOR_TITLE = re.compile(r"\b(junior)\b", re.IGNORECASE)
 INTERN_TITLE = re.compile(
-    r"\b(intern|internship|werkstudent(?:in)?|working\s*student|pflichtpraktikum|praktik(?:um|ant(?:in)?))\b",
+    r"\b(intern|internship|werkstudent(?:in|en)?|working[\s-]*student|pflichtpraktikum|praktik(?:um|ant(?:in|en)?))\b",
     re.IGNORECASE,
 )
 

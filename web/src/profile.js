@@ -114,7 +114,7 @@ export const GATES = ["german", "production", "degree", "seniority"];
 // nothing more: the list is deliberately short, because a wrong guess here hides a job.
 const SENIOR_TITLE = /\b(senior|staff|principal|lead|head)\b/i;
 const JUNIOR_TITLE = /\b(junior)\b/i;
-const INTERN_TITLE = /\b(intern|internship|werkstudent(?:in)?|working\s*student|pflichtpraktikum|praktik(?:um|ant(?:in)?))\b/i;
+const INTERN_TITLE = /\b(intern|internship|werkstudent(?:in|en)?|working[\s-]*student|pflichtpraktikum|praktik(?:um|ant(?:in|en)?))\b/i;
 
 // The level a job names: the extractor's stored level when it found one, otherwise the
 // title's own word. Returns null when nothing names a level, and also when the title names
