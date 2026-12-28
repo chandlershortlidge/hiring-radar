@@ -1,0 +1,31 @@
+{
+  "base_commit": "33f9d0ca473072649aafb35cdcaadda248de7714",
+  "bug_memory": null,
+  "diff_loc": 1107,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-28T14:27:24Z",
+  "files": [
+    "scripts/audit_cities_de.py",
+    "tests/test_audit_cities_de.py"
+  ],
+  "findings": [],
+  "id": "pr1236-r1-reviewer-pass-142724",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1236,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
