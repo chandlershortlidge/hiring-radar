@@ -1,5 +1,5 @@
 {
-  "version": 15,
+  "version": 16,
   "skills": [
     {
       "id": "a-b-testing",
@@ -1044,7 +1044,9 @@
     {
       "id": "kubernetes",
       "display": "Kubernetes",
-      "aliases": [],
+      "aliases": [
+        "k8s"
+      ],
       "parents": [
         "containerization"
       ],
@@ -1768,7 +1770,9 @@
     {
       "id": "scikit-learn",
       "display": "scikit-learn",
-      "aliases": [],
+      "aliases": [
+        "sklearn"
+      ],
       "parents": [
         "python"
       ],
@@ -1940,7 +1944,10 @@
     {
       "id": "tensorflow",
       "display": "TensorFlow",
-      "aliases": [],
+      "aliases": [
+        "keras",
+        "tf.keras"
+      ],
       "parents": [
         "deep-learning"
       ],
