@@ -708,3 +708,15 @@ def test_hir541_asr_alias_removed_from_speech_recognition():
     assert tax.resolve("automatic speech recognition") == "speech-recognition"
     assert tax.resolve("speech-to-text") == "speech-recognition"
     assert tax.resolve("stt") == "speech-recognition"
+
+
+def test_hir618_short_name_aliases():
+    """HIR-618: unambiguous short forms (3+ chars) resolve to their canonical skills,
+    while ambiguous or <3-char forms stay absent."""
+    tax = Taxonomy.load()
+    assert tax.resolve("k8s") == "kubernetes"
+    assert tax.resolve("sklearn") == "scikit-learn"
+    assert tax.resolve("keras") == "tensorflow"
+    assert tax.resolve("tf.keras") == "tensorflow"
+    for absent in ("tf", "py", "ts"):
+        assert tax.resolve(absent) is None, absent
