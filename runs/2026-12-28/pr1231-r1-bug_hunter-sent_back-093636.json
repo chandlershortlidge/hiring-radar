@@ -1,0 +1,64 @@
+{
+  "base_commit": "167948a9891bd9543fd9d55de29622d32e8dba6b",
+  "bug_memory": null,
+  "diff_loc": 674,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-28T09:36:36Z",
+  "files": [
+    "scripts/audit_remaining_hir1326.py",
+    "tests/test_audit_remaining_hir1326.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Evidence:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`HIR-1214` 4,000-char cap vs golden creation:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Read-only safety & `repair_guard.py`:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Schema & SQL parity:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1231-r1-bug_hunter-sent_back-093636",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1231,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "bug_hunter",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
