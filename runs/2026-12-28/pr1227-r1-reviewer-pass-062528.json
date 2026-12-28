@@ -1,0 +1,38 @@
+{
+  "base_commit": "79395df24926cf16c73aaf4f387354dbcdadc2e2",
+  "bug_memory": null,
+  "diff_loc": 1002,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-28T06:25:28Z",
+  "files": [
+    "evals/redteam/results/20261228T061804Z_redteam_x2-666c0268c6/rows.jsonl",
+    "evals/redteam/results/20261228T061804Z_redteam_x2-666c0268c6/summary.json",
+    "evals/redteam/results/20261228T061804Z_redteam_x2-666c0268c6/summary.md",
+    "evals/results/20261228T052835Z_dev_x2-666c0268c6/predictions.jsonl",
+    "evals/results/20261228T052835Z_dev_x2-666c0268c6/summary.json",
+    "evals/results/20261228T052835Z_dev_x2-666c0268c6/summary.md",
+    "taxonomy/skills.json",
+    "tests/test_taxonomy.py",
+    "web/src/skillMatch.test.js"
+  ],
+  "findings": [],
+  "id": "pr1227-r1-reviewer-pass-062528",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1227,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
