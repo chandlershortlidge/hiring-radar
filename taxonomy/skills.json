@@ -1,5 +1,5 @@
 {
-  "version": 18,
+  "version": 19,
   "skills": [
     {
       "id": "a-b-testing",
@@ -91,7 +91,13 @@
       "display": "AI deployment",
       "aliases": [
         "ml model deployment",
-        "model deployment"
+        "model deployment",
+        "deploying ai/ml models",
+        "deploying ml systems",
+        "deploying llm systems",
+        "deploying agent systems",
+        "integrating models into production",
+        "productionizing models"
       ],
       "parents": [],
       "reviewed": true
@@ -139,7 +145,8 @@
       "id": "ai-infrastructure",
       "display": "AI Infrastructure",
       "aliases": [
-        "scalable inference infrastructure"
+        "scalable inference infrastructure",
+        "ml infrastructure"
       ],
       "parents": [],
       "reviewed": true
@@ -785,7 +792,8 @@
       "display": "Explainable AI",
       "aliases": [
         "xai",
-        "explainability"
+        "explainability",
+        "interpretability"
       ],
       "parents": [
         "machine-learning"
@@ -1417,7 +1425,10 @@
         "training and deploying language models",
         "developing ml training code",
         "training workflows for large-scale datasets",
-        "training ml models"
+        "training ml models",
+        "developing ml models",
+        "developing ai/ml models",
+        "developing machine learning models"
       ],
       "parents": [],
       "reviewed": true
@@ -1772,7 +1783,8 @@
         "knowledge base design",
         "retrieval pipelines",
         "retrieval-augmented generation",
-        "retrieval-pipelines"
+        "retrieval-pipelines",
+        "retrieval systems"
       ],
       "parents": [
         "llms"

@@ -778,3 +778,34 @@ def test_hir475_turned_down_fde_labels_stay_out():
         "Express",
     ):
         assert tax.resolve(label) is None, label
+
+
+def test_hir334_sf_recall_aliases_resolve_in_v19():
+    """HIR-334: 12 verified aliases added to 5 existing skills in taxonomy v19."""
+    tax = Taxonomy.load()
+    assert tax.version >= 19
+    expected = [
+        ("interpretability", "explainable-ai"),
+        ("Interpretability", "explainable-ai"),
+        ("ml infrastructure", "ai-infrastructure"),
+        ("ML Infrastructure", "ai-infrastructure"),
+        ("retrieval systems", "rag"),
+        ("developing ml models", "model-development"),
+        ("developing ai/ml models", "model-development"),
+        ("developing machine learning models", "model-development"),
+        ("deploying ai/ml models", "ai-deployment"),
+        ("deploying ml systems", "ai-deployment"),
+        ("deploying llm systems", "ai-deployment"),
+        ("deploying agent systems", "ai-deployment"),
+        ("integrating models into production", "ai-deployment"),
+        ("productionizing models", "ai-deployment"),
+    ]
+    for label, sid in expected:
+        assert tax.resolve(label) == sid, (label, sid)
+
+
+def test_hir334_fp_prone_generic_phrases_stay_out():
+    """HIR-334: bare 'memory' and 'technical architectures' remain unmapped to avoid FPs."""
+    tax = Taxonomy.load()
+    for label in ("memory", "Memory", "technical architectures", "Technical Architectures"):
+        assert tax.resolve(label) is None, label
