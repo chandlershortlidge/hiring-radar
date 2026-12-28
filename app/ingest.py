@@ -604,12 +604,10 @@ _FDE_ROLE = re.compile(
     re.I,
 )
 # 2. A title whose job is not AI/ML work, with an AI word beside it, leaves the AI families
-#    for the software engineer track (not shown, read later; still collected everywhere,
-#    since the track's Berlin-and-New-York limit is only for its own titles, see
-#    outside_track_places): DevOps/SRE, mobile, frontend, data and analytics engineering,
-#    chip and board design, support, networking, cyber security, and AI-trainer gigs.
-#    Unless the title also names an AI/ML role outright ("Machine Learning Scientist / Data
-#    Engineer" stays ML).
+#    for the hidden non-ai-other family: DevOps/SRE, mobile, frontend, chip and board design,
+#    support, networking, cyber security, and AI-trainer gigs. Unless the title also names an
+#    AI/ML role outright ("Machine Learning Scientist / Data Engineer" stays ML). Data and
+#    analytics engineering moved to their own live track `data-engineer` (HIR-399).
 # HIR-961: an AI word directly before "test (automation) engineer", joined by a space,
 # hyphen or slash, marks a role that builds AI testing/test-generation rather than ordinary
 # QA or manual test automation ("AI-Test Automation Engineer", "GenAI Test Automation
@@ -621,7 +619,6 @@ _NOT_AI_ROLE = re.compile(
     r"\bdevops\b|\bsre\b|\bsite\s+reliability\b"
     r"|\bandroid\b|\bios\b|\bmobile\s+(?:developer|engineer|app)"
     r"|\bfront[\s-]?end\b"
-    r"|\bdata\s+engineer|\banalytics\s+engineer"
     r"|\bpcb\b|\bsta\s+engineer|\bstatic\s+timing\b|\bchip\s+design\b|\bphysical\s+design\b"
     r"|\bsupport\s+engineer|\bcustomer\s+success\b"
     r"|\bnetwork\s+operations\b"
@@ -809,6 +806,12 @@ _NOT_AI_EVEN_IF_NAMED = re.compile(
 _ML_PLATFORM_EXTRA = re.compile(
     r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b|\bmachine[\s-]learning\s+infra", re.I
 )
+# HIR-399: boundary between ML Platform and Data Engineer — pipelines/platforms for models
+# stay in ml-platform; pipelines/platforms for data go to data-engineer.
+_ML_PLATFORM_EXPLICIT = re.compile(
+    r"\b(?:ml[\s-]?ops|ml[\s-]+platform|ml[\s-]+infra|machine[\s-]+learning[\s-]+(?:platform|infra))\b",
+    re.I,
+)
 # HIR-938: "ML & Optimization Engineer" is a machine learning engineer. Tried last too.
 _ML_ENGINEER_EXTRA = re.compile(r"\bml\s*(?:&|and)\s*optimi[sz]ation\s+engineer", re.I)
 # HIR-649: a misspelt "research" ("AI Reasearch Engineer"). Python only, like the rules
@@ -901,6 +904,12 @@ def family_of(title: str, company: str | None = None, urls: Iterable[str | None]
         return NOT_AI_FAMILY
     if _NOT_AI_ROLE.search(title or "") and not _AI_ROLE_NAMED.search(title or ""):
         return NOT_AI_FAMILY
+    if (
+        added == "data-engineer"
+        and not _AI_ROLE_NAMED.search(title or "")
+        and not _ML_PLATFORM_EXPLICIT.search(title or "")
+    ):
+        return "data-engineer"
     if _RESEARCH_MISSPELT.search(title or ""):
         return "research"
     if _ML_ENGINEER_DATA_SCIENCE_TEAM.search(title or ""):

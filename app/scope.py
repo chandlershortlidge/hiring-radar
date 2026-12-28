@@ -138,6 +138,24 @@ SWE_PATTERN = (
 )
 
 
+# Data Engineer (HIR-399, decisions/2026-12-28-hir-399-data-engineer-track.md).
+# Matched case-insensitively. Excludes data analyst, data scientist (stays its own track),
+# and BI analyst; sales titles are dropped by ingest.sales_title (HIR-246). Listed after
+# forward-deployed-engineer so "Forward Deployed Data Engineer" stays FDE, and before
+# software-engineer so "Data Platform Engineer" and "Data Engineer / Softwareentwickler"
+# land here rather than software-engineer. When a title also passes the built-in AI/ML rule,
+# app/ingest.py routes it here unless it names an explicit AI/ML role (_AI_ROLE_NAMED), an
+# FDE role, explicit ML Platform work (_ML_PLATFORM_EXPLICIT), or a non-AI ejection.
+DATA_ENGINEER_PATTERN = (
+    r"^(?!.*\b(?:data[\s-]+analysts?|data[\s-]+scien\w*|bi[\s-]+analysts?)\b)"
+    r"(?:.*\bdata[\s-]+engineers?\b"
+    r"|.*\banalytics[\s-]+engineers?\b"
+    r"|.*\betl(?:\s*[/&]\s*elt)?(?:\s+pipeline)?[\s-]+(?:engineers?|developers?)\b"
+    r"|.*\bdata[\s-]+(?:pipelines?|platforms?)[\s-]+engineers?\b"
+    r"|.*\bdaten[\s-]?ingenieur(?:in|e|innen)?\b)"
+)
+
+
 TRACKS: dict[str, Track] = {
     "ai-engineer": Track(LIVE),
     "ml-engineer": Track(LIVE),
@@ -145,6 +163,7 @@ TRACKS: dict[str, Track] = {
     "ml-platform": Track(LIVE),
     "research": Track(LIVE),
     "forward-deployed-engineer": Track(LIVE, FDE_PATTERN, outranks_built_in=True),
+    "data-engineer": Track(LIVE, DATA_ENGINEER_PATTERN),
     "software-engineer": Track(INCUBATING, SWE_PATTERN, read=READ_LATER, finds_boards=False),
 }
 

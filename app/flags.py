@@ -188,6 +188,7 @@ FAMILY_LABELS = {
     "ml-platform": "ML Platform",
     "research": "Research",
     "forward-deployed-engineer": "Forward Deployed Engineer",
+    "data-engineer": "Data Engineer",
     "software-engineer": "Software Engineer",
     "non-ai-other": "Non-AI (other)",
 }
