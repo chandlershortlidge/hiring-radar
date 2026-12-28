@@ -1,0 +1,43 @@
+{
+  "base_commit": "0f95a50acb489a88df79ca5f609ffb0de4870156",
+  "bug_memory": null,
+  "diff_loc": 1781,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-28T16:16:40Z",
+  "files": [
+    "app/extract.py",
+    "decisions/2026-12-28-hir-334-sf-recall-yoe-and-aliases.md",
+    "evals/redteam/results/20261228T160348Z_redteam_x2-abd3b78d95/rows.jsonl",
+    "evals/redteam/results/20261228T160348Z_redteam_x2-abd3b78d95/summary.json",
+    "evals/redteam/results/20261228T160348Z_redteam_x2-abd3b78d95/summary.md",
+    "evals/results/20261228T143038Z_dev_x2-abd3b78d95/predictions.jsonl",
+    "evals/results/20261228T143038Z_dev_x2-abd3b78d95/summary.json",
+    "evals/results/20261228T143038Z_dev_x2-abd3b78d95/summary.md",
+    "evals/results/20261228T151657Z_dev_x2-abd3b78d95/predictions.jsonl",
+    "evals/results/20261228T151657Z_dev_x2-abd3b78d95/summary.json",
+    "evals/results/20261228T151657Z_dev_x2-abd3b78d95/summary.md",
+    "taxonomy/skills.json",
+    "tests/test_extract.py",
+    "tests/test_taxonomy.py"
+  ],
+  "findings": [],
+  "id": "pr1240-r1-reviewer-pass-161640",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1240,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
