@@ -13,6 +13,7 @@
   "degree_or_equivalent": false,
   "degree_signal": "Bachelor's or advanced degree in Computer Science, Mechanical Engineering, Electrical Engineering, or a related field",
   "attrs_reviewed": true,
+  "groups_reviewed": true,
   "source_sha256": "edf99168baf590a7101663cea31b34ce02b0dc3d5121186911c162c2b156e1e2",
   "labeled_by": [
     "claude-opus-5-5",
@@ -43,7 +44,8 @@
     {
       "skill_id": "jax",
       "requirement": "nice_to_have",
-      "raw_text": "JAX"
+      "raw_text": "JAX",
+      "alternative_group": 1
     },
     {
       "skill_id": "mlops",
@@ -63,12 +65,30 @@
     {
       "skill_id": "pytorch",
       "requirement": "nice_to_have",
-      "raw_text": "PyTorch"
+      "raw_text": "PyTorch",
+      "alternative_group": 1
     },
     {
       "skill_id": "tensorflow",
       "requirement": "nice_to_have",
-      "raw_text": "TensorFlow"
+      "raw_text": "TensorFlow",
+      "alternative_group": 1
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-323",
+      "date": "2026-12-28",
+      "field": "alternative_group",
+      "groups_reviewed": true,
+      "groups": {
+        "1": [
+          "jax",
+          "pytorch",
+          "tensorflow"
+        ]
+      },
+      "reason": "Added alternative_group 1 (jax, pytorch, tensorflow for 'modern AI/ML frameworks (e.g., PyTorch, JAX, TensorFlow)'; broad parent ai-ml excluded); marked groups_reviewed=true."
     }
   ]
 }

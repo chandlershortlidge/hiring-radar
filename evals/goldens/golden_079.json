@@ -13,6 +13,7 @@
   "degree_or_equivalent": false,
   "degree_signal": "A relevant advanced degree (Masters or PhD)",
   "attrs_reviewed": true,
+  "groups_reviewed": true,
   "source_sha256": "169e705a21df52aad19632c79653a4de551b7200691e628313c1d4a3710ff5a9",
   "labeled_by": [
     "claude-opus-5-5",
@@ -59,12 +60,14 @@
     {
       "skill_id": "nlp",
       "requirement": "nice_to_have",
-      "raw_text": "natural language processing"
+      "raw_text": "natural language processing",
+      "alternative_group": 1
     },
     {
       "skill_id": "rag",
       "requirement": "nice_to_have",
-      "raw_text": "AI indexing, retrieval systems"
+      "raw_text": "AI indexing, retrieval systems",
+      "alternative_group": 1
     },
     {
       "skill_id": "software-engineering",
@@ -83,6 +86,19 @@
         "requirement": "required",
         "raw_text": "AI development"
       }
+    },
+    {
+      "ticket": "HIR-323",
+      "date": "2026-12-28",
+      "field": "alternative_group",
+      "groups_reviewed": true,
+      "groups": {
+        "1": [
+          "nlp",
+          "rag"
+        ]
+      },
+      "reason": "Added alternative_group 1 (nlp, rag) for 'AI indexing, retrieval systems, personalization, and/or natural language processing' under added plus; marked groups_reviewed=true."
     }
   ]
 }

@@ -13,6 +13,7 @@
   "degree_or_equivalent": false,
   "degree_signal": "A Master's degree (required)",
   "attrs_reviewed": true,
+  "groups_reviewed": true,
   "source_sha256": "ec12a4017c97bc7b81cb9923d82de472917d4211e754e1fe4cbe25c3b9581f81",
   "labeled_by": [
     "claude-opus-5-5",
@@ -55,6 +56,16 @@
       "skill_id": "statistics",
       "requirement": "required",
       "raw_text": "A strong grounding in statistics"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-323",
+      "date": "2026-12-28",
+      "field": "alternative_group",
+      "groups_reviewed": true,
+      "groups": {},
+      "reason": "Reviewed for alternative groups under HIR-323: no multi-skill 'any of' alternatives with >=2 taxonomy skills; marked groups_reviewed=true."
     }
   ]
 }
