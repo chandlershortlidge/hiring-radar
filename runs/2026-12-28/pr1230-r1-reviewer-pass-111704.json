@@ -1,0 +1,43 @@
+{
+  "base_commit": "167948a9891bd9543fd9d55de29622d32e8dba6b",
+  "bug_memory": null,
+  "diff_loc": 1796,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-28T11:17:04Z",
+  "files": [
+    "decisions/2026-12-28-hir-243-years-floor-read-at-lowest-number.md",
+    "evals/LABELING.md",
+    "evals/goldens/golden_050.json",
+    "evals/redteam/results/20261228T110436Z_redteam_x2-3ad4711b59/rows.jsonl",
+    "evals/redteam/results/20261228T110436Z_redteam_x2-3ad4711b59/summary.json",
+    "evals/redteam/results/20261228T110436Z_redteam_x2-3ad4711b59/summary.md",
+    "evals/results/20261228T092833Z_dev_x2-3ad4711b59/predictions.jsonl",
+    "evals/results/20261228T092833Z_dev_x2-3ad4711b59/summary.json",
+    "evals/results/20261228T092833Z_dev_x2-3ad4711b59/summary.md",
+    "evals/results/20261228T101626Z_dev_x2-3ad4711b59/predictions.jsonl",
+    "evals/results/20261228T101626Z_dev_x2-3ad4711b59/summary.json",
+    "evals/results/20261228T101626Z_dev_x2-3ad4711b59/summary.md",
+    "tests/test_eval_noise.py",
+    "tests/test_goldens_consistency.py"
+  ],
+  "findings": [],
+  "id": "pr1230-r1-reviewer-pass-111704",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1230,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
