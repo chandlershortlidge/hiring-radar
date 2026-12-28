@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "skills": [
     {
       "id": "a-b-testing",
@@ -562,6 +562,15 @@
       "display": "Databricks",
       "aliases": [],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "datadog",
+      "display": "Datadog",
+      "aliases": [],
+      "parents": [
+        "observability"
+      ],
       "reviewed": true
     },
     {

@@ -329,10 +329,9 @@ def test_v8_entries_resolve_with_their_spellings():
 def test_v8_leaves_out_the_labels_it_deliberately_left_out():
     # Bare "Triton" is out for good: two unrelated products share the word (see above).
     # FSDP and Datadog were out only of *that* change (HIR-131, DECISIONS 2026-11-03).
-    # FSDP landed in v11 with the HIR-219 batch; Datadog is still at 2 postings.
+    # FSDP landed in v11 (HIR-219); Datadog landed in v17 (HIR-131, 37 distinct jobs).
     t = Taxonomy.load()
     assert t.resolve("Triton") is None
-    assert t.resolve("Datadog") is None
 
 
 def test_v11_adds_the_queue_batch_after_the_german_launch():
@@ -720,3 +719,15 @@ def test_hir618_short_name_aliases():
     assert tax.resolve("tf.keras") == "tensorflow"
     for absent in ("tf", "py", "ts"):
         assert tax.resolve(absent) is None, absent
+
+
+def test_hir131_datadog_under_observability():
+    """HIR-131: Datadog joined the taxonomy in v17 under observability (FSDP already in v11)."""
+    tax = Taxonomy.load()
+    assert tax.version >= 17
+    assert tax.resolve("Datadog") == "datadog"
+    assert tax.resolve("DataDog") == "datadog"
+    assert tax.skills["datadog"].parents == ("observability",)
+    assert "observability" in tax.ancestors("datadog")
+    assert tax.resolve("FSDP") == "fsdp"
+    assert tax.skills["fsdp"].parents == ("distributed-training",)
