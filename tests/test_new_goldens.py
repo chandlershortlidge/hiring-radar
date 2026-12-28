@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import sqlite3
 from pathlib import Path
 
@@ -143,12 +144,12 @@ def test_a_non_golden_file_in_the_goldens_directory_is_not_read_as_a_golden(tmp_
     assert "abc" in hashes and top == 2
 
 
-# HIR-178: appetite wording ("eager to learn X", "interest in X") is nice_to_have.
-# Where the quote itself carries one of those phrases, the label rests on it, so a
-# `required` there contradicts LABELING.md rule 3 and the extractor prompt. A quote that
-# does not contain an appetite word is out of this guard's reach on purpose: whether the
-# appetite governs the skill is a reading, not a string match (golden_014 asks for
-# hands-on exposure and only wants the deepening, so it stays required).
+# HIR-178: pure appetite wording ("eager to learn X", "interest in X") is nice_to_have.
+# HIR-349 (Option 2, approved 2026-12-15): when a line under a requirements heading asks
+# for experience *or* a strong interest/eagerness ("initial experience or a very strong
+# interest in X", "Strong Interest or Experience with X", "Erfahrung oder großes Interesse
+# an X", "hands-on experience building with X, or are eager to"), the skill is required.
+# Pure appetite wording without an experience alternative must still stay nice_to_have.
 APPETITE_IN_QUOTE = (
     "eager to",
     "eagerness to",
@@ -165,6 +166,14 @@ APPETITE_IN_QUOTE = (
     "lust auf",
 )
 
+EXPERIENCE_OR_APPETITE_RE = re.compile(
+    r"\b(?:experience|exposure)\b[^.;\n]*\bor\b[^.;\n]*\b(?:interest|eager)\b"
+    r"|\binterest\b[^.;\n]*\bor\b[^.;\n]*\b(?:experience|exposure)\b"
+    r"|\berfahrung(?:en)?\b[^.;\n]*\boder\b[^.;\n]*\binteresse\b"
+    r"|\binteresse\b[^.;\n]*\boder\b[^.;\n]*\berfahrung(?:en)?\b",
+    re.IGNORECASE,
+)
+
 
 def test_no_golden_quotes_appetite_wording_and_calls_it_required():
     offenders = []
@@ -172,6 +181,48 @@ def test_no_golden_quotes_appetite_wording_and_calls_it_required():
         golden = json.loads(path.read_text())
         for crit in golden.get("expected", []):
             quote = (crit.get("raw_text") or "").lower()
-            if any(w in quote for w in APPETITE_IN_QUOTE) and crit["requirement"] != "nice_to_have":
+            if (
+                any(w in quote for w in APPETITE_IN_QUOTE)
+                and not EXPERIENCE_OR_APPETITE_RE.search(quote)
+                and crit["requirement"] != "nice_to_have"
+            ):
                 offenders.append(f"{golden['id']}/{crit['skill_id']}: {crit['requirement']}")
-    assert offenders == [], "appetite wording labeled required: " + ", ".join(offenders)
+    assert offenders == [], "pure appetite wording labeled required: " + ", ".join(offenders)
+
+
+def test_hir349_experience_or_interest_dev_goldens_are_required():
+    """HIR-349 Option 2: experience-or-interest under a requirements heading is required,
+    while pure appetite lines in the same postings stay nice_to_have."""
+    expected_required = {
+        "golden_020": ("llms",),
+        "golden_065": ("llms",),
+        "golden_068": (
+            "embeddings",
+            "llm-guardrails",
+            "llms",
+            "prompt-engineering",
+            "rag",
+            "vector-databases",
+        ),
+        "golden_092": (
+            "agents",
+            "ai-developer-tooling",
+            "evaluation",
+            "llms",
+            "prompt-engineering",
+        ),
+    }
+    for gid, skills in expected_required.items():
+        golden = json.loads((ROOT / "evals" / "goldens" / f"{gid}.json").read_text())
+        assert golden["split"] == "dev"
+        by_id = {c["skill_id"]: c for c in golden["expected"]}
+        for sid in skills:
+            assert by_id[sid]["requirement"] == "required", f"{gid}/{sid}"
+            assert by_id[sid]["raw_text"] in golden["job_description"], f"{gid}/{sid} raw_text"
+
+    # Pure appetite lines in golden_020 / golden_065 stay nice_to_have.
+    for gid in ("golden_020", "golden_065"):
+        golden = json.loads((ROOT / "evals" / "goldens" / f"{gid}.json").read_text())
+        by_id = {c["skill_id"]: c for c in golden["expected"]}
+        for sid in ("langchain", "llm-orchestration", "vector-databases"):
+            assert by_id[sid]["requirement"] == "nice_to_have", f"{gid}/{sid}"

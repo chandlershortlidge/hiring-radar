@@ -30,13 +30,13 @@
   "expected": [
     {
       "skill_id": "agents",
-      "requirement": "nice_to_have",
-      "raw_text": "agent frameworks"
+      "requirement": "required",
+      "raw_text": "hands-on experience building with LLMs, or are eager to: prompting, agents"
     },
     {
       "skill_id": "ai-developer-tooling",
-      "requirement": "nice_to_have",
-      "raw_text": "or are eager to: prompting, agents, evals, or AI-assisted developer tooling"
+      "requirement": "required",
+      "raw_text": "hands-on experience building with LLMs, or are eager to: prompting, agents, evals, or AI-assisted developer tooling"
     },
     {
       "skill_id": "aws",
@@ -85,8 +85,8 @@
     },
     {
       "skill_id": "evaluation",
-      "requirement": "nice_to_have",
-      "raw_text": "evaluation pipelines"
+      "requirement": "required",
+      "raw_text": "hands-on experience building with LLMs, or are eager to: prompting, agents, evals"
     },
     {
       "skill_id": "gcp",
@@ -120,13 +120,13 @@
     },
     {
       "skill_id": "llms",
-      "requirement": "nice_to_have",
+      "requirement": "required",
       "raw_text": "hands-on experience building with LLMs, or are eager to"
     },
     {
       "skill_id": "prompt-engineering",
-      "requirement": "nice_to_have",
-      "raw_text": "or are eager to: prompting"
+      "requirement": "required",
+      "raw_text": "hands-on experience building with LLMs, or are eager to: prompting"
     },
     {
       "skill_id": "python",
@@ -164,6 +164,21 @@
         "apis"
       ],
       "reason": "HIR-87 rule 3: AI/LLM APIs (model API -> llms already present)."
+    },
+    {
+      "ticket": "HIR-349",
+      "date": "2026-12-28",
+      "field": "expected",
+      "skills": [
+        "agents",
+        "ai-developer-tooling",
+        "evaluation",
+        "llms",
+        "prompt-engineering"
+      ],
+      "from": "nice_to_have",
+      "to": "required",
+      "reason": "Option 2: 'Have hands-on experience building with LLMs, or are eager to: prompting, agents, evals, or AI-assisted developer tooling.' under YOU MIGHT BE A GREAT FIT IF YOU... asks for experience or eagerness (and wins over BONUS POINTS FOR mentions of agents/evaluation)."
     }
   ]
 }

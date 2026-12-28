@@ -120,14 +120,23 @@ Four rules, in order of precedence:
      Snowflake, BigQuery)"` — `sql` stays `required`, the three products are
      `nice_to_have`; `"Strong programming skills, ideally in Python or Java"` — `python`
      and `java` are `nice_to_have`, `golden_017`).
-3. **Wanting a skill is not having it.** Wording that asks only for *appetite* toward the
+3. **Wanting a skill is not having it.** Wording that asks *only* for *appetite* toward the
    skill makes it `nice_to_have`, whatever the heading says. The appetite words are: eager
    to, eagerness to, interest in, interested in, keen to, curious about, excited by, hungry
    to, willing to learn, ready to learn, readiness to learn — and in German: Interesse an,
-   Lust auf. This also covers a posting that accepts appetite *instead of* experience
-   ("initial experience **or** a very strong interest in X", "X is no foreign word to you
-   **or** you are keen to learn it", "knowledge of X **or** the readiness to learn it"):
-   the candidate can qualify without X, so X is not a requirement.
+   Lust auf. A line asking solely for interest, eagerness, curiosity, or readiness to learn
+   ("eager to dive deep into X", "Interest in X", "curious about X", "readiness to learn it")
+   stays `nice_to_have`.
+
+   - **Exception — "experience or interest" under a requirements heading (`HIR-349`, Option 2,
+     approved 2026-12-15):** when a line under a requirements heading asks for experience
+     **or** a strong interest / eagerness in a skill (`"initial experience or a very strong
+     interest in X"`, `"Strong Interest or Experience with X"`, `"Erfahrung oder großes
+     Interesse an X"`, `"hands-on experience building with X, or are eager to"`), the skill
+     counts as **`required`**, because the posting requires one of the two and both name X.
+     An inline optional marker on the same line (`"idealerweise"`, `"a plus"`) still
+     overrides to `nice_to_have` under rule 2, and a line under an optional heading stays
+     `nice_to_have` under rule 1.
 
    Three limits, all of them real cases in the answer key:
 

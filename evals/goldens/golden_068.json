@@ -78,7 +78,7 @@
     },
     {
       "skill_id": "embeddings",
-      "requirement": "nice_to_have",
+      "requirement": "required",
       "raw_text": "Erfahrung oder großes Interesse an Generative AI und Large Language Models, beispielsweise in den Bereichen RAG, Embeddings"
     },
     {
@@ -118,7 +118,7 @@
     },
     {
       "skill_id": "llm-guardrails",
-      "requirement": "nice_to_have",
+      "requirement": "required",
       "raw_text": "Erfahrung oder großes Interesse an Generative AI und Large Language Models, beispielsweise in den Bereichen RAG, Embeddings, Vector Stores, Prompt Engineering und Guardrails"
     },
     {
@@ -128,7 +128,7 @@
     },
     {
       "skill_id": "llms",
-      "requirement": "nice_to_have",
+      "requirement": "required",
       "raw_text": "Generative AI"
     },
     {
@@ -163,7 +163,7 @@
     },
     {
       "skill_id": "prompt-engineering",
-      "requirement": "nice_to_have",
+      "requirement": "required",
       "raw_text": "Prompt Engineering"
     },
     {
@@ -178,7 +178,7 @@
     },
     {
       "skill_id": "rag",
-      "requirement": "nice_to_have",
+      "requirement": "required",
       "raw_text": "Erfahrung oder großes Interesse an Generative AI und Large Language Models, beispielsweise in den Bereichen RAG"
     },
     {
@@ -203,8 +203,26 @@
     },
     {
       "skill_id": "vector-databases",
-      "requirement": "nice_to_have",
+      "requirement": "required",
       "raw_text": "Erfahrung oder großes Interesse an Generative AI und Large Language Models, beispielsweise in den Bereichen RAG, Embeddings, Vector Stores"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-349",
+      "date": "2026-12-28",
+      "field": "expected",
+      "skills": [
+        "embeddings",
+        "llm-guardrails",
+        "llms",
+        "prompt-engineering",
+        "rag",
+        "vector-databases"
+      ],
+      "from": "nice_to_have",
+      "to": "required",
+      "reason": "Option 2: 'Erfahrung oder großes Interesse an Generative AI und Large Language Models, beispielsweise in den Bereichen RAG, Embeddings, Vector Stores, Prompt Engineering und Guardrails' under Dein Skillset asks for one of the two (and lists 5 taxonomy-mapped examples)."
     }
   ]
 }

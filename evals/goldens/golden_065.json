@@ -57,7 +57,7 @@
     },
     {
       "skill_id": "llms",
-      "requirement": "nice_to_have",
+      "requirement": "required",
       "raw_text": "initial experience or a very strong interest in designing algorithms and building Generative AI applications"
     },
     {
@@ -94,6 +94,19 @@
       "skill_id": "vector-databases",
       "requirement": "nice_to_have",
       "raw_text": "eager to dive deep into LangChain, LLM orchestration, and vector databases"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-349",
+      "date": "2026-12-28",
+      "field": "expected",
+      "skills": [
+        "llms"
+      ],
+      "from": "nice_to_have",
+      "to": "required",
+      "reason": "Option 2: 'initial experience or a very strong interest in designing algorithms and building Generative AI applications' under Your Profile asks for one of the two."
     }
   ]
 }
