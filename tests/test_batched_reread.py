@@ -158,3 +158,8 @@ def test_batched_reread_workflow_is_manual_and_defaults_to_dry_run():
     # Both dry-run and apply must cd into /opt/hiring-radar/app before `python -m app`.
     run_cmd = wf["jobs"]["reread"]["steps"][-1]["run"]
     assert run_cmd.count("cd /opt/hiring-radar/app") == 2
+    # Apply must reset HOME from /root to hiring-radar's home before `sudo -E` (HIR-1334).
+    assert "HOME=\\$(getent passwd hiring-radar | cut -d: -f6)" in run_cmd
+    assert run_cmd.index("HOME=\\$(getent passwd hiring-radar") < run_cmd.index(
+        "sudo -E -u hiring-radar"
+    )
