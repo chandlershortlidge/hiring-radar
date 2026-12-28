@@ -1,5 +1,5 @@
 {
-  "version": 21,
+  "version": 22,
   "skills": [
     {
       "id": "a-b-testing",
@@ -1719,6 +1719,24 @@
       "reviewed": true
     },
     {
+      "id": "multimodal-models",
+      "display": "Multimodal Models",
+      "aliases": [
+        "multimodal ai",
+        "multimodal ai systems",
+        "multimodal llms",
+        "multimodal llm",
+        "multimodal machine learning",
+        "multimodal model",
+        "multi-modal models",
+        "multi-modal ai"
+      ],
+      "parents": [
+        "deep-learning"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "mysql",
       "display": "MySQL",
       "aliases": [],
@@ -1841,6 +1859,17 @@
         "tracing"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "ocr",
+      "display": "OCR",
+      "aliases": [
+        "optical character recognition"
+      ],
+      "parents": [
+        "computer-vision"
+      ],
       "reviewed": true
     },
     {
@@ -2559,6 +2588,22 @@
       ],
       "parents": [
         "deep-learning"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "vision-language-models",
+      "display": "Vision-Language Models",
+      "aliases": [
+        "vlm",
+        "vlms",
+        "vision language models",
+        "vision-language model",
+        "vision language model"
+      ],
+      "parents": [
+        "computer-vision",
+        "llms"
       ],
       "reviewed": true
     },

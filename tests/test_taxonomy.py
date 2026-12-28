@@ -971,3 +971,72 @@ def test_hir1338_alias_guardrails_stay_out():
         assert tax.resolve(label) is None, label
     # Bare "copilot" stays on github-copilot, never microsoft-copilot-studio.
     assert tax.resolve("copilot") == "github-copilot"
+
+
+def test_hir1337_taxonomy_v22_batch2_skills_added():
+    """HIR-1337: multimodal-models, ocr, and vision-language-models landed in v22."""
+    tax = Taxonomy.load()
+    assert tax.version >= 22
+    assert len(tax.skills) >= 307
+    expected = [
+        (
+            "multimodal-models",
+            ("deep-learning",),
+            [
+                "Multimodal Models",
+                "multimodal ai",
+                "multimodal ai systems",
+                "multimodal llms",
+                "multimodal llm",
+                "multimodal machine learning",
+                "multimodal model",
+                "multi-modal models",
+                "multi-modal ai",
+            ],
+        ),
+        (
+            "ocr",
+            ("computer-vision",),
+            ["OCR", "ocr", "optical character recognition"],
+        ),
+        (
+            "vision-language-models",
+            ("computer-vision", "llms"),
+            [
+                "Vision-Language Models",
+                "vlm",
+                "vlms",
+                "vision language models",
+                "vision-language model",
+                "vision language model",
+            ],
+        ),
+    ]
+    for sid, parents, labels in expected:
+        assert sid in tax.skills, sid
+        entry = tax.skills[sid]
+        assert entry.reviewed is True, sid
+        assert entry.parents == parents, (sid, entry.parents)
+        for alias in entry.aliases:
+            assert len(alias) >= 3, (sid, alias)
+            assert alias == alias.strip().lower(), (sid, alias)
+        for label in labels:
+            assert tax.resolve(label) == sid, (label, sid)
+
+    assert "deep-learning" in tax.ancestors("multimodal-models")
+    assert {"computer-vision", "deep-learning"} <= tax.ancestors("ocr")
+    assert {"computer-vision", "deep-learning", "llms"} <= tax.ancestors("vision-language-models")
+
+
+def test_hir1337_alias_guardrails_stay_out():
+    """HIR-1337: bare multimodal/multi-modal and non-AI phrases never map to multimodal-models."""
+    tax = Taxonomy.load()
+    for label in (
+        "multimodal",
+        "Multimodal",
+        "multi-modal",
+        "Multi-modal",
+        "Multimodal Neurons",
+        "multi-modal data fusion",
+    ):
+        assert tax.resolve(label) is None, label

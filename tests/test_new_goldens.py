@@ -312,7 +312,7 @@ def test_hir323_sf_dev_goldens_have_reviewed_alternative_groups():
         "golden_079": {1: ["nlp", "rag"]},
         "golden_081": {
             1: ["airflow", "apache-spark"],
-            2: ["llms", "reinforcement-learning"],
+            2: ["llms", "reinforcement-learning", "vision-language-models"],
             3: ["claude-code", "codex", "cursor"],
         },
         "golden_082": {
@@ -401,3 +401,53 @@ def test_hir1338_dev_goldens_updated_for_taxonomy_v21_batch1():
             assert crit["requirement"] == req, (gid, sid, crit["requirement"])
             assert crit.get("alternative_group") == grp, (gid, sid, crit.get("alternative_group"))
             assert crit["raw_text"] in jd, f"{gid}:{sid} raw_text not verbatim in job_description"
+
+
+def test_hir1337_dev_goldens_updated_for_taxonomy_v22_batch2():
+    """HIR-1337: qualifying dev goldens carry v22 Batch 2 labels and non-qualifying stay out."""
+    expected_checks = {
+        "golden_067": {
+            "llms": ("required", 1),
+            "vision-language-models": ("required", 1),
+            "vllm": ("required", 2),
+            "sglang": ("required", 2),
+        },
+        "golden_081": {
+            "llms": ("required", 2),
+            "reinforcement-learning": ("required", 2),
+            "vision-language-models": ("required", 2),
+        },
+        "golden_084": {
+            "multimodal-models": ("nice_to_have", None),
+        },
+    }
+
+    for gid, checks in expected_checks.items():
+        golden = json.loads((ROOT / "evals" / "goldens" / f"{gid}.json").read_text())
+        assert golden["split"] == "dev", f"{gid} must remain dev"
+        jd = golden["job_description"]
+        by_id = {c["skill_id"]: c for c in golden["expected"]}
+        for sid, (req, grp) in checks.items():
+            assert sid in by_id, f"{gid} missing {sid}"
+            crit = by_id[sid]
+            assert crit["requirement"] == req, (gid, sid, crit["requirement"])
+            assert crit.get("alternative_group") == grp, (gid, sid, crit.get("alternative_group"))
+            assert crit["raw_text"] in jd, f"{gid}:{sid} raw_text not verbatim in job_description"
+
+    # Negative guards per evals/LABELING.md:
+    # - golden_081: "multimodal AI" only appears in About the Role / role-pitch sections.
+    # - golden_087: "Multimodal Neurons" is a research paper title in How we're different.
+    # - golden_123: "OCR-Technologien" only appears in DEINE Rolle (responsibilities).
+    # - golden_155: "multi-modal data fusion" is particle-physics sensor fusion.
+    absent_checks = {
+        "golden_081": ("multimodal-models",),
+        "golden_087": ("multimodal-models",),
+        "golden_123": ("ocr",),
+        "golden_155": ("multimodal-models",),
+    }
+    for gid, sids in absent_checks.items():
+        golden = json.loads((ROOT / "evals" / "goldens" / f"{gid}.json").read_text())
+        assert golden["split"] == "dev", f"{gid} must remain dev"
+        present = {c["skill_id"] for c in golden["expected"]}
+        for sid in sids:
+            assert sid not in present, f"{gid} must not label {sid}"
