@@ -1,0 +1,103 @@
+{
+  "id": "golden_154",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "This is a senior, hands-on technical leadership role",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": null,
+  "degree_requirement": null,
+  "degree_or_equivalent": false,
+  "degree_signal": null,
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "hands-on experience building and operating production ML systems",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "0ab7573ce5e9fa6a6de5929d2e3892b2ab6d200e325cf2a7c14d2e0e3fd2470e",
+  "source_job_id": 2856,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1214: labeled under evals/LABELING.md (post-HIR-541/HIR-243/HIR-571/HIR-572) and taxonomy v18; 'feature management' is not feature-engineering.",
+  "job_description": "Machine Learning Engineer Manager\n\nKAYAK, part of Booking Holdings (NASDAQ: BKNG), is the world's leading travel search engine. With billions of queries across our platforms, we help people find their perfect flight, stay, rental car and vacation package. We're also transforming business travel with a new corporate travel solution, KAYAK for Business.\n\nAs an employee of KAYAK, you will be part of a travel company that operates a portfolio of global metasearch brands including momondo, Cheapflights and HotelsCombined, among others. From start-up to industry leader, innovation is at our core and every employee has an opportunity to make their mark. Our focus is on building the best travel search engine to make it easier for everyone to experience the world.\n\nKAYAK is seeking a Machine Learning Engineering Manager to lead the development and evolution of its shared Machine Learning Platform. This is a senior, hands-on technical leadership role.\n\nYou’ll lead a Berlin-based team which builds the shared infrastructure and developer workflows that take models from experimentation to reliable production. You’ll own its technical direction, roadmap, and delivery while staying hands-on with architecture and the hardest engineering problems. In partnership with the team, you’ll build self-service capabilities for training, deployment, serving, and monitoring so KAYAK teams can ship models safely and at scale.\n\nIf you’re excited to combine people leadership with building the systems that make machine learning work in production, we’d love to hear from you.\n\nThis role will be required to work from our Berlin office 3 days per week.\n\n\n\n\nIN THIS ROLE, YOU WILL:\n\n - Own the strategy and roadmap for KAYAK’s shared Machine Learning Platform, aligning technical investments with business needs and long-term platform evolution.\n\n - Lead, mentor, and grow a high-performing Berlin-based team of Machine Learning Platform Engineers, fostering technical excellence, autonomy, and operational accountability.\n\n - Drive technical direction across platform architecture and the ML lifecycle, contributing hands-on to high-impact problems and simplifying legacy systems where it creates clear value.\n\n - Build and evolve shared ML capabilities, including training orchestration, model serving, feature management, and LLM workflows, improving developer experience and enabling teams to deliver production-ready ML solutions efficiently.\n\n - Champion platform reliability and operational excellence, establishing robust monitoring, alerting, incident response, and production-readiness standards.\n\n - Define clear ownership boundaries so the platform team owns shared infrastructure and lifecycle tooling, while downstream teams own use-case-specific model and business logic.\n\n - Collaborate with Data Science, Engineering, and Operations teams to plan and deliver complex, multi-team initiatives, ensuring clear alignment on scope, dependencies, and timelines.\n\n\n\n\nPLEASE APPLY IF YOU HAVE:\n\n - Strong technical foundations in software engineering, machine learning, and systems design, backed by significant hands-on experience building and operating production ML systems, platforms, or infrastructure.\n\n - At least 5 years of experience with ML lifecycle systems, including training orchestration, model serving, feature management, and monitoring, with a solid understanding of scalability, reliability, and operational trade-offs.\n\n - Meaningful people leadership experience, including hiring, coaching, performance management, and developing experienced technical talent, while maintaining a high technical bar and contributing hands-on where it matters most.\n\n - Strong ownership, judgment, and systems thinking, with the ability to balance platform evolution, developer experience, reliability, cost, and technical debt while influencing senior stakeholders.\n\n - Ability to lead across organizational boundaries, aligning teams around shared infrastructure, navigating competing priorities, and driving platform adoption through collaboration rather than authority.\n\n - Fluency with AI-assisted workflows, leveraging modern tools to improve productivity and quality while critically evaluating their outputs and limitations.\n\n - Curiosity, humility, and a collaborative mindset, with a commitment to continuous improvement and the ability to inspire the same in others.\n\n\nBONUS QUALIFICATIONS\n\n - Hands-on experience with technologies relevant to KAYAK’s stack, such as Python, Kubernetes, GitHub Actions, Kafka, AWS, Airflow, and Trino.\n\n - Experience building LLM or agent workflows, including prompt or dataset-processing pipelines\n\n\n\n\nBENEFITS AND PERKS:\n\n - Work from (almost) anywhere for up to 20 days per year\n\n - Focus on mental health and well-being:\n   \n   - Company-paid therapy sessions through SpringHealth\n   \n   - Company-paid subscription to HeadSpace\n   \n   - Company-wide week off a year - the whole team fully recharges (and returns without a pile-up of work!)\n\n - No meeting Fridays\n\n - Paid parental leave\n\n - Paid volunteer time\n\n - Focus on your career growth:\n   \n   - Development Dollars\n   \n   - Leadership development\n   \n   - Access to thousands of on-demand e-learnings\n\n - Travel Discounts\n\n - Employee Resource Groups\n\n - 6 weeks paid vacation + a day off for your birthday\n\n - Free lunch 2 days per week\n\n - Pension plan contributions\n\n - Public transportation subsidies\n\n - Bike leasing program\n\n - Monthly social events, Thursday happy hours, sports teams\n\n - An awesome office in Friedrichshain, Berlin\n   \n    \n\n\nINCLUSION\n\nAt KAYAK, we want everyone to have the space to grow, share ideas and do great work. That’s why we’re focused on hiring the best talent from all walks of life and experiences, supporting them well and making sure no one feels like they have to fit a mold to belong here.\n\nNeed any adjustments for the interview, application or on the job? No problem - just give us a heads-up. We’ve got you.\n\n#LI-AS1",
+  "expected": [
+    {
+      "skill_id": "agents",
+      "requirement": "nice_to_have",
+      "raw_text": "building LLM or agent workflows",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "airflow",
+      "requirement": "nice_to_have",
+      "raw_text": "technologies relevant to KAYAK’s stack, such as Python, Kubernetes, GitHub Actions, Kafka, AWS, Airflow, and Trino",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "aws",
+      "requirement": "nice_to_have",
+      "raw_text": "technologies relevant to KAYAK’s stack, such as Python, Kubernetes, GitHub Actions, Kafka, AWS, Airflow, and Trino",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "github-actions",
+      "requirement": "nice_to_have",
+      "raw_text": "technologies relevant to KAYAK’s stack, such as Python, Kubernetes, GitHub Actions, Kafka, AWS, Airflow, and Trino",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "kafka",
+      "requirement": "nice_to_have",
+      "raw_text": "technologies relevant to KAYAK’s stack, such as Python, Kubernetes, GitHub Actions, Kafka, AWS, Airflow, and Trino",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "kubernetes",
+      "requirement": "nice_to_have",
+      "raw_text": "technologies relevant to KAYAK’s stack, such as Python, Kubernetes, GitHub Actions, Kafka, AWS, Airflow, and Trino",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "llms",
+      "requirement": "nice_to_have",
+      "raw_text": "building LLM or agent workflows",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "machine-learning",
+      "requirement": "required",
+      "raw_text": "machine learning"
+    },
+    {
+      "skill_id": "mlops",
+      "requirement": "required",
+      "raw_text": "building and operating production ML systems"
+    },
+    {
+      "skill_id": "model-serving",
+      "requirement": "required",
+      "raw_text": "model serving"
+    },
+    {
+      "skill_id": "observability",
+      "requirement": "required",
+      "raw_text": "monitoring"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "nice_to_have",
+      "raw_text": "technologies relevant to KAYAK’s stack, such as Python, Kubernetes, GitHub Actions, Kafka, AWS, Airflow, and Trino",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "software-engineering",
+      "requirement": "required",
+      "raw_text": "software engineering"
+    }
+  ]
+}

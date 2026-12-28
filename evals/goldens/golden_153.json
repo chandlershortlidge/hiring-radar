@@ -1,0 +1,55 @@
+{
+  "id": "golden_153",
+  "split": "dev",
+  "seniority": "mid",
+  "seniority_basis": "stated",
+  "seniority_signal": "strong mid-level engineer",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": null,
+  "degree_requirement": null,
+  "degree_or_equivalent": false,
+  "degree_signal": null,
+  "production": null,
+  "production_basis": null,
+  "production_signal": null,
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "d91c8451be72cb51eb7b6db923b07b9bf000b35b0f014bc4146dc1bba92ce444",
+  "source_job_id": 393,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1214: labeled under evals/LABELING.md (post-HIR-541/HIR-349/HIR-243/HIR-571/HIR-572) and taxonomy v18; data-warehousing is required from bullet 2 (Adjudication Rule 4 overrides bullet 1 'ideally') and data-modeling is required under HIR-349 Option 2.",
+  "job_description": "AI-First Analytics Engineer (m/f/d) Sport Alliance GmbH\n\n# Sport Alliance GmbH is hiring a AI-First Analytics Engineer (m/f/d)## Get the latest jobs to your inbox!1. Home2. /3. Jobs at Sport Alliance GmbH4. /5. AI-First Analytics Engineer (m/f/d)Remote (Germany)Posted 21 days ago172 views### Job DescriptionJoin Sport Alliance and shape the data foundation behind Magicline and Finion, used by thousands of fitness businesses and more than 10 million members. You'll own the modelling layer that powers analytics, operations and AI across the business.You'll join an AI-first data team where LLMs and internal tools are part of how we work. Whether you're an experienced Analytics or Data Engineer or a strong mid-level engineer ready for more ownership, we'd love to hear from you.**Your position in our team**- Own the full journey from raw data to business impact: from ingestion and dbt models on AWS to the insights, metrics and AI use cases that run on top of them across thousands of studios.- Design clean, scalable and reliable data models that both people and AI systems can confidently build on.- Make data quality part of the architecture through testing, documentation, lineage and governance.- Partner with Data Engineering on ingestion and pipelines to ensure your models are built on fresh, dependable data.- Work closely with Product, Engineering and Finance to turn ambiguous business questions into useful, maintainable data products.- Build with AI at the core: use AI-assisted tooling in your daily workflow, and make our data AI-ready (clear semantics, documentation, lineage) so agents and ML models can use it reliably.- Grow into financial reporting for Finion Capital, working alongside experienced finance specialists.**Your profile**- 3+ years of experience in Analytics Engineering, Data Engineering or a similar role, ideally with a strong focus on data warehousing.- Strong SQL skills and hands-on experience with dbt and a cloud data warehouse.- A solid understanding of data modelling concepts such as dimensional modelling, slowly changing dimensions and incremental patterns — or the motivation to deepen that expertise quickly.- Practical Python skills for data work.- Confidence working with AI-assisted tools, paired with the judgment to review, validate and improve their output.- A systematic approach to debugging complex data issues and solving them at the root cause.- English at C1 level or above, both written and spoken.- Most importantly: the curiosity and ownership mindset to improve how data is modelled, trusted and used across the business.",
+  "expected": [
+    {
+      "skill_id": "data-modeling",
+      "requirement": "required",
+      "raw_text": "A solid understanding of data modelling concepts such as dimensional modelling, slowly changing dimensions and incremental patterns — or the motivation to deepen that expertise quickly"
+    },
+    {
+      "skill_id": "data-warehousing",
+      "requirement": "required",
+      "raw_text": "hands-on experience with dbt and a cloud data warehouse"
+    },
+    {
+      "skill_id": "dbt",
+      "requirement": "required",
+      "raw_text": "hands-on experience with dbt"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Practical Python skills"
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "Strong SQL skills"
+    }
+  ]
+}

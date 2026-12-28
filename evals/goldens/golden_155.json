@@ -1,0 +1,40 @@
+{
+  "id": "golden_155",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "Seniority: Senior",
+  "seniority_reviewed": false,
+  "german": "nice_to_have",
+  "german_basis": "stated",
+  "german_signal": "Proficiency in German or Estonian",
+  "degree": "phd",
+  "degree_requirement": "required",
+  "degree_or_equivalent": false,
+  "degree_signal": "PhD or doctorate in a relevant scientific or technical discipline",
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "Strong software engineering skills to translate research into production-ready tools",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "bb4f6d71d60d017a8c9eb359f1fa80ee3cff92ca7bbe99a8c8a75ed83cb5c9f2",
+  "source_job_id": 2814,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1214: labeled under evals/LABELING.md (post-HIR-541/HIR-243/HIR-571/HIR-572) and taxonomy v18; 'ASR' is a tomography reconstruction method, not speech-recognition.",
+  "job_description": "People Hive is supporting a client in the search for a talented Reconstruction-AI Engineer to develop advanced muon imaging and 3D tomographic reconstruction solutions.\nThe client combines particle physics, next-generation detectors and AI to enable high-resolution imaging for industrial quality assessment, security inspections and medical diagnostics. In this role, the successful candidate will take full ownership of core technology, work with advanced research facilities and multi-GeV beamlines, and turn innovative research into commercially impactful technology within a highly autonomous, fast-paced environment.\nCritical Requirements\n• PhD or doctorate in a relevant scientific or technical discipline\n• Minimum postdoctoral research experience\n• Strong expertise in tomographic reconstruction and scattering-tomography algorithms\n• English proficiency at C1 level\nImportant Requirements\n• Experience with POCA, ASR or comparable reconstruction methods\n• Knowledge of likelihood optimisation and numerical methods\n• Experience with adaptive or multi-resolution grids\n• Strong understanding of uncertainty quantification and statistical modelling\n• Experience with multi-modal data fusion and high-flux particle tracking\n• Strong software engineering skills to translate research into production-ready tools\nNice to Have\n• Proficiency in German or Estonian\nWillingness to travel internationally to research facilities occasionally\nWhat's on Offer\n• Equity package in addition to salary\n• Opportunity to take full ownership of core technology\n• Work with advanced research facilities and multi-GeV beamlines\nLocation: Hamburg\nWorking arrangement: Hybrid\nEmployment: Full-time\nLanguages: English (C1)\nSeniority: Senior\nIndustry: Deep Tech / Particle Physics / AI\nSalary: EUR 60,000 – 80,000 gross per year plus equity package\nPeople Hive HR Consultancies LLC is acting as the recruitment partner for this vacancy. Applications will be handled confidentially and shared with the client as part of the recruitment process.\nPeople Hive Career Services\nCV optimization, LinkedIn enhancement, and interview preparation.\nhttps://peoplehivehr.com/career-services\nFollow People Hive on LinkedIn\nJob opportunities and career updates.\nhttps://www.linkedin.com/company/people-hive-human-resources-consultancies-llc\nWe're New on Instagram!\nFollow our new page @peoplehivehr and help us grow!",
+  "expected": [
+    {
+      "skill_id": "software-engineering",
+      "requirement": "required",
+      "raw_text": "Strong software engineering skills"
+    },
+    {
+      "skill_id": "statistics",
+      "requirement": "required",
+      "raw_text": "statistical modelling"
+    }
+  ]
+}
