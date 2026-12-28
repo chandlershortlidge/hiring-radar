@@ -245,8 +245,7 @@ first such set in the posting, 2 for the next. Every other criterion has no
 - A Golden whose groups have been checked carries `groups_reviewed: true`. Only those
   Goldens are scored on grouping; the others are not scored on it at all.
 
-This matches extraction rule 9 in `PRINCIPLES` (`app/extract.py`), except the slash
-marker, which that rule does not name yet.
+This matches extraction rule 9 in `PRINCIPLES` (`app/extract.py`).
 
 
 ## Seniority
@@ -261,7 +260,8 @@ One label per posting: `junior`, `mid`, `senior`, or none.
   `junior`; 3 to under 5 years or "proven experience" → `mid`; 5 or more years, or
   lead/mentoring duty → `senior`. A range spanning 0 or 1 to 10+ years, or qualified as
   "depending on seniority level", welcomes every level → none (`null`). An open-ended
-  count ("N+ years", "N or more years") is read at N. Words like experienced, expert,
+  count ("N+ years", "N or more years", "at least N years", "mindestens N Jahre") is read
+  at N: 0–2 is junior, 3 or 4 mid, 5 and above senior (HIR-243). Words like experienced, expert,
   advanced, autonomous, production experience, and ownership language are not level signals
   on their own, and the depth of the qualifications is not a basis: a posting whose only
   level-ish phrase is one of those is none, not a guess.
