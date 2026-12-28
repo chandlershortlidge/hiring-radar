@@ -1,6 +1,7 @@
 """Daily budget cap and queue drainer for unattended dev evals (HIR-1289, Rule 1).
 
-Enforces a daily cap of €5.00 or 10 dev eval runs per UTC day so PRs touching
+Enforces a daily cap of €25.00 or 40 dev eval runs per UTC day (temporarily raised from
+€5.00 / 10 runs for the 2026-12-28 promotional-credit wave) so PRs touching
 `app/extract.py` or `taxonomy/skills.json` can run unattended without runaway spend.
 
 Subcommands:
@@ -21,8 +22,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-DAILY_CAP_EUR = 5.0
-DAILY_MAX_RUNS = 10
+DAILY_CAP_EUR = 25.0
+DAILY_MAX_RUNS = 40
 ESTIMATED_RUN_EUR = 0.50
 CONFIRM_RESERVE_RUNS = 2
 RESERVE_PER_RUN_EUR = CONFIRM_RESERVE_RUNS * ESTIMATED_RUN_EUR

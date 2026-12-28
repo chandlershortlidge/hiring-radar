@@ -11,8 +11,8 @@ import eval_budget as eb  # noqa: E402
 
 
 def test_constants_match_rule_1_limits():
-    assert eb.DAILY_CAP_EUR == 5.0
-    assert eb.DAILY_MAX_RUNS == 10
+    assert eb.DAILY_CAP_EUR == 25.0
+    assert eb.DAILY_MAX_RUNS == 40
     assert eb.ESTIMATED_RUN_EUR == 0.50
     assert eb.QUEUED_LABEL == "eval-queued"
 
@@ -22,23 +22,23 @@ def test_check_budget_allows_under_both_caps():
     assert status["allowed"] is True
     assert status["runs_today"] == 3
     assert status["spend_today_eur"] == 1.25
-    assert status["remaining_runs"] == 7
-    assert status["remaining_eur"] == 3.75
+    assert status["remaining_runs"] == 37
+    assert status["remaining_eur"] == 23.75
     assert "remaining" in status["reason"]
 
 
 def test_check_budget_blocks_at_run_cap():
-    status = eb.check_budget(runs_today=10, spend_today_eur=2.00)
+    status = eb.check_budget(runs_today=40, spend_today_eur=2.00)
     assert status["allowed"] is False
     assert status["remaining_runs"] == 0
-    assert "10/10" in status["reason"]
+    assert "40/40" in status["reason"]
 
 
 def test_check_budget_blocks_at_eur_cap():
-    status = eb.check_budget(runs_today=4, spend_today_eur=5.00)
+    status = eb.check_budget(runs_today=4, spend_today_eur=25.00)
     assert status["allowed"] is False
     assert status["remaining_eur"] == 0.0
-    assert "€5.00" in status["reason"]
+    assert "€25.00" in status["reason"]
 
 
 def test_count_run_units_zero_one_and_two():
@@ -193,8 +193,8 @@ def test_cmd_drain_dispatches_oldest_first_within_budget(monkeypatch, capsys):
     removed, dispatched = [], []
     monkeypatch.setattr(eb, "_list_queued_prs", lambda repo: queued)
     monkeypatch.setattr(eb, "_fetch_today_runs", lambda repo, today: [])
-    # Start at 8 runs / €4.00 used -> 2 runs / €1.00 left, enough for exactly 1 worst-case PR.
-    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (8, 4.00))
+    # Start at 38 runs / €24.00 used -> 2 runs / €1.00 left, enough for exactly 1 worst-case PR.
+    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (38, 24.00))
     monkeypatch.setattr(eb, "_remove_queued_label", lambda repo, pr: removed.append(pr))
     monkeypatch.setattr(eb, "_dispatch_eval", lambda repo, pr: dispatched.append(pr))
 
@@ -206,16 +206,16 @@ def test_cmd_drain_dispatches_oldest_first_within_budget(monkeypatch, capsys):
 
 
 def test_format_queued_comment_is_idempotent_and_names_cap():
-    status = eb.check_budget(10, 5.0)
+    status = eb.check_budget(40, 25.0)
     text = eb.format_queued_comment(status)
     assert text.startswith(eb.QUEUED_COMMENT_MARK)
     assert "00:05 UTC" in text
     assert eb.QUEUED_LABEL in text
-    assert "€5.00/day" in text and "10 runs/day" in text
+    assert "€25.00/day" in text and "40 runs/day" in text
 
 
 def test_check_budget_blocks_when_remaining_eur_below_estimated_run_cost():
-    status = eb.check_budget(runs_today=0, spend_today_eur=4.99)
+    status = eb.check_budget(runs_today=0, spend_today_eur=24.99)
     assert status["allowed"] is False
     assert "€0.01" in status["reason"]
     assert "€0.50" in status["reason"]
@@ -296,7 +296,7 @@ def test_cmd_drain_stops_when_less_than_two_runs_remain(monkeypatch):
     dispatched = []
     monkeypatch.setattr(eb, "_list_queued_prs", lambda repo: queued)
     monkeypatch.setattr(eb, "_fetch_today_runs", lambda repo, today: [])
-    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (9, 4.50))
+    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (39, 24.50))
     monkeypatch.setattr(eb, "_dispatch_eval", lambda repo, pr: dispatched.append(pr))
     monkeypatch.setattr(eb, "_remove_queued_label", lambda repo, pr: None)
     assert eb.cmd_drain(Namespace(repo="o/r", today="2026-12-24", dry_run=False)) == 0
@@ -305,16 +305,16 @@ def test_cmd_drain_stops_when_less_than_two_runs_remain(monkeypatch):
 
 def test_cmd_check_blocks_without_two_run_reserve(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(eb, "_fetch_today_runs", lambda repo, today: [])
-    # 9 runs / €4.50 used -> only 1 run / €0.50 left, not enough for worst-case confirmation.
-    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (9, 4.50))
+    # 39 runs / €24.50 used -> only 1 run / €0.50 left, not enough for worst-case confirmation.
+    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (39, 24.50))
     rc = eb.cmd_check(Namespace(repo="o/r", today="2026-12-24", output=None))
     assert rc == 0
     out = capsys.readouterr().out
     assert "allowed=false" in out
     assert "reserve" in out
 
-    # 8 runs / €4.50 used -> 2 runs left, but only €0.50 EUR left (< €1.00 reserve).
-    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (8, 4.50))
+    # 38 runs / €24.50 used -> 2 runs left, but only €0.50 EUR left (< €1.00 reserve).
+    monkeypatch.setattr(eb, "usage_for_runs", lambda *a, **k: (38, 24.50))
     rc = eb.cmd_check(Namespace(repo="o/r", today="2026-12-24", output=None))
     assert rc == 0
     out = capsys.readouterr().out
