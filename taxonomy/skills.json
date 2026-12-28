@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "skills": [
     {
       "id": "a-b-testing",
@@ -124,6 +124,15 @@
         "coding-agenten"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "ai-governance",
+      "display": "AI Governance",
+      "aliases": [],
+      "parents": [
+        "data-privacy-and-security"
+      ],
       "reviewed": true
     },
     {
@@ -279,6 +288,42 @@
       "reviewed": true
     },
     {
+      "id": "azure-bicep",
+      "display": "Azure Bicep",
+      "aliases": [
+        "bicep"
+      ],
+      "parents": [
+        "azure",
+        "infrastructure-as-code"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "azure-openai",
+      "display": "Azure OpenAI",
+      "aliases": [
+        "azure openai service"
+      ],
+      "parents": [
+        "azure",
+        "openai-api"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "azure-synapse-analytics",
+      "display": "Azure Synapse Analytics",
+      "aliases": [
+        "azure synapse"
+      ],
+      "parents": [
+        "azure",
+        "data-warehousing"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "backend-development",
       "display": "Backend development",
       "aliases": [
@@ -357,6 +402,17 @@
       "reviewed": true
     },
     {
+      "id": "claude-agent-sdk",
+      "display": "Claude Agent SDK",
+      "aliases": [
+        "claude agents sdk"
+      ],
+      "parents": [
+        "agents"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "claude-code",
       "display": "Claude Code",
       "aliases": [],
@@ -370,6 +426,15 @@
       "display": "Claude Enterprise",
       "aliases": [],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "clickhouse",
+      "display": "ClickHouse",
+      "aliases": [],
+      "parents": [
+        "sql"
+      ],
       "reviewed": true
     },
     {
@@ -509,6 +574,15 @@
       "reviewed": true
     },
     {
+      "id": "data-governance",
+      "display": "Data Governance",
+      "aliases": [],
+      "parents": [
+        "data-privacy-and-security"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "data-modeling",
       "display": "Data modeling",
       "aliases": [
@@ -595,6 +669,15 @@
       "aliases": [],
       "parents": [
         "distributed-training"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "delta-lake",
+      "display": "Delta Lake",
+      "aliases": [],
+      "parents": [
+        "data-engineering"
       ],
       "reviewed": true
     },
@@ -706,6 +789,16 @@
       ],
       "parents": [
         "machine-learning"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "expressjs",
+      "display": "Express.js",
+      "aliases": [],
+      "parents": [
+        "node-js",
+        "apis"
       ],
       "reviewed": true
     },
@@ -1198,6 +1291,18 @@
       "reviewed": true
     },
     {
+      "id": "lora",
+      "display": "LoRA",
+      "aliases": [
+        "qlora",
+        "low-rank adaptation"
+      ],
+      "parents": [
+        "fine-tuning"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "machine-learning",
       "display": "Machine Learning",
       "aliases": [
@@ -1493,6 +1598,15 @@
       "reviewed": true
     },
     {
+      "id": "opc-ua",
+      "display": "OPC UA",
+      "aliases": [
+        "opcua"
+      ],
+      "parents": [],
+      "reviewed": true
+    },
+    {
       "id": "open-source-llms",
       "display": "Open-source LLMs",
       "aliases": [
@@ -1501,6 +1615,17 @@
       ],
       "parents": [
         "llms"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "openai-agents-sdk",
+      "display": "OpenAI Agents SDK",
+      "aliases": [
+        "openai agent sdk"
+      ],
+      "parents": [
+        "agents"
       ],
       "reviewed": true
     },
@@ -1770,6 +1895,13 @@
       "reviewed": true
     },
     {
+      "id": "salesforce",
+      "display": "Salesforce",
+      "aliases": [],
+      "parents": [],
+      "reviewed": true
+    },
+    {
       "id": "scala",
       "display": "Scala",
       "aliases": [],
@@ -1802,6 +1934,13 @@
       "aliases": [
         "cloud functions"
       ],
+      "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "servicenow",
+      "display": "ServiceNow",
+      "aliases": [],
       "parents": [],
       "reviewed": true
     },
@@ -1927,6 +2066,18 @@
         "intelligent document processing"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "structured-outputs",
+      "display": "Structured Outputs",
+      "aliases": [
+        "structured output",
+        "json mode"
+      ],
+      "parents": [
+        "llms"
+      ],
       "reviewed": true
     },
     {
@@ -2095,6 +2246,17 @@
       "reviewed": true
     },
     {
+      "id": "webhooks",
+      "display": "Webhooks",
+      "aliases": [
+        "webhook"
+      ],
+      "parents": [
+        "apis"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "weights-and-biases",
       "display": "Weights & Biases",
       "aliases": [
@@ -2104,6 +2266,15 @@
       ],
       "parents": [
         "experiment-tracking"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "windsurf",
+      "display": "Windsurf",
+      "aliases": [],
+      "parents": [
+        "ai-developer-tooling"
       ],
       "reviewed": true
     },

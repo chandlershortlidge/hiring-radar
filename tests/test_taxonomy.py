@@ -731,3 +731,50 @@ def test_hir131_datadog_under_observability():
     assert "observability" in tax.ancestors("datadog")
     assert tax.resolve("FSDP") == "fsdp"
     assert tax.skills["fsdp"].parents == ("distributed-training",)
+
+
+def test_hir475_fde_proposed_skills_added():
+    """HIR-475: all 17 verified FDE proposed skills landed in v18 with expected parents."""
+    tax = Taxonomy.load()
+    assert tax.version >= 18
+    expected = [
+        ("ai-governance", ("data-privacy-and-security",), ["AI Governance"]),
+        ("azure-bicep", ("azure", "infrastructure-as-code"), ["Azure Bicep", "bicep"]),
+        ("azure-openai", ("azure", "openai-api"), ["Azure OpenAI", "azure openai service"]),
+        (
+            "azure-synapse-analytics",
+            ("azure", "data-warehousing"),
+            ["Azure Synapse Analytics", "azure synapse"],
+        ),
+        ("claude-agent-sdk", ("agents",), ["Claude Agent SDK", "claude agents sdk"]),
+        ("clickhouse", ("sql",), ["ClickHouse"]),
+        ("data-governance", ("data-privacy-and-security",), ["Data Governance"]),
+        ("delta-lake", ("data-engineering",), ["Delta Lake"]),
+        ("expressjs", ("node-js", "apis"), ["Express.js"]),
+        ("lora", ("fine-tuning",), ["LoRA", "qlora", "low-rank adaptation"]),
+        ("opc-ua", (), ["OPC UA", "opcua"]),
+        ("openai-agents-sdk", ("agents",), ["OpenAI Agents SDK", "openai agent sdk"]),
+        ("salesforce", (), ["Salesforce"]),
+        ("servicenow", (), ["ServiceNow"]),
+        ("structured-outputs", ("llms",), ["Structured Outputs", "structured output", "json mode"]),
+        ("webhooks", ("apis",), ["Webhooks", "webhook"]),
+        ("windsurf", ("ai-developer-tooling",), ["Windsurf"]),
+    ]
+    for sid, parents, labels in expected:
+        assert sid in tax.skills, sid
+        assert tax.skills[sid].parents == parents, (sid, tax.skills[sid].parents)
+        for label in labels:
+            assert tax.resolve(label) == sid, (label, sid)
+
+
+def test_hir475_turned_down_fde_labels_stay_out():
+    """HIR-475: turned-down generic/consumer/buzzword labels and bare 'Express' stay out."""
+    tax = Taxonomy.load()
+    for label in (
+        "ChatGPT",
+        "Databases",
+        "Data Structures and Algorithms",
+        "Spec-Driven Development",
+        "Express",
+    ):
+        assert tax.resolve(label) is None, label
