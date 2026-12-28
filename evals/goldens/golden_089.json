@@ -37,6 +37,11 @@
       "raw_text": "data science experience"
     },
     {
+      "skill_id": "looker",
+      "requirement": "nice_to_have",
+      "raw_text": "Looker or a similar business intelligence tool"
+    },
+    {
       "skill_id": "machine-learning",
       "requirement": "required",
       "raw_text": "machine learning for credit"
@@ -55,6 +60,17 @@
       "skill_id": "statistics",
       "requirement": "required",
       "raw_text": "A strong grounding in statistics"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1338",
+      "date": "2026-12-28",
+      "change": "added",
+      "skill_ids": [
+        "looker"
+      ],
+      "why": "Taxonomy v21 Batch 1: lone named BI tool example with 'or a similar business intelligence tool' (HIR-507 -> nice_to_have; business-intelligence remains required)."
     }
   ]
 }

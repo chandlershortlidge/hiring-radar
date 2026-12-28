@@ -110,6 +110,11 @@
       "raw_text": "MCP-Servern"
     },
     {
+      "skill_id": "microsoft-copilot-studio",
+      "requirement": "nice_to_have",
+      "raw_text": "Microsoft Copilot Studio"
+    },
+    {
       "skill_id": "rag",
       "requirement": "required",
       "raw_text": "RAG"
@@ -118,6 +123,17 @@
       "skill_id": "tool-calling",
       "requirement": "required",
       "raw_text": "Tool Calling"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1338",
+      "date": "2026-12-28",
+      "change": "added",
+      "skill_ids": [
+        "microsoft-copilot-studio"
+      ],
+      "why": "Taxonomy v21 Batch 1: 'Microsoft Copilot Studio von Vorteil' (Rule 2 -> nice_to_have, matching aws-bedrock and azure-ai-foundry in the same bullet)."
     }
   ]
 }
