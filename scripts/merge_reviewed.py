@@ -231,7 +231,7 @@ INFRA_BILLING_PATHS = (
 DEPLOY_PATHS = ("deploy/*",)
 # Rule 2 (HIR-1289): files that trigger metric-gated auto-merge (require Eval gate green,
 # and Dev eval green when present).
-EVAL_GATED_FILES = ("app/extract.py", "taxonomy/skills.json")
+EVAL_GATED_FILES = ("app/extract.py", "app/taxonomy.py", "taxonomy/skills.json")
 EVAL_GATE_CHECK = "Eval gate"
 DEV_EVAL_CHECK = "Dev eval"
 # Rule 4 (HIR-1289): anti-scope-creep tripwire thresholds.
@@ -323,6 +323,7 @@ NOT_SENT_TO_THE_MODEL = (
     # how long the answer may be, and the stamp written on it
     "MAX_TOKENS",
     "LONG_MAX_TOKENS",
+    "RULES_VERSION",
     "extractor_version",
 )
 # Where the daily batch builds and submits requests to the model (HIR-1210): changes to

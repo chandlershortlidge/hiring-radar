@@ -554,15 +554,29 @@ def system_prompt(tax: Taxonomy) -> str:
     return PRINCIPLES + "\n\n" + taxonomy_block(tax)
 
 
+# Bump by 1 whenever any answer-checking or tidy-up rule changes what is stored for the
+# same model answer (HIR-309): parse_skills, _stronger, _settle_groups, parse_seniority,
+# parse_german, parse_degree, parse_production, _quoted, the in-text grounding check,
+# `new:` handling, or Taxonomy.resolve / CASE_SENSITIVE in app/taxonomy.py.
+# Starts at 0 and is only hashed when non-zero so the stamp stays byte-identical until the
+# first rule change (zero re-reads today). app/seniority.py stays outside RULES_VERSION
+# (Chandler's 4 Dec decision, decisions/2026-12-04-hir-537-seniority-rule-after-the-reader.md:
+# post-read seniority rules are re-applied via the repair workflow, not a model re-read).
+RULES_VERSION = 0
+
+
 def extractor_version(tax: Taxonomy, model: str, summary_read: bool = True) -> str:
-    """Changes whenever the prompt, tool schema, taxonomy, model, or the second question for
-    a short summary changes. `summary_read=False` is the stamp of the same extractor before
-    that question existed, which is how app/targeted_reread.py knows that only blank
-    summaries can read differently (HIR-920)."""
+    """Changes whenever the prompt, tool schema, taxonomy, model, the second question for
+    a short summary, or the answer-checking / tidy-up rules (`RULES_VERSION`) change.
+    `summary_read=False` is the stamp of the same extractor before that question existed,
+    which is how app/targeted_reread.py knows that only blank summaries can read
+    differently (HIR-920)."""
     parts = system_prompt(tax) + repr(TOOL) + model + INPUT_FORMAT
     if summary_read:
         parts += SUMMARY_RULE + _ASK.pattern + _NOT_AN_ASK.pattern + _BULLET.pattern
         parts += str(SUMMARY_MAX_CHARS)
+    if RULES_VERSION:
+        parts += f"rules{RULES_VERSION}"
     return f"x2-{hashlib.sha256(parts.encode()).hexdigest()[:10]}"
 
 

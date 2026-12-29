@@ -56,6 +56,7 @@ on:
     types: [opened, synchronize, reopened, labeled]
     paths:
       - "app/extract.py"
+      - "app/taxonomy.py"
       - "taxonomy/skills.json"
   schedule:
     - cron: "5 0 * * *"   # 00:05 UTC: drain eval-queued PRs when the daily budget resets
@@ -211,7 +212,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
           git fetch -q origin main
-          if [ -n "$(git diff --name-only HEAD...origin/main -- app/extract.py taxonomy/skills.json)" ]; then
+          if [ -n "$(git diff --name-only HEAD...origin/main -- app/extract.py app/taxonomy.py taxonomy/skills.json)" ]; then
             echo "main changed the extractor or the skill list since this branch was cut; merging it in once."
             git merge --no-edit origin/main -m "HIR-696: bring main in before the dev eval (PR #$PR)" || {
               git merge --abort

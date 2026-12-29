@@ -256,6 +256,7 @@ def test_the_core_hash_ignores_the_skill_list_and_nothing_else(monkeypatch):
         ("PRINCIPLES", extract.PRINCIPLES + "x"),
         ("INPUT_FORMAT", "other"),
         ("TOOL", {**extract.TOOL, "name": "other"}),
+        ("RULES_VERSION", extract.RULES_VERSION + 1),
     ]:
         with monkeypatch.context() as m:
             m.setattr(extract, name, value)

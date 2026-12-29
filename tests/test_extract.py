@@ -194,6 +194,45 @@ def test_extractor_version_changes_with_taxonomy_and_model(tax):
     assert v1 != ex.extractor_version(bigger, "m1")
 
 
+def test_extractor_version_at_rules_version_zero_matches_pre_change_formula(tax):
+    """HIR-309: RULES_VERSION starts at 0 and is omitted from the hash so the stamp stays
+    byte-identical until the first tidy-up rule bump (zero re-reads today)."""
+    import hashlib
+
+    assert ex.RULES_VERSION == 0
+    base = ex.system_prompt(tax) + repr(ex.TOOL) + "m1" + ex.INPUT_FORMAT
+    with_summary = (
+        base
+        + ex.SUMMARY_RULE
+        + ex._ASK.pattern
+        + ex._NOT_AN_ASK.pattern
+        + ex._BULLET.pattern
+        + str(ex.SUMMARY_MAX_CHARS)
+    )
+    assert (
+        ex.extractor_version(tax, "m1")
+        == f"x2-{hashlib.sha256(with_summary.encode()).hexdigest()[:10]}"
+    )
+    assert (
+        ex.extractor_version(tax, "m1", summary_read=False)
+        == f"x2-{hashlib.sha256(base.encode()).hexdigest()[:10]}"
+    )
+
+
+def test_extractor_version_changes_when_rules_version_bumps(tax, monkeypatch):
+    """HIR-309: bumping RULES_VERSION produces distinct stamps for each version."""
+    v0 = ex.extractor_version(tax, "m1")
+    v0_no_summary = ex.extractor_version(tax, "m1", summary_read=False)
+    monkeypatch.setattr(ex, "RULES_VERSION", 1)
+    v1 = ex.extractor_version(tax, "m1")
+    v1_no_summary = ex.extractor_version(tax, "m1", summary_read=False)
+    monkeypatch.setattr(ex, "RULES_VERSION", 2)
+    v2 = ex.extractor_version(tax, "m1")
+    v2_no_summary = ex.extractor_version(tax, "m1", summary_read=False)
+    assert len({v0, v1, v2}) == 3
+    assert len({v0_no_summary, v1_no_summary, v2_no_summary}) == 3
+
+
 # --- extract() with a fake client -------------------------------------------------
 
 
