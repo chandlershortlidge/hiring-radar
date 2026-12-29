@@ -22,7 +22,7 @@
 // repository secret; the server holds the same value as HIRING_RADAR_ROBOT_SECRET).
 import { test as base, expect } from "@playwright/test";
 import { robotSignIn, warnMissingRobotSecret } from "./robot-sign-in.js";
-import { accountWrite, isAnalytics, isReport, ourApi } from "./watch-routes.js";
+import { accountWrite, fulfillAnalytics, isAnalytics, isReport, ourApi } from "./watch-routes.js";
 
 const SECRET = process.env.WATCH_ROBOT_SECRET || "";
 const AUTH = process.env.WATCH_AUTH || "";
@@ -35,11 +35,7 @@ const test = base.extend({
     const ours = (u) => { try { return new URL(u).origin === origin; } catch { return false; } };
     const own = accountWrite(origin);
     await page.route(isReport, (route) => route.fulfill({ status: 200, body: "{}" }));
-    await page.context().route(isAnalytics, (route) =>
-      route.request().method() === "GET"
-        ? route.fulfill({ status: 200, contentType: "application/javascript", body: "" })
-        : route.fulfill({ status: 204, body: "" }),
-    );
+    await page.context().route(isAnalytics, fulfillAnalytics);
     await page.route(ourApi(origin), (route) => {
       const req = route.request();
       if (req.method() === "GET" || own(new URL(req.url()))) return route.continue();

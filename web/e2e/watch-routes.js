@@ -1,10 +1,10 @@
 // Which requests the robot visitor (site-watch.spec.js) steps in on, kept apart so the unit
 // tests (src/watchRoutes.test.js) can check them without a browser (HIR-730).
 //
-// Does: say whether a request is a call to our own server's /api, and whether it is one of
-// the browser's own speed or error reports to Sentry.
-// Does NOT: decide what happens to them; the spec refuses non-GET calls to our /api and
-// answers Sentry reports itself.
+// Does: say whether a request is a call to our own server's /api, whether it is one of
+// the browser's own speed or error reports to Sentry, or a Cloudflare Web Analytics RUM beacon.
+// Does NOT: decide policy for our /api; the spec refuses non-GET calls to our /api and
+// answers Sentry and RUM reports itself.
 
 // Our own server only. "**/api/**" also matched Sentry's upload address
 // ("https://o1.ingest.de.sentry.io/api/<project>/envelope/") and failed the run once the
@@ -15,13 +15,33 @@ export const ourApi = (origin) => (u) => u.origin === origin && u.pathname.start
 // answers these in the browser, so they never leave it and never count in the speed figures.
 export const isReport = (u) => /(^|\.)sentry\.io$/.test(u.hostname);
 
-// Cloudflare Web Analytics (Real User Measurements, HIR-82, HIR-1347): the beacon script
-// lives on cloudflareinsights.com and reports to /cdn-cgi/rum. Answered in the browser so
-// robot visits never inflate the launch visitor number.
+// Cloudflare Web Analytics (Real User Measurements, HIR-82, HIR-1347): match only the
+// /cdn-cgi/rum reporting endpoint (both same-origin and cloudflareinsights.com), NOT
+// static.cloudflareinsights.com/beacon.min.js. The live site's injected beacon tag carries
+// integrity="sha512-..." and crossorigin="anonymous", so replacing the script with an empty
+// body causes SRI/CORS console errors and rolls back deploys.
 export const isAnalytics = (u) =>
-  /(^|\.)cloudflareinsights\.com$/.test(u.hostname) ||
-  u.pathname === "/cdn-cgi/rum" ||
-  u.pathname.startsWith("/cdn-cgi/rum/");
+  u.pathname === "/cdn-cgi/rum" || u.pathname.startsWith("/cdn-cgi/rum/");
+
+// Answer intercepted RUM beacons (and any cross-origin CORS preflight) with 204 and valid
+// CORS headers so Chromium logs no console error.
+export function fulfillAnalytics(route) {
+  const req = route.request();
+  const reqHeaders = req.headers();
+  const headers = reqHeaders.origin
+    ? {
+        "access-control-allow-origin": reqHeaders.origin,
+        "access-control-allow-credentials": "true",
+        vary: "Origin",
+      }
+    : { "access-control-allow-origin": "*" };
+  if (req.method() === "OPTIONS") {
+    headers["access-control-allow-methods"] = "GET, POST, HEAD, OPTIONS";
+    headers["access-control-allow-headers"] =
+      reqHeaders["access-control-request-headers"] || "content-type";
+  }
+  return route.fulfill({ status: 204, headers, body: "" });
+}
 
 // The account robot (account-watch.spec.js, HIR-565) writes, but only to its own account:
 // signing in and out (/api/auth/...) and the signed-in person's profile and saved jobs
