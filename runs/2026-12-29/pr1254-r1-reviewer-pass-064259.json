@@ -1,0 +1,33 @@
+{
+  "base_commit": "ed9685517e65e064533f8d1ff9de069b16f144f4",
+  "bug_memory": null,
+  "diff_loc": 1479,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-29T06:42:59Z",
+  "files": [
+    ".github/workflows/eval-experiment.yml",
+    ".github/workflows/review-eval.yml",
+    "scripts/export_goldens_hir816_hir1336.py",
+    "tests/test_export_goldens_hir816_hir1336.py"
+  ],
+  "findings": [],
+  "id": "pr1254-r1-reviewer-pass-064259",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1254,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
