@@ -1,0 +1,39 @@
+{
+  "base_commit": "e1435b5e996fcea4ed74e593f4b558d783e8b57a",
+  "bug_memory": null,
+  "diff_loc": 828,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-29T08:40:20Z",
+  "files": [
+    "decisions/2026-12-29-hir-816-intern-and-german-dev-goldens.md",
+    "evals/goldens/excluded.json",
+    "evals/goldens/golden_055.json",
+    "evals/goldens/golden_056.json",
+    "evals/goldens/golden_156.json",
+    "evals/goldens/golden_157.json",
+    "evals/goldens/golden_158.json",
+    "evals/goldens/golden_159.json",
+    "evals/goldens/golden_160.json",
+    "tests/test_new_goldens.py"
+  ],
+  "findings": [],
+  "id": "pr1256-r1-reviewer-pass-084020",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1256,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
