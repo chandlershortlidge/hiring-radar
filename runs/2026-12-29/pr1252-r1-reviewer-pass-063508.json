@@ -1,0 +1,33 @@
+{
+  "base_commit": "ed9685517e65e064533f8d1ff9de069b16f144f4",
+  "bug_memory": null,
+  "diff_loc": 757,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-29T06:35:08Z",
+  "files": [
+    "decisions/2026-12-29-hir-1343-additive-migration-auto-merge.md",
+    "scripts/merge_reviewed.py",
+    "tests/test_merge_reviewed.py",
+    "tests/test_paperwork_check.py"
+  ],
+  "findings": [],
+  "id": "pr1252-r1-reviewer-pass-063508",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1252,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
