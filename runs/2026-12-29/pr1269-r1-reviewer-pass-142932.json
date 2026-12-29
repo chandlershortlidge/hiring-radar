@@ -1,0 +1,31 @@
+{
+  "base_commit": "ab1963366c096f089e7f400b98cd5d362f5f94ae",
+  "bug_memory": null,
+  "diff_loc": 12,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-29T14:29:32Z",
+  "files": [
+    "decisions/2026-12-29-hir-803-launch-on-e2-small.md",
+    "decisions/2026-12-29-hir-82-cloudflare-web-analytics.md"
+  ],
+  "findings": [],
+  "id": "pr1269-r1-reviewer-pass-142932",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1269,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
