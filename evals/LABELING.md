@@ -363,9 +363,9 @@ One label per posting: `required`, `nice_to_have`, or none (`null`).
 ## Career track: not labeled
 
 A posting's career track (AI Engineer, ML Engineer, Data Scientist, ML Platform, Research,
-Forward Deployed Engineer) is decided from its title by a fixed rule, never by a labeler
-or the model, so a Golden carries none. Label a posting's skills the same way whatever its
-track.
+Forward Deployed Engineer, Data Engineer) is decided from its title by a fixed rule, never
+by a labeler or the model, so a Golden carries none. Label a posting's skills the same way
+whatever its track.
 
 For the record of where the tracks end (HIR-408): a forward deployed engineer builds and
 deploys AI systems embedded with a customer, and the title says so ("forward deployed" or
@@ -374,6 +374,16 @@ architects, customer engineers and implementation engineers are **not** forward 
 engineers; they are the adjacent, often sales-leaning roles, and are collected only when
 their title names AI or ML work like any other title. A title with the FDE words that also
 names another track ("Forward Deployed AI Engineer") is Forward Deployed Engineer.
+
+For Data Engineer (HIR-399): titles naming `data engineer`, `analytics engineer`, `ETL` /
+`data pipeline engineer`, `data platform engineer`, or German `Dateningenieur` (including
+`(m/w/d)` variants) go to `data-engineer`, excluding `data analyst`, `data scientist`
+(stays `data-scientist`), `BI analyst`, and sales roles. Boundary with ML Platform:
+pipelines and platforms for models (`MLOps`, `ML Platform`, `ML Infra`) stay `ml-platform`;
+pipelines and platforms for data (`Data Platform Engineer`, `Data Pipeline Engineer`,
+`ETL Engineer`, `Data Engineer`) go to `data-engineer`. Forward Deployed titles and
+explicit AI/ML role titles (`Machine Learning Engineer`, `AI Engineer`) keep their own
+track when paired with data engineering.
 
 ## Settling a disagreement: the five adjudication rules
 

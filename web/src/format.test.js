@@ -93,15 +93,17 @@ describe("compare mode filters the job list to the compared cities (HIR-196)", (
 });
 
 describe("the job family filter (HIR-186)", () => {
-  // Most open jobs first (Chandler, 3 Dec); "All jobs" is the picker's last option.
+  // Most open jobs first (Chandler, 3 Dec), with Data Engineer added in HIR-399; "All jobs"
+  // is the picker's last option. Test name kept for rules_gate.
   it("offers the six families the server accepts, busiest first", () => {
     expect(FAMILIES).toEqual(["ai-engineer", "ml-engineer", "research", "forward-deployed-engineer",
-      "data-scientist", "ml-platform"]);
+      "data-scientist", "ml-platform", "data-engineer"]);
   });
 
   it("has a readable label for every family", () => {
     for (const f of FAMILIES) expect(FAMILY_LABELS[f]).toBeTruthy();
     expect(familyLabel("data-scientist")).toBe("Data Scientist");
+    expect(familyLabel("data-engineer")).toBe("Data Engineer");
   });
 
   it("falls back to the stored value for a family it does not know", () => {
