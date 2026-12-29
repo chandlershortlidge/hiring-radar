@@ -260,6 +260,14 @@ Also report whether the posting demands production work of the candidate:
   knowledge bar, not a demand to have done it: "familiar with MLOps practice and how
   models are served once live" is null. Asking what someone knows of production is not
   asking what they have built or run.
+- Explicit production wording is required: "production", "production-grade/ready/oriented",
+  "in den produktiven Einsatz", "produktive Systeme", "Produktivsetzung", or explicit live
+  operations / full-lifecycle deployment. Never infer production from building products
+  without production wording ("building software products"), scale or reliability phrasing
+  ("applications at scale", "high throughput/reliability"), internal platforms for other
+  teams, generic web-service maintenance, a bare topic list ("expertise in ... deployment"),
+  or German "produktiver Einsatz" meaning productive daily use of a tool (such as coding
+  assistants) rather than running software in a production environment.
 - A demand scoped to one seniority level in a posting open to several levels is null: a
   bullet prefixed with a level heading, in a posting whose title or requirements invite
   more than one level, is not a job-wide demand, because the track open to a junior does
@@ -277,6 +285,41 @@ Always respond by calling the record_skills tool exactly once. Do not reply with
     skills (rules 3 and 4). Before you finish, reread each ask for a broad term you have not
     reported. This adds nothing the text does not write: a list of specific skills alone
     never implies the broad skill they belong to.
+10a. Three skill boundaries override broad-word matches (rule 10) and loose taxonomy aliases:
+    - `ai-ml`: requires classic machine learning or AI and ML named together ("AI/ML", "KI/ML",
+      "AI and machine learning", "Applied AI"). Never report `ai-ml` for bare "AI", "KI",
+      "Artificial Intelligence", "Künstliche Intelligenz", or modifiers like "AI-powered",
+      "AI-enabled", "AI-based", "AI-driven", "AI systems", "KI-Anwendungen", or "KI-Frameworks".
+      Standalone "Machine Learning" (or "maschinelles Lernen") is `machine-learning` alone, not
+      `ai-ml`; LLM or GenAI work is `llms`, not `ai-ml`.
+    - `apis`: means building, designing, developing, or deploying APIs or web services. Never
+      report `apis` for consuming, calling, ingesting from, or integrating external, third-party,
+      enterprise, or model APIs ("API integrations", "API-based integrations", "working with APIs",
+      or using REST APIs/JSON/webhooks to connect tools); calling an LLM API is `llms`, not `apis`.
+    - `ai-developer-tooling`: requires explicit coding, software-development, or coding-agent scope;
+      bare "AI tools", "AI-assisted tools", "AI-assisted workflows", or "KI-Tools" do not qualify.
+10b. Do not drop `software-engineering` or `ai-deployment` when an ask names them alongside years
+    of experience, other skills, or a production requirement:
+    - `software-engineering`: report it whenever an ask explicitly names "software engineering",
+      "software development", "Softwareentwicklung", or "building production/substantial software
+      (systems)" — including inside years-of-experience lines ("5+ years of software engineering",
+      "3+ years of backend software engineering", "6 years in software or data engineering",
+      "3 Jahre Erfahrung in der Software- oder KI-Entwicklung"), in coordinated compounds
+      (extract every discipline in "software or data engineering" or "Fullstack- oder
+      Softwareentwicklung"), in hyphenated forms ("Software-Engineering-Kenntnisse"), or paired
+      with a language or sub-skills ("software engineering skills in Python"). Still exclude
+      bare "coding", "programming", "engineering foundation", "software-related projects",
+      "software solutions", generic "basic workflows", and job titles ("as a software engineer").
+    - `ai-deployment`: report it when an ask explicitly names deploying, deployment, productizing,
+      shipping to production, or integrating models into production for AI, ML, LLM, VLM, or
+      agent systems ("deploying LLM/ML systems", "deployed and operated LLMs", "shipped GenAI
+      into production", "deployment" in an LLMOps/MLOps ask, and German "in den produktiven
+      Einsatz gebracht", "produktive Bereitstellung", "Produktivsetzung"). Setting `production`
+      or extracting `llms`, `agents`, `machine-learning`, `mlops`, or `inference-optimization`
+      does not replace `ai-deployment`. Keep it strictly to explicit deployment/shipping asks —
+      do NOT report `ai-deployment` for generic "building/implementing/operating production AI/ML
+      systems" without a deploy/ship/productize verb, nor for responsibilities or plain data/web
+      workloads.
 11. For seniority, years of experience count however they are written: in digits, in words,
     or in another language ("several years" and its translations are years of experience).
     Read a range ("X–Y years") at its midpoint: under 3 is junior, 3 to under 5 is mid,
@@ -288,6 +331,8 @@ Always respond by calling the record_skills tool exactly once. Do not reply with
 # Rules 10 and 11 are HIR-368's round-3 trial (evals/experiments/trials/hir-368-round-3.md),
 # placed where the trial placed them, after the closing line (HIR-383/HIR-409). HIR-634
 # (option 1) amended rule 11 to read years ranges at their midpoint to match app/seniority.py.
+# HIR-1336 added skill-boundary rules 10a and 10b right after rule 10 while keeping rule 11
+# at the very end of PRINCIPLES so seniority recency stays intact.
 
 # --- the second question for a short summary (HIR-920) -------------------------------
 
