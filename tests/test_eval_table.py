@@ -71,7 +71,7 @@ def test_metric_only_the_baseline_had_still_appears_with_no_delta():
 
 
 def test_new_metric_has_no_delta_rather_than_a_delta_against_zero():
-    rows = eval_table.compare(summary(f1=0.935, brand_new=0.5), summary(f1=0.935))
+    rows = eval_table.compare(summary(f1=0.955, brand_new=0.5), summary(f1=0.955))
     new = [r for r in rows if r["metric"] == "brand_new"][0]
     assert new["baseline"] is None and new["delta"] is None
     assert eval_table.regressions(rows) == []
@@ -103,8 +103,8 @@ def test_a_rise_is_never_a_regression():
 
 def test_every_metric_is_gated_not_just_the_headline_ones():
     rows = eval_table.compare(
-        summary(f1=0.935, degree_accuracy=0.60),
-        summary(f1=0.935, degree_accuracy=0.95),
+        summary(f1=0.955, degree_accuracy=0.60),
+        summary(f1=0.955, degree_accuracy=0.95),
     )
     assert [r["metric"] for r in eval_table.regressions(rows)] == ["degree_accuracy"]
 
@@ -113,8 +113,8 @@ def test_the_ranking_scores_never_stop_the_merge():
     """HIR-184, DECISIONS 2026-12-01: the 5 Nov top-ten drop (0.833 -> 0.767) was noise
     Chandler cleared by merging; the two ranking scores are reported, not gated."""
     rows = eval_table.compare(
-        summary(f1=0.935, top10_overlap=0.767, rank_spearman=0.70),
-        summary(f1=0.935, top10_overlap=0.833, rank_spearman=0.90),
+        summary(f1=0.955, top10_overlap=0.767, rank_spearman=0.70),
+        summary(f1=0.955, top10_overlap=0.833, rank_spearman=0.90),
     )
     assert eval_table.regressions(rows) == []
 
@@ -131,7 +131,7 @@ def test_a_skill_score_beside_a_ranking_score_still_stops_the_merge():
 
 
 def test_a_ranking_drop_is_shown_unflagged_and_said_to_be_ungated():
-    cur, base = summary(f1=0.935, top10_overlap=0.7), summary(f1=0.935, top10_overlap=0.8)
+    cur, base = summary(f1=0.955, top10_overlap=0.7), summary(f1=0.955, top10_overlap=0.8)
     out = eval_table.render(eval_table.compare(cur, base), cur, base)
     assert "| top10_overlap | 0.800 | 0.700 | -0.100 |" in out
     assert "⚠" not in out
@@ -162,21 +162,21 @@ def test_table_names_the_regressed_metric_and_says_do_not_merge():
     )
     out = eval_table.render(eval_table.compare(cur, base), cur, base)
     assert "do not merge" in out
-    assert "f1 (0.850, Δ=-0.100, below floor 0.930)" in out
+    assert "f1 (0.850, Δ=-0.100, below floor 0.945)" in out
     assert "Needs Chandler" in out
 
 
 def test_clean_table_says_so_and_shows_both_run_ids():
-    cur = summary(f1=0.9351, run_id="20261103T120000Z_dev_x2-new", extractor="x2-new")
+    cur = summary(f1=0.9551, run_id="20261103T120000Z_dev_x2-new", extractor="x2-new")
     base = summary(
-        f1=0.9337, run_id="20261101T100707Z_dev_x2-old", extractor="x2-old", taxonomy_version=5
+        f1=0.9537, run_id="20261101T100707Z_dev_x2-old", extractor="x2-old", taxonomy_version=5
     )
     out = eval_table.render(eval_table.compare(cur, base), cur, base)
     assert "Nothing over the stop line" in out
     assert "do not merge" not in out
     assert "20261103T120000Z_dev_x2-new" in out and "20261101T100707Z_dev_x2-old" in out
     assert "skill list v8" in out and "skill list v5" in out
-    assert "| f1 | 0.934 | 0.935 | +0.001 |" in out
+    assert "| f1 | 0.954 | 0.955 | +0.001 |" in out
 
 
 def test_first_ever_run_renders_without_deltas():
@@ -217,7 +217,7 @@ def repo(tmp_path):
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
     subprocess.run(["git", "commit", "-qm", "runs"], cwd=tmp_path, check=True)
 
-    write("20261103T120000Z_dev_x2-uncommitted", extractor="x2-new", f1=0.93)
+    write("20261103T120000Z_dev_x2-uncommitted", extractor="x2-new", f1=0.95)
     return tmp_path
 
 
@@ -811,7 +811,7 @@ def test_the_cli_ignores_a_later_main_run_and_leaves_no_folder(
     _main_gains(pr_repo, "20261217T080000Z_dev_x2-other", f1=0.95)
     run = pr_repo / "evals/results/20261216T090000Z_dev_x2-pr"
     (run / "summary.json").write_text(
-        json.dumps(summary(run_id=run.name, extractor="x2-pr", f1=0.93))
+        json.dumps(summary(run_id=run.name, extractor="x2-pr", f1=0.95))
     )
     assert eval_table.main([str(run)]) == 0
     out = capsys.readouterr().out
@@ -1053,46 +1053,56 @@ def test_the_table_says_its_baseline_was_made_before_the_run_not_mains_newest(
 
 
 def test_f1_hard_floor_stops_even_with_tiny_delta():
-    # Current 0.929 < 0.930 floor breaches even though delta is only -0.002 (inside 0.005 band).
-    rows = eval_table.compare(summary(f1=0.929), summary(f1=0.931))
+    # Current 0.944 < 0.945 floor breaches even though delta is only -0.002 (inside 0.005 band).
+    assert eval_table.F1_FLOOR == 0.945
+    rows = eval_table.compare(summary(f1=0.944), summary(f1=0.946))
     assert [r["metric"] for r in eval_table.regressions(rows)] == ["f1"]
+    rows_ok = eval_table.compare(summary(f1=0.945), summary(f1=0.947))
+    assert eval_table.regressions(rows_ok) == []
 
 
 def test_f1_noise_band_stops_drop_past_half_point():
-    rows = eval_table.compare(summary(f1=0.934), summary(f1=0.940))
+    rows = eval_table.compare(summary(f1=0.949), summary(f1=0.955))
     assert [r["metric"] for r in eval_table.regressions(rows)] == ["f1"]
-    rows_ok = eval_table.compare(summary(f1=0.935), summary(f1=0.940))
+    rows_ok = eval_table.compare(summary(f1=0.950), summary(f1=0.955))
     assert eval_table.regressions(rows_ok) == []
 
 
 def test_needs_confirmation_triggers_on_any_negative_f1_delta():
     # Small dip inside noise band and above floor still requires confirmation (anti-ratchet).
-    dip = eval_table.compare(summary(f1=0.934), summary(f1=0.935))
+    dip = eval_table.compare(summary(f1=0.954), summary(f1=0.955))
     assert eval_table.regressions(dip) == []
     assert eval_table.needs_confirmation(dip) is True
-    flat = eval_table.compare(summary(f1=0.935), summary(f1=0.935))
+    flat = eval_table.compare(summary(f1=0.955), summary(f1=0.955))
     assert eval_table.needs_confirmation(flat) is False
-    gain = eval_table.compare(summary(f1=0.937), summary(f1=0.935))
+    gain = eval_table.compare(summary(f1=0.957), summary(f1=0.955))
     assert eval_table.needs_confirmation(gain) is False
 
 
 def test_confirm_catches_mean_f1_below_floor_or_noise_band():
-    base = summary(f1=0.936)
-    first = eval_table.compare(summary(f1=0.933), base)  # -0.003 (above floor, inside band)
-    second = eval_table.compare(summary(f1=0.928), base)  # -0.008 (mean 0.9305, mean delta -0.0055)
+    base = summary(f1=0.951)
+    first = eval_table.compare(summary(f1=0.948), base)  # -0.003 (above floor, inside band)
+    second = eval_table.compare(summary(f1=0.943), base)  # -0.008 (mean 0.9455, mean delta -0.0055)
     [out] = eval_table.confirm(first, second)
     assert out["metric"] == "f1" and out["confirmed"] is True
 
+    # Two runs averaging below 0.945 confirm even with delta inside the 0.005 band.
+    floor_base = summary(f1=0.946)
+    floor_r1 = eval_table.compare(summary(f1=0.945), floor_base)  # -0.001 (at floor)
+    floor_r2 = eval_table.compare(summary(f1=0.943), floor_base)  # -0.003 (mean 0.944 < 0.945)
+    [floor_out] = eval_table.confirm(floor_r1, floor_r2)
+    assert floor_out["metric"] == "f1" and floor_out["confirmed"] is True
+
     # Two runs that recover above both floor and band clear the dip.
-    recovered = eval_table.compare(summary(f1=0.938), base)  # mean 0.9355, mean delta -0.0005
+    recovered = eval_table.compare(summary(f1=0.953), base)  # mean 0.9505, mean delta -0.0005
     [cleared] = eval_table.confirm(first, recovered)
     assert cleared["metric"] == "f1" and cleared["confirmed"] is False
 
 
 def test_check_target_metric_requires_positive_improvement():
-    base = summary(f1=0.935, recall=0.920)
-    r1_same = eval_table.compare(summary(f1=0.935, recall=0.920), base)
-    r1_up = eval_table.compare(summary(f1=0.935, recall=0.925), base)
+    base = summary(f1=0.955, recall=0.920)
+    r1_same = eval_table.compare(summary(f1=0.955, recall=0.920), base)
+    r1_up = eval_table.compare(summary(f1=0.955, recall=0.925), base)
     assert eval_table.check_target_metric(r1_same, "recall")["improved"] is False
     assert eval_table.check_target_metric(r1_up, "recall")["improved"] is True
     outcome = eval_table.confirm(r1_same, r1_same, target_metric="recall")
