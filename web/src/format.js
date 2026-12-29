@@ -88,13 +88,13 @@ export const SENIORITY_UNSTATED = "unstated";
 // whenever a key here and one on the server stop matching (HIR-203).
 //
 // The job families every posting is sorted into from its title (HIR-186; Forward Deployed
-// Engineer, HIR-408; Data Engineer, HIR-399). The order is the order of the picker: most open
-// jobs first (the live counts on 3 Dec 2026: 1098, 411, 178, 143, 119, 85), with Data
-// Engineer after ML Platform, "All jobs" last, and AI Engineer the home page's starting
-// pick (Chandler, 3 Dec). The server validates against the same set. FAMILY_LABELS is what
-// a person reads — the stored value is the hyphenated id.
-export const FAMILIES = ["ai-engineer", "ml-engineer", "research", "forward-deployed-engineer",
-  "data-scientist", "ml-platform", "data-engineer"];
+// Engineer, HIR-408; Data Engineer, HIR-399). The order is the order of the picker:
+// ML Platform second-to-last and Research at the bottom of the role list (Chandler, 29 Dec,
+// HIR-1345), "All jobs" after the roles, and AI Engineer the home page's starting pick.
+// The server validates against the same set. FAMILY_LABELS is what a person reads — the
+// stored value is the hyphenated id.
+export const FAMILIES = ["ai-engineer", "ml-engineer", "forward-deployed-engineer",
+  "data-scientist", "data-engineer", "ml-platform", "research"];
 export const DEFAULT_FAMILY = "ai-engineer";
 export const ALL_FAMILIES_LABEL = "All jobs";
 export const FAMILY_LABELS = {
