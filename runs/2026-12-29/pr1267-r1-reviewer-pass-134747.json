@@ -1,0 +1,33 @@
+{
+  "base_commit": "287eade75ab53d4a49bf3a269c4d9583ee8fe8e3",
+  "bug_memory": null,
+  "diff_loc": 383,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-29T13:47:47Z",
+  "files": [
+    "app/sentry_hook.py",
+    "decisions/2026-12-29-hir-1346-sentry-hook-github-dispatch.md",
+    "testbench/serve.py",
+    "tests/test_sentry_hook.py"
+  ],
+  "findings": [],
+  "id": "pr1267-r1-reviewer-pass-134747",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1267,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
