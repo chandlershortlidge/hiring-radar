@@ -1,0 +1,35 @@
+{
+  "base_commit": "bf73fe866f7cff57eeb422395db3352c69be062a",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 81,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-29T18:25:25Z",
+  "files": [
+    "decisions/2026-12-29-hir-1289-raise-f1-floor-to-0945.md",
+    "scripts/eval_table.py",
+    "tests/test_eval_table.py"
+  ],
+  "findings": [],
+  "id": "pr1275-r1-reviewer-sent_back-182525",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1275,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
