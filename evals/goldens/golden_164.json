@@ -1,0 +1,154 @@
+{
+  "id": "golden_164",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "Senior AI and Data Engineer",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": "bachelor",
+  "degree_requirement": "required",
+  "degree_or_equivalent": true,
+  "degree_signal": "Bachelor's degree in Computer Science, Data Engineering, or related field, or equivalent work experience.",
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "2+ years building or operating LLM applications in production",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "c6438b658b3155b96315d61d11d518d1f12cd4ebc8b97f5f81c0094ef6466fcb",
+  "source_job_id": 2992,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); pgvector, docling, and llmops are nice_to_have under HIR-507 (single listed example / other examples required on their own); ocr and ai-deployment added; openai-api/model-serving form outer group 1 and vllm/triton-inference-server form inner serving-examples group 2.",
+  "job_description": "Senior AI and Data Engineer, (1099 Contractor)\n\nSenior AI and Data Engineer (1099 Contractor) At Fearless, we are seeking a Senior AI and Data Engineer as part of our Senior Consultant, Data & Analytics career path to build the data core and AI pipeline for a new AI-enabled document review and governance platform supporting a federal agency. This combined data engineering and AI engineering role builds what the agency keeps when models change: document ingestion, a PostgreSQL data core with vector search, and a model gateway that connects the application to approved AI models. As an AI engineer on the team, you will also build analytic use cases and the evaluation harness alongside the AI/ML Engineer, working in a secure Fearless development environment using public and synthetic data. This is a remote role. Candidates must live within commuting distance of Washington, DC and be available to attend on-site meetings as directed by the customer. Your Responsibilities in this Role: Build the document ingestion pipeline using Docling or Tika to parse documents, segment them by section with character offsets, embed and index them, and extract structured data. Design the data core on PostgreSQL with pgvector, including the evidence store, data-standards mapping, and data dictionary. Build the model gateway and approved-model registry with routing, call auditing, and no outbound traffic, connecting to approved models through OpenAI-compatible APIs. Set up model serving in the development environment to match the models and settings used in the Government environment. Build and run the evaluation harness on every prompt or model change, with results reported in CI. Collaborate with the AI/ML Engineer to build analytic use cases including structured data extraction, quick view, duplication detection, and historical trends. Ensure every finding traces back to a document version and character offsets, and that changing models requires no re-ingestion. Work Experience Project Specific Skill and Experience Requirements Required Experience Minimum of 6 years across data engineering and ML engineering, including 2+ years building or operating LLM applications in production such as retrieval-augmented generation, structured extraction, or LLMOps. Bachelor's degree in Computer Science, Data Engineering, or related field, or equivalent work experience. U.S. citizen, willing and able to obtain and maintain a Top Secret clearance (Tier 5 investigation). The clearance process will begin at contract start. PostgreSQL design and tuning, including pgvector or another vector index, and full-text search. Document parsing and OCR for PDF and Word files using Docling, Tika, Unstructured, or similar tools. Deployed and operated LLMs through a model gateway or registry, using OpenAI-compatible APIs or self-hosted serving such as vLLM, TGI, NIM, or Triton. Prompt and schema design for JSON extraction; retrieval tuning including chunking, embeddings, and reranking; automated evaluation against benchmark sets. Experience building data pipelines that keep source traceability, linking every output to its original document and version. Experience deploying containerized data or ML services to Kubernetes through a CI/CD pipeline. Ability to work closely with AI/ML engineers, application developers and Government stakeholders to turn analytic needs into working features. Data standards mapping and data dictionaries. Proficiency in Python and Java. Preferred Experience NVIDIA GPU Operator on Kubernetes; model provenance and weight scanning. Similarity and duplication detection using MinHash, shingling, or embedding similarity. Grants or federal spending data including USAspending, SAM.gov Assistance Listings, DATA Act, or Financial Assistance Data Standards. Current or active Top Secret clearance (T5), in access within the last 24 months. Experience working in secure or restricted environments, including systems with no outbound internet access. Physical Requirements: Ability to sit for extended periods while working on a computer or during meetings. Must be able to travel occasionally to client sites or company meetings, which may involve driving or flying. Ability to communicate effectively via phone, email, and in-person, requiring clear speech, listening, and written communication skills. Ability to move within an office environment, including reaching for files, using office equipment, and occasional light lifting (up to 10 pounds). Benefits Life at Fearless We're a digital integration consultancy on a mission to build a better tomorrow. At Fearless, we combine technology, people, and organizational development to solve meaningful problems. Through iterative development, we deliver smart, user-friendly solutions that make technology work better—for everyone. But great technology is only part of the story. What truly sets Fearless apart is our Purple Culture and our commitment to building meaningful partnerships with the people who help us deliver exceptional results. What Makes Us Purple? Whether you're a team member, contractor, or partner, our Purple Culture influences how we collaborate, communicate, and solve problems together. Being Purple means you: Contribute to work that creates meaningful impact Collaborate with people who value curiosity, innovation, and continuous improvement Bring your expertise to challenging and rewarding projects Work with transparency, trust, and mutual respect Help create solutions that improve the lives of the people who use them Join a community committed to equity, inclusion, and belonging We're proud to be an equal opportunity organization. We believe diverse perspectives make us stronger, and we welcome individuals from all backgrounds, experiences, and identities. Compensation & Engagement Details Fearless is committed to offering competitive contract rates that reflect the expertise, experience, and value our independent contractors bring to client engagements. Final rates are determined based on experience, qualifications, project requirements, and market considerations. This position is structured as an independent contractor (1099) engagement and is not eligible for employee compensation programs or benefits. Why Partner with Fearless? When you partner with Fearless, you'll have the opportunity to: Contribute to mission-driven work that delivers meaningful outcomes Collaborate alongside experienced professionals across technology, delivery, design, and organizational development Apply your expertise to impactful client engagements Build relationships with a values-driven organization committed to excellence Work with a team that values autonomy, accountability, and results While independent contractors are not eligible for employee benefits, we strive to create strong partnerships that support successful outcomes for both our clients and our contractor community. Independent Contractor Requirements To engage with Fearless as an independent contractor, the following documentation must be provided prior to the start of work: Completed Form W-9 Proof of General Liability Insurance Certificate of Insurance (COI) Compliance with any project-specific customer requirements, including background checks or security clearances, when applicable Additional documentation may be required depending on the nature of the engagement. Reasonable Accommodations Fearless is committed to providing reasonable accommodations for applicants and candidates with disabilities. If a reasonable accommodation is needed to participate in the application or interview process, please contact the Human Resources Department at hr@fearless.tech . So, What's Next? We've refined our engagement process to ensure alignment between Fearless, our clients, and our contractor partners. If there's mutual alignment, we'll reach out to begin the interview and evaluation process. Depending on the role or project, the process may vary slightly, but typically includes: 1. Introductory Conversation Learn more about your experience and expertise Discuss project requirements and expectations Review rate expectations and engagement details Answer any questions about Fearless and the opportunity 2. Skills Assessment (If Applicable) For some engagements, we'll ask you to complete a role-specific assessment or work sample to better understand your capabilities and approach. 3. Skills & Business Fit",
+  "expected": [
+    {
+      "skill_id": "ai-deployment",
+      "requirement": "required",
+      "raw_text": "Deployed and operated LLMs"
+    },
+    {
+      "skill_id": "ci-cd",
+      "requirement": "required",
+      "raw_text": "CI/CD pipeline"
+    },
+    {
+      "skill_id": "containerization",
+      "requirement": "required",
+      "raw_text": "containerized data or ML services"
+    },
+    {
+      "skill_id": "data-engineering",
+      "requirement": "required",
+      "raw_text": "data engineering"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "building data pipelines"
+    },
+    {
+      "skill_id": "docling",
+      "requirement": "nice_to_have",
+      "raw_text": "using Docling, Tika, Unstructured, or similar tools"
+    },
+    {
+      "skill_id": "embeddings",
+      "requirement": "required",
+      "raw_text": "embeddings"
+    },
+    {
+      "skill_id": "evaluation",
+      "requirement": "required",
+      "raw_text": "automated evaluation against benchmark sets"
+    },
+    {
+      "skill_id": "java",
+      "requirement": "required",
+      "raw_text": "Proficiency in Python and Java"
+    },
+    {
+      "skill_id": "kubernetes",
+      "requirement": "required",
+      "raw_text": "Kubernetes"
+    },
+    {
+      "skill_id": "llmops",
+      "requirement": "nice_to_have",
+      "raw_text": "such as retrieval-augmented generation, structured extraction, or LLMOps"
+    },
+    {
+      "skill_id": "llms",
+      "requirement": "required",
+      "raw_text": "building or operating LLM applications in production"
+    },
+    {
+      "skill_id": "ml-engineering",
+      "requirement": "required",
+      "raw_text": "ML engineering"
+    },
+    {
+      "skill_id": "model-serving",
+      "requirement": "required",
+      "raw_text": "using OpenAI-compatible APIs or self-hosted serving",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "ocr",
+      "requirement": "required",
+      "raw_text": "OCR"
+    },
+    {
+      "skill_id": "openai-api",
+      "requirement": "required",
+      "raw_text": "using OpenAI-compatible APIs or self-hosted serving",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "pgvector",
+      "requirement": "nice_to_have",
+      "raw_text": "including pgvector or another vector index"
+    },
+    {
+      "skill_id": "postgresql",
+      "requirement": "required",
+      "raw_text": "PostgreSQL design and tuning"
+    },
+    {
+      "skill_id": "prompt-engineering",
+      "requirement": "required",
+      "raw_text": "Prompt and schema design"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Proficiency in Python and Java"
+    },
+    {
+      "skill_id": "rag",
+      "requirement": "required",
+      "raw_text": "retrieval tuning including chunking, embeddings, and reranking"
+    },
+    {
+      "skill_id": "structured-data-extraction",
+      "requirement": "required",
+      "raw_text": "Document parsing"
+    },
+    {
+      "skill_id": "triton-inference-server",
+      "requirement": "required",
+      "raw_text": "self-hosted serving such as vLLM, TGI, NIM, or Triton",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "vllm",
+      "requirement": "required",
+      "raw_text": "self-hosted serving such as vLLM, TGI, NIM, or Triton",
+      "alternative_group": 2
+    }
+  ]
+}

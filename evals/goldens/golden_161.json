@@ -1,0 +1,83 @@
+{
+  "id": "golden_161",
+  "split": "dev",
+  "seniority": null,
+  "seniority_basis": null,
+  "seniority_signal": null,
+  "seniority_reviewed": false,
+  "german": "required",
+  "german_basis": "stated",
+  "german_signal": "Verhandlungssichere Deutschkenntnisse",
+  "degree": "bachelor",
+  "degree_requirement": "required",
+  "degree_or_equivalent": true,
+  "degree_signal": "Abgeschlossene Berufsausbildung als Fachinformatiker/in für Anwendungsentwicklung oder Daten- und Prozessanalyse beziehungsweise ein abgeschlossenes Studium der Informatik, des Software-Engineerings, Data Engineerings oder einer vergleichbaren Fachrichtung",
+  "production": null,
+  "production_basis": null,
+  "production_signal": null,
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "e56e2c46d5a49c34829db8c865a92ef22308fc5e97dca0cbfed62941e524f1c7",
+  "source_job_id": 5220,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); Berufsausbildung accepted alongside Studium (degree_or_equivalent=true); Java/Python/Scala share alternative_group 1; responsibilities-only JavaScript/APIs omitted (Rule 5).",
+  "job_description": "Data Engineer BI / Softwareentwickler BI (m/w/d)\nH&R InfoTech GmbH sucht Data Spezialisten! Gehaltsspanne 52.000 - 69.000 € pro Jahr\n\n🛠️ Verwendete Technologien:\nCloud, ETL, ERP, HTML5, Support, Java, Python, SQL, Scala\n\n📝 Anforderungen und Ihr Profil:\n- Abgeschlossene Berufsausbildung als Fachinformatiker/in für Anwendungsentwicklung oder Daten- und Prozessanalyse beziehungsweise ein abgeschlossenes Studium der Informatik, des Software-Engineerings, Data Engineerings oder einer vergleichbaren Fachrichtung\n- Sehr gute Kenntnisse in SQL sowie fundierte Programmierkenntnisse in mindestens einer Programmiersprache, zum Beispiel Python, Java oder Scala\n- Kenntnisse in der Administration, Betreuung und kontinuierlichen Weiterentwicklung von BI-Systemen\n- Fundiertes Know-how im Umgang mit unterschiedlichen Datenbanktechnologien\n- Vertrautheit mit gängigen Cloud-Plattformen und deren Einsatzmöglichkeiten\n- Kenntnisse in den Bereichen Data Governance und Datenschutz\n- Sicherer Umgang mit ETL-Tools und Datenintegrationsprozessen\n- Verständnis für Datenarchitekturen, Systemdesign und deren Zusammenhänge\n- Ausgeprägte analytische Fähigkeiten sowie eine strukturierte und lösungsorientierte Arbeitsweise\n- Teamfähigkeit, Kommunikationsstärke und ein hohes Maß an Eigeninitiative\n- Flexibilität, Mobilität sowie ein souveräner Umgang mit unterschiedlichen Interessen und Konfliktsituationen\n- Verhandlungssichere Deutschkenntnisse sowie gute Englischkenntnisse in Wort und Schrift\n\n👩‍💻👨‍💻 Ihre Verantwortlichkeiten:\n- Analyse, Entwicklung und Implementierung von Auswertungen auf Basis des ERP- und BI-Systems\n- Entwicklung von Schnittstellen zwischen ERP-System und BI-System\n- Analyse, Entwicklung und Implementierung von BI und Analytics auf mobilen Endgeräten\n- Entwicklung von Anwendungen und Schnittstellen mit weiteren Programmiersprachen, zum Beispiel JavaScript und HTML5, unter Berücksichtigung von KI-Ansätzen und -Möglichkeiten\n- Erstellung, Wartung und kontinuierliche Optimierung des klassischen Unternehmens-Reportings\n- Integration von Daten aus verschiedenen Quellen, zum Beispiel APIs und Datenbanken\n- Sicherstellung von Datenqualität, -verfügbarkeit und -konsistenz\n- Automatisierung von Datenprozessen\n- Enge Zusammenarbeit mit den Fachbereichen, um Anforderungen aufzunehmen und in technische Lösungen zu übersetzen\n- Erstellung technischer Dokumentationen sowie Aufbau einer Knowledge Base für Anwender\n- Befähigung der Fachbereiche zur eigenständigen Datennutzung durch intuitive Dashboards, Vorlagen und gezielten Anwender-Support\n\nSehen Sie diesen Job und über 500 andere transparente Jobs mit Gehältern (💰💰💰) & Technologien (🛠️) auf GermanTechJobs\n\nKategorie: Data\nAdresse: Am Sandtorkai 68, Hamburg, Germany\n\nGehalt: 52.000 - 69.000 € pro Jahr\n\nWas wir bieten:\n\nH&R InfoTech GmbH - Über uns:\nSeit 1919 steht der Name Hansen & Rosenthal für Qualität in der Spezialchemie. Mit einem Jahresumsatz von mehr als 1 Milliarde Euro und weltweit mehr als 1.600 Mitarbeitenden gehören wir zu den führenden Spezialchemieunternehmen in Europa. Unsere Kompetenzen liegen in der Entwicklung und Herstellung chemisch-pharmazeutischer Spezialprodukte auf fossiler, biologischer und synthetisierter Basis. Die H&R InfoTech GmbH ist unsere IT-Dienstleistungsgesellschaft und Tochtergesellschaft der H&R GmbH & Co. KGaA. Wir verantworten die Bereitstellung und Verfügbarkeit der zentralen IT-Infrastruktur für alle nationalen und internationalen Konzerngesellschaften. Für unser Team in Hamburg, Berlin oder Münster suchen wir zum nächstmöglichen Zeitpunkt in Vollzeit eine engagierte Person als Data Engineer BI / Softwareentwickler BI (m/w/d). Homeoffice ist möglich. Wir bieten spannende Aufgaben in einem zukunftsorientierten, mittelständischen und familiengeführten Unternehmen, das die Energiewende aktiv mitgestaltet, eine sorgfältige Einarbeitung durch erfahrene Kolleginnen und Kollegen, einen Zuschuss zum Fitness-Training (EGYM Wellpass) und zum Deutschlandticket, 30 Urlaubstage, vermögenswirksame Leistungen sowie ein wertschätzendes und kollegiales Umfeld.\n\nSuchen Sie Data Jobs in Hamburg?",
+  "expected": [
+    {
+      "skill_id": "business-intelligence",
+      "requirement": "required",
+      "raw_text": "BI-Systemen"
+    },
+    {
+      "skill_id": "cloud",
+      "requirement": "required",
+      "raw_text": "gängigen Cloud-Plattformen"
+    },
+    {
+      "skill_id": "data-governance",
+      "requirement": "required",
+      "raw_text": "Data Governance"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "ETL-Tools und Datenintegrationsprozessen"
+    },
+    {
+      "skill_id": "data-privacy-and-security",
+      "requirement": "required",
+      "raw_text": "Datenschutz"
+    },
+    {
+      "skill_id": "java",
+      "requirement": "required",
+      "raw_text": "mindestens einer Programmiersprache, zum Beispiel Python, Java oder Scala",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "mindestens einer Programmiersprache, zum Beispiel Python, Java oder Scala",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "scala",
+      "requirement": "required",
+      "raw_text": "mindestens einer Programmiersprache, zum Beispiel Python, Java oder Scala",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "software-architecture",
+      "requirement": "required",
+      "raw_text": "Datenarchitekturen, Systemdesign"
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "Sehr gute Kenntnisse in SQL"
+    }
+  ]
+}

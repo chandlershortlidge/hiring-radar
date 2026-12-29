@@ -1,0 +1,203 @@
+{
+  "id": "golden_163",
+  "split": "dev",
+  "seniority": "mid",
+  "seniority_basis": "inferred",
+  "seniority_signal": "Mindestens 3 Jahre Berufserfahrung im Data Engineering, Data Warehousing oder mit Cloud-Datenplattformen",
+  "seniority_reviewed": false,
+  "german": "required",
+  "german_basis": "stated",
+  "german_signal": "Deutschkenntnisse auf C1-Niveau (zwingend erforderlich für Projektarbeit und Kommunikation)",
+  "degree": "bachelor",
+  "degree_requirement": "required",
+  "degree_or_equivalent": true,
+  "degree_signal": "Abgeschlossenes Studium (Informatik, Wirtschaftsinformatik, Mathematik oder ein vergleichbarer Studiengang) oder eine vergleichbare Qualifikation",
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "Praktische Projekterfahrung mit Snowflake in produktiven Umgebungen",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "88295ce611a6d16bbaa870c7b4bf403c81aea49f7ab1d14a01c97321f1a1339b",
+  "source_job_id": 5027,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); Data Engineering / Data Warehousing / Cloud-Datenplattformen share alternative_group 1; Von Vorteil items are nice_to_have; data-pipelines added from 'klassischer ETL-Plattformen' under Von Vorteil; software-architecture from 'Architekturen und Konzepte erstellt'.",
+  "job_description": "Cloud AI & Data Engineer – Snowflake m/w/d - remote - deutschlandweit\n\nAufgaben\nÜber uns:\n\nUnternehmen erzeugen rasant wachsende Datenbestände. Wer diese Daten schnell und sicher mit KI nutzt, ist dem Wettbewerb einen Schritt voraus. Als Cloud AI & Data Engineer baust du dafür die Grundlage: moderne, skalierbare und KI-fähige Datenplattformen auf Snowflake. Du bist von der Architektur bis zum produktiven Betrieb dabei. Bei 23DATA arbeitest du teamorientiert an der digitalen Transformation unserer Kunden: vom etablierten Konzern bis zum innovativen Scale-up, über alle Branchen hinweg.\n\nDeine Aufgaben – Datenplattformen für KI bauen:\n\nDu verbindest Fachbereiche wie Vertrieb, Controlling, Finance, Operations oder Unternehmenssteuerung mit modernen Cloud-Datenplattformen. In Kundenprojekten übernimmst du eigenverantwortlich ganze Arbeitspakete:\n\n• Architektur und Beratung: Du konzipierst Datenplattformen auf Snowflake für Kunden aus unterschiedlichen Branchen, auf AWS, Azure oder GCP. Du berätst Kunden zu Architektur (z. B. Lakehouse, Medallion, Data Vault), Best Practices und den passenden Snowflake-Funktionen.\n\n• Data Engineering: Du entwickelst skalierbare ELT-Pipelines für Batch und nahezu Echtzeit, z. B. mit Snowpipe, Streams & Tasks, Dynamic Tables und Openflow. Transformationen setzt du modular und testbar mit dbt um, und für komplexere Logik nutzt du Snowpark (Python).\n\n• KI-Anwendungen auf Unternehmensdaten: Du baust KI-Anwendungsfälle direkt in Snowflake, etwa mit Snowflake Cortex AI (Cortex AI Functions, Cortex Search, Cortex Analyst, Cortex Agents) und Snowflake CoWork. Dazu gehören RAG-Pipelines für Dokumente und Wissensdatenbanken, Abfragen auf Basis semantischer Modelle („Talk to your Data“) und die KI-gestützte Anreicherung und Klassifikation von Daten.\n\n• Migration und Modernisierung: Du begleitest Kunden beim Umzug von On-Premise-Data-Warehouses und klassischen ETL-Landschaften (z. B. Ab Initio, Informatica, Oracle) in die Cloud. Das reicht von der Analyse des Bestands über das Zielbild bis zum Abgleich der Daten nach der Migration.\n\n• Governance und Sicherheit: Du setzt Rollen- und Rechtekonzepte (RBAC), Masking- und Row-Access-Policies, Data Lineage und Data-Quality-Kennzahlen um. Du achtest darauf, dass Lösungen Datenschutz- und Compliance-Anforderungen erfüllen (z. B. DSGVO, EU AI Act).\n\n• Automatisierung und Betrieb: Du arbeitest mit CI/CD, Git und Infrastructure as Code (z. B. Terraform). Du optimierst Performance und Kosten von Warehouses und Workloads, also FinOps auf Snowflake.\n\n• Schnittstelle zwischen Business und Technik: Du stimmst Lösungen mit Fachbereichen und IT-Teams ab, moderierst Workshops und triffst Entscheidungen, statt nur Anforderungen weiterzureichen. Neue Features und Technologien bewertest du nach ihrem Nutzen im Projekt.\n\n• KI im Projektalltag: Du nutzt KI-Coding-Tools wie Claude Code, Snowflake CoCo oder Codex gezielt für Pipelines, Tests, Migrationen und Dokumentation. Kunden und Kolleg:innen zeigst du, wo KI echten Mehrwert bringt und wo ihre Grenzen liegen.\n\n• Wir lernen von den Besten: Du gibst dein Wissen an unsere Junior Consultants weiter, durch Schulungen, Mentoring und gemeinsame Projektarbeit. Unser Snowflake- und KI-Angebot entwickelst du aktiv mit, auch durch Mitarbeit im Presales.\n\nProfil\n• Mindestens 3 Jahre Berufserfahrung im Data Engineering, Data Warehousing oder mit Cloud-Datenplattformen, idealerweise in der IT-Beratung\n\n• Praktische Projekterfahrung mit Snowflake in produktiven Umgebungen, inklusive Datenmodellierung, Performance-Optimierung sowie Rollen- und Rechtemodellen\n\n• Erfahrung in Kundenprojekten, in denen du Anforderungen selbst erhoben, Architekturen und Konzepte erstellt und vor Fachbereich und IT vertreten hast\n\n• Abgeschlossenes Studium (Informatik, Wirtschaftsinformatik, Mathematik oder ein vergleichbarer Studiengang) oder eine vergleichbare Qualifikation\n\n• Du sprichst fließend SQL inklusive analytischer Funktionen und hast gute Kenntnisse in Python\n\n• Erfahrung mit dbt (Core oder Cloud) und gängigen Datenmodellierungsansätzen (Dimensional Modeling, Data Vault 2.0)\n\n• Erste praktische Erfahrung mit GenAI auf Unternehmensdaten, z. B. Snowflake Cortex AI, RAG, Embeddings oder LLM-APIs\n\n• Praktische Erfahrung mit KI-Tools (z. B. Claude Code, Snowflake CoCo, Codex): Du setzt sie in deiner Arbeit mit Daten und Code produktiv ein und kennst ihre Grenzen\n\n• Deutschkenntnisse auf C1-Niveau (zwingend erforderlich für Projektarbeit und Kommunikation)\n\n• Verhandlungssichere Englischkenntnisse in Wort und Schrift (C1)\n\n• Selbstständige Arbeitsweise und Reisebereitschaft (ca. einmal pro Monat zum Kunden)\n\n• Offenheit für neue Herausforderungen und wechselnde Umgebungen\n\n• Ausgeprägte Kommunikations- und Networking-Fähigkeiten\n\nVon Vorteil\n\n• Snowflake-Zertifizierungen (z. B. SnowPro Core, SnowPro Advanced: Data Engineer oder Architect)\n\n• Erfahrung mit mindestens einer Cloud-Plattform (AWS, Azure oder GCP) und deren Daten- und KI-Services, z. B. S3, Azure Data Lake, AWS Bedrock oder Azure OpenAI\n\n• Erfahrung mit Orchestrierung (z. B. Airflow, Dagster), CI/CD und Infrastructure as Code (z. B. Terraform)\n\n• Erfahrung mit Streamlit in Snowflake, Snowpark Container Services oder Integrationen über MCP\n\n• Kenntnisse klassischer ETL-Plattformen (z. B. Ab Initio, Informatica) oder Erfahrung in Migrationsprojekten in die Cloud\n\n• Branchenkenntnisse und Verständnis dafür, wie Daten und KI Geschäftsmodelle verändern, etwa in Handel, Industrie, Finanzdienstleistung oder Energie\n\nWir bieten\n• 30 Tage Urlaub\n\n• Möglichkeit zum mobilen Arbeiten (remote) innerhalb Deutschlands zur flexibleren Gestaltung deines Arbeitsalltags und Privatlebens sowie eine ausgewogene Work-Life-Balance\n\n• Zuschuss zum Mobilitätsticket im ÖPNV (Deutschlandticket)\n\n• Gesundheitsförderung durch Kooperation mit Fitness-Netzwerken (Wellpass)\n\n• Dienstrad Leasing Optionen\n\n• Regelmäßige Company Events (Social Weeks, Sommer- und Winterworkshops) für Treffen, Weiterentwicklung und Spaß innerhalb des 23DATA Teams\n\n• Ein umfassendes Onboarding Programm, welches Deinen Einstieg bei uns erleichtert, sowie ein Buddy, der Dir mit Rat und Tat zur Seite steht\n\n• Unternehmenskultur mit kurzen Wegen zu Leads und Partnern zur Unterstützung deiner Ideen\n\n• Regelmäßiges Feedback zur individuellen Entwicklung und Karriereplanung\n\n• Modernste Hardware und Diensthandy nach deinen Wünschen\n\nBereit, Datenheld:in bei 23DATA zu werden?\n\nRecruiting Prozess\n\nUnser Anspruch ist es, einen effizienten Recruitingprozess auf Augenhöhe zu gewährleisten, bei dem beiden Parteien die Eignung für die ausgeschriebene Vakanz beurteilen können. Der Prozess startet mit einem ersten telefonischen Kennenlernen von 30. Minuten. Sollten sich beide Parteien auf eine Fortführung einigen, folgt ein Fachinterview. Wenn alle Gespräche positiv verlaufen, rundet ein Gespräch mit einem Mitglied unseres Managementteams den Auswahlprozess ab.\n\nHaben wir dein Interesse geweckt?\n\nHast du Lust, eins der führenden Unternehmen im Bereich Datenanalyse, Datenintegration und datengetriebene Entscheidungen hautnah bei relevanten Projekten im deutschsprachigen Raum zu unterstützen und gleichzeitig deine Karriere weiter voranzutreiben? Wir freuen uns auf deine Bewerbung!\n\nAnsprechpartner: Florian Schmidt - careers@23data.de\n\nBitte reiche deine Bewerbung ausschließlich über diese Plattform ein.\nBewerbungen, die per E-Mail eingehen, werden im Auswahlprozess NICHT berücksichtigt.\n\nImportant note\nPlease be advised that a valid work permit for Germany is required for non-EU citizens. Unfortunately, applications without a valid work permit and sufficient German language skills may not be considered.\nLNKD1_DE",
+  "expected": [
+    {
+      "skill_id": "access-control",
+      "requirement": "required",
+      "raw_text": "Rollen- und Rechtemodellen"
+    },
+    {
+      "skill_id": "ai-developer-tooling",
+      "requirement": "required",
+      "raw_text": "KI-Tools (z. B. Claude Code, Snowflake CoCo, Codex): Du setzt sie in deiner Arbeit mit Daten und Code produktiv ein"
+    },
+    {
+      "skill_id": "airflow",
+      "requirement": "nice_to_have",
+      "raw_text": "Orchestrierung (z. B. Airflow, Dagster)",
+      "alternative_group": 6
+    },
+    {
+      "skill_id": "aws",
+      "requirement": "nice_to_have",
+      "raw_text": "mindestens einer Cloud-Plattform (AWS, Azure oder GCP)",
+      "alternative_group": 4
+    },
+    {
+      "skill_id": "aws-bedrock",
+      "requirement": "nice_to_have",
+      "raw_text": "z. B. S3, Azure Data Lake, AWS Bedrock oder Azure OpenAI",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "aws-s3",
+      "requirement": "nice_to_have",
+      "raw_text": "z. B. S3, Azure Data Lake, AWS Bedrock oder Azure OpenAI",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "azure",
+      "requirement": "nice_to_have",
+      "raw_text": "mindestens einer Cloud-Plattform (AWS, Azure oder GCP)",
+      "alternative_group": 4
+    },
+    {
+      "skill_id": "azure-data-lake-storage",
+      "requirement": "nice_to_have",
+      "raw_text": "z. B. S3, Azure Data Lake, AWS Bedrock oder Azure OpenAI",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "azure-openai",
+      "requirement": "nice_to_have",
+      "raw_text": "z. B. S3, Azure Data Lake, AWS Bedrock oder Azure OpenAI",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "ci-cd",
+      "requirement": "nice_to_have",
+      "raw_text": "CI/CD"
+    },
+    {
+      "skill_id": "claude-code",
+      "requirement": "required",
+      "raw_text": "z. B. Claude Code, Snowflake CoCo, Codex",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "cloud",
+      "requirement": "required",
+      "raw_text": "Data Engineering, Data Warehousing oder mit Cloud-Datenplattformen",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "codex",
+      "requirement": "required",
+      "raw_text": "z. B. Claude Code, Snowflake CoCo, Codex",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "dagster",
+      "requirement": "nice_to_have",
+      "raw_text": "Orchestrierung (z. B. Airflow, Dagster)",
+      "alternative_group": 6
+    },
+    {
+      "skill_id": "data-engineering",
+      "requirement": "required",
+      "raw_text": "Data Engineering, Data Warehousing oder mit Cloud-Datenplattformen",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "data-modeling",
+      "requirement": "required",
+      "raw_text": "Datenmodellierung"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "nice_to_have",
+      "raw_text": "klassischer ETL-Plattformen"
+    },
+    {
+      "skill_id": "data-warehousing",
+      "requirement": "required",
+      "raw_text": "Data Engineering, Data Warehousing oder mit Cloud-Datenplattformen",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "dbt",
+      "requirement": "required",
+      "raw_text": "Erfahrung mit dbt (Core oder Cloud)"
+    },
+    {
+      "skill_id": "embeddings",
+      "requirement": "required",
+      "raw_text": "z. B. Snowflake Cortex AI, RAG, Embeddings oder LLM-APIs",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "gcp",
+      "requirement": "nice_to_have",
+      "raw_text": "mindestens einer Cloud-Plattform (AWS, Azure oder GCP)",
+      "alternative_group": 4
+    },
+    {
+      "skill_id": "infrastructure-as-code",
+      "requirement": "nice_to_have",
+      "raw_text": "Infrastructure as Code"
+    },
+    {
+      "skill_id": "llms",
+      "requirement": "required",
+      "raw_text": "GenAI auf Unternehmensdaten"
+    },
+    {
+      "skill_id": "mcp",
+      "requirement": "nice_to_have",
+      "raw_text": "Streamlit in Snowflake, Snowpark Container Services oder Integrationen über MCP",
+      "alternative_group": 7
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "gute Kenntnisse in Python"
+    },
+    {
+      "skill_id": "rag",
+      "requirement": "required",
+      "raw_text": "z. B. Snowflake Cortex AI, RAG, Embeddings oder LLM-APIs",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "snowflake",
+      "requirement": "required",
+      "raw_text": "Praktische Projekterfahrung mit Snowflake in produktiven Umgebungen"
+    },
+    {
+      "skill_id": "software-architecture",
+      "requirement": "required",
+      "raw_text": "Architekturen und Konzepte erstellt"
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "fließend SQL"
+    },
+    {
+      "skill_id": "streamlit",
+      "requirement": "nice_to_have",
+      "raw_text": "Streamlit in Snowflake, Snowpark Container Services oder Integrationen über MCP",
+      "alternative_group": 7
+    },
+    {
+      "skill_id": "terraform",
+      "requirement": "nice_to_have",
+      "raw_text": "Infrastructure as Code (z. B. Terraform)"
+    }
+  ]
+}
