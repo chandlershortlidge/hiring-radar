@@ -3538,3 +3538,124 @@ def test_hir_1343_edited_existing_migration_with_context_lines_still_triggers_st
     )
     findings = mr.destructive_sql(rel, edited_patch)
     assert any("DROP COLUMN" in s for s in findings)
+
+
+@pytest.mark.parametrize(
+    "label, sql",
+    [
+        (
+            "stray RENAME COLUMN swapping salary into seniority before DROP COLUMN",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job RENAME COLUMN seniority TO seniority_bak;
+ALTER TABLE job RENAME COLUMN salary TO seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "schema-qualified UPDATE main.job",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+UPDATE main.job SET seniority_069 = NULL;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            'whitespace-less quoted UPDATE"job"SET',
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+UPDATE"job"SET seniority_069 = NULL;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "schema-qualified ALTER TABLE main.job RENAME TO",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+ALTER TABLE main.job RENAME TO job_archived;
+""",
+        ),
+        (
+            "CREATE TRIGGER mutating job during UPDATE",
+            """\
+CREATE TRIGGER wipe_salary AFTER UPDATE ON job BEGIN UPDATE job SET salary = NULL; END;
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "REPLACE INTO job alongside widening triad",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+REPLACE INTO job (id, title) VALUES (1, 'overwritten');
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "standalone SQLite optional-COLUMN ALTER TABLE job DROP salary",
+            "ALTER TABLE job DROP salary;",
+        ),
+        (
+            "optional-COLUMN ALTER TABLE job DROP salary alongside widening triad",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+ALTER TABLE job DROP salary;
+""",
+        ),
+        (
+            "quoted-identifier type spoof CHECK (seniority_069)",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 "CHECK (seniority_069)";
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "quoted-identifier CONSTRAINT spoof CHECK (seniority_069)",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CONSTRAINT "CHECK (seniority_069)" DEFAULT 'x';
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "unbalanced quote with multiline DROP\\nCOLUMN fails closed",
+            "SELECT 'unclosed;\nALTER TABLE job DROP\nCOLUMN salary;\n",
+        ),
+    ],
+)
+def test_hir_1343_bughunt_strict_allowlist_and_hardening_regressions(label, sql):
+    rel = "app/migrations/069_bughunt.sql"
+    findings = mr.destructive_sql(rel, _new_file_patch(sql))
+    assert any("DROP COLUMN" in s for s in findings), f"{label}: got {findings}"
+
+
+def test_hir_1343_bughunt_edited_migration_unbalanced_quote_multiline_drop():
+    rel = "app/migrations/068_data_engineer.sql"
+    edited_patch = (
+        "@@ -1,2 +1,4 @@\n"
+        " -- existing header\n"
+        "+SELECT 'unclosed;\n"
+        "+ALTER TABLE job DROP\n"
+        "+COLUMN salary;\n"
+    )
+    findings = mr.destructive_sql(rel, edited_patch)
+    assert any("DROP COLUMN" in s for s in findings)

@@ -11,7 +11,7 @@
    - `ALTER TABLE <table> ADD COLUMN <tmp_col> ... CHECK (...)` with a well-formed `CHECK` constraint referencing `<tmp_col>`,
    - an unconditional `UPDATE <table> SET <tmp_col> = <col>` (no `WHERE`, `FROM`, conflict clause, or extra assignments), and
    - `ALTER TABLE <table> RENAME COLUMN <tmp_col> TO <col>` restoring the exact same column name `<col>`.
-3. No stray `UPDATE`, CTE `WITH ... UPDATE`, or `ALTER TABLE <table> RENAME TO ...` touches a table whose column is dropped, and the diff contains no removed/context lines or unclosed SQL comments/quotes.
+3. **Strict statement allowlist:** Every non-empty statement in the migration must be either part of a 1-to-1 matched widening triad (with zero leftover `ADD`/`UPDATE`/`DROP`/`RENAME` statements) or a `DROP INDEX` / `CREATE [UNIQUE] INDEX` statement; any other statement (stray `RENAME COLUMN`, schema-qualified or whitespace-less `UPDATE`, `CREATE TRIGGER`, `REPLACE INTO`, `ALTER TABLE ... DROP <col>` without `COLUMN`, `ALTER TABLE ... RENAME TO`, etc.), removed/context diff lines, or unclosed SQL comments/quotes fails closed.
 
 **What still hard-pauses (`needs-chandler`):**
 
