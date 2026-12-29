@@ -154,5 +154,17 @@
       "requirement": "required",
       "raw_text": "Vertex AI Agent Builder"
     }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1341",
+      "date": "2026-12-29",
+      "change": "added google-cloud-dataflow and google-cloud-pubsub (nice_to_have)",
+      "skill_ids": [
+        "google-cloud-dataflow",
+        "google-cloud-pubsub"
+      ],
+      "why": "Taxonomy v23: added google-cloud-dataflow ('Dataflow') and google-cloud-pubsub ('Pub/Sub') as nice_to_have under 'Preferred qualifications:', matching existing bigquery."
+    }
   ]
 }

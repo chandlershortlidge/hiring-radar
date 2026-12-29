@@ -1066,7 +1066,7 @@ def test_hir1341_taxonomy_v23_skills_added():
         (
             "google-cloud-dataflow",
             ("gcp", "data-pipelines"),
-            ["Google Cloud Dataflow", "cloud dataflow", "gcp dataflow", "dataflow"],
+            ["Google Cloud Dataflow", "cloud dataflow", "gcp dataflow"],
         ),
         (
             "google-cloud-pubsub",
@@ -1076,8 +1076,6 @@ def test_hir1341_taxonomy_v23_skills_added():
                 "cloud pub/sub",
                 "gcp pub/sub",
                 "google pub/sub",
-                "pub/sub",
-                "pubsub",
             ],
         ),
         (
@@ -1144,9 +1142,20 @@ def test_hir1341_taxonomy_v23_skills_added():
 
 
 def test_hir1341_alias_guardrails_stay_out():
-    """HIR-1341: bare gke/cdk stay unmapped and pydantic stays distinct from pydanticai."""
+    """HIR-1341: bare gke/cdk/dataflow/pub/sub/pubsub stay unmapped; pydantic != pydanticai."""
     tax = Taxonomy.load()
-    for label in ("gke", "GKE", "cdk", "CDK"):
+    for label in (
+        "gke",
+        "GKE",
+        "cdk",
+        "CDK",
+        "dataflow",
+        "Dataflow",
+        "pub/sub",
+        "Pub/Sub",
+        "pubsub",
+        "PubSub",
+    ):
         assert tax.resolve(label) is None, label
     assert tax.resolve("Pydantic") == "pydantic"
     assert tax.resolve("PydanticAI") == "pydanticai"

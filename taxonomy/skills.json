@@ -1182,8 +1182,7 @@
       "display": "Google Cloud Dataflow",
       "aliases": [
         "cloud dataflow",
-        "gcp dataflow",
-        "dataflow"
+        "gcp dataflow"
       ],
       "parents": [
         "gcp",
@@ -1197,9 +1196,7 @@
       "aliases": [
         "cloud pub/sub",
         "gcp pub/sub",
-        "google pub/sub",
-        "pub/sub",
-        "pubsub"
+        "google pub/sub"
       ],
       "parents": [
         "gcp",
