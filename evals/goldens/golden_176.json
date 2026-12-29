@@ -1,0 +1,127 @@
+{
+  "id": "golden_176",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "Staff Data Platform Engineer",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": null,
+  "degree_requirement": null,
+  "degree_or_equivalent": false,
+  "degree_signal": null,
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "building and operating streaming data pipelines — including event-driven ingestion, exactly-once delivery semantics, consumer lag management, checkpoint and recovery strategies, and failure handling in production environments",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "e628bf991a6b8ecad8f3acd0208c842820094621848083309112fa855bcb11a6",
+  "source_job_id": 2855,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v24 (331 skills); uses v24 apache-iceberg (nice_to_have via HIR-507 single example) and trino (nice_to_have under 'To stand out'); aws-s3 and data-governance are nice_to_have via HIR-507; cloud comes from 'public cloud provider' (not 'cloud object storage', golden_149/153 precedent); 'writing maintainable, testable production code' omits software-engineering and testing (golden_018 precedent); responsibilities-only observability/monitoring omitted (Rule 5).",
+  "job_description": "Staff Data Platform Engineer\n\nKAYAK, part of Booking Holdings (NASDAQ: BKNG), is a leading travel search engine. With billions of queries across our platforms, we help people find their perfect flight, stay, rental car and vacation package. We're also transforming business travel with a new corporate travel solution, KAYAK for Business.\n\nAs an employee of KAYAK, you will be part of a travel company that operates a portfolio of global metasearch brands including momondo, Cheapflights and HotelsCombined, among others. From start-up to industry leader, innovation is in our DNA and every employee has an opportunity to make their mark. Our focus is on building the best travel search engine leveraging AI and data to make it easier for everyone to experience the world.\n\nWe are looking for a Staff Data Platform Engineer to join our Data Platform team. Our team builds and operates the shared foundation that powers analytics, machine learning, business intelligence and AI-driven experiences across the entire company. As a senior individual contributor, you will shape how we move, store, govern, and serve data at scale, enabling every downstream team to build faster and with greater confidence.\n\nIf you enjoy turning ambiguity into clear technical direction and durable solutions, we’d love to hear from you.\n\nThis role will be required to work from our Berlin office 3 days per week.\n\n \n \n\n\nIN THIS ROLE, YOU WILL:\n\n - Design and evolve the architecture of KAYAK’s shared Data Platform, including near-real-time streaming, lakehouse storage, schema management, semantic layer, and distributed query infrastructure. Make thoughtful trade-offs between latency, correctness, cost, and long-term maintainability.\n\n - Deliver high-impact platform initiatives end-to-end — from problem framing and architecture design through implementation, rollout, and operational handoff.\n\n - Define and promote technical standards for data contracts, schema evolution, ingestion patterns, and production readiness across platform and domain teams.\n\n - Lead high-impact platform initiatives from problem framing and architecture design through implementation, rollout, and operational handoff.\n\n - Develop reusable patterns and reference architectures for streaming ingestion, compaction, retention, schema governance, observability, and other recurring data engineering challenges.\n\n - Establish reliable observability across the platform, including pipeline monitoring, consumer lag tracking, data quality checks, and alerting.\n\n - Collaborate closely with Operations, Security, Engineering, Data Engineering, and Data Science, and Analytics to evolve the platform, build cross-functional support, and ensure the platform meets the needs of its users.\n\n - Drive the semantic layer and metadata strategy that supports consistent and trusted self-service analytics and AI-driven data access.\n\n - Evaluate technologies and approaches across streaming, storage, query, orchestration, and cloud infrastructure, balancing scalability, operational complexity, cost, and maintainability.\n\n - Coach and mentor engineers through design reviews, code reviews, pairing, and reusable technical guidance.\n\n - Own the most complex architectural and operational challenges on the data platform, including failure recovery, schema drift, partition management, and performance degradation.\n\n \n\n\nPLEASE APPLY IF YOU HAVE:\n\n - 7+ years of professional experience in data engineering, with meaningful time spent at a senior or staff level with domain-wide technical scope.\n\n - Experience designing and operating lakehouse architectures at scale — including open table formats (e.g., Apache Iceberg), columnar storage (Parquet) and cloud object storage (e.g. S3)\n\n - Experience building and operating streaming data pipelines — including event-driven ingestion, exactly-once delivery semantics, consumer lag management, checkpoint and recovery strategies, and failure handling in production environments.\n\n - Hands-on experience with data contracts, data governance, metadata, or semantic-layer systems.\n\n - Strong Python skills and a track record of writing maintainable, testable production code.\n\n - Experience deploying and operating data workloads on Kubernetes — including managing containerized infrastructure, resource tuning and health checks.\n\n - Proven ability to influence multiple teams, communicate architectural trade-offs, and drive adoption.\n\n - Experience mentoring engineers and raising technical standards through code reviews, documentation, and reusable patterns.\n\n - Comfort taking ownership of broad, ambiguous problem spaces.\n\nTo stand out:\n\n - Distributed query engines such as Trino.\n\n - Experience with Kafka, Flink, or comparable streaming technologies.\n\n - Workflow orchestration tools such as Apache Airflow.\n\n - Experience with AWS or an equivalent public cloud provider.\n\n - CI/CD and deployment automation (e.g., GitHub Actions).\n\n - Working knowledge of Java or another JVM-based language, given the JVM-based nature of several frameworks in this domain.\n\n\n\n\nBENEFITS AND PERKS\n\n - Work from (almost) anywhere for up to 20 days per year\n\n - Focus on mental health and well-being:\n   \n   - Company-paid therapy sessions through SpringHealth\n   \n   - Company-paid subscription to HeadSpace\n   \n   - Company-wide week off a year – the whole team fully recharges (and returns without a pile-up of work!)\n   \n   - No meeting Fridays\n\n - Paid parental leave\n\n - Paid volunteer time\n\n - Focus on your career growth:\n   \n   - Development Dollars\n   \n   - Leadership development\n   \n   - Access to thousands of on-demand e-learnings\n\n - Travel Discounts\n\n - Employee Resource Groups\n\n - 6 weeks paid vacation + a day off for your birthday\n\n - Free lunch 2 days per week\n\n - Pension plan contributions\n\n - Public transportation subsidies\n\n - Bike leasing program\n\n - Monthly social events, Thursday happy hours, sports teams\n\n - An awesome office in Friedrichshain, Berlin\n\n \n\n\nINCLUSION\n\nAt KAYAK, we want everyone to have the space to grow, share ideas and do great work. That's why we're focused on hiring the best talent from all walks of life and experiences, supporting them well and making sure no one feels like they have to fit a mold to belong here.\n\nNeed any adjustments for the interview, application or on the job? No problem – just give us a heads-up. We've got you.\n\n#LI-AS1",
+  "expected": [
+    {
+      "skill_id": "airflow",
+      "requirement": "nice_to_have",
+      "raw_text": "Workflow orchestration tools such as Apache Airflow"
+    },
+    {
+      "skill_id": "apache-iceberg",
+      "requirement": "nice_to_have",
+      "raw_text": "open table formats (e.g., Apache Iceberg)"
+    },
+    {
+      "skill_id": "aws",
+      "requirement": "nice_to_have",
+      "raw_text": "AWS or an equivalent public cloud provider"
+    },
+    {
+      "skill_id": "aws-s3",
+      "requirement": "nice_to_have",
+      "raw_text": "cloud object storage (e.g. S3)"
+    },
+    {
+      "skill_id": "ci-cd",
+      "requirement": "nice_to_have",
+      "raw_text": "CI/CD"
+    },
+    {
+      "skill_id": "cloud",
+      "requirement": "nice_to_have",
+      "raw_text": "public cloud provider"
+    },
+    {
+      "skill_id": "containerization",
+      "requirement": "required",
+      "raw_text": "containerized infrastructure"
+    },
+    {
+      "skill_id": "data-engineering",
+      "requirement": "required",
+      "raw_text": "7+ years of professional experience in data engineering"
+    },
+    {
+      "skill_id": "data-governance",
+      "requirement": "nice_to_have",
+      "raw_text": "data contracts, data governance, metadata, or semantic-layer systems"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "streaming data pipelines"
+    },
+    {
+      "skill_id": "event-driven-systems",
+      "requirement": "required",
+      "raw_text": "event-driven ingestion"
+    },
+    {
+      "skill_id": "flink",
+      "requirement": "nice_to_have",
+      "raw_text": "Kafka, Flink, or comparable streaming technologies",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "github-actions",
+      "requirement": "nice_to_have",
+      "raw_text": "deployment automation (e.g., GitHub Actions)"
+    },
+    {
+      "skill_id": "java",
+      "requirement": "nice_to_have",
+      "raw_text": "Java or another JVM-based language"
+    },
+    {
+      "skill_id": "kafka",
+      "requirement": "nice_to_have",
+      "raw_text": "Kafka, Flink, or comparable streaming technologies",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "kubernetes",
+      "requirement": "required",
+      "raw_text": "Kubernetes"
+    },
+    {
+      "skill_id": "object-storage",
+      "requirement": "required",
+      "raw_text": "cloud object storage"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Strong Python skills"
+    },
+    {
+      "skill_id": "trino",
+      "requirement": "nice_to_have",
+      "raw_text": "Distributed query engines such as Trino"
+    }
+  ]
+}

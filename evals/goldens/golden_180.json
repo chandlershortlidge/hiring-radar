@@ -1,0 +1,164 @@
+{
+  "id": "golden_180",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "Senior Data Platform Engineer",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": null,
+  "degree_requirement": null,
+  "degree_or_equivalent": false,
+  "degree_signal": null,
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "Strong experience building and operating production software systems",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "cf9175bd101f6db33a228d19d9ac33ebf92ef5bf1e0a98be1eb2181490c4b465",
+  "source_job_id": 2232,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v24 (331 skills); uses v23 relational-databases & protocol-buffers and v24 apache-iceberg; HIR-507 makes single-ID alternatives backend-development (also softened by 'preferably'), postgresql, kafka, and cloud nice_to_have; 'Useful experience' bullet 5 maps AI/ML and feature-store-style access patterns to nice_to_have alternative_group 4; responsibilities-only GitOps omitted (Rule 5).",
+  "job_description": "We are looking for a **Senior Data Platform Engineer** to join the **Data Platform** at Smartly!\n\nSmartly is building the standard path for governed data sharing across product services, analytics, and AI/ML. The Data Platform team owns the contracts, control mechanisms, publication paths, catalog metadata, lifecycle rules, lineage, permissions, and runtime building blocks that make reusable data safe and practical at scale.\n\nThis is a role for someone who wants to shape a platform early, while working on concrete production problems from the start. Smartly already has the production systems, Kafka backbone, PostgreSQL databases, analytical consumers, and AI/ML use cases that need a better data foundation. The challenge is to turn that reality into a standard path that engineers actually want to use.\n\nOur first milestone is focused: centrally managed publishing tables in service-owned PostgreSQL databases, captured through Debezium CDC into Kafka, and registered in DataHub with ownership, lifecycle, lineage, and impact-analysis metadata. Longer-term, the platform expands toward self-service data products, governed materialisations, durable shared state, and reusable data across Smartly’s operational and analytical systems.\n\nThis is not a role where you only maintain an existing reporting pipeline. You will help design and build the platform path that other engineering teams use when they publish and consume shared data.\n\n## What you will do\n\n- Design and build platform services, tools, and workflows for contract-driven data publishing and consumption.\n- Build the first production path for platform-managed PostgreSQL publishing tables, Debezium CDC, Kafka topics, and catalog registration.\n- Create GitOps-style workflows where contracts, schemas, ownership, lifecycle, compatibility, policy metadata, and runtime desired state are reviewed, validated, and reconciled as code.\n- Build tooling that gives product engineers fast feedback before they publish or change data products.\n- Help define how Smartly models data products, publishing contracts, schema evolution, field stability, deletion semantics, access policy, lineage, and cost attribution.\n- Operate and improve the CDC runtime model, including Kubernetes workloads, source-specific isolation, offsets, schema history, heartbeats, signal channels, lag visibility, replay, resnapshotting, and recovery.\n- Integrate platform metadata into DataHub so engineers can discover data products, understand ownership, trace lineage, and reason about the impact of changes.\n- Work with product, infrastructure, data engineering, analytics, and AI/ML teams to make the standard path easier and safer than bespoke point-to-point integrations.\n\n## What we are looking for\n\n- Strong experience building and operating production software systems, preferably in platform, infrastructure, backend, or data-intensive environments.\n- Deep understanding of distributed systems trade-offs: reliability, idempotency, replay, eventual consistency, ownership boundaries, compatibility, and operational failure modes.\n- Practical experience with PostgreSQL or other relational databases, including schema design, migrations, transactions, replication, or operational performance.\n- Experience with Kafka, event streaming, CDC, Debezium, or adjacent data-movement technologies. Direct Debezium experience is valuable, but strong fundamentals matter more.\n- Experience building software that other engineers use: CLIs, internal platforms, control planes, automation, CI validation, developer tooling, or self-service workflows.\n- Familiarity with Kubernetes and cloud or infrastructure platforms, including runtime isolation, deployment, observability, and operational ownership.\n- Ability to turn ambiguous architectural direction into practical increments, make trade-offs explicit, and deliver useful production systems without waiting for perfect certainty.\n- Clear written and spoken communication in English. This role involves aligning multiple engineering teams around standards, contracts, and ownership boundaries.\n\n## Useful experience, but not required\n\n- DataHub or other data catalog, lineage, or governance systems.\n- Open table formats such as Apache Iceberg, object-store-backed data lakes, S3, BigQuery, ClickHouse, or analytical storage systems.\n- GitHub Actions, policy-as-code, infrastructure-as-code, controllers, operators, or reconciliation-based systems.\n- Data contracts, schema registries, Protobuf, Avro, JSON Schema, compatibility checking, field-level metadata, or contract testing.\n- Experience supporting analytics, AI/ML, feature-store-style access patterns, or cross-domain product-service integrations.\n- Experience with JVM languages and Python, TypeScript, Go, or Ruby.\n\n## What we offer you\n\nAt Smartly, we offer a place where you can do meaningful technical work while growing with a global team.\n\n- Inclusive global culture built on trust, transparency, open feedback, and respect for different perspectives.\n- Global impact through technology used by major brands to plan, create, optimize, and understand digital advertising at scale.\n- Wellbeing support, paid holidays, family leave, and sustainable ways of working.\n- Equity options, performance-based rewards, competitive compensation, and career development opportunities.\n- A flexible hybrid workplace that balances office collaboration with focused remote work. At Smartly we work 3 days a week from the office.\n\n## About Smartly\n\nSmartly is an advertising technology company helping brands create, manage, optimize, and understand digital advertising across major media platforms. Our engineering organization builds the systems that connect media, creative, and intelligence capabilities into a product used by customers globally.\n\nWe value clear communication, ownership, curiosity, and collaboration across teams. We want Smartly to be a place where people can do strong work, grow, and feel respected.\n\nNot sure you tick every box? Please apply anyway. We care about strong engineering fundamentals, ownership, curiosity, and the ability to build reliable systems with others. Direct experience with every technology listed here is less important than the judgment to learn, reason from first principles, and ship useful platform capabilities.\n\n## **About Smartly**\n\nSmartly is the AI-powered advertising technology company transforming ad experiences for brands and their consumers. Our comprehensive advertising platform seamlessly integrates the capabilities of media, creative, and intelligence to power more than 800 billion impressions and generate more than 300 billion creatives annually, delivering tangible business outcomes for brands and advertisers.\n\nSmartly is the only company in the industry recognized as a Leader in The Forrester Wave: Creative Advertising Technologies with PwC validating the results it delivers for brands. We manage creative and media for 700+ brands worldwide and $6B in ad spend across the largest media platforms, including Facebook, Google, Instagram, Pinterest, Snap, and TikTok. Our end-to-end technology, unmatched access to media platforms and exceptional customer service help Fortune 500 brands to reach and engage consumers and learn what performs best.Smartly is a multinational and diverse team of 750+ Smartlies from 60+ nationalities, working in 13 countries. Together, we want to create and maintain an inclusive environment where everyone feels respected and heard. Our Diversity, Equity & Inclusion approach is at the heart of it.\n\nVisit [Smartly](http://smartly.io/) to learn more.\n\nThe processing of your information is described in our [Candidate Privacy Notice](https://cdn.prod.website-files.com/67ed4ab7f914accf87aa070c/698a11cb716926c1d76c1641_Smartly.io%20Group%20-%20Privacy%20Notice%20for%20Candidates%20-%201_2026.pdf).",
+  "expected": [
+    {
+      "skill_id": "ai-ml",
+      "requirement": "nice_to_have",
+      "raw_text": "Experience supporting analytics, AI/ML, feature-store-style access patterns, or cross-domain product-service integrations",
+      "alternative_group": 4
+    },
+    {
+      "skill_id": "apache-iceberg",
+      "requirement": "nice_to_have",
+      "raw_text": "Open table formats such as Apache Iceberg, object-store-backed data lakes, S3, BigQuery, ClickHouse, or analytical storage systems",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "aws-s3",
+      "requirement": "nice_to_have",
+      "raw_text": "Open table formats such as Apache Iceberg, object-store-backed data lakes, S3, BigQuery, ClickHouse, or analytical storage systems",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "backend-development",
+      "requirement": "nice_to_have",
+      "raw_text": "preferably in platform, infrastructure, backend, or data-intensive environments"
+    },
+    {
+      "skill_id": "bigquery",
+      "requirement": "nice_to_have",
+      "raw_text": "Open table formats such as Apache Iceberg, object-store-backed data lakes, S3, BigQuery, ClickHouse, or analytical storage systems",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "clickhouse",
+      "requirement": "nice_to_have",
+      "raw_text": "Open table formats such as Apache Iceberg, object-store-backed data lakes, S3, BigQuery, ClickHouse, or analytical storage systems",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "cloud",
+      "requirement": "nice_to_have",
+      "raw_text": "cloud or infrastructure platforms"
+    },
+    {
+      "skill_id": "data-governance",
+      "requirement": "nice_to_have",
+      "raw_text": "data catalog, lineage, or governance systems"
+    },
+    {
+      "skill_id": "distributed-systems",
+      "requirement": "required",
+      "raw_text": "Deep understanding of distributed systems"
+    },
+    {
+      "skill_id": "feature-stores",
+      "requirement": "nice_to_have",
+      "raw_text": "Experience supporting analytics, AI/ML, feature-store-style access patterns, or cross-domain product-service integrations",
+      "alternative_group": 4
+    },
+    {
+      "skill_id": "github-actions",
+      "requirement": "nice_to_have",
+      "raw_text": "GitHub Actions, policy-as-code, infrastructure-as-code, controllers, operators, or reconciliation-based systems",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "go",
+      "requirement": "nice_to_have",
+      "raw_text": "Python, TypeScript, Go, or Ruby",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "infrastructure-as-code",
+      "requirement": "nice_to_have",
+      "raw_text": "GitHub Actions, policy-as-code, infrastructure-as-code, controllers, operators, or reconciliation-based systems",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "kafka",
+      "requirement": "nice_to_have",
+      "raw_text": "Kafka, event streaming, CDC, Debezium, or adjacent data-movement technologies"
+    },
+    {
+      "skill_id": "kubernetes",
+      "requirement": "required",
+      "raw_text": "Familiarity with Kubernetes"
+    },
+    {
+      "skill_id": "observability",
+      "requirement": "required",
+      "raw_text": "observability"
+    },
+    {
+      "skill_id": "postgresql",
+      "requirement": "nice_to_have",
+      "raw_text": "PostgreSQL or other relational databases"
+    },
+    {
+      "skill_id": "protocol-buffers",
+      "requirement": "nice_to_have",
+      "raw_text": "Data contracts, schema registries, Protobuf, Avro, JSON Schema, compatibility checking, field-level metadata, or contract testing",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "python",
+      "requirement": "nice_to_have",
+      "raw_text": "Python, TypeScript, Go, or Ruby",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "relational-databases",
+      "requirement": "required",
+      "raw_text": "relational databases"
+    },
+    {
+      "skill_id": "ruby",
+      "requirement": "nice_to_have",
+      "raw_text": "Python, TypeScript, Go, or Ruby",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "software-engineering",
+      "requirement": "required",
+      "raw_text": "building and operating production software systems"
+    },
+    {
+      "skill_id": "testing",
+      "requirement": "nice_to_have",
+      "raw_text": "Data contracts, schema registries, Protobuf, Avro, JSON Schema, compatibility checking, field-level metadata, or contract testing",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "typescript",
+      "requirement": "nice_to_have",
+      "raw_text": "Python, TypeScript, Go, or Ruby",
+      "alternative_group": 5
+    }
+  ]
+}
