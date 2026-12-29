@@ -80,3 +80,53 @@ def test_inferred_open_ended_1_2_year_floor_goldens_are_junior() -> None:
     assert not violations, "open-ended 1-2 year floor goldens must be junior:\n" + "\n".join(
         violations
     )
+
+
+@pytest.mark.parametrize(
+    ("golden_id", "expected_split", "expected_phrase", "check_adjudicated"),
+    [
+        (
+            "golden_002",
+            "dev",
+            "Currently studying or recently completed a degree",
+            False,
+        ),
+        (
+            "golden_062",
+            "dev",
+            "Bachelor, Master’s or PhD graduate or candidate",
+            True,
+        ),
+        (
+            "golden_092",
+            "dev",
+            "Expect to complete a bachelor's or master's degree",
+            True,
+        ),
+        (
+            "golden_033",
+            "heldout",
+            "Open to current undergraduate students",
+            True,
+        ),
+    ],
+)
+def test_option_a_current_enrolment_degree_goldens_are_null(
+    golden_id: str,
+    expected_split: str,
+    expected_phrase: str,
+    check_adjudicated: bool,
+) -> None:
+    """HIR-571 / HIR-1310 Option (a): roles accepting current students/candidates record no
+    completed-degree requirement."""
+    data = json.loads((GOLDENS_DIR / f"{golden_id}.json").read_text())
+    assert data["split"] == expected_split
+    assert expected_phrase in data["job_description"]
+    assert data["degree"] is None
+    assert data["degree_requirement"] is None
+    assert data["degree_or_equivalent"] is False
+    assert data["degree_signal"] is None
+    assert data["attrs_reviewed"] is True
+    if check_adjudicated:
+        assert "degree" in (data.get("adjudicated") or [])
+        assert "degree" not in (data.get("adjudicated_by_model") or [])

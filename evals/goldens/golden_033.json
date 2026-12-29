@@ -8,10 +8,10 @@
   "german": null,
   "german_basis": null,
   "german_signal": null,
-  "degree": "bachelor",
-  "degree_requirement": "required",
+  "degree": null,
+  "degree_requirement": null,
   "degree_or_equivalent": false,
-  "degree_signal": "Open to current undergraduate students, graduate students, and recent graduates of a Computer Science, Software Engineering, or related program.",
+  "degree_signal": null,
   "attrs_reviewed": true,
   "groups_reviewed": true,
   "source_sha256": "412cd655dde21203efa8cb609bce85b50a48a334d9e342ed3eb6a7695b77090d",
@@ -54,6 +54,26 @@
       "requirement": "required",
       "raw_text": "Copilot",
       "alternative_group": 1
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1310",
+      "date": "2026-12-28",
+      "field": "degree",
+      "from": {
+        "degree": "bachelor",
+        "degree_requirement": "required",
+        "degree_or_equivalent": false,
+        "degree_signal": "Open to current undergraduate students, graduate students, and recent graduates of a Computer Science, Software Engineering, or related program."
+      },
+      "to": {
+        "degree": null,
+        "degree_requirement": null,
+        "degree_or_equivalent": false,
+        "degree_signal": null
+      },
+      "reason": "Option (a) degree rule (HIR-571 / HIR-1310): 'Open to current undergraduate students, graduate students, and recent graduates of a Computer Science, Software Engineering, or related program.' explicitly accepts current students without a completed degree."
     }
   ]
 }

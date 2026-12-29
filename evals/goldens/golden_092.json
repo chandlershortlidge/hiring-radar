@@ -8,11 +8,11 @@
   "german": null,
   "german_basis": null,
   "german_signal": null,
-  "degree": "bachelor",
-  "degree_requirement": "required",
+  "degree": null,
+  "degree_requirement": null,
   "degree_or_equivalent": false,
-  "degree_signal": "Expect to complete a bachelor's or master's degree in Computer Science, Engineering, or a related technical field in Spring 2027",
-  "attrs_reviewed": false,
+  "degree_signal": null,
+  "attrs_reviewed": true,
   "groups_reviewed": true,
   "source_sha256": "6e2df55ba9e83c2ced3231dc2475b502bc7b08f3e3020796b1eac35e4262c6ec",
   "labeled_by": [
@@ -20,6 +20,7 @@
     "gpt-6.1-sol"
   ],
   "adjudicated": [
+    "degree",
     "skill:apis",
     "skill:cybersecurity",
     "skill:prompt-engineering",
@@ -227,6 +228,24 @@
         ]
       },
       "reason": "Added 3 alternative groups: 1 (bash, cpp, go, java, python for 'Python, Go, Java, C++, Bash, or similar'), 2 (agents, ai-developer-tooling, evaluation, prompt-engineering for 'prompting, agents, evals, or AI-assisted developer tooling'; overarching ask llms stays standalone), and 3 (aws, azure, docker, gcp, github-actions, kubernetes, terraform for 'Exposure to Kubernetes, Docker, Terraform, GitHub Actions, or a major cloud (AWS, GCP, Azure)'; cloud already required standalone); marked groups_reviewed=true."
+    },
+    {
+      "ticket": "HIR-1310",
+      "date": "2026-12-28",
+      "field": "degree",
+      "from": {
+        "degree": "bachelor",
+        "degree_requirement": "required",
+        "degree_or_equivalent": false,
+        "degree_signal": "Expect to complete a bachelor's or master's degree in Computer Science, Engineering, or a related technical field in Spring 2027"
+      },
+      "to": {
+        "degree": null,
+        "degree_requirement": null,
+        "degree_or_equivalent": false,
+        "degree_signal": null
+      },
+      "reason": "Option (a) degree rule (HIR-571 / HIR-1310): 'Expect to complete a bachelor's or master's degree in Computer Science, Engineering, or a related technical field in Spring 2027' targets current students still completing their degree."
     }
   ]
 }
