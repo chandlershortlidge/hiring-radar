@@ -17,7 +17,7 @@
 // Env: WATCH_URL (the site's origin), WATCH_AUTH ("user:password", optional) — read by the
 // config. Without WATCH_URL every test is skipped.
 import { test as base, expect, request as pwRequest } from "@playwright/test";
-import { isReport, ourApi } from "./watch-routes.js";
+import { isAnalytics, isReport, ourApi } from "./watch-routes.js";
 
 const URL_SET = !!process.env.WATCH_URL;
 
@@ -31,6 +31,13 @@ const test = base.extend({
     // The browser's own speed and error reports (HIR-728) go to Sentry at an address that
     // also holds "/api/": answered here, never sent, never refused (HIR-730; watch-routes.js).
     await page.route(isReport, (route) => route.fulfill({ status: 200, body: "{}" }));
+    // Cloudflare Web Analytics (HIR-1347): intercepted on the browser context so popup tabs
+    // (such as /impressum) never load the beacon or post to /cdn-cgi/rum either.
+    await page.context().route(isAnalytics, (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status: 200, contentType: "application/javascript", body: "" })
+        : route.fulfill({ status: 204, body: "" }),
+    );
     await page.route(ourApi(origin), (route) => {
       const req = route.request();
       if (req.method() === "GET") return route.continue();

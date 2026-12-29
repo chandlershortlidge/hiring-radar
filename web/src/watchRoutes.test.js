@@ -1,7 +1,7 @@
 // HIR-730: the robot visitor refused the site's own speed report to Sentry as a write to
 // /api, failed, and a deploy was rolled back. Its rules must tell our /api from Sentry's.
 import { describe, expect, it } from "vitest";
-import { accountWrite, isReport, ourApi } from "../e2e/watch-routes.js";
+import { accountWrite, isAnalytics, isReport, ourApi } from "../e2e/watch-routes.js";
 
 const SITE = "https://radar.example.com";
 const mine = ourApi(SITE);
@@ -27,6 +27,25 @@ describe("the robot visitor's request rules", () => {
     expect(mine(new URL("https://other.example.com/api/skills"))).toBe(false);
     expect(isReport(new URL("https://notsentry.io/api/1/envelope/"))).toBe(false);
     expect(isReport(new URL("https://sentry.io.evil.example/api/1/envelope/"))).toBe(false);
+  });
+});
+
+// HIR-1347: Cloudflare Web Analytics beacon and RUM reports are intercepted in the robot
+// browser so automated visits never inflate launch visitor numbers.
+describe("the robot visitor's analytics filter", () => {
+  it("matches Cloudflare Web Analytics beacon hosts and /cdn-cgi/rum", () => {
+    expect(isAnalytics(new URL("https://static.cloudflareinsights.com/beacon.min.js"))).toBe(true);
+    expect(isAnalytics(new URL("https://cloudflareinsights.com/cdn-cgi/rum"))).toBe(true);
+    expect(isAnalytics(new URL(SITE + "/cdn-cgi/rum"))).toBe(true);
+    expect(isAnalytics(new URL(SITE + "/cdn-cgi/rum/v2"))).toBe(true);
+  });
+
+  it("does not match look-alike hosts or regular site routes", () => {
+    expect(isAnalytics(new URL("https://notcloudflareinsights.com/beacon.min.js"))).toBe(false);
+    expect(isAnalytics(new URL("https://cloudflareinsights.com.evil.example/beacon.js"))).toBe(false);
+    expect(isAnalytics(new URL(SITE + "/cdn-cgi/rumor"))).toBe(false);
+    expect(isAnalytics(new URL(SITE + "/api/stats"))).toBe(false);
+    expect(isAnalytics(new URL(SITE + "/berlin"))).toBe(false);
   });
 });
 
