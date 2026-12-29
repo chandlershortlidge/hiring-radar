@@ -1162,3 +1162,109 @@ def test_hir1341_alias_guardrails_stay_out():
         assert tax.resolve(label) is None, label
     assert tax.resolve("Pydantic") == "pydantic"
     assert tax.resolve("PydanticAI") == "pydanticai"
+
+
+def test_hir1341_taxonomy_v24_skills_added():
+    """HIR-1341 Batch 2: 12 core Data Engineer skills landed in Taxonomy v24."""
+    tax = Taxonomy.load()
+    assert tax.version >= 24
+    assert len(tax.skills) >= 331
+    expected = [
+        (
+            "airbyte",
+            ("data-pipelines",),
+            ["Airbyte", "airbyte"],
+        ),
+        (
+            "amazon-athena",
+            ("aws", "sql"),
+            ["Amazon Athena", "aws athena"],
+        ),
+        (
+            "amazon-kinesis",
+            ("aws", "event-driven-systems"),
+            ["Amazon Kinesis", "aws kinesis", "kinesis"],
+        ),
+        (
+            "apache-beam",
+            ("data-pipelines",),
+            ["Apache Beam", "apache beam"],
+        ),
+        (
+            "apache-hudi",
+            ("data-engineering",),
+            ["Apache Hudi", "hudi"],
+        ),
+        (
+            "apache-iceberg",
+            ("data-engineering",),
+            ["Apache Iceberg", "iceberg"],
+        ),
+        (
+            "duckdb",
+            ("sql",),
+            ["DuckDB", "duckdb"],
+        ),
+        (
+            "fivetran",
+            ("data-pipelines",),
+            ["Fivetran", "fivetran"],
+        ),
+        (
+            "great-expectations",
+            ("data-engineering",),
+            ["Great Expectations", "great expectations"],
+        ),
+        (
+            "metabase",
+            ("business-intelligence",),
+            ["Metabase", "metabase"],
+        ),
+        (
+            "polars",
+            ("python",),
+            ["Polars", "polars"],
+        ),
+        (
+            "trino",
+            ("sql", "data-engineering"),
+            ["Trino", "trino"],
+        ),
+    ]
+    for sid, parents, labels in expected:
+        assert sid in tax.skills, sid
+        entry = tax.skills[sid]
+        assert entry.reviewed is True, sid
+        assert entry.parents == parents, (sid, entry.parents)
+        for alias in entry.aliases:
+            assert len(alias) >= 3, (sid, alias)
+            assert alias == alias.strip().lower(), (sid, alias)
+        for label in labels:
+            assert tax.resolve(label) == sid, (label, sid)
+
+    assert "data-pipelines" in tax.ancestors("airbyte")
+    assert {"aws", "cloud", "sql"} <= tax.ancestors("amazon-athena")
+    assert {"aws", "cloud", "event-driven-systems"} <= tax.ancestors("amazon-kinesis")
+    assert "data-pipelines" in tax.ancestors("apache-beam")
+    assert "data-engineering" in tax.ancestors("apache-hudi")
+    assert "data-engineering" in tax.ancestors("apache-iceberg")
+    assert "sql" in tax.ancestors("duckdb")
+    assert "data-pipelines" in tax.ancestors("fivetran")
+    assert "data-engineering" in tax.ancestors("great-expectations")
+    assert "business-intelligence" in tax.ancestors("metabase")
+    assert "python" in tax.ancestors("polars")
+    assert {"sql", "data-engineering"} <= tax.ancestors("trino")
+
+
+def test_hir1341_v24_alias_guardrails_stay_out():
+    """HIR-1341 Batch 2: bare athena, bare beam, and multi-GeV beamlines stay unmapped."""
+    tax = Taxonomy.load()
+    for label in (
+        "athena",
+        "Athena",
+        "beam",
+        "Beam",
+        "multi-GeV beamlines",
+        "beamlines",
+    ):
+        assert tax.resolve(label) is None, label

@@ -37,6 +37,11 @@
       "raw_text": "produktiver Bereitstellung"
     },
     {
+      "skill_id": "apache-beam",
+      "requirement": "required",
+      "raw_text": "Beam"
+    },
+    {
       "skill_id": "apache-spark",
       "requirement": "required",
       "raw_text": "Spark"
@@ -223,6 +228,15 @@
       "from": "nice_to_have",
       "to": "required",
       "reason": "Option 2: 'Erfahrung oder großes Interesse an Generative AI und Large Language Models, beispielsweise in den Bereichen RAG, Embeddings, Vector Stores, Prompt Engineering und Guardrails' under Dein Skillset asks for one of the two (and lists 5 taxonomy-mapped examples)."
+    },
+    {
+      "ticket": "HIR-1341",
+      "date": "2026-12-29",
+      "change": "added apache-beam (required)",
+      "skill_ids": [
+        "apache-beam"
+      ],
+      "why": "Taxonomy v24: added apache-beam (required, verbatim 'Beam') under 'Dein Skillset' ('mit Technologien wie pandas, Spark, Beam oder vergleichbaren Toolchains'), matching existing pandas and apache-spark."
     }
   ]
 }

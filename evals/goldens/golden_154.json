@@ -98,6 +98,23 @@
       "skill_id": "software-engineering",
       "requirement": "required",
       "raw_text": "software engineering"
+    },
+    {
+      "skill_id": "trino",
+      "requirement": "nice_to_have",
+      "raw_text": "technologies relevant to KAYAK’s stack, such as Python, Kubernetes, GitHub Actions, Kafka, AWS, Airflow, and Trino",
+      "alternative_group": 1
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1341",
+      "date": "2026-12-29",
+      "change": "added trino (nice_to_have, alternative_group 1)",
+      "skill_ids": [
+        "trino"
+      ],
+      "why": "Taxonomy v24: added trino (nice_to_have, alternative_group 1) with identical verbatim raw_text to airflow, aws, github-actions, kafka, kubernetes, and python under 'BONUS QUALIFICATIONS'."
     }
   ]
 }

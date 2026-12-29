@@ -530,6 +530,104 @@ def test_hir1341_dev_goldens_updated_for_taxonomy_v23():
             assert sid not in present, f"{gid} must not label {sid}"
 
 
+def test_hir1341_dev_goldens_updated_for_taxonomy_v24():
+    """HIR-1341 Batch 2: qualifying dev goldens carry v24 labels and non-qualifying stay out."""
+    expected_checks = {
+        "golden_053": {
+            "fivetran": ("nice_to_have", None),
+            "dbt": ("nice_to_have", None),
+            "looker": ("nice_to_have", None),
+            "snowflake": ("nice_to_have", None),
+        },
+        "golden_068": {
+            "apache-beam": ("required", None),
+            "apache-spark": ("required", None),
+            "pandas": ("required", None),
+        },
+        "golden_152": {
+            "metabase": ("nice_to_have", 1),
+            "tableau": ("nice_to_have", 1),
+        },
+        "golden_154": {
+            "airflow": ("nice_to_have", 1),
+            "aws": ("nice_to_have", 1),
+            "github-actions": ("nice_to_have", 1),
+            "kafka": ("nice_to_have", 1),
+            "kubernetes": ("nice_to_have", 1),
+            "python": ("nice_to_have", 1),
+            "trino": ("nice_to_have", 1),
+        },
+    }
+
+    for gid, checks in expected_checks.items():
+        golden = json.loads((ROOT / "evals" / "goldens" / f"{gid}.json").read_text())
+        assert golden["split"] == "dev", f"{gid} must remain dev"
+        jd = golden["job_description"]
+        by_id = {c["skill_id"]: c for c in golden["expected"]}
+        for sid, (req, grp) in checks.items():
+            assert sid in by_id, f"{gid} missing {sid}"
+            crit = by_id[sid]
+            assert crit["requirement"] == req, (gid, sid, crit["requirement"])
+            assert crit.get("alternative_group") == grp, (gid, sid, crit.get("alternative_group"))
+            assert crit["raw_text"] in jd, f"{gid}:{sid} raw_text not verbatim in job_description"
+        relabeled = golden.get("relabeled", [])
+        assert any(
+            r.get("ticket") == "HIR-1341" and r.get("date") == "2026-12-29" for r in relabeled
+        ), f"{gid} missing HIR-1341 2026-12-29 relabeled audit entry"
+
+    # golden_152 group 1 members must share the exact same verbatim raw_text.
+    g152 = json.loads((ROOT / "evals" / "goldens" / "golden_152.json").read_text())
+    g152_by_id = {c["skill_id"]: c for c in g152["expected"]}
+    assert g152_by_id["metabase"]["raw_text"] == g152_by_id["tableau"]["raw_text"]
+    assert (
+        g152_by_id["metabase"]["raw_text"] == "Experience with Metabase or Tableau is an advantage"
+    )
+
+    # golden_154 group 1 members must all share the exact same verbatim raw_text.
+    g154 = json.loads((ROOT / "evals" / "goldens" / "golden_154.json").read_text())
+    g154_by_id = {c["skill_id"]: c for c in g154["expected"]}
+    group1_raws = {
+        g154_by_id[s]["raw_text"]
+        for s in ("airflow", "aws", "github-actions", "kafka", "kubernetes", "python", "trino")
+    }
+    assert len(group1_raws) == 1, group1_raws
+
+    # Negative guard: golden_155 mentions "multi-GeV beamlines" (particle physics), not Apache Beam.
+    g155 = json.loads((ROOT / "evals" / "goldens" / "golden_155.json").read_text())
+    assert g155["split"] == "dev"
+    assert "multi-GeV beamlines" in g155["job_description"]
+    g155_ids = {c["skill_id"] for c in g155["expected"]}
+    assert "apache-beam" not in g155_ids
+
+    # Confirm zero other dev goldens carry any of the 12 new v24 skill IDs.
+    v24_ids = {
+        "airbyte",
+        "amazon-athena",
+        "amazon-kinesis",
+        "apache-beam",
+        "apache-hudi",
+        "apache-iceberg",
+        "duckdb",
+        "fivetran",
+        "great-expectations",
+        "metabase",
+        "polars",
+        "trino",
+    }
+    allowed = {
+        "golden_053": {"fivetran"},
+        "golden_068": {"apache-beam"},
+        "golden_152": {"metabase"},
+        "golden_154": {"trino"},
+    }
+    for path in sorted((ROOT / "evals" / "goldens").glob("golden_*.json")):
+        g = json.loads(path.read_text())
+        if g.get("split") != "dev":
+            continue
+        present_v24 = {c["skill_id"] for c in g["expected"]} & v24_ids
+        assert present_v24 == allowed.get(g["id"], set()), (g["id"], present_v24)
+
+
 def test_hir816_intern_and_german_text_english_asked_dev_goldens():
     """HIR-241 + HIR-816: golden_055/056 unparked from excluded.json as intern dev goldens,
     golden_156..160 added as German-text/English-asked dev goldens (german=None under HIR-535),
