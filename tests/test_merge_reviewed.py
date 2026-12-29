@@ -3308,3 +3308,233 @@ def test_council_r2_hardening_regressions():
             read_file=lambda p: "present",
         )
         assert hard_left and cleared == [], bad_patch
+
+
+# --- HIR-1343: additive SQLite CHECK-widening migration exemption -----------------------
+
+
+def _new_file_patch(text: str) -> str:
+    lines = text.splitlines()
+    header = f"@@ -0,0 +1,{len(lines)} @@\n"
+    return header + "\n".join(f"+{line}" for line in lines)
+
+
+def test_hir_1343_real_additive_check_widening_migrations_are_exempt():
+    for rel in (
+        "app/migrations/029_software_engineer.sql",
+        "app/migrations/065_non_ai_other_family.sql",
+        "app/migrations/068_data_engineer.sql",
+    ):
+        sql = (ROOT / rel).read_text(encoding="utf-8")
+        p = _new_file_patch(sql)
+        assert mr._is_additive_check_widening_migration(sql) is True, rel
+        assert mr.destructive_sql(rel, p) == [], rel
+        assert mr.path_stops([rel], {rel: p}) == [], rel
+
+    # 028 drops `family` BEFORE recreating and recomputing it (no copy-then-rename-back triad),
+    # so it must still trip the destructive DROP COLUMN stop.
+    rel_028 = "app/migrations/028_forward_deployed_engineer.sql"
+    sql_028 = (ROOT / rel_028).read_text(encoding="utf-8")
+    assert mr._is_additive_check_widening_migration(sql_028) is False
+    assert any("DROP COLUMN" in s for s in mr.destructive_sql(rel_028, _new_file_patch(sql_028)))
+
+
+def test_hir_1343_synthetic_069_intern_seniority_pattern_is_exempt():
+    sql = """\
+-- 069: widen job.seniority CHECK constraint to include 'intern' (HIR-241).
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (
+    seniority_069 IN ('intern', 'junior', 'mid', 'senior'));
+UPDATE job SET seniority_069 = seniority;
+DROP INDEX job_filter;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+CREATE INDEX job_filter ON job (family, seniority);
+"""
+    rel = "app/migrations/069_intern_seniority.sql"
+    p = _new_file_patch(sql)
+    assert mr.destructive_sql(rel, p) == []
+    assert mr.path_stops([rel], {rel: p}) == []
+
+
+def test_hir_1343_quoted_identifiers_and_multi_column_widening_are_exempt():
+    sql = """\
+ALTER TABLE "job" ADD COLUMN [seniority_069] TEXT CHECK (
+    "seniority_069" IN ('intern', 'junior', 'mid', 'senior'));
+UPDATE "job" SET `seniority_069` = [seniority];
+ALTER TABLE "job" DROP COLUMN "seniority";
+ALTER TABLE "job" RENAME COLUMN [seniority_069] TO "seniority";
+ALTER TABLE job ADD COLUMN family_069 TEXT CHECK (family_069 IN ('ai-engineer', 'data-engineer'));
+UPDATE job SET family_069 = family;
+ALTER TABLE job DROP COLUMN family;
+ALTER TABLE job RENAME COLUMN family_069 TO family;
+"""
+    rel = "app/migrations/069_multi_widen.sql"
+    assert mr.destructive_sql(rel, _new_file_patch(sql)) == []
+
+
+@pytest.mark.parametrize(
+    "label, sql",
+    [
+        (
+            "bare drop column",
+            "ALTER TABLE job DROP COLUMN salary;",
+        ),
+        (
+            "filtered update with WHERE",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (
+    seniority_069 IN ('intern', 'junior', 'mid', 'senior'));
+UPDATE job SET seniority_069 = seniority WHERE seniority IS NOT NULL;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "update with conflict clause OR IGNORE",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (
+    seniority_069 IN ('intern', 'junior', 'mid', 'senior'));
+UPDATE OR IGNORE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "accompanied by DROP TABLE on job",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+DROP TABLE job_old;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "accompanied by DROP TABLE on non-job table",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+DROP TABLE scratch_notes;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "accompanied by DELETE FROM on job",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+DELETE FROM job WHERE id = 1;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "accompanied by DELETE FROM on non-job table",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+DELETE FROM url_check WHERE id = 1;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "accompanied by TRUNCATE",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+TRUNCATE TABLE url_check;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "renaming to a different column name",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO level;
+""",
+        ),
+        (
+            "missing CHECK constraint on temporary column",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT;
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "spoofed CHECK inside string literal",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT DEFAULT 'CHECK (seniority_069 IN (1))';
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "dummy CHECK not referencing temp column",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (1 = 1);
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "out-of-order DROP before UPDATE",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+ALTER TABLE job DROP COLUMN seniority;
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "stray UPDATE wiping temp column before drop",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+UPDATE job SET seniority_069 = NULL;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+""",
+        ),
+        (
+            "valid widening paired with a second bare DROP COLUMN",
+            """\
+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));
+UPDATE job SET seniority_069 = seniority;
+ALTER TABLE job DROP COLUMN seniority;
+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;
+ALTER TABLE job DROP COLUMN salary;
+""",
+        ),
+        (
+            "multiline bare DROP COLUMN",
+            "ALTER TABLE job DROP COLUMN\n    salary;",
+        ),
+    ],
+)
+def test_hir_1343_unsafe_drop_column_migrations_still_trigger_hard_stop(label, sql):
+    rel = "app/migrations/069_unsafe.sql"
+    findings = mr.destructive_sql(rel, _new_file_patch(sql))
+    assert any("DROP COLUMN" in s for s in findings), f"{label}: got {findings}"
+
+
+def test_hir_1343_edited_existing_migration_with_context_lines_still_triggers_stop():
+    rel = "app/migrations/068_data_engineer.sql"
+    edited_patch = (
+        "@@ -19,5 +19,6 @@\n"
+        " -- existing header\n"
+        "+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (seniority_069 IN ('intern', 'junior'));\n"
+        "+UPDATE job SET seniority_069 = seniority;\n"
+        "+ALTER TABLE job DROP COLUMN seniority;\n"
+        "+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;\n"
+    )
+    findings = mr.destructive_sql(rel, edited_patch)
+    assert any("DROP COLUMN" in s for s in findings)
