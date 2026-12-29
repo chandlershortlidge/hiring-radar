@@ -121,7 +121,7 @@
     {
       "skill_id": "knowledge-graphs",
       "requirement": "nice_to_have",
-      "raw_text": "Semantic Layern und Knowledge Graphs"
+      "raw_text": "Knowledge Graphs"
     },
     {
       "skill_id": "llms",
@@ -141,7 +141,7 @@
     {
       "skill_id": "rag",
       "requirement": "nice_to_have",
-      "raw_text": "LLMs, Retrieval-Augmented Generation (RAG)"
+      "raw_text": "RAG"
     },
     {
       "skill_id": "snowflake",
@@ -152,7 +152,7 @@
     {
       "skill_id": "sql",
       "requirement": "required",
-      "raw_text": "Python, SQL und Bash/Shell"
+      "raw_text": "SQL"
     },
     {
       "skill_id": "terraform",

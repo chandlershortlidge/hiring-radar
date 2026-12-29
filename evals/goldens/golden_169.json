@@ -39,7 +39,7 @@
     {
       "skill_id": "data-pipelines",
       "requirement": "required",
-      "raw_text": "Experience owning ingestion, orchestration, monitoring, and recovery for production systems"
+      "raw_text": "ingestion, orchestration"
     },
     {
       "skill_id": "observability",

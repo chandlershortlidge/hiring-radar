@@ -23,7 +23,7 @@
   "labeled_by": [
     "antigravity-worker"
   ],
-  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); HIR-87 omits bare 'AI-powered solutions' (no ai-ml); broad 'cloud' stays outside alternative_group 1 (azure, databricks, microsoft-fabric); Rule 5 omits responsibilities-only OpenAI/Claude/ETL/production.",
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); HIR-87 omits bare 'AI-powered solutions' (no ai-ml); broad 'cloud' stays outside alternative_group 1 (azure, databricks, microsoft-fabric); 'pipeline development' maps to required data-pipelines; Rule 5 omits responsibilities-only OpenAI/Claude/production.",
   "job_description": "Senior AI & Data Engineer, Databricks, Microsoft Fabric, Python, COR7760\n\nA Senior AI & Data Engineer opportunity has opened up with a growing AI consultancy that works across a diverse range of sectors. If you are a hands-on engineer who thrives in a client-facing consultancy environment this could be the role for you!\n\nThe Role\n\nThe Senior AI & Data Engineer will take end-to-end ownership of technical delivery across a portfolio of client engagements, from initial solution design right through to deployment and ongoing production support. This is a deeply technical position, writing and reviewing SQL, building and debugging ETL/ELT pipelines, designing data models, and working hands-on within Azure, Databricks and Microsoft Fabric on a daily basis.\n\nYou will also design and deliver practical AI solutions, integrating tools such as OpenAI and Claude into existing data platforms, and apply AI-assisted development tools to sharpen productivity and accelerate delivery.\n\nThe Company\n\nThis is a well-established London based AI consultancy that partners with clients across a broad spread of industries to design, build and operate modern data platforms. The team is technical, collaborative and genuinely invested in doing the work well rather than simply advising from a distance.\n\nThe role is based onsite in London.\n\nWhat experience does the Senior AI & Data Engineer need?\n• Hands-on data engineering experience, ideally gained within a consultancy or professional services environment\n• Experience developing or integrating AI-powered solutions and confident, day-to-day use of modern AI coding assistants\n• Strong practical skills in Azure, Databricks, Microsoft Fabric or equivalent cloud platforms\n• Advanced SQL capability, alongside solid Python or PySpark experience for pipeline development and automation.\n• Strong client-facing communication and the ability to translate business requirements into real solutions\n\nSo What's Next?\n\nIf you are a Senior AI & Data Engineer and would like to learn more, please apply below and I will be in touch with you shortly to discuss the role further.\n\nSenior AI & Data Engineer, Databricks, Microsoft Fabric, Python, COR7760\n\nCorriculo Ltd acts as an employment agency and an employment business.\n\n#CL #indhigh",
   "expected": [
     {
@@ -46,6 +46,11 @@
       "skill_id": "data-engineering",
       "requirement": "required",
       "raw_text": "Hands-on data engineering experience"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "pipeline development"
     },
     {
       "skill_id": "databricks",

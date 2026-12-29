@@ -161,11 +161,12 @@ def test_hir1336_de_goldens_batch2_harmonized_attributes_and_rulings():
     assert "airflow" not in skills_by_gid["golden_168"]
 
     # golden_169 (job 2327): extraction_input prepends "Lead Data Platform Engineer" ->
-    # senior/stated from title rather than senior/inferred from 5+ years.
+    # senior/stated from title rather than senior/inferred from 5+ years; tightened raw_text.
     assert by_gid["golden_169"]["seniority"] == "senior"
     assert by_gid["golden_169"]["seniority_basis"] == "stated"
     assert by_gid["golden_169"]["seniority_signal"] == "Lead Data Platform Engineer"
     assert by_gid["golden_169"]["production"] == "required"
+    assert skills_by_gid["golden_169"]["data-pipelines"]["raw_text"] == "ingestion, orchestration"
 
     # golden_170 (job 2209): Senior stated; stack-only & single-ID alternatives nice_to_have.
     assert by_gid["golden_170"]["seniority"] == "senior"
@@ -178,28 +179,43 @@ def test_hir1336_de_goldens_batch2_harmonized_attributes_and_rulings():
     assert skills_by_gid["golden_170"]["claude-code"]["requirement"] == "nice_to_have"
     assert skills_by_gid["golden_170"]["github-actions"]["requirement"] == "nice_to_have"
 
-    # golden_171 (job 1592): German prose with no language requirement -> german=None (HIR-535).
+    # golden_171 (job 1592): German prose with no language requirement -> german=None (HIR-535);
+    # "Zugriffsrechte" maps to required access-control (17 skills total).
     assert by_gid["golden_171"]["seniority"] is None
     assert by_gid["golden_171"]["german"] is None
     assert by_gid["golden_171"]["degree"] == "bachelor"
     assert by_gid["golden_171"]["degree_or_equivalent"] is True
     assert by_gid["golden_171"]["production"] == "required"
+    assert len(by_gid["golden_171"]["expected"]) == 17
+    assert skills_by_gid["golden_171"]["access-control"] == {
+        "skill_id": "access-control",
+        "requirement": "required",
+        "raw_text": "Zugriffsrechte",
+    }
 
     # golden_172 (job 993): clickhouse required (Must-have beats Nice-to-have); no apis.
     assert by_gid["golden_172"]["seniority"] is None
     assert skills_by_gid["golden_172"]["clickhouse"]["requirement"] == "required"
     assert "apis" not in skills_by_gid["golden_172"]
 
-    # golden_173 (job 2734): Senior stated; broad cloud stays outside group 1; no ai-ml.
+    # golden_173 (job 2734): Senior stated; broad cloud stays outside group 1;
+    # "pipeline development" maps to required data-pipelines (10 skills total); no ai-ml.
     assert by_gid["golden_173"]["seniority"] == "senior"
     assert by_gid["golden_173"]["seniority_basis"] == "stated"
+    assert len(by_gid["golden_173"]["expected"]) == 10
     assert skills_by_gid["golden_173"]["cloud"].get("alternative_group") is None
     assert skills_by_gid["golden_173"]["azure"]["alternative_group"] == 1
     assert skills_by_gid["golden_173"]["databricks"]["alternative_group"] == 1
     assert skills_by_gid["golden_173"]["microsoft-fabric"]["alternative_group"] == 1
+    assert skills_by_gid["golden_173"]["data-pipelines"] == {
+        "skill_id": "data-pipelines",
+        "requirement": "required",
+        "raw_text": "pipeline development",
+    }
     assert "ai-ml" not in skills_by_gid["golden_173"]
 
-    # golden_174 (job 4534): 5+ years -> senior/inferred; German nice_to_have; HIR-507 single-IDs.
+    # golden_174 (job 4534): 5+ years -> senior/inferred; German nice_to_have; HIR-507 single-IDs;
+    # tightened raw_texts for sql, rag, and knowledge-graphs.
     assert by_gid["golden_174"]["seniority"] == "senior"
     assert by_gid["golden_174"]["seniority_basis"] == "inferred"
     assert by_gid["golden_174"]["german"] == "nice_to_have"
@@ -208,10 +224,17 @@ def test_hir1336_de_goldens_batch2_harmonized_attributes_and_rulings():
     assert by_gid["golden_174"]["degree_or_equivalent"] is False
     assert skills_by_gid["golden_174"]["data-engineering"]["requirement"] == "nice_to_have"
     assert skills_by_gid["golden_174"]["terraform"]["requirement"] == "nice_to_have"
+    assert skills_by_gid["golden_174"]["sql"]["raw_text"] == "SQL"
+    assert skills_by_gid["golden_174"]["rag"]["raw_text"] == "RAG"
+    assert skills_by_gid["golden_174"]["knowledge-graphs"]["raw_text"] == "Knowledge Graphs"
 
-    # golden_175 (job 5179): Dutch "Interim" != intern; "Aantoonbare ervaring" -> mid/inferred.
+    # golden_175 (job 5179): Dutch "Interim" != intern; "Aantoonbare ervaring" -> mid/inferred;
+    # "Azure cloud services" maps to azure only (no parent cloud, 10 skills total).
     assert by_gid["golden_175"]["seniority"] == "mid"
     assert by_gid["golden_175"]["seniority_basis"] == "inferred"
+    assert len(by_gid["golden_175"]["expected"]) == 10
+    assert "cloud" not in skills_by_gid["golden_175"]
+    assert skills_by_gid["golden_175"]["azure"]["requirement"] == "required"
     assert skills_by_gid["golden_175"]["apis"]["requirement"] == "required"
     for sid in ("azure-devops", "databricks", "terraform"):
         assert skills_by_gid["golden_175"][sid]["alternative_group"] == 1

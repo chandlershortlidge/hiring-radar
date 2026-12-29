@@ -23,7 +23,7 @@
   "labeled_by": [
     "antigravity-worker"
   ],
-  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); Dutch 'Aantoonbare ervaring' ('proven experience') -> mid (inferred); title 'Interim' is freelance contract, not intern; 'zoals Databricks, Azure DevOps en Terraform' forms required alternative_group 1 per HIR-507; 'bouwen en beheren van webservices' maps to apis.",
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); Dutch 'Aantoonbare ervaring' ('proven experience') -> mid (inferred); title 'Interim' is freelance contract, not intern; 'Azure cloud services' -> azure only (no parent cloud per LABELING.md & golden_017); 'zoals Databricks, Azure DevOps en Terraform' forms required alternative_group 1 per HIR-507; 'bouwen en beheren van webservices' maps to apis.",
   "job_description": "Interim - Azure Data Platform Engineer\n\nWat je over ons moet weten?\n\nWij zijn Athora Netherlands, een verzekeringsbedrijf met de bekende merken Zwitserleven en Reaal. Wij houden ons voornamelijk bezig met pensioenen en levensverzekeringen op de Nederlandse markt. Dat doen wij als onderdeel van een Europese groep met vestigingen in Ierland, het Verenigd Koninkrijk, België, Duitsland en Italië. Wij zijn een sterk bedrijf met ruim één miljoen klanten en wij willen de komende jaren doorgroeien tot een van de belangrijkste spelers in de snel veranderende pensioenmarkt.\n\nWat ga je doen?\n\nWij zoeken een ervaren Azure Data Platform Engineer die zich bezig gaat houden met het uitbreiden van de standaard platform functionaliteiten en beheer.\n\nBelangrijkste doelen:\n- Selectie en implementatie Issue management oplossing voor Data kwaliteit\n- Uitbreiding van bestaande functionaliteiten voor implementatie Data kwaliteit binnen de organisatie (dashboarding, user interface)\n\n#LI-DNI\n\nWat vragen we van jou?\n\n- Aantoonbare ervaring met Azure cloud services en data engineering\n- Kennis van tools zoals Databricks, Azure DevOps en Terraform\n- Ervaring met het bouwen en beheren van webservices\n- Vaardigheden in Python, PySpark, SQL en CI/CD-principes\n\nOpdrachtgegevens\n\nTermijn: 11 maanden\n\nStartdatum: zo snel mogelijk\n\nMaximum uurtarief (excl. BTW, incl. reiskosten en brokerfee): €108,00\n\nFind Jobs in Netherlands on Arbeitnow",
   "expected": [
     {
@@ -46,11 +46,6 @@
       "skill_id": "ci-cd",
       "requirement": "required",
       "raw_text": "CI/CD-principes"
-    },
-    {
-      "skill_id": "cloud",
-      "requirement": "required",
-      "raw_text": "Azure cloud services"
     },
     {
       "skill_id": "data-engineering",
