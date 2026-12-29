@@ -26,6 +26,11 @@
       "raw_text": "Agentic Coding Patterns (e.g., ReAct, Tool Use, Chain-of-Thought)"
     },
     {
+      "skill_id": "ai-deployment",
+      "requirement": "required",
+      "raw_text": "deployment of AI applications"
+    },
+    {
       "skill_id": "apis",
       "requirement": "required",
       "raw_text": "deployment of AI applications (containers, APIs, serverless)"
@@ -44,6 +49,11 @@
       "skill_id": "backend-development",
       "requirement": "required",
       "raw_text": "backend"
+    },
+    {
+      "skill_id": "chain-of-thought",
+      "requirement": "required",
+      "raw_text": "Chain-of-Thought"
     },
     {
       "skill_id": "cloud",
@@ -146,6 +156,11 @@
       "raw_text": "serverless"
     },
     {
+      "skill_id": "tool-calling",
+      "requirement": "required",
+      "raw_text": "Tool Use"
+    },
+    {
       "skill_id": "vector-databases",
       "requirement": "required",
       "raw_text": "Experience with MCP (Model Context Protocol), vector databases (e.g. Elasticsearch, pgvector, etc.) or AI observability tools"
@@ -154,6 +169,19 @@
       "skill_id": "vue",
       "requirement": "required",
       "raw_text": "Solid full-stack competence: With backend (Python, Node.js, etc.) and frontend (React, Vue, etc.), you can independently build a complete AI application"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added ai-deployment, chain-of-thought, tool-calling (all required)",
+      "skill_ids": [
+        "ai-deployment",
+        "chain-of-thought",
+        "tool-calling"
+      ],
+      "reason": "HIR-1336 extras-judge audit (Batch 1): under 'This is what you bring with you', 'deployment of AI applications' explicitly names ai-deployment (LABELING.md Rule 1 & HIR-87 -> required), and 'Tool Use' (tool-calling) and 'Chain-of-Thought' (chain-of-thought) sit alongside existing react-agent-pattern in '(e.g., ReAct, Tool Use, Chain-of-Thought)' (LABELING.md Rule 1 & HIR-507 -> required with 3 mapped options)."
     }
   ]
 }

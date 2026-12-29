@@ -59,6 +59,11 @@
       "raw_text": "AWS (Lambda, S3, ECS, and more)"
     },
     {
+      "skill_id": "aws-s3",
+      "requirement": "nice_to_have",
+      "raw_text": "AWS (Lambda, S3, ECS, and more)"
+    },
+    {
       "skill_id": "cloud",
       "requirement": "required",
       "raw_text": "Familiarity with cloud-based deployment and scaling, ideally using AWS services"
@@ -166,6 +171,15 @@
         "aws-lambda"
       ],
       "why": "Taxonomy v21 Batch 1: a2a under Bonus bullet (Rule 2 -> nice_to_have); amazon-ecs and aws-lambda in 'Tech stack you will work with:' block (Rule 4 -> nice_to_have)."
+    },
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added aws-s3 (nice_to_have)",
+      "skill_ids": [
+        "aws-s3"
+      ],
+      "reason": "HIR-1336 extras-judge audit (Batch 1): 'AWS (Lambda, S3, ECS, and more)' sits in the 'Tech stack you will work with:' block under Role Requirements (LABELING.md Rule 4 / HIR-389 -> nice_to_have, matching siblings amazon-ecs and aws-lambda)."
     }
   ]
 }

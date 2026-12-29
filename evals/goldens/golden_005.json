@@ -102,6 +102,22 @@
       "skill_id": "sql",
       "requirement": "required",
       "raw_text": "Very good python & SQL programming skills, Java is a plus"
+    },
+    {
+      "skill_id": "testing",
+      "requirement": "required",
+      "raw_text": "testing"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added testing (required)",
+      "skill_ids": [
+        "testing"
+      ],
+      "reason": "HIR-1336 extras-judge audit (Batch 1): 'testing' appears under Your profile ('Deep knowledge of software engineering best practices—from requirements specification, version control, CI/CD, and testing to deployment and monitoring'; LABELING.md Rule 1 -> required, matching ci-cd and git)."
     }
   ]
 }

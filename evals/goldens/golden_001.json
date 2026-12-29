@@ -36,6 +36,11 @@
       "raw_text": "familiarity with cloud platforms (GCP, AWS, or Azure)"
     },
     {
+      "skill_id": "devops",
+      "requirement": "nice_to_have",
+      "raw_text": "DevOps tools"
+    },
+    {
       "skill_id": "docker",
       "requirement": "nice_to_have",
       "raw_text": "DevOps tools (e.g. Docker)"
@@ -61,6 +66,11 @@
       "raw_text": "Interest in data, LLMs, Prompt Engineering, or Retrieval-Augmented Generation (RAG)."
     },
     {
+      "skill_id": "machine-learning",
+      "requirement": "required",
+      "raw_text": "with data and AI, machine learning, or software development"
+    },
+    {
       "skill_id": "prompt-engineering",
       "requirement": "nice_to_have",
       "raw_text": "Interest in data, LLMs, Prompt Engineering, or Retrieval-Augmented Generation (RAG)."
@@ -74,11 +84,17 @@
       "skill_id": "rag",
       "requirement": "nice_to_have",
       "raw_text": "Interest in data, LLMs, Prompt Engineering, or Retrieval-Augmented Generation (RAG)."
-    },
+    }
+  ],
+  "relabeled": [
     {
-      "skill_id": "devops",
-      "requirement": "nice_to_have",
-      "raw_text": "DevOps tools"
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added machine-learning (required)",
+      "skill_ids": [
+        "machine-learning"
+      ],
+      "reason": "HIR-1336 extras-judge audit (Batch 1): 'with data and AI, machine learning, or software development' under Profile explicitly names machine learning as a required qualification (LABELING.md Rule 1, HIR-87 broad skill named, Adjudication Rule 1); sorted expected by skill_id."
     }
   ]
 }

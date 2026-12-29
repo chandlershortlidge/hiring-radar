@@ -56,6 +56,11 @@
       "raw_text": "Strong hands-on software engineering background with experience building production-grade applications, automations, or internal tools"
     },
     {
+      "skill_id": "testing",
+      "requirement": "required",
+      "raw_text": "test automation"
+    },
+    {
       "skill_id": "workflow-automation",
       "requirement": "required",
       "raw_text": "workflow automation"
@@ -70,6 +75,15 @@
         "apis"
       ],
       "reason": "HIR-87 rule 3: integrating APIs into workflows (consuming)."
+    },
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added testing (required)",
+      "skill_ids": [
+        "testing"
+      ],
+      "reason": "HIR-1336 extras-judge audit (Batch 1): 'test automation' (taxonomy alias of testing) appears under Your Profile ('Solid command of software development workflows: Git, CI/CD, issue tracking, code review, and test automation'; LABELING.md Rule 1 -> required, matching ci-cd and git)."
     }
   ]
 }
