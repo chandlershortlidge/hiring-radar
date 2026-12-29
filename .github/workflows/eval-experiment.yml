@@ -53,12 +53,32 @@ on:
         required: false
         type: string
         default: ""
+      prompt_trial:
+        description: Optional prompt-trial markdown file under evals/experiments/trials/ (e.g. evals/experiments/trials/my-trial.md).
+        required: false
+        type: string
+        default: ""
+      extras_judge:
+        description: Run the extras judge to classify false-positive skills (gold_missed_it vs model_wrong vs unclear).
+        required: false
+        type: boolean
+        default: false
+      judge_model:
+        description: Optional model override for the extras judge (defaults to claude-sonnet-5-5).
+        required: false
+        type: string
+        default: ""
+      judge_existing_run:
+        description: Optional existing run dir under evals/experiments/ to judge extras on without re-running eval.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: eval-experiment-${{ inputs.pr || inputs.ref }}-${{ inputs.split }}-${{ inputs.model }}
+  group: eval-experiment-${{ inputs.pr || inputs.ref }}-${{ inputs.split }}-${{ inputs.model }}-${{ inputs.prompt_trial || 'live' }}-${{ inputs.judge_existing_run || (inputs.extras_judge && 'judge' || 'eval') }}
   cancel-in-progress: false  # never throw away a run that has already been paid for
 
 jobs:
@@ -78,6 +98,10 @@ jobs:
       MODEL: ${{ inputs.model }}
       REPEATS: ${{ inputs.repeats }}
       PR: ${{ inputs.pr }}
+      PROMPT_TRIAL: ${{ inputs.prompt_trial }}
+      EXTRAS_JUDGE: ${{ inputs.extras_judge }}
+      JUDGE_MODEL: ${{ inputs.judge_model }}
+      JUDGE_EXISTING_RUN: ${{ inputs.judge_existing_run }}
     steps:
       - name: Validate inputs and resolve target ref
         id: validate
@@ -93,6 +117,32 @@ jobs:
           esac
           if [ "$REPEATS" -lt 1 ] || [ "$REPEATS" -gt 5 ]; then
             echo "::error::repeats must be between 1 and 5 (got '$REPEATS')."
+            exit 1
+          fi
+          if [ -n "${PROMPT_TRIAL:-}" ] && [ -n "${JUDGE_EXISTING_RUN:-}" ]; then
+            echo "::error::prompt_trial and judge_existing_run cannot both be set."
+            exit 1
+          fi
+          if [ -n "${PROMPT_TRIAL:-}" ]; then
+            case "$PROMPT_TRIAL" in
+              /*|*..*|*\\*) echo "::error::prompt_trial must be a relative path under evals/experiments/trials/ without '..' (got '$PROMPT_TRIAL')."; exit 1 ;;
+            esac
+            if [[ ! "$PROMPT_TRIAL" =~ ^evals/experiments/trials/[A-Za-z0-9._/-]+\.md$ ]]; then
+              echo "::error::prompt_trial must be a .md file inside evals/experiments/trials/ (got '$PROMPT_TRIAL')."
+              exit 1
+            fi
+          fi
+          if [ -n "${JUDGE_EXISTING_RUN:-}" ]; then
+            case "$JUDGE_EXISTING_RUN" in
+              /*|*..*|*\\*) echo "::error::judge_existing_run must be a relative path under evals/experiments/ without '..' (got '$JUDGE_EXISTING_RUN')."; exit 1 ;;
+            esac
+            if [[ ! "$JUDGE_EXISTING_RUN" =~ ^evals/experiments/[A-Za-z0-9._/-]+$ ]]; then
+              echo "::error::judge_existing_run must be a directory inside evals/experiments/ (got '$JUDGE_EXISTING_RUN')."
+              exit 1
+            fi
+          fi
+          if [ -n "${JUDGE_MODEL:-}" ] && [[ ! "$JUDGE_MODEL" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::judge_model contains invalid characters (got '$JUDGE_MODEL')."
             exit 1
           fi
           if [ -n "$PR" ]; then
@@ -124,6 +174,48 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.UNDO_PR_TOKEN || github.token }}
 
+      - name: Validate checked-out trial and run paths
+        id: validate_paths
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          root = Path.cwd().resolve()
+          out_path = os.environ.get("GITHUB_OUTPUT")
+
+          def write_out(k: str, v: str) -> None:
+              if out_path:
+                  with open(out_path, "a", encoding="utf-8") as f:
+                      f.write(f"{k}={v}\n")
+
+          prompt_trial = (os.environ.get("PROMPT_TRIAL") or "").strip()
+          if prompt_trial:
+              trials_root = (root / "evals/experiments/trials").resolve()
+              p = (root / prompt_trial).resolve()
+              if not p.is_relative_to(trials_root) or p == trials_root:
+                  print(f"::error::prompt_trial escapes evals/experiments/trials/: {prompt_trial}")
+                  sys.exit(1)
+              if p.suffix != ".md" or not p.is_file():
+                  print(f"::error::prompt_trial must be an existing .md file: {prompt_trial}")
+                  sys.exit(1)
+              write_out("prompt_trial_path", p.relative_to(root).as_posix())
+
+          judge_run = (os.environ.get("JUDGE_EXISTING_RUN") or "").strip()
+          if judge_run:
+              exp_root = (root / "evals/experiments").resolve()
+              d = (root / judge_run).resolve()
+              if not d.is_relative_to(exp_root) or d == exp_root:
+                  print(f"::error::judge_existing_run escapes evals/experiments/: {judge_run}")
+                  sys.exit(1)
+              if not d.is_dir() or not (d / "predictions.jsonl").is_file():
+                  print(f"::error::judge_existing_run must be a directory containing predictions.jsonl: {judge_run}")
+                  sys.exit(1)
+              write_out("judge_run_dir", d.relative_to(root).as_posix())
+              write_out("judge_run_id", d.name)
+          PY
+
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
@@ -133,12 +225,23 @@ jobs:
 
       - name: Run eval and move result to evals/experiments
         id: run
+        if: inputs.judge_existing_run == ''
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PROMPT_TRIAL_PATH: ${{ steps.validate_paths.outputs.prompt_trial_path }}
         run: |
           args=(--split "$SPLIT" --model "$MODEL" --repeats "$REPEATS" --no-langsmith)
           if [ "$SPLIT" = heldout ]; then
             args+=(--i-am-releasing)
+          fi
+          if [ -n "${PROMPT_TRIAL_PATH:-}" ]; then
+            args+=(--prompt-trial "$PROMPT_TRIAL_PATH")
+          fi
+          if [ "${EXTRAS_JUDGE:-false}" = true ]; then
+            args+=(--extras-judge)
+            if [ -n "${JUDGE_MODEL:-}" ]; then
+              args+=(--judge-model "$JUDGE_MODEL")
+            fi
           fi
           uv run python scripts/run_eval.py "${args[@]}"
           run_id=$(git ls-files --others --exclude-standard -- 'evals/results/*/summary.json' | grep "_${SPLIT}_" | sort | tail -n1 | cut -d/ -f3)
@@ -157,9 +260,11 @@ jobs:
           retention-days: 30
 
       - name: Build score table and cost summary
+        if: inputs.judge_existing_run == ''
         env:
           RUN_ID: ${{ steps.run.outputs.run_id }}
           CHECKOUT_REF: ${{ steps.validate.outputs.checkout_ref }}
+          PROMPT_TRIAL_PATH: ${{ steps.validate_paths.outputs.prompt_trial_path }}
         run: |
           exp_dir="evals/experiments/$RUN_ID"
           {
@@ -167,6 +272,12 @@ jobs:
             echo ""
             echo "- split: \`$SPLIT\`, model: \`$MODEL\`, repeats: \`$REPEATS\`"
             echo "- ref: \`$CHECKOUT_REF\`"
+            if [ -n "${PROMPT_TRIAL_PATH:-}" ]; then
+              echo "- prompt_trial: \`$PROMPT_TRIAL_PATH\`"
+            fi
+            if [ "${EXTRAS_JUDGE:-false}" = true ]; then
+              echo "- extras_judge: \`true\` (model: \`${JUDGE_MODEL:-default}\`)"
+            fi
             echo ""
           } > "$RUNNER_TEMP/report.md"
 
@@ -194,7 +305,7 @@ jobs:
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Commit experiment results to PR branch
-        if: steps.validate.outputs.has_pr == 'true'
+        if: inputs.judge_existing_run == '' && steps.validate.outputs.has_pr == 'true'
         env:
           RUN_ID: ${{ steps.run.outputs.run_id }}
           REF: ${{ steps.validate.outputs.checkout_ref }}
@@ -211,7 +322,7 @@ jobs:
           exit 1
 
       - name: Post summary comment on PR
-        if: steps.validate.outputs.has_pr == 'true'
+        if: inputs.judge_existing_run == '' && steps.validate.outputs.has_pr == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ steps.run.outputs.run_id }}
@@ -223,3 +334,29 @@ jobs:
             echo "Results committed as \`evals/experiments/$RUN_ID/\`."
           } > "$RUNNER_TEMP/comment.md"
           gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+
+      - name: Judge extras on existing run
+        id: judge_existing
+        if: inputs.judge_existing_run != ''
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          JUDGE_RUN_DIR: ${{ steps.validate_paths.outputs.judge_run_dir }}
+          JUDGE_RUN_ID: ${{ steps.validate_paths.outputs.judge_run_id }}
+        run: |
+          out_dir="$RUNNER_TEMP/extras_judge"
+          args=("$JUDGE_RUN_DIR" --out-dir "$out_dir")
+          if [ -n "${JUDGE_MODEL:-}" ]; then
+            args+=(--model "$JUDGE_MODEL")
+          fi
+          uv run python scripts/judge_extras_run.py "${args[@]}"
+          echo "run_id=$JUDGE_RUN_ID" >> "$GITHUB_OUTPUT"
+          cat "$out_dir/extras_judge.md"
+          cat "$out_dir/extras_judge.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload extras judge artifact
+        if: always() && steps.judge_existing.outputs.run_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: extras-judge-${{ steps.judge_existing.outputs.run_id }}
+          path: ${{ runner.temp }}/extras_judge
+          retention-days: 30

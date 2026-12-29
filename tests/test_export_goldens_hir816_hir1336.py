@@ -438,7 +438,18 @@ def test_eval_experiment_workflow_contract_and_guards(tmp_path: Path) -> None:
     on = _on_block(wf)
     assert list(on.keys()) == ["workflow_dispatch"]
     inputs = on["workflow_dispatch"]["inputs"]
-    assert set(inputs.keys()) == {"ref", "split", "i_am_releasing", "model", "repeats", "pr"}
+    assert set(inputs.keys()) == {
+        "ref",
+        "split",
+        "i_am_releasing",
+        "model",
+        "repeats",
+        "pr",
+        "prompt_trial",
+        "extras_judge",
+        "judge_model",
+        "judge_existing_run",
+    }
     assert inputs["split"]["options"] == ["dev", "heldout"]
     assert inputs["model"]["options"] == ["claude-haiku-5-5", "claude-sonnet-5-5"]
 
