@@ -451,6 +451,11 @@ def test_eval_experiment_workflow_contract_and_guards(tmp_path: Path) -> None:
     upload = steps["Upload experiment artifact"]
     assert upload["if"].startswith("always()")
     assert upload["with"]["retention-days"] == 30
+    summary_run = steps["Build score table and cost summary"]["run"]
+    assert "git fetch -q origin main" in summary_run
+    assert summary_run.index("git fetch -q origin main") < summary_run.index(
+        "scripts/eval_table.py"
+    )
 
     # Exercise the workflow's own validation step for heldout safety & repeats bounds.
     validate_script = steps["Validate inputs and resolve target ref"]["run"]
@@ -518,8 +523,9 @@ def test_review_eval_workflow_contract_and_guards(tmp_path: Path) -> None:
     by_name = {s.get("name"): s for s in steps}
     assert "@anthropic-ai/claude-code" in by_name["Install Claude Code CLI"]["run"]
     assert "claude --version" in by_name["Install Claude Code CLI"]["run"]
+    assert by_name["Validate inputs and API key"]["id"] == "validate"
     upload = by_name["Upload review eval results artifact"]
-    assert upload["if"] == "always()"
+    assert upload["if"] == "always() && steps.validate.outcome == 'success'"
     assert upload["with"]["retention-days"] == 30
 
     validate_script = by_name["Validate inputs and API key"]["run"]

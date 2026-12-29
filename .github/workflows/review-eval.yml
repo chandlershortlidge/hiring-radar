@@ -90,6 +90,7 @@ jobs:
       JOBS: ${{ inputs.jobs }}
     steps:
       - name: Validate inputs and API key
+        id: validate
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
@@ -192,7 +193,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload review eval results artifact
-        if: always()
+        if: always() && steps.validate.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: review-eval-${{ inputs.run_id }}

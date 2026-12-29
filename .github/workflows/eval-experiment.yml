@@ -171,6 +171,7 @@ jobs:
           } > "$RUNNER_TEMP/report.md"
 
           if [ "$SPLIT" = dev ]; then
+            git fetch -q origin main
             set +e
             uv run python scripts/eval_table.py "$exp_dir" > "$RUNNER_TEMP/table.md"
             code=$?
