@@ -1,0 +1,376 @@
+{
+  "meta": {
+    "run_id": "20261229T072623Z_dev_x2-435c989186",
+    "split": "dev",
+    "n_goldens": 78,
+    "repeats": 3,
+    "model": "claude-haiku-5-5",
+    "extractor_version": "x2-435c989186",
+    "taxonomy_version": 23,
+    "max_tokens": 8192
+  },
+  "aggregate": {
+    "precision": {
+      "mean": 0.9237882457358286,
+      "min": 0.9209833187006146,
+      "max": 0.9263531499556344,
+      "n": 3
+    },
+    "recall": {
+      "mean": 0.9469079939668174,
+      "min": 0.9447963800904977,
+      "max": 0.9493212669683257,
+      "n": 3
+    },
+    "f1": {
+      "mean": 0.9352008428065833,
+      "min": 0.9349376114081995,
+      "max": 0.9354838709677419,
+      "n": 3
+    },
+    "requirement_accuracy": {
+      "mean": 0.9426557646899613,
+      "min": 0.9416826003824091,
+      "max": 0.9437559580552908,
+      "n": 3
+    },
+    "seniority_accuracy": {
+      "mean": 0.9444444444444443,
+      "min": 0.9358974358974359,
+      "max": 0.9487179487179487,
+      "n": 3
+    },
+    "german_accuracy": {
+      "mean": 1.0,
+      "min": 1.0,
+      "max": 1.0,
+      "n": 3
+    },
+    "degree_accuracy": {
+      "mean": 1.0,
+      "min": 1.0,
+      "max": 1.0,
+      "n": 3
+    },
+    "production_accuracy": {
+      "mean": 0.888888888888889,
+      "min": 0.8333333333333334,
+      "max": 0.9583333333333334,
+      "n": 3
+    },
+    "production_signal_agreement": {
+      "mean": 0.8592592592592593,
+      "min": 0.7777777777777778,
+      "max": 0.9,
+      "n": 3
+    },
+    "grounding_accuracy": {
+      "mean": 0.9952252234588087,
+      "min": 0.994431185361973,
+      "max": 0.9960063897763578,
+      "n": 3
+    },
+    "group_f1": {
+      "mean": 0.8608595239088999,
+      "min": 0.854251012145749,
+      "max": 0.865979381443299,
+      "n": 3
+    },
+    "rank_spearman": {
+      "mean": 0.9632972660412165,
+      "min": 0.9596644763832738,
+      "max": 0.9653332244666967,
+      "n": 3
+    },
+    "top10_overlap": {
+      "mean": 1.0,
+      "min": 1.0,
+      "max": 1.0,
+      "n": 3
+    }
+  },
+  "runs": [
+    {
+      "n_goldens": 78,
+      "n_errors": 1,
+      "tp": 1044,
+      "fp": 83,
+      "fn": 61,
+      "precision": 0.9263531499556344,
+      "recall": 0.9447963800904977,
+      "f1": 0.9354838709677419,
+      "requirement_accuracy": 0.9425287356321839,
+      "seniority_accuracy": 0.9487179487179487,
+      "seniority_n": 78,
+      "german_accuracy": 1.0,
+      "german_n": 75,
+      "degree_accuracy": 1.0,
+      "degree_n": 75,
+      "production_accuracy": 0.8333333333333334,
+      "production_n": 24,
+      "production_per_class": {
+        "required": {
+          "support": 10,
+          "tp": 9,
+          "fp": 2,
+          "fn": 1,
+          "precision": 0.8181818181818182,
+          "recall": 0.9
+        },
+        "nice_to_have": {
+          "support": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "precision": null,
+          "recall": 0.0
+        },
+        "none": {
+          "support": 13,
+          "tp": 11,
+          "fp": 2,
+          "fn": 2,
+          "precision": 0.8461538461538461,
+          "recall": 0.8461538461538461
+        }
+      },
+      "production_confusion": {
+        "required": {
+          "required": 9,
+          "nice_to_have": 0,
+          "none": 1
+        },
+        "nice_to_have": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 1
+        },
+        "none": {
+          "required": 2,
+          "nice_to_have": 0,
+          "none": 11
+        }
+      },
+      "production_signal_agreement": 0.7777777777777778,
+      "production_signal_n": 9,
+      "grounding_accuracy": 0.9960063897763578,
+      "grounding_n": 1252,
+      "group_f1": 0.854251012145749,
+      "group_n": 34,
+      "rank_spearman": 0.9648940972736787,
+      "top10_overlap": 1.0,
+      "gold_top": [
+        "python",
+        "llms",
+        "agents",
+        "software-engineering",
+        "evaluation",
+        "rag",
+        "cloud",
+        "machine-learning",
+        "aws",
+        "ci-cd"
+      ],
+      "pred_top": [
+        "python",
+        "llms",
+        "agents",
+        "rag",
+        "software-engineering",
+        "evaluation",
+        "machine-learning",
+        "cloud",
+        "aws",
+        "ci-cd"
+      ]
+    },
+    {
+      "n_goldens": 78,
+      "n_errors": 1,
+      "tp": 1049,
+      "fp": 90,
+      "fn": 56,
+      "precision": 0.9209833187006146,
+      "recall": 0.9493212669683257,
+      "f1": 0.9349376114081995,
+      "requirement_accuracy": 0.9437559580552908,
+      "seniority_accuracy": 0.9487179487179487,
+      "seniority_n": 78,
+      "german_accuracy": 1.0,
+      "german_n": 75,
+      "degree_accuracy": 1.0,
+      "degree_n": 75,
+      "production_accuracy": 0.875,
+      "production_n": 24,
+      "production_per_class": {
+        "required": {
+          "support": 10,
+          "tp": 9,
+          "fp": 2,
+          "fn": 1,
+          "precision": 0.8181818181818182,
+          "recall": 0.9
+        },
+        "nice_to_have": {
+          "support": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "none": {
+          "support": 13,
+          "tp": 11,
+          "fp": 1,
+          "fn": 2,
+          "precision": 0.9166666666666666,
+          "recall": 0.8461538461538461
+        }
+      },
+      "production_confusion": {
+        "required": {
+          "required": 9,
+          "nice_to_have": 0,
+          "none": 1
+        },
+        "nice_to_have": {
+          "required": 0,
+          "nice_to_have": 1,
+          "none": 0
+        },
+        "none": {
+          "required": 2,
+          "nice_to_have": 0,
+          "none": 11
+        }
+      },
+      "production_signal_agreement": 0.9,
+      "production_signal_n": 10,
+      "grounding_accuracy": 0.994431185361973,
+      "grounding_n": 1257,
+      "group_f1": 0.8623481781376519,
+      "group_n": 34,
+      "rank_spearman": 0.9596644763832738,
+      "top10_overlap": 1.0,
+      "gold_top": [
+        "python",
+        "llms",
+        "agents",
+        "software-engineering",
+        "evaluation",
+        "rag",
+        "cloud",
+        "machine-learning",
+        "aws",
+        "ci-cd"
+      ],
+      "pred_top": [
+        "python",
+        "llms",
+        "agents",
+        "software-engineering",
+        "rag",
+        "evaluation",
+        "machine-learning",
+        "cloud",
+        "aws",
+        "ci-cd"
+      ]
+    },
+    {
+      "n_goldens": 78,
+      "n_errors": 1,
+      "tp": 1046,
+      "fp": 86,
+      "fn": 59,
+      "precision": 0.9240282685512368,
+      "recall": 0.9466063348416289,
+      "f1": 0.9351810460438087,
+      "requirement_accuracy": 0.9416826003824091,
+      "seniority_accuracy": 0.9358974358974359,
+      "seniority_n": 78,
+      "german_accuracy": 1.0,
+      "german_n": 75,
+      "degree_accuracy": 1.0,
+      "degree_n": 75,
+      "production_accuracy": 0.9583333333333334,
+      "production_n": 24,
+      "production_per_class": {
+        "required": {
+          "support": 10,
+          "tp": 9,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.9
+        },
+        "nice_to_have": {
+          "support": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "none": {
+          "support": 13,
+          "tp": 13,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.9285714285714286,
+          "recall": 1.0
+        }
+      },
+      "production_confusion": {
+        "required": {
+          "required": 9,
+          "nice_to_have": 0,
+          "none": 1
+        },
+        "nice_to_have": {
+          "required": 0,
+          "nice_to_have": 1,
+          "none": 0
+        },
+        "none": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 13
+        }
+      },
+      "production_signal_agreement": 0.9,
+      "production_signal_n": 10,
+      "grounding_accuracy": 0.9952380952380953,
+      "grounding_n": 1260,
+      "group_f1": 0.865979381443299,
+      "group_n": 34,
+      "rank_spearman": 0.9653332244666967,
+      "top10_overlap": 1.0,
+      "gold_top": [
+        "python",
+        "llms",
+        "agents",
+        "software-engineering",
+        "evaluation",
+        "rag",
+        "cloud",
+        "machine-learning",
+        "aws",
+        "ci-cd"
+      ],
+      "pred_top": [
+        "python",
+        "llms",
+        "agents",
+        "evaluation",
+        "rag",
+        "software-engineering",
+        "machine-learning",
+        "cloud",
+        "aws",
+        "ci-cd"
+      ]
+    }
+  ]
+}
