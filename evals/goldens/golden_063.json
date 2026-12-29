@@ -36,6 +36,11 @@
       "raw_text": "including applications and agents"
     },
     {
+      "skill_id": "data-governance",
+      "requirement": "nice_to_have",
+      "raw_text": "usage controls, data governance"
+    },
+    {
       "skill_id": "data-privacy-and-security",
       "requirement": "required",
       "raw_text": "data flows, security, governance"
@@ -61,6 +66,15 @@
         "apis"
       ],
       "reason": "HIR-87 rule 3: discussing APIs/integrations (fluency, not building)."
+    },
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added data-governance (nice_to_have)",
+      "skill_ids": [
+        "data-governance"
+      ],
+      "reason": "HIR-1336 --extras-judge audit: added data-governance (nice_to_have, verbatim 'usage controls, data governance') from 'Familiarity with AI gateways, model routing, usage controls, data governance, or enterprise AI deployment.' under NICE TO HAVE (LABELING.md Rule 1 and Broad and specific skills)."
     }
   ]
 }

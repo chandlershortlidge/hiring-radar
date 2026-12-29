@@ -83,6 +83,11 @@
       "raw_text": "TypeScript"
     },
     {
+      "skill_id": "webhooks",
+      "requirement": "nice_to_have",
+      "raw_text": "REST APIs, JSON oder Webhooks"
+    },
+    {
       "skill_id": "workflow-automation",
       "requirement": "required",
       "raw_text": "Kenntnisse in Workflow Automation"
@@ -108,6 +113,15 @@
         "apis"
       ],
       "reason": "HIR-87 rule 3: connecting data sources over APIs (consuming)."
+    },
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added webhooks (nice_to_have)",
+      "skill_ids": [
+        "webhooks"
+      ],
+      "reason": "HIR-1336 --extras-judge audit: added webhooks (nice_to_have, verbatim 'REST APIs, JSON oder Webhooks') under 'Be our forward thinker' (LABELING.md lines 240-248 / HIR-507: sole taxonomy-ID option in 'REST APIs, JSON oder Webhooks' after HIR-517 removed consuming apis)."
     }
   ]
 }

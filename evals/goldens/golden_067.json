@@ -125,6 +125,11 @@
       "raw_text": "distillation, speculative decoding"
     },
     {
+      "skill_id": "structured-outputs",
+      "requirement": "nice_to_have",
+      "raw_text": "structured outputs"
+    },
+    {
       "skill_id": "tensorrt",
       "requirement": "required",
       "raw_text": "stack such as vLLM, SGLang, TensorRT-LLM",
@@ -164,6 +169,15 @@
         "vision-language-models"
       ],
       "why": "Taxonomy v22 Batch 2: 'deploying or optimizing LLM, VLM, or high-throughput transformer inference systems' under Required Qualifications is an 'X, Y, or Z' alternative ask; with vision-language-models now in taxonomy alongside llms (neither asked standalone in qualifications or tech stack), both form alternative_group 1 as required, and the inference-stack group moves to alternative_group 2 in document order."
+    },
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added structured-outputs (nice_to_have)",
+      "skill_ids": [
+        "structured-outputs"
+      ],
+      "reason": "HIR-1336 --extras-judge audit: added structured-outputs (nice_to_have, verbatim 'structured outputs') from 'Experience with agentic workloads, including tool calling, structured outputs, streaming APIs, high concurrency, and multi-step orchestration.' under Preferred Qualifications (LABELING.md Rule 1; joined with 'and', so ungrouped, matching tool-calling, apis, and llm-orchestration)."
     }
   ]
 }
