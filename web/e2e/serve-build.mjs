@@ -32,6 +32,9 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
   ".woff2": "font/woff2", ".json": "application/json", ".txt": "text/plain", ".ico": "image/x-icon" };
 const PASS_UP = ["accept", "content-type", "authorization", "mcp-session-id", "mcp-protocol-version", "last-event-id"];
 const PASS_DOWN = ["content-type", "cache-control", "mcp-session-id", "location"];
+// Identifies pre-merge CI proxy reads in edge logs instead of Node's default "node" UA
+// (HIR-1347). Purely a label: nothing in app/ treats this header as trusted or bypasses limits.
+export const ROBOT_PROXY_UA = "HiringRadarRobotProxy/1";
 const INDEX = readFileSync(join(DIST, "index.html"));
 
 function localFile(pathname) {
@@ -54,7 +57,7 @@ export function server() {
         : LEGAL_PAGES.includes(url.pathname) ? join(LEGAL_DIR, `${url.pathname.slice(1)}.html`)
         : localFile(url.pathname);
       if (file) { res.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" }); return res.end(req.method === "HEAD" ? undefined : readFileSync(file)); }
-      const headers = {};
+      const headers = { "user-agent": ROBOT_PROXY_UA };
       for (const h of PASS_UP) if (req.headers[h]) headers[h] = req.headers[h];
       const up = await fetch(LIVE + url.pathname + url.search, { method: req.method, headers, redirect: "manual",
         body: read ? undefined : await body(req) });

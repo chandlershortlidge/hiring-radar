@@ -253,6 +253,9 @@ chart library (the bars are CSS), served by the same process.
 Caddy (HTTPS) and Cloudflare's proxy (`hiringradar.app`), with cookieless Cloudflare Web
 Analytics enabled ([`decisions/2026-12-29-hir-82-cloudflare-web-analytics.md`](decisions/2026-12-29-hir-82-cloudflare-web-analytics.md),
 [`decisions/2026-12-29-hir-803-launch-on-e2-small.md`](decisions/2026-12-29-hir-803-launch-on-e2-small.md)).
+The launch visitor number is read from **Cloudflare Account → Observability → Web Analytics**
+— not the domain-level `hiringradar.app → Analytics` edge traffic view, which includes
+uptime checks, CI proxies and crawlers ([`decisions/2026-12-29-hir-1347-launch-visitor-number.md`](decisions/2026-12-29-hir-1347-launch-visitor-number.md)).
 On it:
 
 - **Two collections a day**: Europe at 07:00 Berlin time, the US at 07:00 New York time.
