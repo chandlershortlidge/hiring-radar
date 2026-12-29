@@ -1,0 +1,120 @@
+{
+  "id": "golden_160",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "(Senior) Manager AI Systems & Platform Architecture/Developer (w/m/d)",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": "bachelor",
+  "degree_requirement": "required",
+  "degree_or_equivalent": false,
+  "degree_signal": "Überdurchschnittlicher Studienabschluss in Informatik, Naturwissenschaften oder einer vergleichbaren technischen Fachrichtung",
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "nachweisliche Umsetzung produktionsreifer KI-Systeme von der Konzeption bis zum Betrieb, einschließlich erfolgreicher Produktivsetzung über die Prototypenphase hinaus",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "7645ef45f2362880a8eca3f67fc238af053e669d2afa021e2167362db016ad9d",
+  "source_job_id": 2852,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-816: German-language posting asking no spoken language -> german=null (HIR-535). degree=bachelor/required (lowest level named; optional Promotion not recorded per HIR-245). 'als AI/ML Engineer' is a job title (Adjudication Rule 2) and Promotion field is a degree field -> no ai-ml. LLMOps/MLOps share group 1 (HIR-390); AWS/Azure/GCP share group 2.",
+  "job_description": "(Senior) Manager AI Systems & Platform Architecture/Developer (w/m/d)\n\nWir bei Capgemini Invent glauben, dass unterschiedliche Perspektiven den Wandel vorantreiben. Als innovative Transformationsberater vereinen wir unsere strategischen, kreativen und wissenschaftlichen Fähigkeiten und arbeiten eng mit unseren Kunden zusammen, um zukunftsweisende Lösungen zu entwickeln. Hilf uns dabei, den Wandel voranzutreiben, der auf die Herausforderungen unserer Kunden von heute und morgen zugeschnitten ist. Informiert und validiert durch Wissenschaft und Daten. Verstärkt durch Kreativität und Design. Und das alles auf der Grundlage von Technologien.\n\nDeine Rolle\n\nWir suchen Menschen, die bei KI-Systemen automatisch in Architektur denken: Modelle, Agenten und ihre Interaktion, Abstraktionen, Datenflüsse, APIs, State, Evaluation, Security, Skalierung und Betrieb — nicht nur darüber, wie man den nächsten Prompt schreibt. Als (Senior) Manager im AI Systems & Platform Architecture-Team verantwortest du den Aufbau und Betrieb produktionsreifer, hochwertiger KI-Produkte für unsere Kund*innen, end-to-end.\n\nIn dieser Position übernimmst du Verantwortung für:\n\n- Konzeption und Bau vollständiger KI-Systeme – von Architektur über Modelle und Agenten bis zu Datenflüssen, APIs, State-Management, Evaluation, Security und Betrieb\n\n- End-to-end-Betreuung von KI-Produkten: du verstehst, warum ein System funktioniert, wo es brechen kann, wie man es stabil hält, und testest, ob es tut, was es soll, bevor es live geht\n\n- Einbettung dieser Systeme in Infrastrukturen, die entweder neu aufgebaut oder bereits vorhanden sind\n\n- Strategische und technologische Arbeitspakete in Transformationsprojekten\n\n- Fachliche Führung diverser Teams aus Expert*innen mit unterschiedlichen Fachgebieten und Expertisen \n\nDein Profil\n\n-\n\nMehrjährige Erfahrung als AI/ML Engineer, Software Architect oder in einer vergleichbaren Rolle sowie nachweisliche Umsetzung produktionsreifer KI-Systeme von der Konzeption bis zum Betrieb, einschließlich erfolgreicher Produktivsetzung über die Prototypenphase hinaus\n\n- Überdurchschnittlicher Studienabschluss in Informatik, Naturwissenschaften oder einer vergleichbaren technischen Fachrichtung; eine Promotion im Bereich AI oder Machine Learning ist von Vorteil \n\n- Tiefes technisches Verständnis von AI, Large Language Models und Agentic AI über den reinen API- oder Endpunktaufruf hinaus sowie fundierte Kenntnisse moderner KI-Systemarchitekturen, einschließlich Modell- und Agentenorchestrierung, State Management, Datenflüsse, APIs, Evaluation, Security, Skalierung sowie LLMOps/MLOps\n\n- Erfahrung in der Konzeption und Umsetzung von Enterprise-AI-Architekturen sowie mit Cloud- und AI-Plattformen (z. B. AWS, Azure oder GCP), gängigen LLM- und Agentic-AI-Frameworks und den Anforderungen an AI Governance, Responsible AI, Datenschutz und Compliance\n\n- Ausgeprägte Kommunikations-, Präsentations- und Stakeholder-Management-Fähigkeiten, Erfahrung in der fachlichen Führung interdisziplinärer Teams sowie die Fähigkeit, komplexe technische Sachverhalte für Management, Fachbereiche und Entwicklungsteams adressatengerecht aufzubereiten\n\nWas du bei uns schätzen wirst\n\n- Werde Teil einer international führenden Unternehmensberatung, die durch innovative und wegweisende Projekte, globale Teams und digitales Know-How die Zukunft gestaltet\n\n- Treibe innovative Transformationsprojekte in zukunftsweisenden Branchen und widme dich visionären und strategischen Entwicklungen\n\n- Erlebe unser kontinuierliches Engagement für Chancengleichheit, Vielfalt und Inklusion\n\n- Entwickle dich in unserem wissensorienterten Umfeld, das durch unsere auf Mitarbeiter:innen ausgerichtete Unternehmenskultur geprägt ist\n\n- Profitiere von unseren Benefits zur optimalen Work-Life-Balance mit attraktiven Angeboten rund um Gesundheit & Wellbeing, Zusatzpaketen rund um Mobilität sowie modernen Offices\n\nWir freuen uns über deine vollstän­dige Be­wer­bung ausschließlich über unser Bewerbungsportal unter Angabe Ge­halts­vor­stel­lung, des frühest­mög­lichen Ein­tritts­zeit­punkts sowie deiner Standortpräferenz.\n\nHier findest du weitere Informationen zu unserem Bewerbungsprozess. Wende dich bei Fragen bitte an seda.nau@capgemini.com.\n\nÜber Capgemini\n\nCapgemini ist der Partner für die Geschäftstransformation im KI-Zeitalter. Das Unternehmen unterstützt Organisationen dabei, eine intelligente und nachhaltige Zukunft zu gestalten. Dabei verbindet Capgemini KI, Technologie sowie menschliche Kreativität und verändert somit, wie Unternehmen agieren, Innovationen vorantreiben und Wachstum generieren. Über Strategieentwicklung, Technologie, Engineering und Intelligent Operations hinweg verbindet das Unternehmen fundierte Branchenexpertise mit marktführenden Fähigkeiten in den Bereichen KI, Cloud und Daten. So entsteht aus ambitionierten Vorhaben echter, skalierbarer Geschäftserfolg. Seit fast 60 Jahren und gemeinsam mit einem starken Partnernetzwerk stehen 410.000 Mitarbeitende in mehr als 50 Ländern für Verantwortung wie auch Vielfalt. Die Gruppe erzielte im Jahr 2025 einen Umsatz von 22,5 Milliarden Euro.\n\n \n\nMake it real | www.capgemini.com/de\n\n#LI-Hybrid",
+  "expected": [
+    {
+      "skill_id": "agent-state-management",
+      "requirement": "required",
+      "raw_text": "State Management"
+    },
+    {
+      "skill_id": "agents",
+      "requirement": "required",
+      "raw_text": "Agentic AI"
+    },
+    {
+      "skill_id": "ai-deployment",
+      "requirement": "required",
+      "raw_text": "Umsetzung produktionsreifer KI-Systeme von der Konzeption bis zum Betrieb, einschließlich erfolgreicher Produktivsetzung"
+    },
+    {
+      "skill_id": "ai-governance",
+      "requirement": "required",
+      "raw_text": "AI Governance"
+    },
+    {
+      "skill_id": "apis",
+      "requirement": "required",
+      "raw_text": "APIs"
+    },
+    {
+      "skill_id": "aws",
+      "requirement": "required",
+      "raw_text": "AWS",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "azure",
+      "requirement": "required",
+      "raw_text": "Azure",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "cloud",
+      "requirement": "required",
+      "raw_text": "Cloud- und AI-Plattformen"
+    },
+    {
+      "skill_id": "cybersecurity",
+      "requirement": "required",
+      "raw_text": "Security"
+    },
+    {
+      "skill_id": "data-privacy-and-security",
+      "requirement": "required",
+      "raw_text": "Datenschutz und Compliance"
+    },
+    {
+      "skill_id": "evaluation",
+      "requirement": "required",
+      "raw_text": "Evaluation"
+    },
+    {
+      "skill_id": "gcp",
+      "requirement": "required",
+      "raw_text": "GCP",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "llm-orchestration",
+      "requirement": "required",
+      "raw_text": "Modell- und Agentenorchestrierung"
+    },
+    {
+      "skill_id": "llmops",
+      "requirement": "required",
+      "raw_text": "LLMOps/MLOps",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "llms",
+      "requirement": "required",
+      "raw_text": "Large Language Models"
+    },
+    {
+      "skill_id": "mlops",
+      "requirement": "required",
+      "raw_text": "LLMOps/MLOps",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "software-architecture",
+      "requirement": "required",
+      "raw_text": "Enterprise-AI-Architekturen"
+    }
+  ]
+}
