@@ -1320,12 +1320,15 @@ def test_going_back_is_one_setting():
 
 def test_the_live_rules_carry_round_3_verbatim_where_the_trial_put_them():
     """The sealed check (HIR-383) scored the rules with round 3 placed after the closing line.
-    Rule 10 stays verbatim; HIR-634 (approved 2026-12-15, option 1) amended rule 11 from
-    lowest number to midpoint to match app/seniority.py (HIR-537)."""
+    Rule 10 stays verbatim right after the closing line; HIR-634 (approved 2026-12-15, option 1)
+    amended rule 11 from lowest number to midpoint to match app/seniority.py (HIR-537); HIR-1336
+    inserted skill-boundary rules 10a and 10b between rule 10 and rule 11 so rule 11 keeps its
+    final recency position."""
     trial = (
         Path(__file__).parent.parent / "evals/experiments/trials/hir-368-round-3.md"
     ).read_text()
-    expected = trial.strip().replace(
+    rule10, rule11_raw = trial.strip().split("\n11. ", 1)
+    rule11 = ("11. " + rule11_raw).replace(
         '    A range or an open-ended count ("X–Y years", "X or more years", "X+ years") is read at\n'
         "    its lowest number.",
         '    Read a range ("X–Y years") at its midpoint: under 3 is junior, 3 to under 5 is mid,\n'
@@ -1334,8 +1337,15 @@ def test_the_live_rules_carry_round_3_verbatim_where_the_trial_put_them():
         '    decides nothing (null). An open-ended count ("X or more years", "X+ years") is read at\n'
         "    X (under 3 junior, 3 to under 5 mid, 5 or more senior).",
     )
-    assert expected != trial.strip()
-    assert ex.PRINCIPLES.endswith("Do not reply with text.\n\n" + expected + "\n")
+    assert rule11 != "11. " + rule11_raw
+    closing = "Do not reply with text.\n\n"
+    assert closing in ex.PRINCIPLES
+    tail = ex.PRINCIPLES.split(closing, 1)[1]
+    assert tail.startswith(rule10 + "\n10a. ")
+    assert tail.endswith("\n" + rule11 + "\n")
+    between = tail[len(rule10) + 1 : -len(rule11) - 2]
+    assert between.startswith("10a. ")
+    assert "\n10b. " in between
 
 
 # --- senior-only parts, and a skill counts only when named (HIR-541) -------------------
@@ -1861,3 +1871,43 @@ def test_hir334_rule2_extracts_skills_inside_yoe_clauses_but_excludes_titles():
     assert rule2.index("outside the degree clause.") < rule2.index(
         "technical skills named inside a years-of-experience requirement"
     )
+
+
+# --- Skill boundaries and production precision (HIR-1336) ----------------------------
+
+
+def test_hir1336_prompt_hillclimb_rules_and_extractor_version():
+    """HIR-1336: production precision bullet and skill-boundary rules 10a/10b appear in
+    system_prompt(Taxonomy.load()), Rule 11 stays at the end of PRINCIPLES, and
+    extractor_version changes cleanly from x2-029b652215."""
+    import re
+
+    live_tax = Taxonomy.load()
+    prompt = ex.system_prompt(live_tax)
+    flat = " ".join(prompt.split())
+
+    for phrase in (
+        "Explicit production wording is required:",
+        "Never infer production from building products without production wording",
+        'German "produktiver Einsatz" meaning productive daily use of a tool',
+        "10a. Three skill boundaries override broad-word matches (rule 10) and loose taxonomy aliases:",
+        "Never report `ai-ml` for bare",
+        "Never report `apis` for consuming, calling, ingesting from, or integrating",
+        "`ai-developer-tooling`: requires explicit coding, software-development, or coding-agent scope",
+        "10b. Do not drop `software-engineering` or `ai-deployment`",
+        "Still exclude bare",
+        'do NOT report `ai-deployment` for generic "building/implementing/operating production AI/ML systems" without a deploy/ship/productize verb',
+    ):
+        assert phrase in flat, f"missing in system_prompt: {phrase!r}"
+
+    # Rule 11 (seniority) remains last in PRINCIPLES after rules 10a and 10b.
+    assert ex.PRINCIPLES.index("10. A broad skill") < ex.PRINCIPLES.index("10a. Three skill")
+    assert ex.PRINCIPLES.index("10a. Three skill") < ex.PRINCIPLES.index("10b. Do not drop")
+    assert ex.PRINCIPLES.index("10b. Do not drop") < ex.PRINCIPLES.index("11. For seniority")
+    assert ex.PRINCIPLES.rstrip().endswith(
+        "X (under 3 junior, 3 to under 5 mid, 5 or more senior)."
+    )
+
+    version = ex.extractor_version(live_tax, ex.DEFAULT_MODEL)
+    assert version != "x2-029b652215"
+    assert re.fullmatch(r"x2-[0-9a-f]{10}", version), version
