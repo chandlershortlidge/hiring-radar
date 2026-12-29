@@ -451,3 +451,80 @@ def test_hir1337_dev_goldens_updated_for_taxonomy_v22_batch2():
         present = {c["skill_id"] for c in golden["expected"]}
         for sid in sids:
             assert sid not in present, f"{gid} must not label {sid}"
+
+
+def test_hir1341_dev_goldens_updated_for_taxonomy_v23():
+    """HIR-1341: qualifying dev goldens carry v23 labels and non-qualifying stay out."""
+    expected_checks = {
+        "golden_052": {
+            "information-retrieval": ("required", None),
+            "recommender-systems": ("required", None),
+        },
+        "golden_076": {
+            "aws-cdk": ("required", None),
+            "cloudformation": ("required", None),
+            "terraform": ("required", None),
+            "fastapi": ("nice_to_have", None),
+            "pydantic": ("nice_to_have", None),
+        },
+        "golden_128": {
+            "bigquery": ("nice_to_have", None),
+            "google-cloud-dataflow": ("nice_to_have", None),
+            "google-cloud-pubsub": ("nice_to_have", None),
+        },
+        "golden_132": {
+            "bigquery": ("nice_to_have", None),
+            "google-cloud-dataflow": ("nice_to_have", None),
+            "google-cloud-pubsub": ("nice_to_have", None),
+        },
+        "golden_150": {
+            "kserve": ("required", 3),
+            "kubeflow": ("required", 3),
+            "mlflow": ("required", 3),
+            "ollama": ("required", 3),
+            "ray": ("required", 3),
+            "vllm": ("required", 3),
+        },
+    }
+
+    for gid, checks in expected_checks.items():
+        golden = json.loads((ROOT / "evals" / "goldens" / f"{gid}.json").read_text())
+        assert golden["split"] == "dev", f"{gid} must remain dev"
+        jd = golden["job_description"]
+        by_id = {c["skill_id"]: c for c in golden["expected"]}
+        for sid, (req, grp) in checks.items():
+            assert sid in by_id, f"{gid} missing {sid}"
+            crit = by_id[sid]
+            assert crit["requirement"] == req, (gid, sid, crit["requirement"])
+            assert crit.get("alternative_group") == grp, (gid, sid, crit.get("alternative_group"))
+            assert crit["raw_text"] in jd, f"{gid}:{sid} raw_text not verbatim in job_description"
+
+    # golden_150 group 3 members must all share the exact same verbatim raw_text.
+    g150 = json.loads((ROOT / "evals" / "goldens" / "golden_150.json").read_text())
+    g150_by_id = {c["skill_id"]: c for c in g150["expected"]}
+    group3_raws = {
+        g150_by_id[s]["raw_text"] for s in ("kserve", "kubeflow", "mlflow", "ollama", "ray", "vllm")
+    }
+    assert len(group3_raws) == 1, group3_raws
+
+    # Negative guards per evals/LABELING.md (Rule 5 & prose-only mentions):
+    # - golden_128 / golden_132: "relational databases" appears only in About the Job
+    #   responsibilities; "relational" in Preferred qualifications modifies data modeling.
+    # - golden_151: "Ollama" appears only in responsibilities bullets.
+    # - golden_152: "information retrieval" appears only in Accountabilities.
+    # - golden_010 / golden_051 / golden_063: prose "data flows" / "data flow diagrams".
+    absent_checks = {
+        "golden_010": ("google-cloud-dataflow",),
+        "golden_051": ("google-cloud-dataflow",),
+        "golden_063": ("google-cloud-dataflow",),
+        "golden_128": ("relational-databases",),
+        "golden_132": ("relational-databases",),
+        "golden_151": ("ollama",),
+        "golden_152": ("information-retrieval",),
+    }
+    for gid, sids in absent_checks.items():
+        golden = json.loads((ROOT / "evals" / "goldens" / f"{gid}.json").read_text())
+        assert golden["split"] == "dev", f"{gid} must remain dev"
+        present = {c["skill_id"] for c in golden["expected"]}
+        for sid in sids:
+            assert sid not in present, f"{gid} must not label {sid}"

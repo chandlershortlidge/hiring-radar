@@ -47,6 +47,11 @@
       "raw_text": "backend engineering"
     },
     {
+      "skill_id": "information-retrieval",
+      "requirement": "required",
+      "raw_text": "information retrieval"
+    },
+    {
       "skill_id": "llms",
       "requirement": "nice_to_have",
       "raw_text": "curious about emerging AI technologies, including large language models"
@@ -100,6 +105,15 @@
         "requirement": "required",
         "raw_text": "building, deploying, and improving machine learning systems"
       }
+    },
+    {
+      "ticket": "HIR-1341",
+      "date": "2026-12-29",
+      "change": "added information-retrieval (required)",
+      "skill_ids": [
+        "information-retrieval"
+      ],
+      "why": "Taxonomy v23: added information-retrieval (required, verbatim 'information retrieval') under 'Who You Are', matching existing recommender-systems."
     }
   ]
 }

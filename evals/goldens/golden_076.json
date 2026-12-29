@@ -59,6 +59,11 @@
       "raw_text": "Amazon Bedrock"
     },
     {
+      "skill_id": "aws-cdk",
+      "requirement": "required",
+      "raw_text": "Infrastructure-as-Code (z. B. Terraform oder AWS CDK/CloudFormation)"
+    },
+    {
       "skill_id": "ci-cd",
       "requirement": "required",
       "raw_text": "Docker, CI/CD-Pipelines"
@@ -67,6 +72,11 @@
       "skill_id": "cloud",
       "requirement": "required",
       "raw_text": "Cloud-Infrastruktur"
+    },
+    {
+      "skill_id": "cloudformation",
+      "requirement": "required",
+      "raw_text": "Infrastructure-as-Code (z. B. Terraform oder AWS CDK/CloudFormation)"
     },
     {
       "skill_id": "docker",
@@ -104,6 +114,11 @@
       "raw_text": "Observability"
     },
     {
+      "skill_id": "pydantic",
+      "requirement": "nice_to_have",
+      "raw_text": "Pydantic"
+    },
+    {
       "skill_id": "python",
       "requirement": "required",
       "raw_text": "Python"
@@ -120,7 +135,7 @@
     },
     {
       "skill_id": "terraform",
-      "requirement": "nice_to_have",
+      "requirement": "required",
       "raw_text": "Infrastructure-as-Code (z. B. Terraform oder AWS CDK/CloudFormation)"
     },
     {
@@ -140,6 +155,18 @@
         "requirement": "required",
         "raw_text": "KI-Entwicklung"
       }
+    },
+    {
+      "ticket": "HIR-1341",
+      "date": "2026-12-29",
+      "change": "added aws-cdk, cloudformation, pydantic; promoted terraform nice_to_have -> required",
+      "skill_ids": [
+        "aws-cdk",
+        "cloudformation",
+        "pydantic",
+        "terraform"
+      ],
+      "why": "Taxonomy v23: under 'Wen wir suchen', 'Infrastructure-as-Code (z. B. Terraform oder AWS CDK/CloudFormation)' now has three listed options (terraform, aws-cdk, cloudformation), so HIR-507 (two or more options with ids keep the ask's label) makes all three required; 'baust REST-APIs z. B. mit FastAPI und Pydantic' is a conjunctive ('und') example stack, so pydantic is nice_to_have matching fastapi."
     }
   ]
 }

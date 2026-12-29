@@ -1,5 +1,5 @@
 {
-  "version": 22,
+  "version": 23,
   "skills": [
     {
       "id": "a-b-testing",
@@ -345,6 +345,19 @@
       "reviewed": true
     },
     {
+      "id": "aws-cdk",
+      "display": "AWS CDK",
+      "aliases": [
+        "amazon cdk",
+        "aws cloud development kit"
+      ],
+      "parents": [
+        "aws",
+        "infrastructure-as-code"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "aws-lambda",
       "display": "AWS Lambda",
       "aliases": [
@@ -366,6 +379,18 @@
       "parents": [
         "aws",
         "object-storage"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "aws-step-functions",
+      "display": "AWS Step Functions",
+      "aliases": [
+        "step functions"
+      ],
+      "parents": [
+        "aws",
+        "serverless"
       ],
       "reviewed": true
     },
@@ -870,6 +895,16 @@
       "reviewed": true
     },
     {
+      "id": "dspy",
+      "display": "DSPy",
+      "aliases": [],
+      "parents": [
+        "llms",
+        "prompt-engineering"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "elasticsearch",
       "display": "Elasticsearch",
       "aliases": [],
@@ -1143,6 +1178,45 @@
       "reviewed": true
     },
     {
+      "id": "google-cloud-dataflow",
+      "display": "Google Cloud Dataflow",
+      "aliases": [
+        "cloud dataflow",
+        "gcp dataflow"
+      ],
+      "parents": [
+        "gcp",
+        "data-pipelines"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "google-cloud-pubsub",
+      "display": "Google Cloud Pub/Sub",
+      "aliases": [
+        "cloud pub/sub",
+        "gcp pub/sub",
+        "google pub/sub"
+      ],
+      "parents": [
+        "gcp",
+        "event-driven-systems"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "google-kubernetes-engine",
+      "display": "Google Kubernetes Engine",
+      "aliases": [
+        "gcp gke"
+      ],
+      "parents": [
+        "gcp",
+        "kubernetes"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "grafana",
       "display": "Grafana",
       "aliases": [],
@@ -1238,6 +1312,15 @@
       "aliases": [],
       "parents": [
         "networking"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "information-retrieval",
+      "display": "Information Retrieval",
+      "aliases": [],
+      "parents": [
+        "nlp"
       ],
       "reviewed": true
     },
@@ -1882,6 +1965,15 @@
       "reviewed": true
     },
     {
+      "id": "ollama",
+      "display": "Ollama",
+      "aliases": [],
+      "parents": [
+        "open-source-llms"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "onnx",
       "display": "ONNX",
       "aliases": [],
@@ -2021,6 +2113,26 @@
       "reviewed": true
     },
     {
+      "id": "protocol-buffers",
+      "display": "Protocol Buffers",
+      "aliases": [
+        "protobuf"
+      ],
+      "parents": [
+        "apis"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "pydantic",
+      "display": "Pydantic",
+      "aliases": [],
+      "parents": [
+        "python"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "pyspark",
       "display": "PySpark",
       "aliases": [],
@@ -2063,6 +2175,15 @@
       "display": "R",
       "aliases": [],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "rabbitmq",
+      "display": "RabbitMQ",
+      "aliases": [],
+      "parents": [
+        "event-driven-systems"
+      ],
       "reviewed": true
     },
     {
@@ -2175,6 +2296,18 @@
       ],
       "parents": [
         "machine-learning"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "relational-databases",
+      "display": "Relational Databases",
+      "aliases": [
+        "relational database",
+        "rdbms"
+      ],
+      "parents": [
+        "sql"
       ],
       "reviewed": true
     },

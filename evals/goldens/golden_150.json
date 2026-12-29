@@ -121,6 +121,12 @@
       "raw_text": "Evaluation, Tracing, Monitoring, Drift Detection"
     },
     {
+      "skill_id": "ollama",
+      "requirement": "required",
+      "raw_text": "Technologien wie MLflow, Kubeflow, KServe, Ray, vLLM oder Ollama",
+      "alternative_group": 3
+    },
+    {
       "skill_id": "open-source-llms",
       "requirement": "required",
       "raw_text": "Open-Source-Modelle wie Llama, Mistral, DeepSeek oder Qwen"
@@ -168,6 +174,17 @@
       "requirement": "required",
       "raw_text": "Technologien wie MLflow, Kubeflow, KServe, Ray, vLLM oder Ollama",
       "alternative_group": 3
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1341",
+      "date": "2026-12-29",
+      "change": "added ollama (required, alternative_group 3)",
+      "skill_ids": [
+        "ollama"
+      ],
+      "why": "Taxonomy v23: added ollama (required, alternative_group 3) with identical verbatim raw_text to kserve, kubeflow, mlflow, ray, and vllm under 'Dein Skillset'."
     }
   ]
 }

@@ -1043,3 +1043,122 @@ def test_hir1337_alias_guardrails_stay_out():
         "multi-modal data fusion",
     ):
         assert tax.resolve(label) is None, label
+
+
+def test_hir1341_taxonomy_v23_skills_added():
+    """HIR-1341: 12 cloud/AI/systems skills landed in Taxonomy v23."""
+    tax = Taxonomy.load()
+    assert tax.version >= 23
+    assert len(tax.skills) >= 319
+    expected = [
+        (
+            "aws-cdk",
+            ("aws", "infrastructure-as-code"),
+            ["AWS CDK", "amazon cdk", "aws cloud development kit"],
+        ),
+        (
+            "aws-step-functions",
+            ("aws", "serverless"),
+            ["AWS Step Functions", "step functions"],
+        ),
+        (
+            "dspy",
+            ("llms", "prompt-engineering"),
+            ["DSPy", "dspy"],
+        ),
+        (
+            "google-cloud-dataflow",
+            ("gcp", "data-pipelines"),
+            ["Google Cloud Dataflow", "cloud dataflow", "gcp dataflow"],
+        ),
+        (
+            "google-cloud-pubsub",
+            ("gcp", "event-driven-systems"),
+            [
+                "Google Cloud Pub/Sub",
+                "cloud pub/sub",
+                "gcp pub/sub",
+                "google pub/sub",
+            ],
+        ),
+        (
+            "google-kubernetes-engine",
+            ("gcp", "kubernetes"),
+            ["Google Kubernetes Engine", "gcp gke"],
+        ),
+        (
+            "information-retrieval",
+            ("nlp",),
+            ["Information Retrieval", "information retrieval"],
+        ),
+        (
+            "ollama",
+            ("open-source-llms",),
+            ["Ollama", "ollama"],
+        ),
+        (
+            "protocol-buffers",
+            ("apis",),
+            ["Protocol Buffers", "protobuf"],
+        ),
+        (
+            "pydantic",
+            ("python",),
+            ["Pydantic", "pydantic"],
+        ),
+        (
+            "rabbitmq",
+            ("event-driven-systems",),
+            ["RabbitMQ", "rabbitmq"],
+        ),
+        (
+            "relational-databases",
+            ("sql",),
+            ["Relational Databases", "relational database", "rdbms"],
+        ),
+    ]
+    for sid, parents, labels in expected:
+        assert sid in tax.skills, sid
+        entry = tax.skills[sid]
+        assert entry.reviewed is True, sid
+        assert entry.parents == parents, (sid, entry.parents)
+        for alias in entry.aliases:
+            assert len(alias) >= 3, (sid, alias)
+            assert alias == alias.strip().lower(), (sid, alias)
+        for label in labels:
+            assert tax.resolve(label) == sid, (label, sid)
+
+    assert {"aws", "cloud", "infrastructure-as-code"} <= tax.ancestors("aws-cdk")
+    assert {"aws", "cloud", "serverless"} <= tax.ancestors("aws-step-functions")
+    assert {"llms", "prompt-engineering"} <= tax.ancestors("dspy")
+    assert {"cloud", "data-pipelines", "gcp"} <= tax.ancestors("google-cloud-dataflow")
+    assert {"cloud", "event-driven-systems", "gcp"} <= tax.ancestors("google-cloud-pubsub")
+    assert {"cloud", "containerization", "gcp", "kubernetes"} <= tax.ancestors(
+        "google-kubernetes-engine"
+    )
+    assert {"ai-ml", "machine-learning", "nlp"} <= tax.ancestors("information-retrieval")
+    assert {"llms", "open-source-llms"} <= tax.ancestors("ollama")
+    assert "apis" in tax.ancestors("protocol-buffers")
+    assert "python" in tax.ancestors("pydantic")
+    assert "event-driven-systems" in tax.ancestors("rabbitmq")
+    assert "sql" in tax.ancestors("relational-databases")
+
+
+def test_hir1341_alias_guardrails_stay_out():
+    """HIR-1341: bare gke/cdk/dataflow/pub/sub/pubsub stay unmapped; pydantic != pydanticai."""
+    tax = Taxonomy.load()
+    for label in (
+        "gke",
+        "GKE",
+        "cdk",
+        "CDK",
+        "dataflow",
+        "Dataflow",
+        "pub/sub",
+        "Pub/Sub",
+        "pubsub",
+        "PubSub",
+    ):
+        assert tax.resolve(label) is None, label
+    assert tax.resolve("Pydantic") == "pydantic"
+    assert tax.resolve("PydanticAI") == "pydanticai"
