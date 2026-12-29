@@ -1,0 +1,33 @@
+{
+  "base_commit": "debba94e3a03cf06ed5fc1f14cdff98303c74b50",
+  "bug_memory": null,
+  "diff_loc": 1078,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-29T00:06:49Z",
+  "files": [
+    "evals/experiments/20261228T224046Z_dev_x2-3baf782ed1/predictions.jsonl",
+    "evals/experiments/20261228T224046Z_dev_x2-3baf782ed1/summary.json",
+    "evals/experiments/20261228T224046Z_dev_x2-3baf782ed1/summary.md",
+    "evals/experiments/README.md"
+  ],
+  "findings": [],
+  "id": "pr1248-r1-reviewer-pass-000649",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1248,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
