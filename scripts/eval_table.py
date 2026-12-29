@@ -91,10 +91,11 @@ RANK_METRICS = ("rank_spearman", "top10_overlap")
 TOP_TEN_METRIC = "top10_overlap"
 
 # HIR-1289 (Rule 2): micro F1 gets a tighter noise band and a hard pinned floor below
-# current dev F1 (0.935) to prevent slow downward ratchet drift across repeated merges.
+# settled 105-golden dev F1 (x2-17f8a6bbf0: 0.960 3-repeat baseline, 0.956 5-repeat noise
+# mean, range 0.946-0.960, SD 0.5 pts/reading) to prevent slow downward ratchet drift.
 F1_METRIC = "f1"
 F1_NOISE_BAND = 0.005
-F1_FLOOR = 0.930
+F1_FLOOR = 0.945
 
 # Subtracting two means gives float noise in the last bits (0.90 - 0.88 lands at
 # 0.020000000000000018), which would make a drop of exactly the stop line read as "more
