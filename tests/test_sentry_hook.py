@@ -206,7 +206,7 @@ def test_posts_that_start_nothing(hook, payload, resource):
     assert fires.calls == []
 
 
-def test_without_the_dispatch_token_nothing_starts_but_the_post_is_accepted(hook, monkeypatch):
+def test_without_the_routine_settings_nothing_starts_but_the_post_is_accepted(hook, monkeypatch):
     client, d, fires, _ = hook
     monkeypatch.delenv("GITHUB_DISPATCH_TOKEN")
     assert send(client, issue_post()).status_code == 204
