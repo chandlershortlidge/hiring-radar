@@ -1,0 +1,224 @@
+name: Eval experiment
+
+# Manual-only eval runner for held-out release checks and model benchmarks (HIR-1336).
+#
+# Why: release-point held-out runs and Sonnet 5.5 vs Haiku 5.5 comparisons need the
+# repository's ANTHROPIC_API_KEY secret without polluting evals/results/ (the eval gate's
+# baseline folder). Every run is moved immediately to evals/experiments/<run_id>/ and
+# uploaded as a 30-day artifact.
+#
+# When: manual workflow_dispatch only — never on pull_request or schedule.
+#   gh api -X POST repos/:owner/:repo/actions/workflows/eval-experiment.yml/dispatches \
+#     -f ref=main -f 'inputs[split]=dev' -f 'inputs[model]=claude-sonnet-5-5' -f 'inputs[repeats]=3'
+#
+# Does NOT: run on forks, run held-out without i_am_releasing=true, leave results in
+# evals/results/, change stop lines, or merge anything.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to check out (ignored when pr is provided).
+        required: false
+        type: string
+        default: main
+      split:
+        description: Golden split to evaluate.
+        required: false
+        type: choice
+        default: dev
+        options:
+          - dev
+          - heldout
+      i_am_releasing:
+        description: Required confirmation when split=heldout (release points only).
+        required: false
+        type: boolean
+        default: false
+      model:
+        description: Model to evaluate.
+        required: false
+        type: choice
+        default: claude-haiku-5-5
+        options:
+          - claude-haiku-5-5
+          - claude-sonnet-5-5
+      repeats:
+        description: Number of repeats (integer 1..5).
+        required: false
+        type: string
+        default: "3"
+      pr:
+        description: Optional PR number (same repo only) to commit results to and comment on.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-experiment-${{ inputs.pr || inputs.ref }}-${{ inputs.split }}-${{ inputs.model }}
+  cancel-in-progress: false  # never throw away a run that has already been paid for
+
+jobs:
+  eval-experiment:
+    name: Eval experiment
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      REPO: ${{ github.repository }}
+      INPUT_REF: ${{ inputs.ref }}
+      SPLIT: ${{ inputs.split }}
+      I_AM_RELEASING: ${{ inputs.i_am_releasing }}
+      MODEL: ${{ inputs.model }}
+      REPEATS: ${{ inputs.repeats }}
+      PR: ${{ inputs.pr }}
+    steps:
+      - name: Validate inputs and resolve target ref
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$SPLIT" = heldout ] && [ "$I_AM_RELEASING" != true ]; then
+            echo "::error::Held-out evals are for release points only; set i_am_releasing=true."
+            exit 1
+          fi
+          case "$REPEATS" in
+            ''|*[!0-9]*) echo "::error::repeats must be an integer between 1 and 5 (got '$REPEATS')."; exit 1 ;;
+          esac
+          if [ "$REPEATS" -lt 1 ] || [ "$REPEATS" -gt 5 ]; then
+            echo "::error::repeats must be between 1 and 5 (got '$REPEATS')."
+            exit 1
+          fi
+          if [ -n "$PR" ]; then
+            case "$PR" in
+              *[!0-9]*) echo "::error::pr must be a pull request number (got '$PR')."; exit 1 ;;
+            esac
+            json=$(gh api "repos/$REPO/pulls/$PR")
+            [ "$(echo "$json" | jq -r .state)" = open ] || { echo "::error::PR #$PR is not open."; exit 1; }
+            head_repo=$(echo "$json" | jq -r .head.repo.full_name)
+            [ "$head_repo" = "$REPO" ] || { echo "::error::PR #$PR comes from $head_repo, not $REPO; forks are refused."; exit 1; }
+            head_ref=$(echo "$json" | jq -r .head.ref)
+            echo "checkout_ref=$head_ref" >> "$GITHUB_OUTPUT"
+            echo "has_pr=true" >> "$GITHUB_OUTPUT"
+          else
+            [ -n "$INPUT_REF" ] || { echo "::error::ref must be non-empty when pr is omitted."; exit 1; }
+            echo "checkout_ref=$INPUT_REF" >> "$GITHUB_OUTPUT"
+            echo "has_pr=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the model key is set
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::The repository secret ANTHROPIC_API_KEY is not set."; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.validate.outputs.checkout_ref }}
+          fetch-depth: 0
+          token: ${{ secrets.UNDO_PR_TOKEN || github.token }}
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Run eval and move result to evals/experiments
+        id: run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          args=(--split "$SPLIT" --model "$MODEL" --repeats "$REPEATS" --no-langsmith)
+          if [ "$SPLIT" = heldout ]; then
+            args+=(--i-am-releasing)
+          fi
+          uv run python scripts/run_eval.py "${args[@]}"
+          run_id=$(git ls-files --others --exclude-standard -- 'evals/results/*/summary.json' | grep "_${SPLIT}_" | sort | tail -n1 | cut -d/ -f3)
+          [ -n "$run_id" ] || { echo "::error::The eval wrote no result under evals/results/."; exit 1; }
+          mkdir -p evals/experiments
+          mv "evals/results/$run_id" "evals/experiments/$run_id"
+          [ ! -e "evals/results/$run_id" ] || { echo "::error::Failed to clear evals/results/$run_id."; exit 1; }
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Upload experiment artifact
+        if: always() && steps.run.outputs.run_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-experiment-${{ steps.run.outputs.run_id }}
+          path: evals/experiments/${{ steps.run.outputs.run_id }}
+          retention-days: 30
+
+      - name: Build score table and cost summary
+        env:
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+          CHECKOUT_REF: ${{ steps.validate.outputs.checkout_ref }}
+        run: |
+          exp_dir="evals/experiments/$RUN_ID"
+          {
+            echo "## Eval experiment: \`$RUN_ID\`"
+            echo ""
+            echo "- split: \`$SPLIT\`, model: \`$MODEL\`, repeats: \`$REPEATS\`"
+            echo "- ref: \`$CHECKOUT_REF\`"
+            echo ""
+          } > "$RUNNER_TEMP/report.md"
+
+          if [ "$SPLIT" = dev ]; then
+            set +e
+            uv run python scripts/eval_table.py "$exp_dir" > "$RUNNER_TEMP/table.md"
+            code=$?
+            set -e
+            [ "$code" -le 1 ] || { cat "$RUNNER_TEMP/table.md"; exit "$code"; }
+            cat "$RUNNER_TEMP/table.md" >> "$RUNNER_TEMP/report.md"
+          else
+            # eval_table.py is dev-only by design; held-out scores live in summary.md.
+            cat "$exp_dir/summary.md" >> "$RUNNER_TEMP/report.md"
+          fi
+
+          {
+            echo ""
+            echo "### Cost"
+            echo ""
+          } >> "$RUNNER_TEMP/report.md"
+          uv run python scripts/eval_cost.py "$exp_dir" >> "$RUNNER_TEMP/report.md"
+
+          cat "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit experiment results to PR branch
+        if: steps.validate.outputs.has_pr == 'true'
+        env:
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+          REF: ${{ steps.validate.outputs.checkout_ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add "evals/experiments/$RUN_ID"
+          git commit -q -m "PR #$PR: eval experiment $RUN_ID ($SPLIT, $MODEL)" -m "Agent: eval-experiment-workflow"
+          for i in 1 2 3 4 5; do
+            git push -q origin "HEAD:$REF" && exit 0
+            git pull -q --rebase origin "$REF" || true
+            sleep $((i * 2))
+          done
+          exit 1
+
+      - name: Post summary comment on PR
+        if: steps.validate.outputs.has_pr == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+        run: |
+          {
+            echo "<!-- eval-experiment -->"
+            cat "$RUNNER_TEMP/report.md"
+            echo ""
+            echo "Results committed as \`evals/experiments/$RUN_ID/\`."
+          } > "$RUNNER_TEMP/comment.md"
+          gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null

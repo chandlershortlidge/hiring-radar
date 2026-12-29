@@ -1,0 +1,201 @@
+name: Review eval
+
+# Manual-only replay runner for HIR-1244 Item 3 / HIR-1041 bug-memory review benchmarks.
+#
+# Why: scripts/review_eval/run.py runs headless Claude Code sessions (`claude -p`) against
+# isolated historical PR checkouts and grades them against known-bug answer keys. Running it
+# in GitHub Actions uses the repository's ANTHROPIC_API_KEY secret and uploads the complete
+# scripts/review_eval/results/<run_id>/ directory as a 30-day artifact.
+#
+# When: manual workflow_dispatch only — never on pull_request or schedule.
+#   gh api -X POST repos/:owner/:repo/actions/workflows/review-eval.yml/dispatches \
+#     -f ref=main -f 'inputs[run_id]=2026-12-29-bug-hunter-memory' \
+#     -f 'inputs[agent]=bug-hunter' -f 'inputs[memory]=true' -f 'inputs[reviewer]=git:4b77c539'
+#
+# Does NOT: post on PRs, label, commit, merge, or call Linear.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run identifier (stored under scripts/review_eval/results/<run_id>/).
+        required: true
+        type: string
+      agent:
+        description: Agent role to replay.
+        required: false
+        type: choice
+        default: bug-hunter
+        options:
+          - bug-hunter
+          - reviewer
+      memory:
+        description: Pass matching bug-memory entries to the replayed session (--memory).
+        required: false
+        type: boolean
+        default: false
+      reviewer:
+        description: Optional reviewer instruction spec (path or git:<ref>, e.g. git:4b77c539).
+        required: false
+        type: string
+        default: ""
+      model:
+        description: Optional model override (passed via --model only when non-empty).
+        required: false
+        type: string
+        default: ""
+      cases:
+        description: Optional comma-separated PR numbers (e.g. 460,483; empty = all cases).
+        required: false
+        type: string
+        default: ""
+      mode:
+        description: Replay mode (hunt or live).
+        required: false
+        type: choice
+        default: hunt
+        options:
+          - hunt
+          - live
+      jobs:
+        description: Parallel sessions (integer 1..8).
+        required: false
+        type: string
+        default: "4"
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: review-eval-${{ inputs.run_id }}
+  cancel-in-progress: false  # never throw away a run that has already been paid for
+
+jobs:
+  review-eval:
+    name: Review eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      RUN_ID: ${{ inputs.run_id }}
+      AGENT: ${{ inputs.agent }}
+      MEMORY: ${{ inputs.memory }}
+      REVIEWER: ${{ inputs.reviewer }}
+      MODEL: ${{ inputs.model }}
+      CASES: ${{ inputs.cases }}
+      MODE: ${{ inputs.mode }}
+      JOBS: ${{ inputs.jobs }}
+    steps:
+      - name: Validate inputs and API key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "." ] || [ "$RUN_ID" = ".." ] || ! [[ "$RUN_ID" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::run_id must be a safe folder name matching ^[A-Za-z0-9._-]+$ (got '$RUN_ID')."
+            exit 1
+          fi
+          case "$JOBS" in
+            ''|*[!0-9]*) echo "::error::jobs must be an integer between 1 and 8 (got '$JOBS')."; exit 1 ;;
+          esac
+          if [ "$JOBS" -lt 1 ] || [ "$JOBS" -gt 8 ]; then
+            echo "::error::jobs must be between 1 and 8 (got '$JOBS')."
+            exit 1
+          fi
+          if [ -n "$CASES" ] && ! [[ "$CASES" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+            echo "::error::cases must be comma-separated integers (got '$CASES')."
+            exit 1
+          fi
+          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::The repository secret ANTHROPIC_API_KEY is not set."; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Claude Code CLI
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude --version
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Prepare isolated case checkouts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=(prepare --work /tmp/review-eval)
+          if [ -n "$CASES" ]; then
+            args+=(--cases "$CASES")
+          fi
+          uv run python scripts/review_eval/run.py "${args[@]}"
+
+      - name: Run review replay
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          args=(review "$RUN_ID" --work /tmp/review-eval --agent "$AGENT" --mode "$MODE" --jobs "$JOBS")
+          if [ "$MEMORY" = true ]; then
+            args+=(--memory)
+          fi
+          if [ -n "$REVIEWER" ]; then
+            args+=(--reviewer "$REVIEWER")
+          fi
+          if [ -n "$MODEL" ]; then
+            args+=(--model "$MODEL")
+          fi
+          if [ -n "$CASES" ]; then
+            args+=(--cases "$CASES")
+          fi
+          uv run python scripts/review_eval/run.py "${args[@]}"
+
+      - name: Grade reviews and summarize results
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          grade_args=(grade "$RUN_ID" --work /tmp/review-eval --jobs "$JOBS")
+          table_args=(table "$RUN_ID" --work /tmp/review-eval)
+          if [ -n "$CASES" ]; then
+            grade_args+=(--cases "$CASES")
+            table_args+=(--cases "$CASES")
+          fi
+          uv run python scripts/review_eval/run.py "${grade_args[@]}"
+          uv run python scripts/review_eval/run.py "${table_args[@]}" > "$RUNNER_TEMP/table.md"
+          uv run python scripts/review_eval/run.py cost "$RUN_ID" > "$RUNNER_TEMP/cost.txt"
+
+          {
+            echo "## Review eval: \`$RUN_ID\`"
+            echo ""
+            echo "- agent: \`$AGENT\`, mode: \`$MODE\`, memory: \`$MEMORY\`, jobs: \`$JOBS\`"
+            if [ -n "$REVIEWER" ]; then echo "- reviewer: \`$REVIEWER\`"; fi
+            if [ -n "$MODEL" ]; then echo "- model: \`$MODEL\`"; fi
+            if [ -n "$CASES" ]; then echo "- cases: \`$CASES\`"; fi
+            echo ""
+            cat "$RUNNER_TEMP/table.md"
+            echo ""
+            echo "### Cost"
+            echo ""
+            echo '```'
+            cat "$RUNNER_TEMP/cost.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload review eval results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-eval-${{ inputs.run_id }}
+          path: scripts/review_eval/results/${{ inputs.run_id }}
+          retention-days: 30
+          if-no-files-found: warn
