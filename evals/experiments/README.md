@@ -49,7 +49,7 @@ uv run python scripts/eval_noise.py evals/experiments/<run_id>    # spread, flip
 | `20261120T174218Z_heldout_x2-9b923cba1e` | Release check, sealed postings: Claude Sonnet 5.5 at the live cap with the round-3 rule. F1 0.922; one posting cut off at the cap in two of three readings. | HIR-383 |
 | `20261120T174216Z_heldout_x2-848aaff6a5` | Release check, sealed postings: Claude Haiku 5.5 at an 8192 cap with the round-3 rule. F1 0.945; the lead over Sonnet holds. | HIR-383 |
 | `20261217T192704Z_dev_x2-8975b33d10` | Noise run: five same-day readings of the live reader (Claude Haiku 5.5, skill list v14), nothing changed. Skill F1 spread 0.2 points per reading; degree and seniority each disagree on 4–5 postings, so a 3-v-3 check can only see a 3–4 point drop on them. €0.66. | HIR-992 |
-| `(pending eval-noise run)` | Noise run: five same-day readings of the live reader (Claude Haiku 5.5, skill list v22, 78 dev goldens, extractor `x2-3baf782ed1`), nothing changed. | HIR-1339 |
+| `20261228T224046Z_dev_x2-3baf782ed1` | Noise run: five same-day readings of the live reader (Claude Haiku 5.5, skill list v22, 78 dev goldens), nothing changed. Skill F1 0.933–0.940 (spread 0.3 pts/reading), German 1.000 (0 disagree), degree 0.973 (0 disagree), top-10 overlap 1.000 (0.0 spread), seniority 2.1 pts (10/78 disagree), production quote 9.2 pts (3/10 disagree). $0.73 (~€0.67). | HIR-1339 |
 
 ## Prompt trials
 
