@@ -14,7 +14,7 @@ Shared plain-language vocabulary between humans and agents for Hiring Radar's we
 | **City — Skill Demand ("Market")** | `/:place/market`, `/:place/:family/market` | `web/src/MarketTab.jsx`, `web/src/SkillChart.jsx`, `web/src/RelatedSkills.jsx` | Interactive horizontal bar chart of skill demand with **Required only** toggle, clickable bars that build a skill selection band (**"Show N jobs →"**), **Related skills** sidebar, and **Your gaps, ranked by demand** (`GapsPanel`) when a profile is set. |
 | **Compare Cities** | `/compare/:slug1+:slug2[+:slug3]` (e.g. `/compare/berlin+san-francisco`) | `web/src/QueryBar.jsx`, `web/src/CompareChart.jsx`, `web/src/CityFit.jsx`, `web/src/RelatedSkills.jsx`, `web/src/JobList.jsx` | Multi-city token bar (`CompareCities`, 2–3 cities, excluding `all-germany`), grouped skill-demand chart, per-city profile fit (`CityFit`), related skills, and combined job list. |
 | **Standalone Job Page** | `/jobs/:id` | `web/src/JobPage.jsx`, `web/src/JobList.jsx` | Shareable permalink for one stored posting (`Detail`), with **← All jobs** returning to the previous market. |
-| **Connect your AI** | `/connect` | `web/src/ConnectClaude.jsx` | Header **Connect your AI** pill target. One-click **Add to Claude** install link plus copyable `https://hiringradar.app/mcp` setup steps for ChatGPT, Claude, Gemini, and Grok. |
+| **Connect MCP** | `/connect` | `web/src/ConnectClaude.jsx` | Header **Connect MCP** pill target. One-click **Add to Claude** install link plus copyable `https://hiringradar.app/mcp` setup steps for ChatGPT, Claude, Gemini, and Grok. |
 | **Account** | `/account` | `web/src/Account.jsx` | Visible when accounts are enabled. Shows email, sign-in methods, **Download my data** (`/api/me/export`), **Sign out**, **Sign out on all devices**, and `DELETE`-confirmed **Delete my account**. |
 | **About the Data** | `/about-the-data` | `web/src/AboutData.jsx` | Plain-language explanation of job sources, LLM skill extraction, match percentage rules, and browser-local profile storage. |
 
@@ -55,8 +55,8 @@ Shared plain-language vocabulary between humans and agents for Hiring Radar's we
    - **Action**: Click **Save** or **Archive** on a job row or in the detail pane; toggle **Saved** or **Archived** in the tab toolbar.
    - **Expected state**: Saved/archived IDs persist locally (and sync when signed in); archived jobs leave the main feed with an Undo toast and remain restorable in the Archived view.
 
-8. **Account, Connect your AI & About the Data**
-   - **Action**: Click **Connect your AI** (`/connect`), **About the data** (`/about-the-data`), or **Sign in** / **Account** (`/account`).
+8. **Account, Connect MCP & About the Data**
+   - **Action**: Click **Connect MCP** (`/connect`), **About the data** (`/about-the-data`), or **Sign in** / **Account** (`/account`).
    - **Expected state**: Each standalone page renders over the current market; **← Back** returns to the market the user came from without losing context.
 
 ---
@@ -72,6 +72,6 @@ cd web && npm run verify:ui
 What `verify:ui` does (`vite build && playwright test -c playwright.verify.config.js`):
 1. Builds the production frontend bundle into `web/dist/`.
 2. Launches headless Chromium via `web/playwright.verify.config.js` and serves `web/dist/` on `http://radar.test` with deterministic offline fixture API responses (`web/e2e/verify-ui.spec.js`) — **no live production secrets or backend server required**.
-3. Exercises core feature-map flows: Home → City Jobs list, search filtering, opening a job detail pane, Skill demand (Market) tab, Compare cities, Profile drawer, Connect your AI, and About the data.
+3. Exercises core feature-map flows: Home → City Jobs list, search filtering, opening a job detail pane, Skill demand (Market) tab, Compare cities, Profile drawer, Connect MCP, and About the data.
 4. Asserts **zero uncaught `pageerror` exceptions**, **zero `console.error` messages**, and **zero tripped `Panel.jsx` error boundaries**.
 5. Saves verification screenshots to `web/verify-out/` (gitignored). To use a specific Chrome/Chromium binary, set `VERIFY_CHROME=/path/to/chrome`.
