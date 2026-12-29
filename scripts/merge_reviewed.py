@@ -173,7 +173,17 @@ DESTRUCTIVE_SQL = re.compile(
     r"(?P<table>[\"'`\[]?[A-Za-z_][A-Za-z0-9_]*[\"'`\]]?|\{[^}]*\}|%s|\?)",
     re.IGNORECASE,
 )
-MIGRATION_DROP_COLUMN = re.compile(r"\bDROP\s+COLUMN(?:\s+IF\s+EXISTS)?\s+", re.IGNORECASE)
+_SQL_QUOTED_IDENT = r"""(?:"(?:[^"]|"")+"|`(?:[^`]|``)+`|\[[^\]]+\])"""
+_SQL_BARE_IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
+_SQL_IDENT_PART = rf"(?:{_SQL_QUOTED_IDENT}|{_SQL_BARE_IDENT})"
+_SQL_TABLE_REF = rf"(?:{_SQL_IDENT_PART}\s*\.\s*)?{_SQL_IDENT_PART}"
+MIGRATION_DROP_COLUMN = re.compile(
+    rf"(?:\bDROP\s+COLUMN(?:\s+IF\s+EXISTS)?(?:\s+|(?={_SQL_QUOTED_IDENT}))"
+    rf"|\bALTER\s+TABLE(?:\s+|(?={_SQL_QUOTED_IDENT})){_SQL_TABLE_REF}"
+    rf"(?:\s+|(?<=\")|(?<=`)|(?<=\]))DROP(?:\s+|(?={_SQL_QUOTED_IDENT}))"
+    rf"(?!INDEX\b|TABLE\b|VIEW\b|TRIGGER\b))",
+    re.IGNORECASE,
+)
 JOB_TABLES = ("job", "jobs", "job_*", "posting", "postings", "skill_mention", "skill_mentions")
 # Hard-stop path groups (HIR-1289, Rule 5): ALWAYS require needs-chandler, NEVER bypassed
 # by a blanket ticket `approved` label.
@@ -559,6 +569,314 @@ def _strip_block_comments(raw: str, state: dict) -> str:
     return "".join(out)
 
 
+_SQL_ANY_DESTRUCTIVE = re.compile(
+    r"\b(?:DROP\s+TABLE|DELETE\s+FROM|TRUNCATE)\b",
+    re.IGNORECASE,
+)
+_SQL_ADD_COL_RE = re.compile(
+    rf"^ALTER\s+TABLE\s+(?P<table>{_SQL_IDENT_PART})\s+"
+    rf"ADD\s+COLUMN\s+(?P<col>{_SQL_IDENT_PART})\s+(?P<rest>.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+_SQL_COPY_UPDATE_RE = re.compile(
+    rf"^UPDATE\s+(?P<table>{_SQL_IDENT_PART})\s+"
+    rf"SET\s+(?P<dst>{_SQL_IDENT_PART})\s*=\s*(?P<src>{_SQL_IDENT_PART})$",
+    re.IGNORECASE,
+)
+_SQL_DROP_COL_RE = re.compile(
+    rf"^ALTER\s+TABLE\s+(?P<table>{_SQL_IDENT_PART})\s+"
+    rf"DROP\s+COLUMN(?:\s+IF\s+EXISTS)?\s+(?P<col>{_SQL_IDENT_PART})$",
+    re.IGNORECASE,
+)
+_SQL_RENAME_COL_RE = re.compile(
+    rf"^ALTER\s+TABLE\s+(?P<table>{_SQL_IDENT_PART})\s+"
+    rf"RENAME\s+COLUMN\s+(?P<src>{_SQL_IDENT_PART})\s+TO\s+(?P<dst>{_SQL_IDENT_PART})$",
+    re.IGNORECASE,
+)
+_SQL_DROP_INDEX_RE = re.compile(
+    rf"^DROP\s+INDEX(?:\s+IF\s+EXISTS)?\s+{_SQL_IDENT_PART}$",
+    re.IGNORECASE,
+)
+_SQL_CREATE_INDEX_RE = re.compile(
+    rf"^CREATE(?:\s+UNIQUE)?\s+INDEX(?:\s+IF\s+NOT\s+EXISTS)?\s+"
+    rf"{_SQL_IDENT_PART}\s+ON\s+{_SQL_IDENT_PART}\s*\(.+\)"
+    rf"(?:\s+WHERE\s+.+)?$",
+    re.IGNORECASE | re.DOTALL,
+)
+_SQL_CHECK_RE = re.compile(r"\bCHECK\s*\(", re.IGNORECASE)
+_SQL_IDENT_FIND_RE = re.compile(_SQL_IDENT_PART)
+
+
+def _norm_sql_ident(raw: str) -> str:
+    s = raw.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        return s[1:-1].replace('""', '"').lower()
+    if len(s) >= 2 and s[0] == "`" and s[-1] == "`":
+        return s[1:-1].replace("``", "`").lower()
+    if len(s) >= 2 and s[0] == "[" and s[-1] == "]":
+        return s[1:-1].lower()
+    return s.lower()
+
+
+def _sql_masked_statements(sql: str) -> list[str] | None:
+    """Split SQL into statements with `--` and `/* ... */` comments stripped and
+    single-quoted string literals masked to `''`. Returns None if any comment or quoted
+    token is unclosed."""
+    stmts = []
+    buf = []
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if sql[i : i + 2] == "--":
+            nl = sql.find("\n", i + 2)
+            buf.append(" ")
+            if nl == -1:
+                break
+            i = nl + 1
+            continue
+        if sql[i : i + 2] == "/*":
+            end = sql.find("*/", i + 2)
+            if end == -1:
+                return None
+            buf.append(" ")
+            i = end + 2
+            continue
+        if ch == "'":
+            i += 1
+            closed = False
+            while i < n:
+                if sql[i] == "'":
+                    if i + 1 < n and sql[i + 1] == "'":
+                        i += 2
+                        continue
+                    closed = True
+                    i += 1
+                    break
+                i += 1
+            if not closed:
+                return None
+            buf.append("''")
+            continue
+        if ch in ('"', "`"):
+            quote = ch
+            start = i
+            i += 1
+            closed = False
+            while i < n:
+                if sql[i] == quote:
+                    if i + 1 < n and sql[i + 1] == quote:
+                        i += 2
+                        continue
+                    closed = True
+                    i += 1
+                    break
+                i += 1
+            if not closed:
+                return None
+            buf.append(sql[start:i])
+            continue
+        if ch == "[":
+            end = sql.find("]", i + 1)
+            if end == -1:
+                return None
+            buf.append(sql[i : end + 1])
+            i = end + 1
+            continue
+        if ch == ";":
+            stmt = "".join(buf).strip()
+            if stmt:
+                stmts.append(stmt)
+            buf.clear()
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        stmts.append(tail)
+    return stmts
+
+
+def _mask_sql_quoted_idents(sql: str) -> str:
+    """Replace `"..."`, `` `...` ``, and `[...]` quoted identifiers with equal-length
+    spaces so keyword regexes (like `CHECK (`) and paren depth scans cannot be spoofed by
+    identifier names while preserving exact character offsets into `sql`."""
+    out = list(sql)
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch in ('"', "`"):
+            start = i
+            i += 1
+            while i < n:
+                if sql[i] == ch:
+                    if i + 1 < n and sql[i + 1] == ch:
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            out[start:i] = [" "] * (i - start)
+            continue
+        if ch == "[":
+            end = sql.find("]", i + 1)
+            stop = n if end == -1 else end + 1
+            out[i:stop] = [" "] * (stop - i)
+            i = stop
+            continue
+        i += 1
+    return "".join(out)
+
+
+def _has_valid_check_constraint(masked_rest: str, tmp_col_norm: str) -> bool:
+    """True when `masked_rest` (comment-stripped and string-masked) contains a balanced
+    `CHECK (...)` constraint outside quoted identifiers referencing `tmp_col_norm`."""
+    search_rest = _mask_sql_quoted_idents(masked_rest)
+    n = len(search_rest)
+    for m in _SQL_CHECK_RE.finditer(search_rest):
+        depth = 1
+        pos = m.end()
+        while pos < n and depth > 0:
+            c = search_rest[pos]
+            if c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+            pos += 1
+        if depth != 0:
+            continue
+        inner = masked_rest[m.end() : pos - 1].strip()
+        if not inner:
+            continue
+        if any(
+            _norm_sql_ident(tok.group(0)) == tmp_col_norm
+            for tok in _SQL_IDENT_FIND_RE.finditer(inner)
+        ):
+            return True
+    return False
+
+
+def _is_additive_check_widening_migration(sql: str) -> bool:
+    """True only when `sql` is a safe SQLite additive CHECK-widening column-copy migration
+    (HIR-1343) under a strict statement allowlist:
+    1. Contains NO `DROP TABLE`, `DELETE FROM`, or `TRUNCATE` (on any table).
+    2. EVERY non-empty statement in the migration is one of ONLY:
+       - `ALTER TABLE <table> ADD COLUMN <tmp_col> ... CHECK (...)` referencing `<tmp_col>`,
+       - an unconditional `UPDATE <table> SET <tmp_col> = <col>`,
+       - `ALTER TABLE <table> DROP COLUMN [IF EXISTS] <col>`,
+       - `ALTER TABLE <table> RENAME COLUMN <tmp_col> TO <col>`,
+       - `DROP INDEX [IF EXISTS] <idx>`, or
+       - `CREATE [UNIQUE] INDEX [IF NOT EXISTS] <idx> ON <table> (...) [WHERE ...]`.
+       Any other statement fails closed and returns False.
+    3. Contains at least one `DROP COLUMN`, and ALL `ADD COLUMN`, `UPDATE`, `DROP COLUMN`,
+       and `RENAME COLUMN` statements pair 1-to-1 with zero leftovers in strict causal order
+       (`ADD < COPY < DROP < RENAME`) on the same `(table, tmp_col, col)` (`tmp_col != col`)."""
+    stmts = _sql_masked_statements(sql)
+    if not stmts:
+        return False
+    if any(_SQL_ANY_DESTRUCTIVE.search(s) for s in stmts):
+        return False
+
+    adds = []  # (idx, table, tmp_col)
+    copies = []  # (idx, table, tmp_col, col)
+    drops = []  # (idx, table, col)
+    renames = []  # (idx, table, tmp_col, col)
+
+    for idx, stmt in enumerate(stmts):
+        m_drop = _SQL_DROP_COL_RE.match(stmt)
+        if m_drop:
+            drops.append(
+                (idx, _norm_sql_ident(m_drop.group("table")), _norm_sql_ident(m_drop.group("col")))
+            )
+            continue
+        if MIGRATION_DROP_COLUMN.search(stmt):
+            return False
+        m_add = _SQL_ADD_COL_RE.match(stmt)
+        if m_add:
+            table = _norm_sql_ident(m_add.group("table"))
+            tmp_col = _norm_sql_ident(m_add.group("col"))
+            if not _has_valid_check_constraint(m_add.group("rest"), tmp_col):
+                return False
+            adds.append((idx, table, tmp_col))
+            continue
+        m_upd = _SQL_COPY_UPDATE_RE.match(stmt)
+        if m_upd:
+            copies.append(
+                (
+                    idx,
+                    _norm_sql_ident(m_upd.group("table")),
+                    _norm_sql_ident(m_upd.group("dst")),
+                    _norm_sql_ident(m_upd.group("src")),
+                )
+            )
+            continue
+        m_ren = _SQL_RENAME_COL_RE.match(stmt)
+        if m_ren:
+            renames.append(
+                (
+                    idx,
+                    _norm_sql_ident(m_ren.group("table")),
+                    _norm_sql_ident(m_ren.group("src")),
+                    _norm_sql_ident(m_ren.group("dst")),
+                )
+            )
+            continue
+        if _SQL_DROP_INDEX_RE.match(stmt) or _SQL_CREATE_INDEX_RE.match(stmt):
+            continue
+        return False
+
+    if not drops or not (len(adds) == len(copies) == len(drops) == len(renames)):
+        return False
+
+    used_adds = set()
+    used_copies = set()
+    used_renames = set()
+    for drop_idx, table, col in drops:
+        matched = None
+        for add_i, (add_idx, a_tbl, tmp_col) in enumerate(adds):
+            if add_i in used_adds or a_tbl != table or tmp_col == col or add_idx >= drop_idx:
+                continue
+            copy_i = next(
+                (
+                    ci
+                    for ci, (c_idx, c_tbl, c_dst, c_src) in enumerate(copies)
+                    if ci not in used_copies
+                    and c_tbl == table
+                    and c_dst == tmp_col
+                    and c_src == col
+                    and add_idx < c_idx < drop_idx
+                ),
+                None,
+            )
+            if copy_i is None:
+                continue
+            ren_i = next(
+                (
+                    ri
+                    for ri, (r_idx, r_tbl, r_src, r_dst) in enumerate(renames)
+                    if ri not in used_renames
+                    and r_tbl == table
+                    and r_src == tmp_col
+                    and r_dst == col
+                    and drop_idx < r_idx
+                ),
+                None,
+            )
+            if ren_i is None:
+                continue
+            matched = (add_i, copy_i, ren_i)
+            break
+        if matched is None:
+            return False
+        used_adds.add(matched[0])
+        used_copies.add(matched[1])
+        used_renames.add(matched[2])
+
+    return True
+
+
 def destructive_sql(path, patch):
     """Plain-words findings for lines added in `patch` that delete, drop or empty a jobs
     table; [] when none. A table named only at run time (`{table}`, `%s`, `?`) counts: it
@@ -568,7 +886,9 @@ def destructive_sql(path, patch):
     docstring prose so tests and docs never false-trip, while strictly catching real
     executable SQL (including inside call parens, f-strings, escaped triple quotes, after
     single-line docstrings, and after SQL `-- /*`, `'/*'`, `"/*"`, `[/*]`, or `` `/*` ``)
-    and `DROP COLUMN` in `app/migrations/*`."""
+    and `DROP COLUMN` in `app/migrations/*` — except CI-verified additive SQLite
+    CHECK-widening column-copy migrations (`_is_additive_check_widening_migration`,
+    HIR-1343)."""
     norm_path = (path or "").strip()
     if norm_path.startswith("./"):
         norm_path = norm_path[2:]
@@ -576,8 +896,13 @@ def destructive_sql(path, patch):
         return []
     is_py = norm_path.endswith(".py")
     is_migration = norm_path.startswith("app/migrations/")
+    is_sql_migration = is_migration and norm_path.endswith(".sql")
 
     findings = []
+    drop_col_findings = []
+    migration_added_lines = []
+    hunk_count = 0
+    has_non_added = False
     py_state = {
         "triple": None,
         "is_docstring": False,
@@ -587,6 +912,7 @@ def destructive_sql(path, patch):
     block_state = {"block": False, "in_quote": None}
     for line in (patch or "").splitlines():
         if line.startswith("@@ "):
+            hunk_count += 1
             hm = _HUNK_HEADER_RE.match(line)
             new_start = int(hm.group(3)) if hm else 0
             py_state = {
@@ -597,9 +923,14 @@ def destructive_sql(path, patch):
             }
             block_state = {"block": False, "in_quote": None}
             continue
-        if line.startswith(("+++", "---", "-")):
+        if line.startswith(("+++", "---", "\\")):
+            continue
+        if line.startswith("-"):
+            has_non_added = True
             continue
         is_added = line.startswith("+")
+        if not is_added:
+            has_non_added = True
         raw = line[1:] if is_added or line.startswith(" ") else line
 
         if is_py:
@@ -609,6 +940,8 @@ def destructive_sql(path, patch):
 
         if not is_added:
             continue
+        if is_sql_migration:
+            migration_added_lines.append(scan_text)
         stripped = scan_text.strip()
         if not stripped or stripped.startswith(("#", "--", "//")):
             continue
@@ -624,7 +957,28 @@ def destructive_sql(path, patch):
             elif _is_job_table(table):
                 findings.append(f"{path} runs '{m.group(0)}' on a jobs table")
         if is_migration and MIGRATION_DROP_COLUMN.search(scan_text):
-            findings.append(f"{path} runs 'DROP COLUMN' in a migration")
+            drop_col_findings.append(f"{path} runs 'DROP COLUMN' in a migration")
+
+    if is_sql_migration:
+        added_sql = "\n".join(migration_added_lines)
+        stmts = _sql_masked_statements(added_sql)
+        if stmts is None:
+            has_multiline_drop = bool(MIGRATION_DROP_COLUMN.search(added_sql))
+        else:
+            has_multiline_drop = any(MIGRATION_DROP_COLUMN.search(s) for s in stmts)
+        if drop_col_findings or has_multiline_drop:
+            safe_additive = (
+                stmts is not None
+                and not has_non_added
+                and hunk_count <= 1
+                and not block_state["block"]
+                and block_state["in_quote"] is None
+                and _is_additive_check_widening_migration(added_sql)
+            )
+            if not safe_additive:
+                findings.extend(drop_col_findings or [f"{path} runs 'DROP COLUMN' in a migration"])
+    elif drop_col_findings:
+        findings.extend(drop_col_findings)
     return findings
 
 
@@ -1139,7 +1493,8 @@ def path_stops(files, patches=None, extract_source=None, pipeline_source=None, s
     to its diff as GitHub sends it (None for a file too large to send).
 
     Stop 1 reads every non-test file's added executable lines for destructive SQL on a jobs
-    table (and `DROP COLUMN` in `app/migrations/*`). Stop 2 checks `SCORE_PATHS`. The manual
+    table (and `DROP COLUMN` in `app/migrations/*`, except CI-verified additive SQLite
+    CHECK-widening column-copy migrations per HIR-1343). Stop 2 checks `SCORE_PATHS`. The manual
     1-click pause on `GUARDED_EXTRACTOR` and `GUARDED_PIPELINE` is removed in favor of
     metric-gated auto-merge (Rule 2, HIR-1289): PRs touching `app/extract.py` or
     `taxonomy/skills.json` require `Eval gate` (and `Dev eval` when present) to succeed.

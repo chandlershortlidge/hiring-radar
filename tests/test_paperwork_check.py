@@ -718,3 +718,21 @@ def test_curator_branch_without_ticket_id_still_checks_commits():
         files=PLAYBOOK_FILE,
     )
     assert found_ok == []
+
+
+def test_hir_1343_paperwork_check_shares_additive_migration_exemption():
+    good_sql = (
+        "@@ -0,0 +1,5 @@\n"
+        "+ALTER TABLE job ADD COLUMN seniority_069 TEXT CHECK (\n"
+        "+    seniority_069 IN ('intern', 'junior', 'mid', 'senior'));\n"
+        "+UPDATE job SET seniority_069 = seniority;\n"
+        "+ALTER TABLE job DROP COLUMN seniority;\n"
+        "+ALTER TABLE job RENAME COLUMN seniority_069 TO seniority;\n"
+    )
+    bad_sql = "@@ -0,0 +1,1 @@\n+ALTER TABLE job DROP COLUMN salary;\n"
+    assert (
+        run(files=[{"filename": "app/migrations/069_intern_seniority.sql", "patch": good_sql}])[0]
+        == []
+    )
+    found, _ = run(files=[{"filename": "app/migrations/069_drop_salary.sql", "patch": bad_sql}])
+    assert len(found) == 1 and "DROP COLUMN" in found[0]
