@@ -1,0 +1,376 @@
+{
+  "meta": {
+    "run_id": "20261229T182143Z_heldout_x2-17f8a6bbf0",
+    "split": "heldout",
+    "n_goldens": 60,
+    "repeats": 3,
+    "model": "claude-haiku-5-5",
+    "extractor_version": "x2-17f8a6bbf0",
+    "taxonomy_version": 24,
+    "max_tokens": 8192
+  },
+  "aggregate": {
+    "precision": {
+      "mean": 0.9333330768204718,
+      "min": 0.9326923076923077,
+      "max": 0.9339735894357744,
+      "n": 3
+    },
+    "recall": {
+      "mean": 0.92442322991249,
+      "min": 0.918854415274463,
+      "max": 0.9284009546539379,
+      "n": 3
+    },
+    "f1": {
+      "mean": 0.9288525113851045,
+      "min": 0.926037282020445,
+      "max": 0.931178934769599,
+      "n": 3
+    },
+    "requirement_accuracy": {
+      "mean": 0.9801901702128294,
+      "min": 0.974025974025974,
+      "max": 0.9858247422680413,
+      "n": 3
+    },
+    "seniority_accuracy": {
+      "mean": 0.85,
+      "min": 0.8333333333333334,
+      "max": 0.8666666666666667,
+      "n": 3
+    },
+    "german_accuracy": {
+      "mean": 0.9888888888888889,
+      "min": 0.9833333333333333,
+      "max": 1.0,
+      "n": 3
+    },
+    "degree_accuracy": {
+      "mean": 0.9111111111111111,
+      "min": 0.9,
+      "max": 0.9333333333333333,
+      "n": 3
+    },
+    "production_accuracy": {
+      "mean": 0.75,
+      "min": 0.75,
+      "max": 0.75,
+      "n": 3
+    },
+    "production_signal_agreement": {
+      "mean": null,
+      "min": null,
+      "max": null,
+      "n": 0
+    },
+    "grounding_accuracy": {
+      "mean": 0.9956350618092524,
+      "min": 0.9935135135135135,
+      "max": 0.9978213507625272,
+      "n": 3
+    },
+    "group_f1": {
+      "mean": 0.8329486951890646,
+      "min": 0.8244274809160306,
+      "max": 0.8372093023255814,
+      "n": 3
+    },
+    "rank_spearman": {
+      "mean": 0.8965354695513659,
+      "min": 0.8864436907083956,
+      "max": 0.9023874436677642,
+      "n": 3
+    },
+    "top10_overlap": {
+      "mean": 0.9,
+      "min": 0.9,
+      "max": 0.9,
+      "n": 3
+    }
+  },
+  "runs": [
+    {
+      "n_goldens": 60,
+      "n_errors": 0,
+      "tp": 776,
+      "fp": 56,
+      "fn": 62,
+      "precision": 0.9326923076923077,
+      "recall": 0.9260143198090692,
+      "f1": 0.9293413173652695,
+      "requirement_accuracy": 0.9858247422680413,
+      "seniority_accuracy": 0.8666666666666667,
+      "seniority_n": 60,
+      "german_accuracy": 0.9833333333333333,
+      "german_n": 60,
+      "degree_accuracy": 0.9,
+      "degree_n": 60,
+      "production_accuracy": 0.75,
+      "production_n": 4,
+      "production_per_class": {
+        "required": {
+          "support": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null
+        },
+        "nice_to_have": {
+          "support": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "precision": null,
+          "recall": 0.0
+        },
+        "none": {
+          "support": 3,
+          "tp": 3,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.75,
+          "recall": 1.0
+        }
+      },
+      "production_confusion": {
+        "required": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 0
+        },
+        "nice_to_have": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 1
+        },
+        "none": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 3
+        }
+      },
+      "production_signal_agreement": null,
+      "production_signal_n": 0,
+      "grounding_accuracy": 0.9978213507625272,
+      "grounding_n": 918,
+      "group_f1": 0.8244274809160306,
+      "group_n": 11,
+      "rank_spearman": 0.900775274277938,
+      "top10_overlap": 0.9,
+      "gold_top": [
+        "python",
+        "llms",
+        "cloud",
+        "kubernetes",
+        "agents",
+        "rag",
+        "software-engineering",
+        "ci-cd",
+        "ai-deployment",
+        "apis"
+      ],
+      "pred_top": [
+        "python",
+        "llms",
+        "cloud",
+        "software-engineering",
+        "ai-deployment",
+        "kubernetes",
+        "rag",
+        "ci-cd",
+        "agents",
+        "azure"
+      ]
+    },
+    {
+      "n_goldens": 60,
+      "n_errors": 0,
+      "tp": 770,
+      "fp": 55,
+      "fn": 68,
+      "precision": 0.9333333333333333,
+      "recall": 0.918854415274463,
+      "f1": 0.926037282020445,
+      "requirement_accuracy": 0.974025974025974,
+      "seniority_accuracy": 0.8333333333333334,
+      "seniority_n": 60,
+      "german_accuracy": 0.9833333333333333,
+      "german_n": 60,
+      "degree_accuracy": 0.9333333333333333,
+      "degree_n": 60,
+      "production_accuracy": 0.75,
+      "production_n": 4,
+      "production_per_class": {
+        "required": {
+          "support": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null
+        },
+        "nice_to_have": {
+          "support": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "precision": null,
+          "recall": 0.0
+        },
+        "none": {
+          "support": 3,
+          "tp": 3,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.75,
+          "recall": 1.0
+        }
+      },
+      "production_confusion": {
+        "required": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 0
+        },
+        "nice_to_have": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 1
+        },
+        "none": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 3
+        }
+      },
+      "production_signal_agreement": null,
+      "production_signal_n": 0,
+      "grounding_accuracy": 0.9955703211517165,
+      "grounding_n": 903,
+      "group_f1": 0.8372093023255814,
+      "group_n": 11,
+      "rank_spearman": 0.8864436907083956,
+      "top10_overlap": 0.9,
+      "gold_top": [
+        "python",
+        "llms",
+        "cloud",
+        "kubernetes",
+        "agents",
+        "rag",
+        "software-engineering",
+        "ci-cd",
+        "ai-deployment",
+        "apis"
+      ],
+      "pred_top": [
+        "python",
+        "llms",
+        "cloud",
+        "kubernetes",
+        "rag",
+        "software-engineering",
+        "ai-deployment",
+        "ci-cd",
+        "agents",
+        "aws"
+      ]
+    },
+    {
+      "n_goldens": 60,
+      "n_errors": 0,
+      "tp": 778,
+      "fp": 55,
+      "fn": 60,
+      "precision": 0.9339735894357744,
+      "recall": 0.9284009546539379,
+      "f1": 0.931178934769599,
+      "requirement_accuracy": 0.980719794344473,
+      "seniority_accuracy": 0.85,
+      "seniority_n": 60,
+      "german_accuracy": 1.0,
+      "german_n": 60,
+      "degree_accuracy": 0.9,
+      "degree_n": 60,
+      "production_accuracy": 0.75,
+      "production_n": 4,
+      "production_per_class": {
+        "required": {
+          "support": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null
+        },
+        "nice_to_have": {
+          "support": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "precision": null,
+          "recall": 0.0
+        },
+        "none": {
+          "support": 3,
+          "tp": 3,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.75,
+          "recall": 1.0
+        }
+      },
+      "production_confusion": {
+        "required": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 0
+        },
+        "nice_to_have": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 1
+        },
+        "none": {
+          "required": 0,
+          "nice_to_have": 0,
+          "none": 3
+        }
+      },
+      "production_signal_agreement": null,
+      "production_signal_n": 0,
+      "grounding_accuracy": 0.9935135135135135,
+      "grounding_n": 925,
+      "group_f1": 0.8372093023255814,
+      "group_n": 11,
+      "rank_spearman": 0.9023874436677642,
+      "top10_overlap": 0.9,
+      "gold_top": [
+        "python",
+        "llms",
+        "cloud",
+        "kubernetes",
+        "agents",
+        "rag",
+        "software-engineering",
+        "ci-cd",
+        "ai-deployment",
+        "apis"
+      ],
+      "pred_top": [
+        "python",
+        "llms",
+        "cloud",
+        "kubernetes",
+        "rag",
+        "software-engineering",
+        "agents",
+        "ci-cd",
+        "ai-deployment",
+        "azure"
+      ]
+    }
+  ]
+}
