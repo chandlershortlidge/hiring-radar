@@ -47,6 +47,11 @@
       "raw_text": "backend engineering"
     },
     {
+      "skill_id": "information-retrieval",
+      "requirement": "required",
+      "raw_text": "information retrieval"
+    },
+    {
       "skill_id": "llms",
       "requirement": "nice_to_have",
       "raw_text": "curious about emerging AI technologies, including large language models"

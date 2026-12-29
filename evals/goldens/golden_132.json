@@ -78,6 +78,16 @@
       "raw_text": "Go"
     },
     {
+      "skill_id": "google-cloud-dataflow",
+      "requirement": "nice_to_have",
+      "raw_text": "Dataflow"
+    },
+    {
+      "skill_id": "google-cloud-pubsub",
+      "requirement": "nice_to_have",
+      "raw_text": "Pub/Sub"
+    },
+    {
       "skill_id": "java",
       "requirement": "required",
       "raw_text": "Java"

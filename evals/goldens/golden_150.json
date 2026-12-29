@@ -121,6 +121,12 @@
       "raw_text": "Evaluation, Tracing, Monitoring, Drift Detection"
     },
     {
+      "skill_id": "ollama",
+      "requirement": "required",
+      "raw_text": "Technologien wie MLflow, Kubeflow, KServe, Ray, vLLM oder Ollama",
+      "alternative_group": 3
+    },
+    {
       "skill_id": "open-source-llms",
       "requirement": "required",
       "raw_text": "Open-Source-Modelle wie Llama, Mistral, DeepSeek oder Qwen"
