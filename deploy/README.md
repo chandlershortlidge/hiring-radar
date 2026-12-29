@@ -118,26 +118,27 @@ Each side has its own key, and each is off until its key is set:
 The dashboard server reports, and so does any `python -m app` command run on the server (a crashed poll, the hourly catch-up). A new error group
 reaches Chandler as Sentry's own email alert. To switch either side off, remove its key.
 
-### Real-time alert verdicts (HIR-764)
+### Real-time alert verdicts (HIR-764, HIR-1346)
 
-Sentry files a Linear ticket for a high-priority error as it happens. Its internal
-integration also posts to `https://hiringradar.app/hooks/sentry`, and for an error from the
-server's own Sentry project (`hiring-radar-server`, `platform: "python"`), the server starts
-the scheduled task that judges error alerts at once through that task's API trigger, instead
-of waiting for its hourly run (`app/sentry_hook.py`). Errors from the browser project never
-start it — even if someone uses the public browser key to fake `platform: "python"` — and
-those wait for the hourly run (HIR-848, HIR-941). One run per burst, never two for one
-Sentry issue; the hourly run stays as the safety net. Off until these are in
-`/etc/hiring-radar.env` (then `sudo systemctl restart hiring-radar`):
+Sentry files a Linear ticket for a high-priority error when its Linear alert rule covers the
+project. Its internal integration also posts to `https://hiringradar.app/hooks/sentry`, and for
+an error from the server's own Sentry project (`hiring-radar-server`, `platform: "python"`),
+the server sends a GitHub `repository_dispatch` event (`sentry-alert`) to trigger the Gemini
+emergency-only workflow (`.github/workflows/agent-factory.yml`, `app/sentry_hook.py`). The
+retired Claude Code routine trigger (`ALERT_ROUTINE_FIRE_URL` / `ALERT_ROUTINE_TOKEN`) is no
+longer used and should be removed from `/etc/hiring-radar.env`. Errors from the browser project
+never start a run — even if someone uses the public browser key to fake `platform: "python"`
+(HIR-848, HIR-941). One dispatch per burst, never two for one Sentry issue. Off until these
+are in `/etc/hiring-radar.env` (then `sudo systemctl restart hiring-radar`):
 
 | Key | Where it comes from |
 |---|---|
 | `SENTRY_HOOK_SECRET` | Sentry → Settings → Developer Settings → the internal integration → Client Secret |
-| `ALERT_ROUTINE_FIRE_URL` | claude.ai/code/routines → the verdict task → its API trigger's URL |
-| `ALERT_ROUTINE_TOKEN` | the same API trigger → Generate token (shown once) |
+| `GITHUB_DISPATCH_TOKEN` | GitHub fine-grained PAT scoped only to `chandlershortlidge/hiring-radar` with **Contents: Read and write** (required by `repository_dispatch`) |
+| `GITHUB_DISPATCH_REPO` | *(optional)* target `owner/repo` for `repository_dispatch`; defaults to `chandlershortlidge/hiring-radar` |
 | `SENTRY_SERVER_PROJECT` | *(optional)* Sentry project slug allowed to start an immediate run; defaults to `hiring-radar-server` |
 
-Without the secret every post is refused; without the URL or token posts are accepted and start nothing.
+Without `SENTRY_HOOK_SECRET` every post is refused; without `GITHUB_DISPATCH_TOKEN` posts are accepted and logged but dispatch nothing.
 
 ## Uptime monitoring (HIR-371)
 
