@@ -1,0 +1,45 @@
+{
+  "base_commit": "bc236c3e2a482642c75f24dc0d7019c282b61b28",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 1213,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-29T17:24:07Z",
+  "files": [
+    "evals/experiments/20261229T152601Z_dev_x2-17f8a6bbf0/predictions.jsonl",
+    "evals/experiments/20261229T152601Z_dev_x2-17f8a6bbf0/summary.json",
+    "evals/experiments/20261229T152601Z_dev_x2-17f8a6bbf0/summary.md",
+    "evals/experiments/README.md"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Paperwork check failed",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr1273-r1-reviewer-sent_back-172407",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1273,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
