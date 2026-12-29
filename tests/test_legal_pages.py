@@ -67,8 +67,11 @@ def test_each_page_has_german_and_english_and_the_contact_but_no_phone(html):
 
 
 def test_the_privacy_notice_says_no_analytics_and_drops_the_generator_claim_that_it_has_some():
+    """Verify cookieless Cloudflare Web Analytics disclosure replaced 'no analytics' (HIR-82)
+    without reintroducing tracking/profiling generator boilerplate."""
     de, en = sections(PRIVACY)
-    assert "Keine Analyse-Tools" in de and "No analytics tools" in en
+    assert "Cloudflare Web Analytics" in de and "Cloudflare Web Analytics" in en
+    assert "ohne Cookies" in de and "without cookies" in en
     assert "statistisch ausgewertet werden" not in de
     assert "zur Analyse Ihres Nutzerverhaltens verwendet" not in de
 
@@ -228,7 +231,7 @@ def test_the_account_cookie_lifetimes_and_theme_storage_match_the_code():
 
 
 def test_the_privacy_notice_dates_match_across_languages():
-    """HIR-564: German and English 'as of' dates stay in sync and reflect the 23 Dec 2026 update."""
+    """HIR-564: German and English 'as of' dates stay in sync and reflect the 29 Dec 2026 update."""
     de, en = sections(PRIVACY)
-    assert "Stand: 23. Dezember 2026" in de
-    assert "As of 23 December 2026" in en
+    assert "Stand: 29. Dezember 2026" in de
+    assert "As of 29 December 2026" in en
