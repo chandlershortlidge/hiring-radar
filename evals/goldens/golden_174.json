@@ -1,0 +1,163 @@
+{
+  "id": "golden_174",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "inferred",
+  "seniority_signal": "mindestens fünf Jahre einschlägige Berufserfahrung",
+  "seniority_reviewed": false,
+  "german": "nice_to_have",
+  "german_basis": "stated",
+  "german_signal": "verfügst über fortgeschrittene Deutschkenntnisse – oder bist bereit, diese aktiv auszubauen",
+  "degree": "master",
+  "degree_requirement": "required",
+  "degree_or_equivalent": false,
+  "degree_signal": "Du hast ein erfolgreich abgeschlossenes Masterstudium – z. B. in (Wirtschafts-)Informatik oder einem vergleichbaren Studiengang",
+  "production": null,
+  "production_basis": null,
+  "production_signal": null,
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "9eb9300259299735c65d108d389c53aa3b83dd61721582fc98705006bbf29737",
+  "source_job_id": 4534,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); HIR-507 makes single-ID alternatives data-engineering ('oder Data Architecture') and terraform ('z. B. Terraform, Pulumi') nice_to_have; German nice_to_have ('oder bist bereit, diese aktiv auszubauen'); Rule 5 omits responsibilities-only Embeddings/Monitoring.",
+  "job_description": "Data Engineer NLP (m/w/d)\n\nÜber uns\nstatworx ist ein führendes Beratungs- und Entwicklungsunternehmen für Daten & KI in der DACH-Region. Seit über einem Jahrzehnt unterstützen wir Unternehmen mit Beratung, Entwicklung und Weiterbildung – in mehr als 1.000 erfolgreichen Projekten für über 100 Kunden aus nahezu allen Branchen.\n\nVon der KI-Strategie bis zur Umsetzung entwickeln wir innovative Lösungen. Mit unserer Expertise in AI Strategy, Generative AI, Agentic AI, Data & AI Engineering sowie AI Infrastructure begleiten wir Unternehmen entlang ihrer gesamten KI-Transformation.\nUnser Ziel: Creating value from Data & AI.\n\nUnsere AI Development-Abteilung dient als Katalysator für Data & AI Transformation. Dabei setzen wir auf eine ganzheitliche Herangehensweise, die von der initialen Evaluierung der KI-Reife über die Konzeption und Ausarbeitung der Daten- und KI-Lösung bis hin zur praktischen Umsetzung und Skalierung von KI-Lösungen reicht. Durch unsere tiefgehende Expertise in Data Engineering, Data Science, Machine Learning sorgen wir dafür, dass unsere Kunden den maximalen Nutzen aus ihren Daten ziehen.Deine Aufgaben\nFocus: Data pipelines and provisioning for NLP and LLM-based applications• Du verbindest klassisches Data Engineering mit modernen NLP-Ansätzen – insbesondere im Umfeld von Large Language Models (LLMs), Embeddings, Knowledge Graphs, Retrieval-Augmented Generation (RAG) und Text-to-SQL-Anwendungen\n• Du konzipierst, entwickelst und betreibst moderne Datenarchitekturen, die die Basis für fortschrittliche NLP-Anwendungen bilden – von Knowledge-Management-Systemen über semantische Suchlösungen bis hin zu RAG-Use-Cases\n• Du arbeitest eng mit unseren Kund:innen zusammen, verstehst ihre fachlichen Anforderungen und Datenprozesse und entwickelst daraus maßgeschneiderte, skalierbare Daten- und KI-Lösungen\n• Du implementierst skalierbare Datenpipelines und -infrastrukturen, um große Mengen strukturierter und unstrukturierter Daten effizient bereitzustellen, zu transformieren und zu versionieren\n• Du stellst Datenqualität, -sicherheit und -governance über die gesamte Wertschöpfungskette sicher und etablierst Best Practices im Umgang mit sensiblen Daten in KI-Projekten\n• Du verantwortest den Aufbau und Betrieb skalierbarer Dateninfrastrukturen in Cloud-Umgebungen und automatisierst Deployments sowie Monitoring-Systeme, um Zuverlässigkeit und Verfügbarkeit sicherzustellen\n• Du berätst unsere Kund:innen und internen Teams strategisch zu Datenarchitekturen, Technologien, Tools und Best Practices und agierst als verlässliche:r Sparringspartner:in\n• Du unterstützt jüngere Kolleg:innen, teilst dein Wissen aktiv im Team und trägst durch Workshops, Blogbeiträge oder interne Talks zur Weiterentwicklung der Data-Engineering-Community bei statworx bei\n\nDein Profil\n• Du hast ein erfolgreich abgeschlossenes Masterstudium – z. B. in (Wirtschafts-)Informatik oder einem vergleichbaren Studiengang\n• Du bringst mindestens fünf Jahre einschlägige Berufserfahrung im Bereich Data Engineering oder Data Architecture mit\n• Du verfügst über ein tiefes Verständnis moderner Datenarchitekturen (Data Lakes, Lakehouses, Data Warehouses) und bist mit ETL-/ELT-Prozessen sowie Datenmodellierung bestens vertraut\n• Idealerweise hast du Erfahrung im Aufbau von Dateninfrastrukturen für NLP-Anwendungen – insbesondere im Umfeld von LLMs, Retrieval-Augmented Generation (RAG), Semantic Layern und Knowledge Graphs\n• Praktische Erfahrung mit Text-to-SQL-Systemen oder der Entwicklung von Schnittstellen zwischen natürlicher Sprache und Datenbanken ist ein Plus\n• Du hast Erfahrung mit Cloud-Plattformen (Azure, AWS oder GCP) und modernen Datenplattformen wie Databricks oder Snowflake\n• Du kennst dich mit Infrastructure-as-Code (z. B. Terraform, Pulumi) und CI/CD-Workflows (z. B. GitHub Actions, GitLab CI, Azure DevOps) aus\n• Du besitzt sehr gute Kenntnisse in Python, SQL und Bash/Shell und legst Wert auf sauberen, effizienten und wartbaren Code\n• Du verstehst die Bedeutung von Data Governance, Sicherheit und Datenschutz (z. B. DSGVO) und berücksichtigst diese Aspekte konsequent bei der Architekturplanung\n• Du kombinierst analytisches Denkvermögen mit der Fähigkeit, fachliche Anforderungen in technische Lösungen zu übersetzen, und kommunizierst sicher mit Stakeholdern auf allen Ebenen\n• Du sprichst fließend Englisch (in Wort und Schrift) und verfügst über fortgeschrittene Deutschkenntnisse – oder bist bereit, diese aktiv auszubauen\nDas bieten wir Dir\n• Data Science- und KI-Beratung als Kerngeschäft: Dich erwarten spannende Projekte mit namhaften Kund:innen – von innovativen NLP-Use Cases bis hin zu anspruchsvollen Data-Science- und Machine-Learning-Anwendungen\n• Fachliche Tiefe und Vielfalt: Du arbeitest an komplexen, vielseitigen Fragestellungen und erweiterst dabei kontinuierlich deine Expertise in Data Science, Machine Learning und Künstlicher Intelligenz\n• Weiterentwicklung auf allen Ebenen: Wir fördern deine methodische, fachliche und persönliche Entwicklung – durch regelmäßiges Feedback, individuelle Förderung und unser Mentoring-Programm\n• Kultur und Zusammenarbeit: Dich erwartet ein offenes, diverses und wertschätzendes Arbeitsumfeld mit flachen Hierarchien, kurzen Entscheidungswegen und einem starken Teamgeist\n• Agile Arbeitsweise: Wir leben eine moderne, iterative Arbeitskultur mit klarer Kommunikation, Eigenverantwortung und Raum für neue Ideen\n• Transparente Vergütung: Wir bieten faire, nachvollziehbare Gehaltsstufen, die regelmäßig an Markt- und Leistungsentwicklungen angepasst werden\n• Flexibles Arbeiten: Unser modernes Office in Frankfurt ist dein zentraler Arbeitsort – gleichzeitig hast du die Möglichkeit, regelmäßig remote zu arbeiten und bis zu vier Wochen pro Jahr aus dem EU-Ausland zu arbeiten.\n• Mobilität & Gesundheit: Profitiere von einem ermäßigten Deutschlandticket und vergünstigtem Zugang zu Sport- und Wellnessangeboten über Wellpass\n• Ausstattung & Extras: Hochwertiges IT-Equipment (z. B. MacBook Pro), regelmäßige Team-Events und zusätzliche Leistungen wie Kinderbetreuungszuschüsse und attraktive Mitarbeiterrabatte runden dein Gesamtpaket ab\nDeine Bewerbung\nBewirb Dich einfach über das Bewerbungsformular und hänge Deinen aktuellen Lebenslauf samt Darstellung deiner Methodenkenntnisse an. Wir werden uns anschließend umgehend bei Dir melden. Bei Fragen rund um Deine Bewerbung erreichst Du uns unter jobs@statworx.com.\n\nWas für uns besonders wichtig ist: Wir schätzen die Einzigartigkeit jedes Menschen und begegnen einander stets auf Augenhöhe. Unterschiedliche Hintergründe, Einstellungen und Ideen bereichern uns und bilden die Grundlage unseres Erfolgs. Daher freuen wir uns über jede Bewerbung – unabhängig von Geschlecht, Nationalität, ethnischer und sozialer Herkunft, Religion, Weltanschauung, Behinderung, Alter sowie sexueller Orientierung und Identität.",
+  "expected": [
+    {
+      "skill_id": "aws",
+      "requirement": "required",
+      "raw_text": "Azure, AWS oder GCP",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "azure",
+      "requirement": "required",
+      "raw_text": "Azure, AWS oder GCP",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "azure-devops",
+      "requirement": "required",
+      "raw_text": "z. B. GitHub Actions, GitLab CI, Azure DevOps",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "bash",
+      "requirement": "required",
+      "raw_text": "Bash/Shell"
+    },
+    {
+      "skill_id": "ci-cd",
+      "requirement": "required",
+      "raw_text": "CI/CD-Workflows"
+    },
+    {
+      "skill_id": "cloud",
+      "requirement": "required",
+      "raw_text": "Cloud-Plattformen"
+    },
+    {
+      "skill_id": "data-engineering",
+      "requirement": "nice_to_have",
+      "raw_text": "Berufserfahrung im Bereich Data Engineering oder Data Architecture"
+    },
+    {
+      "skill_id": "data-governance",
+      "requirement": "required",
+      "raw_text": "Data Governance"
+    },
+    {
+      "skill_id": "data-modeling",
+      "requirement": "required",
+      "raw_text": "Datenmodellierung"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "ETL-/ELT-Prozessen"
+    },
+    {
+      "skill_id": "data-privacy-and-security",
+      "requirement": "required",
+      "raw_text": "Sicherheit und Datenschutz (z. B. DSGVO)"
+    },
+    {
+      "skill_id": "data-warehousing",
+      "requirement": "required",
+      "raw_text": "Data Warehouses"
+    },
+    {
+      "skill_id": "databricks",
+      "requirement": "required",
+      "raw_text": "Databricks oder Snowflake",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "gcp",
+      "requirement": "required",
+      "raw_text": "Azure, AWS oder GCP",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "github-actions",
+      "requirement": "required",
+      "raw_text": "z. B. GitHub Actions, GitLab CI, Azure DevOps",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "gitlab-ci",
+      "requirement": "required",
+      "raw_text": "z. B. GitHub Actions, GitLab CI, Azure DevOps",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "infrastructure-as-code",
+      "requirement": "required",
+      "raw_text": "Infrastructure-as-Code"
+    },
+    {
+      "skill_id": "knowledge-graphs",
+      "requirement": "nice_to_have",
+      "raw_text": "Semantic Layern und Knowledge Graphs"
+    },
+    {
+      "skill_id": "llms",
+      "requirement": "nice_to_have",
+      "raw_text": "Idealerweise hast du Erfahrung im Aufbau von Dateninfrastrukturen für NLP-Anwendungen – insbesondere im Umfeld von LLMs"
+    },
+    {
+      "skill_id": "nlp",
+      "requirement": "nice_to_have",
+      "raw_text": "Idealerweise hast du Erfahrung im Aufbau von Dateninfrastrukturen für NLP-Anwendungen"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Python"
+    },
+    {
+      "skill_id": "rag",
+      "requirement": "nice_to_have",
+      "raw_text": "LLMs, Retrieval-Augmented Generation (RAG)"
+    },
+    {
+      "skill_id": "snowflake",
+      "requirement": "required",
+      "raw_text": "Databricks oder Snowflake",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "Python, SQL und Bash/Shell"
+    },
+    {
+      "skill_id": "terraform",
+      "requirement": "nice_to_have",
+      "raw_text": "z. B. Terraform, Pulumi"
+    }
+  ]
+}

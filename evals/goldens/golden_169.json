@@ -1,0 +1,60 @@
+{
+  "id": "golden_169",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "Lead Data Platform Engineer",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": null,
+  "degree_requirement": null,
+  "degree_or_equivalent": false,
+  "degree_signal": null,
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "building and operating production data systems",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "89d2583ad91bfb54aabd4b5b714725ef64343e4efd7a2e76c5d1282f5a624c58",
+  "source_job_id": 2327,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); seniority senior (stated) from title 'Lead Data Platform Engineer' (extraction_input); HIR-148 omits bare 'orchestration'; Rule 5 omits responsibilities-only AI-powered development tools.",
+  "job_description": "Lead Data Platform Engineer\n\nABOUT THE ROLE\n\nLead the design and operation of a data platform for a procurement technology product. This hands-on technical leadership role turns enterprise data into reliable analytics and reusable capabilities, working closely with product and engineering teams and customer IT teams.\n\n\nWHAT YOU'LL DO\n\n - Design multi-tenant architecture and shared data models that protect customer data and support fast, reliable queries.\n\n - Build data cleaning, reconciliation, and calculation capabilities for spend analysis, supplier comparisons, and simulations.\n\n - Develop repeatable integrations with ERP systems, collaborating with customer IT teams on access, data structures, and synchronization.\n\n - Own data ingestion, orchestration, monitoring, and recovery, and build tools that improve onboarding and troubleshooting.\n\n - Explore AI-powered development tools and automate repetitive work to help the team deliver effectively.\n\n\nWHAT WE'RE LOOKING FOR\n\n - At least 5 years of experience building and operating production data systems, including ownership of architecture and implementation.\n\n - Strong SQL and Python skills, with experience in data modeling and query optimization.\n\n - Practical experience designing multi-tenant systems with data isolation and access controls.\n\n - Experience owning ingestion, orchestration, monitoring, and recovery for production systems.\n\n - Experience integrating enterprise systems such as ERPs and working directly with customer IT teams.\n\n - Background in data-intensive B2B SaaS or fintech is useful; procurement experience is not required.\n\n - Strong technical judgment, initiative, and a track record of executing thoughtfully in a fast-moving environment.\n\n\nCOMPENSATION & BENEFITS\n\nCompetitive salary and meaningful equity. Visa sponsorship is not available.\n\n\nLOCATION\n\nOn-site in Berlin, Germany. Candidates should be based in Berlin or willing to relocate.",
+  "expected": [
+    {
+      "skill_id": "access-control",
+      "requirement": "required",
+      "raw_text": "data isolation and access controls"
+    },
+    {
+      "skill_id": "data-modeling",
+      "requirement": "required",
+      "raw_text": "data modeling"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "Experience owning ingestion, orchestration, monitoring, and recovery for production systems"
+    },
+    {
+      "skill_id": "observability",
+      "requirement": "required",
+      "raw_text": "monitoring, and recovery for production systems"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Python"
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "SQL"
+    }
+  ]
+}
