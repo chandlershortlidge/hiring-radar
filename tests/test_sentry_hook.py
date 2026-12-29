@@ -606,6 +606,10 @@ def test_dispatch_repo_override_and_invalid_repo_refusal(two_processes, monkeypa
     assert a.flush() == 204
     assert fires.calls[0][0] == "https://api.github.com/repos/org/custom-repo/dispatches"
 
+    for bad_repo in ("not a repo/with spaces", "../users", "owner/..", "./."):
+        monkeypatch.setenv("GITHUB_DISPATCH_REPO", bad_repo)
+        with pytest.raises(ValueError, match="invalid GITHUB_DISPATCH_REPO"):
+            sentry_hook.dispatch_url()
     monkeypatch.setenv("GITHUB_DISPATCH_REPO", "not a repo/with spaces")
     a.add(sentry_hook.describe(issue_post(issue_id="2")))
     now[0] += 300
@@ -624,6 +628,25 @@ def test_payload_caps_large_bursts_to_fit_github_limit():
     assert cp["issue_count"] == sentry_hook.MAX_PAYLOAD_ISSUES + 10
     assert len(cp["issues"]) == sentry_hook.MAX_PAYLOAD_ISSUES
     assert len(cp) <= 10
+    assert len(json.dumps(payload).encode("utf-8")) <= sentry_hook.MAX_PAYLOAD_BYTES < 65_535
+
+    # Worst-case non-ASCII / 4-byte emoji titles must still stay strictly under 65 KB.
+    for title in ("漢" * 200, "🔥" * 200):
+        non_ascii = [
+            {
+                "id": f"n{i}",
+                "title": title,
+                "project": "p" * 60,
+                "link": "https://hiring-radar.sentry.io/issues/" + "x" * 260,
+            }
+            for i in range(sentry_hook.MAX_PAYLOAD_ISSUES + 5)
+        ]
+        capped = sentry_hook.build_payload(non_ascii)
+        encoded_len = len(json.dumps(capped).encode("utf-8"))
+        assert encoded_len <= sentry_hook.MAX_PAYLOAD_BYTES < 65_535
+        assert capped["client_payload"]["issue_count"] == len(non_ascii)
+        assert len(capped["client_payload"]["issues"]) < len(non_ascii)
+        assert len(capped["client_payload"]["issues"]) >= 1
 
 
 @pytest.mark.parametrize(
