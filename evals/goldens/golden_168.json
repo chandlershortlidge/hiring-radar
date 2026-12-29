@@ -1,0 +1,104 @@
+{
+  "id": "golden_168",
+  "split": "dev",
+  "seniority": "mid",
+  "seniority_basis": "inferred",
+  "seniority_signal": "Mindestens 3–5 Jahre Berufserfahrung",
+  "seniority_reviewed": false,
+  "german": "required",
+  "german_basis": "stated",
+  "german_signal": "Fließende Deutsch- oder Englischkenntnisse. Bei geringeren Deutschkenntnissen (ab B1) werden dafür sehr gute Englischkenntnisse vorausgesetzt.",
+  "degree": null,
+  "degree_requirement": null,
+  "degree_or_equivalent": false,
+  "degree_signal": null,
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "Aufbau und Betrieb von Datenpipelines oder Datenplattformen",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "6ab2ecded3e16f7b9257131a74d9dc0f13ab0c05428b370c2f7d42b110778bbd",
+  "source_job_id": 4146,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); seniority mid (inferred) from 3-5 Jahre midpoint (welcomes both Senior and Mid); German required (min B1); HIR-517 omits API-basierten Datenintegrationen; Rule 5 omits responsibilities-only dbt/Airflow.",
+  "job_description": "Data Platform Engineer (m/w/d)\n\nDu möchtest nicht nur Daten verarbeiten, sondern eine moderne Datenplattform entwickeln, die Analysen, Reporting und datengetriebene Entscheidungen im gesamten Unternehmen ermöglicht? \n\nDann könnte diese Position genau das Richtige für dich sein. \n\nUnser Kunde, ein dynamisch wachsende E-Commerce Service Agentur in Berlin, zählt zu den erfolgreichsten Amazon-Händlern Deutschlands und vertreibt tausende Produkte \n\nFür den weiteren Ausbau der Data & Analytics Landschaft wird eine Persönlichkeit gesucht, die moderne Datenarchitekturen entwickelt und den Weg zu einer datengetriebenen Organisation aktiv mitgestaltet \n\nDeine Benefits\n\n-\nAttraktive Vergütung: Ein leistungsgerechtes Fixgehalt, das deiner Erfahrung und Qualifikation entspricht.  \n\n-\nFlexibles Arbeiten: Hybrides Arbeitsmodell mit 2 Home-Office Tagen, einer 40-Stunden-Woche, Gleitzeit mit Arbeitsbeginn zwischen 6:00 und 10:00 Uhr.  \n\n-\nLangfristige Sicherheit: Unbefristeter Arbeitsvertrag sowie 30 Urlaubstage in einem wirtschaftlich erfolgreichen und zukunftssicheren Unternehmen.  \n\n-\nWeiterentwicklung: Ob fachlich oder persönlich – deine Entwicklung wird aktiv gefördert und langfristig begleitet.  \n\n-\nModernes Arbeitsumfeld: Freue dich auf ein modernes Büro im Berliner Bezirk Lichtenberg.  \n\n-\nMobilität: Ob mit den öffentlichen Verkehrsmitteln oder dem Auto – profitiere von einem bezuschussten Jobticket oder kostenlosen Parkplätzen direkt am Büro.  \n\n-\nTeamkultur: Flache Hierarchien, offene Kommunikation, eine gelebte Du-Kultur und regelmäßige Team- sowie Firmenevents wie „Grill & Chill“ sorgen für ein starkes Miteinander.  \n\n-\nVerpflegung: Kostenlose Getränke sowie frisches Obst stehen dir im Arbeitsalltag jederzeit zur Verfügung.  \n\n-\nMitarbeitervorteile: Profitiere von attraktiven Mitarbeiterrabatten auf das Sortiment sowie weiteren Corporate Benefits. \n\nDeine Aufgaben\n\nAls Data Engineer entwickelst und betreibst du moderne Datenplattformen in Microsoft Azure und Microsoft Fabric und sorgst dafür, dass hochwertige Daten zuverlässig für Analysen, Reporting und Machine-Learning-Anwendungen bereitstehen. \n\n-\nData Engineering: Konzeption, Entwicklung und kontinuierliche Weiterentwicklung moderner Datenpipelines in Microsoft Azure und Microsoft Fabric.  \n\n-\nDatenqualität: Sicherstellung einer hohen Datenqualität, Vollständigkeit und Reproduzierbarkeit sowie Implementierung effizienter inkrementeller Datenladeprozesse.  \n\n-\nDatenintegration: Entwicklung und Pflege effizienter ETL-/ELT-Prozesse sowie API-basierter Datenintegrationen.  \n\n-\nPlattformbetrieb: Entwicklung robuster Monitoring-, Logging- und Fehlerbehandlungskonzepte sowie kontinuierliche Optimierung von Performance, Kosten und Datenworkflows.  \n\n-\nData Architecture: Mitarbeit am Aufbau einer skalierbaren Datenarchitektur inklusive Test-, Staging- und Produktionsumgebungen sowie moderner Technologien wie CI/CD, Fabric Pipelines, dbt oder Airflow.  \n\n-\nZusammenarbeit: Enge Abstimmung mit dem Head of Data & Analytics und den Data Analysts zur Bereitstellung hochwertiger Daten für Power BI Dashboards und Machine-Learning-Modelle. \n\nDein Profil als Data Engineer\n\n-\nMindestens 3–5 Jahre Berufserfahrung im Aufbau und Betrieb von Datenpipelines oder Datenplattformen – idealerweise auf Senior-Level, motivierte Mid-Level-Profile sind ebenfalls willkommen.  \n\n-\nFundierte Kenntnisse in Microsoft Azure Data Services, insbesondere Data Factory und/oder Azure Synapse; idealerweise ergänzt durch Erfahrung mit Microsoft Fabric.  \n\n-\nSehr gute Kenntnisse in SQL und Python, insbesondere im Bereich ETL-/ELT-Prozesse und Automatisierung.  \n\n-\nErfahrung in der Datenmodellierung, idealerweise mit Bronze-, Silver- und Gold-Layer-Architekturen.  \n\n-\nKenntnisse im Datenqualitätsmanagement sowie in Monitoring, Logging und Performance-Optimierung.  \n\n-\nErfahrung in der eigenverantwortlichen Umsetzung technischer Projekte sowie eine strukturierte, lösungsorientierte Arbeitsweise.  \n\n-\nAusgeprägte Teamorientierung sowie Freude an der Zusammenarbeit in einem internationalen Umfeld.  \n\n-\nFließende Deutsch- oder Englischkenntnisse. Bei geringeren Deutschkenntnissen (ab B1) werden dafür sehr gute Englischkenntnisse vorausgesetzt.  \n\nNice-to-haves – jedes zusätzliche Know-how ist ein Pluspunkt:\n\n-\nErfahrung mit inkrementellen Ladeprozessen und Delta-Verarbeitung.  \n\n-\nErfahrung in der Datenintegration für Power BI sowie im Umgang mit semantischen Modellen.  \n\n-\nKenntnisse im E-Commerce- oder Amazon-Umfeld.  \n\n-\nErfahrung mit API-basierten Datenintegrationen.  \n\n-\nKenntnisse in CI/CD, z. B. mit GitHub Actions oder Azure DevOps.  \n\n-\nInteresse an Machine Learning und dem Aufbau datengetriebener Organisationen.  \n\n-\nErfahrung mit Openbridge. \n\nDie Rolle als Data Engineer klingt genau nach dir? Dann schick uns deinen Lebenslauf und wir geben dir in einem kurzen Telefonat alle weiteren Infos zu Stelle und Unternehmen.   \n\nFind more English Speaking Jobs in Germany on Arbeitnow",
+  "expected": [
+    {
+      "skill_id": "azure",
+      "requirement": "required",
+      "raw_text": "Microsoft Azure Data Services"
+    },
+    {
+      "skill_id": "azure-data-factory",
+      "requirement": "required",
+      "raw_text": "Data Factory und/oder Azure Synapse",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "azure-devops",
+      "requirement": "nice_to_have",
+      "raw_text": "GitHub Actions oder Azure DevOps",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "azure-synapse-analytics",
+      "requirement": "required",
+      "raw_text": "Data Factory und/oder Azure Synapse",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "ci-cd",
+      "requirement": "nice_to_have",
+      "raw_text": "Kenntnisse in CI/CD"
+    },
+    {
+      "skill_id": "data-modeling",
+      "requirement": "required",
+      "raw_text": "Erfahrung in der Datenmodellierung"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "ETL-/ELT-Prozesse"
+    },
+    {
+      "skill_id": "github-actions",
+      "requirement": "nice_to_have",
+      "raw_text": "GitHub Actions oder Azure DevOps",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "machine-learning",
+      "requirement": "nice_to_have",
+      "raw_text": "Interesse an Machine Learning"
+    },
+    {
+      "skill_id": "microsoft-fabric",
+      "requirement": "nice_to_have",
+      "raw_text": "idealerweise ergänzt durch Erfahrung mit Microsoft Fabric"
+    },
+    {
+      "skill_id": "observability",
+      "requirement": "required",
+      "raw_text": "Monitoring, Logging"
+    },
+    {
+      "skill_id": "power-bi",
+      "requirement": "nice_to_have",
+      "raw_text": "Power BI"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Python"
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "SQL"
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "id": "golden_172",
+  "split": "dev",
+  "seniority": null,
+  "seniority_basis": null,
+  "seniority_signal": null,
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": null,
+  "degree_requirement": null,
+  "degree_or_equivalent": false,
+  "degree_signal": null,
+  "production": null,
+  "production_basis": null,
+  "production_signal": null,
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "a4609439477a9565b2bfeb6085eb7c75e298159f70a4d52f3258b06a64dca4ea",
+  "source_job_id": 993,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); clickhouse required from Must-have (overrides Nice-to-have per Adjudication Rule 4); HIR-517 omits 'feed dashboards and APIs'; bare 'tools'/'prompts'/'context' omitted while 'evaluations' maps to evaluation.",
+  "job_description": "Data Engineer: Merchant Intelligence Agent\n\nAbout Us\n\nLaunched in 2019, Constructor is an AI-first e-commerce search and discovery platform that helps shoppers find the right products at the right time and enables leading global e-commerce brands to drive meaningful revenue and conversion gains.\n\nAbout the Team\n\nWe build the AI agent that helps merchandisers, product managers, and executives grow their e-commerce business: it finds opportunities in their data, tailors insights to each person's role, and takes routine work off their plate by delivering answers where they already work. We are transforming how digital merchandising teams work: instead of digging through reports and configuring rules by hand, they ask in plain language, get answers grounded in their own data, and approve the changes the agent prepares. Customers already rely on the agent to save time and make better decisions.\n\nWe own the agent end to end, from the first question a merchant asks to the answer they act on. We also own the analytics behind it: the pipelines and cubes for search, browse, and recommendation performance, and the metric definitions merchants rely on.\n\nThat is why we build the agent and the Customer Dashboard as a platform that every Constructor team extends. We create the foundation that other teams build on: the agent framework, shared components, and infrastructure. On top of it, teams add their own data, tools, and skills, so the agent can answer questions in their domain and the dashboard can show their features without separate interfaces. Each new capability gives merchants more ways to grow their business.\n\nWhat you'll do\n\n-\nBuild and own the batch pipelines and cubes behind dashboard analytics and agent insights\n\n-\nModel shopper, trend, and benchmark data so the agent can find opportunities across the shopping journey\n\n-\nShape data for each role: a merchandiser's category, a product manager's funnel step, an executive's total\n\n-\nOwn data quality and trust: freshness, monitoring, alerting, and metric definitions\n\n-\nWork with engineers, analysts, and product to find the data the agent is missing and turn merchant questions into data products\n\n-\nShip your data into the product: simple analytics UIs, and the agent skills, tools, and prompts that use it\n\nRequirements\n\nMust-have\n\n-\nProficiency in Python and SQL (any dialect)\n\n-\nExperience building and maintaining batch data pipelines with Spark (PySpark)\n\n-\nFamiliarity with the big data stack: Databricks, ClickHouse and dbt\n\n-\nExperience with data modeling for analytics: aggregated tables and cubes that feed dashboards and APIs\n\n-\nExperience with data quality and pipeline monitoring: freshness checks, alerting, incident response\n\n-\nAbility to prototype fast and pick the metrics that matter in e-commerce\n\n-\nAbility to translate business questions into technical requirements, and back\n\n-\nClear communication with engineers and non-technical stakeholders\n\nNice-to-have\n\n-\nExperience building frontend UIs, or willingness to work across the full stack to ship data into product features\n\n-\nExperience with pandas, NumPy\n\n-\nExperience building AI agents: tools, skills, prompts, context, and evaluations\n\n-\nExperience with real-time analytics: ClickHouse, Cube.js\n\n-\nExperience with AWS\n\n-\nFamiliarity with statistics for experimentation (A/B tests)\n\nBenefits\n\n-\n🏝️ Unlimited vacation, with a recommended minimum of 3 weeks per year\n\n-\n🌎 Fully remote team: choose where you live\n\n-\n🛋️ Work-from-home stipend to set up your home office\n\n-\n💻 Apple laptop for new employees\n\n-\n🧑‍🎓 Annual training and development budget for every employee\n\n-\n👪 Maternity and paternity leave for qualified employees\n\n-\n🧠 Smart colleagues who help you grow and make a meaningful impact\n\n-\n💵 Base salary: 80-120K USD, depending on knowledge, skills, experience, and interview results\n\n-\n📈 Stock options, in addition to the base salary\n\n-\n🎉 Regular team offsites to connect and collaborate\n\nDiversity, Equity, and Inclusion at Constructor\n\nAt Constructor.io we are committed to cultivating a work environment that is diverse, equitable, and inclusive. As an equal opportunity employer, we welcome individuals of all backgrounds and provide equal opportunities to all applicants regardless of their education, diversity of opinion, race, color, religion, gender, gender expression, sexual orientation, national origin, genetics, disability, age, veteran status or affiliation in any other protected group. Studies have shown that women and people of color may be less likely to apply for jobs unless they meet every one of the qualifications listed. Our primary interest is in finding the best candidate for the job. We encourage you to apply even if you don’t meet all of our listed qualifications.\n\nHow we handle your data. By submitting this application, you acknowledge that Constructor will collect and process the personal data you provide for the purpose of evaluating your candidacy for this role. If you are not selected, we will retain your data for a limited period as described in our Recruitment Privacy Notice. After that period your data will be deleted or anonymized.\n\nFind Jobs in Germany on Arbeitnow",
+  "expected": [
+    {
+      "skill_id": "a-b-testing",
+      "requirement": "nice_to_have",
+      "raw_text": "A/B tests"
+    },
+    {
+      "skill_id": "agents",
+      "requirement": "nice_to_have",
+      "raw_text": "AI agents"
+    },
+    {
+      "skill_id": "apache-spark",
+      "requirement": "required",
+      "raw_text": "Spark (PySpark)"
+    },
+    {
+      "skill_id": "aws",
+      "requirement": "nice_to_have",
+      "raw_text": "AWS"
+    },
+    {
+      "skill_id": "clickhouse",
+      "requirement": "required",
+      "raw_text": "Databricks, ClickHouse and dbt"
+    },
+    {
+      "skill_id": "data-modeling",
+      "requirement": "required",
+      "raw_text": "data modeling"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "batch data pipelines"
+    },
+    {
+      "skill_id": "databricks",
+      "requirement": "required",
+      "raw_text": "Databricks"
+    },
+    {
+      "skill_id": "dbt",
+      "requirement": "required",
+      "raw_text": "dbt"
+    },
+    {
+      "skill_id": "evaluation",
+      "requirement": "nice_to_have",
+      "raw_text": "evaluations"
+    },
+    {
+      "skill_id": "frontend-development",
+      "requirement": "nice_to_have",
+      "raw_text": "Experience building frontend UIs, or willingness to work across the full stack",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "full-stack-development",
+      "requirement": "nice_to_have",
+      "raw_text": "Experience building frontend UIs, or willingness to work across the full stack",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "numpy",
+      "requirement": "nice_to_have",
+      "raw_text": "NumPy"
+    },
+    {
+      "skill_id": "observability",
+      "requirement": "required",
+      "raw_text": "pipeline monitoring"
+    },
+    {
+      "skill_id": "pandas",
+      "requirement": "nice_to_have",
+      "raw_text": "pandas"
+    },
+    {
+      "skill_id": "pyspark",
+      "requirement": "required",
+      "raw_text": "PySpark"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Python"
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "SQL"
+    },
+    {
+      "skill_id": "statistics",
+      "requirement": "nice_to_have",
+      "raw_text": "statistics"
+    }
+  ]
+}

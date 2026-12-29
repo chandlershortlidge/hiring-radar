@@ -1,0 +1,60 @@
+{
+  "id": "golden_159",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "Head of AI Transformation & Engineering",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": "bachelor",
+  "degree_requirement": "nice_to_have",
+  "degree_or_equivalent": true,
+  "degree_signal": "Ein Studium der Informatik,\nWirtschaftsinformatik oder eine vergleichbare praktische Qualifikation ist von\nVorteil.",
+  "production": null,
+  "production_basis": null,
+  "production_signal": null,
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "5e9d8b2c067a5717de465325acc8228960ac27d97da43271d8c25d4edb6a0d28",
+  "source_job_id": 4155,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-816: German-language posting asking no spoken language -> german=null (HIR-535). production=null ('produktiven Einsatz von KI-Coding-Assistenten' is productive tool usage, and 'Sie verstehen ... Produktionsumgebungen' is a knowledge bar only). Bare 'Praktische KI-Kompetenz' excluded from ai-ml per HIR-87; 'wie Codex' is single example -> nice_to_have per HIR-507.",
+  "job_description": "Leiter KI-Transformation und Softwareentwicklung (m/w/d) - Head of AI Transformation & Engineering\n\nZum Unternehmen:\n\nDie primaholding GmbH ist\nein innovativer Dienstleister im Energie- und Telekommunikationssektor. Mit\nunseren Tochtergesellschaften in der DACH-Region, die wir von der Planung des\nAufbauprozesses bis hin zur Etablierung eines nachhaltigen Betriebs begleiten,\nsind wir breit aufgestellt. Dabei setzen wir auf modernste Infrastruktur,\nintelligente Automatisierung und den gezielten Einsatz von Künstlicher\nIntelligenz. Unsere Stärke liegt in unserem engagierten, professionellen Team,\ndas mit Know-how und Leidenschaft an zukunftsweisenden Lösungen arbeitet.\nWerden Sie Teil dieser Erfolgsgeschichte und gestalten Sie mit uns die Energie-\nund Kommunikationswelt von morgen!\nZum nächstmöglichen Zeitpunkt suchen wir eine/n:\nLeiter KI-Transformation und Softwareentwicklung (m/w/d) - Head of AI Transformation & Engineering\n(Kennziffer HAI1226ST)\nSie leiten unsere Projektleitungsabteilung mit einem Team\nvon bis zu fünf Projektleitern und entwickeln aus der bestehenden klassischen\nProjektorganisation eine KI-orientierte, umsetzungsstarke Einheit. Gemeinsam\nmit Geschäftsführung, Fachabteilungen, Softwareentwicklung, QA und IT\netablieren Sie eine neue Entwicklungs- und Releasekultur: von der Idee über den\nKI-gestützten Prototyp bis zur sicheren Einführung im Produktivbetrieb.\n\nIhre Aufgaben\n\n• Führung und Transformation: Sie führen, coachen und entwickeln die\nProjektleiter, definieren Rollen, Standards und Verantwortlichkeiten und\nbefähigen die bestehende Organisation zur KI-gestützten Projektarbeit.\n• KI-gestützte Softwareentwicklung: Sie führen GitHub-Repositories, ChatGPT,\nOpenAI Codex und Visual Studio als abgestimmte Entwicklungswerkzeuge ein,\nstellen allen zuständigen Abteilungs- und Projektleitern eigene projektbezogene\nRepositories und die nötigen KI-Werkzeuge mit geeigneten Berechtigungen bereit\nund befähigen die Entwickler zur KI-gestützten Programmierung.\n• Neue Entwicklungs- und Releaseprozesse: Sie\norganisieren getrennte Entwicklungs-, Test- und Produktivumgebungen auf unserer\nServerinfrastruktur, nachvollziehbare Versionierung und Freigabeprozesse.\nWährend die freigegebene Version stabil im Betrieb bleibt, besprechen,\nentwickeln und erproben Fachverantwortliche neue Versionen mit ihren Teams im\nTestsystem. Nach fachlicher Abnahme übergeben sie die Änderungen an QA und IT\nzur unabhängigen Code-, Sicherheits- und Integrationsprüfung sowie zum\nkontrollierten Rollout.\n• Konzernweite KI-Projektplanung: Sie identifizieren und priorisieren KI- und\nAutomatisierungspotenziale in Vertrieb, Kundenservice, Abrechnung, IT,\nFinanzen, Controlling und weiteren Fachbereichen. Sie erstellen Roadmaps,\nBusiness Cases und Meilensteine und steuern die Umsetzung bis zur messbaren\nWirkung.\n• Steuerung und Governance: Sie verantworten Termine, Budgets, Risiken,\nProjektqualität und Nutzenkennzahlen. Sie etablieren KI-gestütztes Controlling\nund sorgen mit IT und QA für Datenschutz, Informationssicherheit, dokumentierte\nFreigaben und stabile Produktivsysteme.\n\nIhr Profil:\n\n• Führungserfahrung: erste oder mehrjährige Erfahrung in der eigenverantwortlichen Leitung\nkomplexer IT-, Digitalisierungs- oder Softwareprojekte sowie nachweisbare\nErfahrung in der Führung und Weiterentwicklung von Teams, idealerweise von\nProjektleitern.\n• Praktische KI-Kompetenz: Sie haben KI-gestützte Softwareprojekte selbst umgesetzt oder technisch\nverantwortet und können konkrete Arbeitsergebnisse demonstrieren. Sie\nbeherrschen den produktiven Einsatz von KI-Coding-Assistenten, ChatGPT und\nagentischen Entwicklungswerkzeugen wie Codex.\n• Technisches Verständnis: Sie verstehen Git, GitHub, Branches, Pull Requests, Code Reviews, CI/CD,\nautomatisierte Tests, APIs, Systemintegration und getrennte Entwicklungs-,\nTest- und Produktionsumgebungen. Sie können KI-generierten Code gemeinsam mit\nEntwicklern kritisch bewerten.\n• Transformationskompetenz: Sie können klassische Projektleiter und Entwickler für neue Arbeitsweisen\ngewinnen, Schulungen und Pilotprojekte organisieren und neue Standards\nverbindlich in den Arbeitsalltag überführen.\n• Geschäfts- und Prozessverständnis: Sie übersetzen fachliche Anforderungen in umsetzbare Lösungen, bewerten\nWirtschaftlichkeit und messen Ergebnisse anhand von Durchlaufzeiten, Qualität,\nProduktivität, Kosten und Nutzen.\n• Persönlichkeit und Qualifikation: Sie arbeiten eigeninitiativ, strukturiert und durchsetzungsstark,\nkommunizieren klar mit Geschäftsführung und Fachbereichen und schätzen\npersönliche Zusammenarbeit vor Ort. Ein Studium der Informatik,\nWirtschaftsinformatik oder eine vergleichbare praktische Qualifikation ist von\nVorteil.\n\nWas wir Ihnen bieten – mehr als nur einen Job:\n\n• Eine hohe Sicherheit in einem unbefristeten Arbeitsverhältnis\n• Eine kompetente Einarbeitung und jederzeit verfügbare Ansprechpartner\n• Eigenverantwortliches Arbeiten\n• Interkulturelle und interdisziplinäre Teams\n• Moderne Arbeitsplätze auf dem technisch neusten Stand in\nWohlfühlatmosphäre\n• Sehr gute Verkehrsanbindung und ein eigener Parkplatz mit kostenloser Ladestation\n• Erstklassige Kaffee- und Teespezialitäten sowie Obst zum freien\nVerzehr\n• Die Möglichkeit, sich private Pakete ins Büro zustellen zu lassen\n• Subventioniertes frisches Mittagessen, Snacks und Getränke\n• Attraktive Mitarbeiter-Benefits, z. B. satte Rabatte und\nZusatzleistungen auf unsere Strom & Gas Tarife, Mobilfunk Flatrates,\nFestnetz & Internet…\n\nHaben wir Ihr Interesse geweckt?\n\nBitte\nbewerben Sie sich über unser Bewerberformular.\n\nIhr Lebenslauf reicht im ersten Schritt aus. Bei\nRückfragen steht Ihnen Herr Graf gern zur Verfügung.\n\nWir freuen uns auf Ihre Bewerbung!\nprimaholding GmbH\n\nGroßbeerenstraße 2-10\n\n12107 Berlin\nbewerber@primaholding.de\nwww.primaholding.de",
+  "expected": [
+    {
+      "skill_id": "ai-developer-tooling",
+      "requirement": "required",
+      "raw_text": "KI-Coding-Assistenten"
+    },
+    {
+      "skill_id": "apis",
+      "requirement": "required",
+      "raw_text": "APIs"
+    },
+    {
+      "skill_id": "ci-cd",
+      "requirement": "required",
+      "raw_text": "CI/CD"
+    },
+    {
+      "skill_id": "codex",
+      "requirement": "nice_to_have",
+      "raw_text": "agentischen Entwicklungswerkzeugen wie Codex"
+    },
+    {
+      "skill_id": "git",
+      "requirement": "required",
+      "raw_text": "Git, GitHub"
+    },
+    {
+      "skill_id": "testing",
+      "requirement": "required",
+      "raw_text": "automatisierte Tests"
+    }
+  ]
+}

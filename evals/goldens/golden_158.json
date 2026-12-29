@@ -1,0 +1,29 @@
+{
+  "id": "golden_158",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "Senior Pricing & Yield Manager (m/w/d)",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": "bachelor",
+  "degree_requirement": "required",
+  "degree_or_equivalent": true,
+  "degree_signal": "erfolgreich abgeschlossenes Studium im Bereich Tourismus, BWL, VWL, Logistik oder eine abgeschlossene kaufmännische Ausbildung",
+  "production": null,
+  "production_basis": null,
+  "production_signal": null,
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "e2fd740c8cb3b7f712d5323c5191a85abaafeeac03621ac49d9570e3ba7c9a72",
+  "source_job_id": 4153,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-816: German-language posting asking only English ('fließende Englischkenntnisse in Wort und Schrift') -> german=null (HIR-535). Production wording appears only in intro/YOURS TO OWN responsibilities -> production=null. No taxonomy skills in DEINE FÄHIGKEITEN ZÄHLEN ('Vibecoding' not in taxonomy; Forecasting-Modelle only in responsibilities).",
+  "job_description": "(Senior) AI Engineer Pricing & Yield Manager (m/w/d)\n\nDu willst die Preissteuerung eines wachsenden Geschäftsbereichs nicht nur verwalten, sondern von Grund auf neu denken? Im Team Van & Truck Pricing & Yield baust Du die nächste Generation der Yield-Steuerung für unsere Transporter- und Lkw-Vermietung ? von der ersten Idee bis in den produktiven Einsatz. Wir suchen ab sofort einen erfahrenen und gestaltungsstarken Senior Pricing & Yield Manager (m/w/d) für Van & Truck an unserem Headquarter in Pullach bei München. Klingt nach Dir? Dann bewirb Dich jetzt und werde Teil des Team Orange! YOURS TO OWN Du konzipierst und pilotierst ein AI-basiertes Steuerungsmodell, das Preisentscheidungen für die Kurz- und Langzeitvermietung bis auf Stationsebene weitgehend automatisiert ? von der Konzeption bis zur Produktionsreife Du prüfst kritisch, welche etablierten Yield-Logiken aus dem Pkw-Geschäft auf Van & Truck übertragbar sind und entwickelst eigene Ansätze, wenn notwendig Du konzipierst Forecasting-Modelle für Nachfrage und Flotte (Buchungskurven, Storno- und No-Show-Quoten) und übergibst sie so ins operative Yield-Team, dass sie im Alltag wirklich genutzt werden Du baust ein verlässliches, wartungsarmes Preismonitoring als gemeinsame Entscheidungsgrundlage für Pricing und Yield auf Du entwickelst unsere Yield-Systeme und ihre Steuerungsparameter weiter und nutzt AI- und Automatisierungswerkzeuge, um manuelle Prozesse in skalierbare Lösungen zu übersetzen Du bist fachlicher Sparringspartner (m/w/d) der Yield-Leitung, testest neue Steuerungshebel in Pilotmärkten und überführst Erfolgreiches in den Regelbetrieb DEINE FÄHIGKEITEN ZÄHLEN Ausbildung Du hast ein erfolgreich abgeschlossenes Studium im Bereich Tourismus, BWL, VWL, Logistik oder eine abgeschlossene kaufmännische Ausbildung Erfahrung Du bringst mehrjährige Erfahrung im Yield-/Revenue-Management oder Pricing mit, idealerweise aus einer datenintensiven, dynamischen Branche (z. B. Mobilität, Travel, Hospitality, E-Commerce) Konzeptionsstärke Du entwirfst Methoden und Systeme gern von Grund auf und erzielst Wirkung lieber über Gestaltung und Methodik als über operatives Tagesgeschäft Tools Du arbeitest sicher mit Daten und hast idealerweise Erfahrung darin, Anforderungen an Systeme zu spezifizieren und gemeinsam mit Engineering umzusetzen; Du hast idealerweise erste Erfahrung mit Vibecoding und Erstellung von Prototypen Soft Skills Du überzeugst Stakeholder mit Daten, Argumenten und souveränem Auftreten, suchst echten Gestaltungsspielraum, gehst neue Themen mit Eigeninitiative an und willst die Yield-Steuerung eines wachsenden Geschäftsbereichs prägen Sprachen Du verfügst über fließende Englischkenntnisse in Wort und Schrift WAS WIR DIR BIETEN Extra-Vorteile Profitiere von Rabatten auf SIXT rent, share, ride und SIXT+, attraktiven Fahrzeugleasing-Angeboten sowie exklusiven Deals bei Partnern für Reisen, Technik, Fashion und mehr Mobilitätspower Du erhältst von uns einen monatlichen Zuschuss als Beitrag zu Deiner individuellen Mobilität Zukunftsplus Wir fördern Deine Altersvorsorge und unterstützen Dich bei kapitalbildenden Leistungen, damit Du optimal abgesichert bist Feel-Good-Atmosphäre Bleib aktiv mit unserem modernen SIXT Fitnessstudio, vielfältigen Freizeitangeboten wie dem Gaming-Bereich oder dem SIXT-Chor und genieße unser hochwertiges Mitarbeiterrestaurant Flexibilität Genieße 30 Tage Urlaub und ein hybrides Arbeitsmodell mit flexiblen Zeiten Herzenssache Nimm Dir jedes Jahr einen Tag Zeit, um Dich ehrenamtlich in einer karitativen Einrichtung einzubringen, die sich für das Wohl von Kindern engagiert Über uns: Wir sind ein weltweit führender Mobilitätsdienstleister mit einem Umsatz von 4,3 Milliarden Euro und rund 9.000 Mitarbeitern weltweit. Unsere Mobilitätsplattform ONE vereint unsere Produkte SIXT rent (Autovermietung), SIXT share (Carsharing), SIXT ride (Taxi-, Fahr- und Chauffeurservices), SIXT+ (Auto Abo) und gibt unseren Kunden Zugang zu unserer Flotte von 360.000 Fahrzeugen, den Services von 4.000 Kooperationspartnern und rund 5 Millionen Fahrern weltweit. Zusammen mit unseren Franchise-Partnern sind wir in mehr als 100 Ländern an 2.000 Vermietstationen präsent. Bei SIXT stehen ein erstklassiges Kundenerlebnis sowie ein herausragender Kundenservice an erster Stelle. Wir setzen auf echtes Unternehmertum und langfristige Stabilität und richten unsere Unternehmensstrategie mit Weitsicht aus. Starte mit uns durch und bewirb Dich jetzt!",
+  "expected": []
+}

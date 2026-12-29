@@ -626,3 +626,129 @@ def test_hir1341_dev_goldens_updated_for_taxonomy_v24():
             continue
         present_v24 = {c["skill_id"] for c in g["expected"]} & v24_ids
         assert present_v24 == allowed.get(g["id"], set()), (g["id"], present_v24)
+
+
+def test_hir816_intern_and_german_text_english_asked_dev_goldens():
+    """HIR-241 + HIR-816: golden_055/056 unparked from excluded.json as intern dev goldens,
+    golden_156..160 added as German-text/English-asked dev goldens (german=None under HIR-535),
+    and job 135's SHA stays sealed solely in heldout golden_024.json."""
+    from app.extract import _norm
+    from app.taxonomy import Taxonomy
+
+    tax = Taxonomy.load()
+    goldens_dir = ROOT / "evals" / "goldens"
+
+    expected_meta = {
+        "golden_055": (
+            564,
+            "26894eeb294503525996df6fd4f4884e5a34ce0425afdf3e3478e7e171436b65",
+        ),
+        "golden_056": (
+            542,
+            "fb2201a9406383c71cdc8cb3cd63511e02fa04d55d09d6e355eb7f2bbcc5af8c",
+        ),
+        "golden_156": (
+            2240,
+            "09864f4a750376388c14ee2bb93847da9d6f9406c401fdca04f4b346d9618599",
+        ),
+        "golden_157": (
+            3990,
+            "5b0c86cd8c1a398e173a8ae8633d8f2a0d020aea1014e896a9541056cad5d43e",
+        ),
+        "golden_158": (
+            4153,
+            "e2fd740c8cb3b7f712d5323c5191a85abaafeeac03621ac49d9570e3ba7c9a72",
+        ),
+        "golden_159": (
+            4155,
+            "5e9d8b2c067a5717de465325acc8228960ac27d97da43271d8c25d4edb6a0d28",
+        ),
+        "golden_160": (
+            2852,
+            "7645ef45f2362880a8eca3f67fc238af053e669d2afa021e2167362db016ad9d",
+        ),
+    }
+
+    loaded = {}
+    for gid, (job_id, sha) in expected_meta.items():
+        path = goldens_dir / f"{gid}.json"
+        assert path.exists(), f"missing {path.name}"
+        g = json.loads(path.read_text())
+        assert g["id"] == gid
+        assert g["split"] == "dev"
+        assert g.get("draft") is not True
+        assert g["source_job_id"] == job_id
+        assert g["source_sha256"] == sha
+        assert g.get("groups_reviewed") is True
+
+        jd = g["job_description"]
+        jd_norm = _norm(jd)
+        skill_ids = [c["skill_id"] for c in g["expected"]]
+        assert skill_ids == sorted(set(skill_ids)), f"{gid}: skills must be unique and sorted"
+        groups: dict[int, list[str]] = {}
+        for crit in g["expected"]:
+            assert crit["skill_id"] in tax.skills, f"{gid}: unknown skill {crit['skill_id']}"
+            assert crit["requirement"] in ("required", "nice_to_have")
+            assert crit["raw_text"] in jd, f"{gid}/{crit['skill_id']}: raw_text not verbatim"
+            gnum = crit.get("alternative_group")
+            if gnum is not None:
+                assert isinstance(gnum, int) and not isinstance(gnum, bool) and gnum >= 1
+                groups.setdefault(gnum, []).append(crit["skill_id"])
+        assert sorted(groups) == list(range(1, len(groups) + 1)), f"{gid}: non-contiguous groups"
+        for gnum, members in groups.items():
+            assert len(members) >= 2, f"{gid} group {gnum} has fewer than 2 members"
+        for sig_key in ("seniority_signal", "german_signal", "degree_signal", "production_signal"):
+            sig = g.get(sig_key)
+            if sig is not None:
+                assert _norm(sig) in jd_norm, f"{gid}/{sig_key}: signal not found"
+        loaded[gid] = g
+
+    # HIR-241: unparked NY intern goldens carry intern/stated + HIR-571 null degree,
+    # and are removed from excluded.json while golden_039 and golden_048 stay intact.
+    for gid in ("golden_055", "golden_056"):
+        g = loaded[gid]
+        assert g["seniority"] == "intern"
+        assert g["seniority_basis"] == "stated"
+        assert g["degree"] is None
+        assert g["degree_requirement"] is None
+        assert g["degree_or_equivalent"] is False
+        assert g["degree_signal"] is None
+        assert g["german"] is None
+        assert g["production"] is None
+
+    excluded = json.loads((goldens_dir / "excluded.json").read_text())["excluded"]
+    excluded_ids = {e["golden_id"] for e in excluded}
+    assert "golden_055" not in excluded_ids
+    assert "golden_056" not in excluded_ids
+    assert {"golden_039", "golden_048"}.issubset(excluded_ids)
+
+    # HIR-816 / HIR-535: German-language postings asking only English (or no language)
+    # must record german=None.
+    for gid in ("golden_156", "golden_157", "golden_158", "golden_159", "golden_160"):
+        g = loaded[gid]
+        assert ng.is_german(g["job_description"]), f"{gid} should be detected as German prose"
+        assert g["german"] is None
+        assert g["german_basis"] is None
+        assert g["german_signal"] is None
+
+    # No duplicate source_sha256 across all golden_*.json + excluded.json.
+    seen_shas: dict[str, str] = {}
+    for path in sorted(goldens_dir.glob("golden_*.json")):
+        sha = json.loads(path.read_text())["source_sha256"]
+        assert sha not in seen_shas, (
+            f"duplicate source_sha256 {sha}: {seen_shas[sha]} & {path.name}"
+        )
+        seen_shas[sha] = path.name
+    for entry in excluded:
+        sha = entry["source_sha256"]
+        assert sha not in seen_shas, (
+            f"duplicate source_sha256 {sha}: {seen_shas[sha]} & excluded.json/{entry['golden_id']}"
+        )
+        seen_shas[sha] = f"excluded.json/{entry['golden_id']}"
+
+    # Job 135's SHA remains sealed exclusively in heldout golden_024.json.
+    job_135_sha = "5d864fbb60b54e57c979bbcd9d188af751f5f9fecfbbf794248e4ff3e1198f14"
+    g024 = json.loads((goldens_dir / "golden_024.json").read_text())
+    assert g024["split"] == "heldout"
+    assert g024["source_sha256"] == job_135_sha
+    assert seen_shas[job_135_sha] == "golden_024.json"

@@ -1,0 +1,108 @@
+{
+  "id": "golden_166",
+  "split": "dev",
+  "seniority": "mid",
+  "seniority_basis": "inferred",
+  "seniority_signal": "Mindestens drei Jahre Erfahrung im Data Engineering oder in der datennahen Softwareentwicklung.",
+  "seniority_reviewed": false,
+  "german": "required",
+  "german_basis": "stated",
+  "german_signal": "Sehr gute Deutschkenntnisse (mind. C1) in Wort und Schrift",
+  "degree": "bachelor",
+  "degree_requirement": "required",
+  "degree_or_equivalent": true,
+  "degree_signal": "Ein abgeschlossenes Studium in Informatik, Wirtschaftsinformatik, Data Engineering oder einer vergleichbaren Fachrichtung oder eine gleichwertige Qualifikation durch Berufserfahrung",
+  "production": null,
+  "production_basis": null,
+  "production_signal": null,
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "454638521a4941e710035d06556dac7413f9f787c53863cc4d797cbe7e18a3e9",
+  "source_job_id": 2132,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); uses v23 relational-databases in alternative_group 2; python is nice_to_have under HIR-507 ('Python oder einer vergleichbaren Sprache'); data-privacy-and-security is nice_to_have under HIR-507 (single listed example in z. B. list); data-engineering/software-engineering share alternative_group 1; responsibilities-only tools omitted (Rule 5).",
+  "job_description": "# Data Engineer (m/w/d) Data Platforms & AI\n\n## Hybrid für unsere Standorte Berlin, Dresden, Düsseldorf, Frankfurt, Hamburg, Karlsruhe, Kassel, Köln, Mannheim, München und Stuttgart\n\n### Über uns\n\nDie PTA ist seit 1969 IT-Beratungspartner für Unternehmen aus Branchen wie Versicherung, Energie und Handel. Familiengeführt, hersteller- und kapitalmarktunabhängig, mit über 400 Mitarbeitenden in der PTA-Gruppe. Für unsere Kunden heißt das: Wir empfehlen die Lösung, die zu ihrer Datenlandschaft passt, nicht die eines bestimmten Anbieters.\n\n**Worum es geht?**\nKI braucht ein Fundament. Sie bauen es.\nUnternehmen wollen KI produktiv nutzen und scheitern dabei oft an ihren Daten. Genau dort setzen Sie an: nicht beim Chatbot, sondern beim belastbaren Datenfundament darunter. Sie verstehen Datenplattformen und Datenströme in der Tiefe, bauen und betreiben sie mit KI-Agenten effizienter und machen sie für KI-Anwendungen nutzbar.\n\n### Ihre Aufgaben\n\n- **Kunden beraten:** Sie denken sich in die Fachlichkeit und Datenlandschaft immer neuer Kunden ein, verstehen deren Ziele und beraten sie bei Produktauswahl, Migrationspfaden und Zielbild.\n- **Datenplattformen bauen:** Sie konzipieren Data Warehouses, Data Lakes und Lakehouses, on premises oder in der Cloud (Azure, AWS, GCP), bauen sie auf und entwickeln sie weiter, vom Ingest bis zur Bereitstellung für Fachbereiche, Reporting und KI-Anwendungen.\n- **Datenströme gestalten:** Sie entwerfen zeitgesteuerte und eventgetriebene Datenströme zwischen operativen Systemen und Plattform (ETL/ELT, Streaming, Schnittstellen). Je nach Projekt arbeiten Sie mal stärker an der Plattform, mal an den Datenströmen und wachsen so in beide Welten hinein.\n- **Performance sichern:** Sie legen transaktionale (OLTP) und analytische Systeme (OLAP) so aus, dass sie auch unter Last und bei großen Datenmengen zuverlässig laufen, und analysieren Engpässe gezielt.\n- **KI-gestützt entwickeln:** Pipelines, Transformationen, Tests und Migrationen setzen Sie spezifikationsgetrieben mit KI-Agenten wie Claude Code, GitHub Copilot oder Codex um, automatisiert über CI/CD. Mit Tests, Reviews und Datenqualitätsprüfungen sorgen Sie dafür, dass die Ergebnisse fachlich und technisch überzeugen.\n- **Daten für Agenten erschließen:** Sie bauen semantische Schichten, Metadaten und Zugänge wie MCP-Server oder CLI-Werkzeuge, nutzen die KI-Funktionen der Datenplattformen und binden bei Bedarf auch unstrukturierte Dokumente an (RAG). Im Datenbetrieb führen Sie agentische Automatisierung ein, etwa für Datenqualität, Monitoring und Fehleranalyse, mit klaren Leitplanken für Rechte, Kosten und Nachvollziehbarkeit.\n- **Verantwortung übernehmen:** Sie arbeiten in agilen Projektteams eng mit Kollegen und Kunden zusammen, übernehmen mit wachsender Erfahrung die fachliche Verantwortung für Arbeitspakete und Teilprojekte und geben Ihr Wissen in internen Formaten weiter.\n\n### Ihr Profil\n\n**Als Data Engineer sollten Sie mitbringen:**\n\n- Ein abgeschlossenes Studium in Informatik, Wirtschaftsinformatik, Data Engineering oder einer vergleichbaren Fachrichtung oder eine gleichwertige Qualifikation durch Berufserfahrung\n- Mindestens drei Jahre Erfahrung im Data Engineering oder in der datennahen Softwareentwicklung.\n- Sichere Kenntnisse in SQL und Python oder einer vergleichbaren Sprache und ein solides Verständnis von Datenmodellierung und ETL/ELT.\n- Tiefe Erfahrung mit mindestens einer Datenplattform (z. B. Databricks, Snowflake, Microsoft Fabric, Teradata oder einer großen relationalen Datenbank) oder einer Technologie für Datenströme (z. B. Apache Kafka, Apache Spark, Informatica, Talend/Qlik oder Seeburger BIS).\n- Praktische Erfahrung mit KI-gestützter Entwicklung und mindestens einem agentischen Werkzeug, verbunden mit einem kritischen Blick dafür, wo diese Werkzeuge tragen und wo nicht, und einem Bewusstsein für die rechtlichen Anforderungen (z. B. EU AI Act, Datenschutz, Compliance).\n- Idealerweise erste Erfahrung in der fachlichen Verantwortung für ein Teilprojekt oder Arbeitspaket oder in der Projektleitung\nFreude an Beratung, Neugier auf die Fachlichkeit Ihrer Kunden und die Fähigkeit, technische Zusammenhänge für Fachbereiche verständlich zu machen.\n- Sehr gute Deutschkenntnisse (mind. C1) in Wort und Schrift und gute Englischkenntnisse (mind. B2)\n- Prinzipielle Reisebereitschaft, abhängig von der Kundensituation.\n\n### Warum zur PTA?\n\n- **KI als festes Werkzeug:** Agentische Werkzeuge gehören bei uns zum Arbeitsalltag, mit einer eigenen KI-Richtlinie als klarem Rahmen.\n- **Flexibles Arbeitszeitmodell:** Bei uns können Sie sich Ihre Arbeitszeit nicht nur flexibel einteilen. Sie entscheiden selbst, was Sie mit jeder zusätzlich geleisteten Arbeitsstunde machen möchten: ausbezahlen, in Freizeit ausgleichen oder als Puffer in den nächsten Arbeitsmonat übertragen.\n- **Faire Gehaltsstruktur:** Je nach Erfahrung und Qualifikation bieten wir Ihnen ein Jahresgehalt zwischen 65.000 und 88.000 Euro mit weiterer Entwicklungsperspektive.\n- **„Klassiker“ und mehr:** Ihr Kind ist krank? Kein Problem. Wir bieten den Eltern unter uns zusätzliche Kinderkranktage. Natürlich unterstützen wir auch die „Klassiker“ unter den Benefits: Von Mobile Office, über vermögenswirksame Leistungen und eine zusätzliche Unterstützung zur Altersvorsorge bis hin zu Sonderurlauben und dem BusinessBike.\n\n### Kontakt\n\nBitte bewerben Sie sich ausschließlich online über unsere Homepage. Für den Fall, dass Sie einen barrierefreien Alternativweg benötigen, kontaktieren Sie uns unter [karriere@pta-gruppe.com](***pta-gruppe.com).\n\nFür weitere Fragen erreichen Sie uns ebenfalls unter: [karriere@pta-gruppe.com](***pta-gruppe.com)\n\nKatharina Wonka beantwortet Ihre Fragen gerne.\n\n\\*Sämtliche Bezeichnungen in dieser Anzeige richten sich an alle Geschlechter",
+  "expected": [
+    {
+      "skill_id": "ai-developer-tooling",
+      "requirement": "required",
+      "raw_text": "KI-gestützter Entwicklung und mindestens einem agentischen Werkzeug"
+    },
+    {
+      "skill_id": "apache-spark",
+      "requirement": "required",
+      "raw_text": "mindestens einer Datenplattform (z. B. Databricks, Snowflake, Microsoft Fabric, Teradata oder einer großen relationalen Datenbank) oder einer Technologie für Datenströme (z. B. Apache Kafka, Apache Spark, Informatica, Talend/Qlik oder Seeburger BIS)",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "data-engineering",
+      "requirement": "required",
+      "raw_text": "Data Engineering oder in der datennahen Softwareentwicklung",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "data-modeling",
+      "requirement": "required",
+      "raw_text": "Datenmodellierung"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "ETL/ELT"
+    },
+    {
+      "skill_id": "data-privacy-and-security",
+      "requirement": "nice_to_have",
+      "raw_text": "rechtlichen Anforderungen (z. B. EU AI Act, Datenschutz, Compliance)"
+    },
+    {
+      "skill_id": "databricks",
+      "requirement": "required",
+      "raw_text": "mindestens einer Datenplattform (z. B. Databricks, Snowflake, Microsoft Fabric, Teradata oder einer großen relationalen Datenbank) oder einer Technologie für Datenströme (z. B. Apache Kafka, Apache Spark, Informatica, Talend/Qlik oder Seeburger BIS)",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "kafka",
+      "requirement": "required",
+      "raw_text": "mindestens einer Datenplattform (z. B. Databricks, Snowflake, Microsoft Fabric, Teradata oder einer großen relationalen Datenbank) oder einer Technologie für Datenströme (z. B. Apache Kafka, Apache Spark, Informatica, Talend/Qlik oder Seeburger BIS)",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "microsoft-fabric",
+      "requirement": "required",
+      "raw_text": "mindestens einer Datenplattform (z. B. Databricks, Snowflake, Microsoft Fabric, Teradata oder einer großen relationalen Datenbank) oder einer Technologie für Datenströme (z. B. Apache Kafka, Apache Spark, Informatica, Talend/Qlik oder Seeburger BIS)",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "python",
+      "requirement": "nice_to_have",
+      "raw_text": "Python oder einer vergleichbaren Sprache"
+    },
+    {
+      "skill_id": "relational-databases",
+      "requirement": "required",
+      "raw_text": "mindestens einer Datenplattform (z. B. Databricks, Snowflake, Microsoft Fabric, Teradata oder einer großen relationalen Datenbank) oder einer Technologie für Datenströme (z. B. Apache Kafka, Apache Spark, Informatica, Talend/Qlik oder Seeburger BIS)",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "snowflake",
+      "requirement": "required",
+      "raw_text": "mindestens einer Datenplattform (z. B. Databricks, Snowflake, Microsoft Fabric, Teradata oder einer großen relationalen Datenbank) oder einer Technologie für Datenströme (z. B. Apache Kafka, Apache Spark, Informatica, Talend/Qlik oder Seeburger BIS)",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "software-engineering",
+      "requirement": "required",
+      "raw_text": "Data Engineering oder in der datennahen Softwareentwicklung",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "Sichere Kenntnisse in SQL"
+    }
+  ]
+}
