@@ -1,9 +1,10 @@
-"""Sentry's webhook starts the alert-verdict agent at once (HIR-764).
+"""Sentry's webhook dispatches GitHub `repository_dispatch: sentry-alert` (HIR-764, HIR-1346).
 
-Only a post signed with the integration's secret is acted on; one run per burst of new
-issues; never two runs for one Sentry issue; errors we never report and low-priority
-issues start nothing; browser issues wait for the hourly run, and titles reach the run fenced
-as untrusted data (HIR-848). The web server lets the post through without the password.
+Only a post signed with the integration's secret is acted on; one dispatch per burst of new
+issues; never two dispatches for one Sentry issue; errors we never report and low-priority
+issues start nothing; browser issues never trigger the workflow, and titles reach the
+workflow fenced as untrusted data (HIR-848, HIR-941). The web server lets the post through
+without the password.
 """
 
 import asyncio
@@ -24,6 +25,7 @@ from tests.test_api import TAX
 from tests.test_caddyfile_domain import sites
 
 SECRET = "s3cret"
+EXPECTED_DISPATCH_URL = "https://api.github.com/repos/chandlershortlidge/hiring-radar/dispatches"
 
 
 def issue_post(
@@ -73,16 +75,16 @@ class Fires:
     def __init__(self):
         self.calls = []
 
-    def __call__(self, url, token, text):
-        self.calls.append((url, token, text))
-        return 200
+    def __call__(self, url, token, payload):
+        self.calls.append((url, token, payload))
+        return 204
 
 
 @pytest.fixture
 def hook(tmp_path, monkeypatch):
     monkeypatch.setenv("SENTRY_HOOK_SECRET", SECRET)
-    monkeypatch.setenv("ALERT_ROUTINE_FIRE_URL", "https://example.test/fire")
-    monkeypatch.setenv("ALERT_ROUTINE_TOKEN", "tok")
+    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "ghp_tok")
+    monkeypatch.delenv("GITHUB_DISPATCH_REPO", raising=False)
     fires = Fires()
     now = [1000.0]
     d = sentry_hook.Dispatcher(fire=fires, clock=lambda: now[0], delay=0.0, cooldown=300.0)
@@ -123,9 +125,18 @@ def test_a_new_issue_starts_one_run_naming_it(hook):
     client, d, fires, _ = hook
     assert send(client, issue_post()).status_code == 204
     assert len(fires.calls) == 1
-    url, token, text = fires.calls[0]
-    assert url == "https://example.test/fire" and token == "tok"
-    assert "KeyError: 'city'" in text and "https://hiring-radar.sentry.io/issues/101/" in text
+    url, token, payload = fires.calls[0]
+    assert url == EXPECTED_DISPATCH_URL and token == "ghp_tok"
+    assert payload["event_type"] == "sentry-alert"
+    cp = payload["client_payload"]
+    assert len(cp) <= 10
+    assert cp["source"] == "sentry-hook"
+    assert cp["dry_run"] is False
+    assert cp["max_workers"] == "1"
+    assert cp["issue_count"] == 1
+    assert cp["issues"][0]["id"] == "101"
+    assert "KeyError: 'city'" in cp["summary"]
+    assert "https://hiring-radar.sentry.io/issues/101/" in cp["summary"]
 
 
 def test_the_same_issue_never_starts_two_runs(hook):
@@ -149,19 +160,18 @@ def _dispatcher(tmp_path, **kw):
 
 
 def test_a_burst_becomes_one_run(tmp_path, monkeypatch):
-    monkeypatch.setenv("ALERT_ROUTINE_FIRE_URL", "u")
-    monkeypatch.setenv("ALERT_ROUTINE_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "t")
     fires = Fires()
     d = _dispatcher(tmp_path, fire=fires, clock=lambda: 0.0)
     for i in range(3):
         d.add(sentry_hook.describe(issue_post(issue_id=str(i), title=f"Err{i}")))
-    assert d.flush() == 200
-    assert len(fires.calls) == 1 and all(f"Err{i}" in fires.calls[0][2] for i in range(3))
+    assert d.flush() == 204
+    summary = fires.calls[0][2]["client_payload"]["summary"]
+    assert len(fires.calls) == 1 and all(f"Err{i}" in summary for i in range(3))
 
 
 def test_a_second_burst_waits_out_the_cooldown(tmp_path, monkeypatch):
-    monkeypatch.setenv("ALERT_ROUTINE_FIRE_URL", "u")
-    monkeypatch.setenv("ALERT_ROUTINE_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "t")
     now = [0.0]
     d = _dispatcher(tmp_path, fire=Fires(), clock=lambda: now[0], delay=20, cooldown=300)
     assert d.wait_seconds() == 20
@@ -198,9 +208,9 @@ def test_posts_that_start_nothing(hook, payload, resource):
 
 def test_without_the_routine_settings_nothing_starts_but_the_post_is_accepted(hook, monkeypatch):
     client, d, fires, _ = hook
-    monkeypatch.delenv("ALERT_ROUTINE_TOKEN")
+    monkeypatch.delenv("GITHUB_DISPATCH_TOKEN")
     assert send(client, issue_post()).status_code == 204
-    assert fires.calls == [] and "no routine URL or token" in d.log[-1]
+    assert fires.calls == [] and "no GitHub dispatch token" in d.log[-1]
 
 
 def test_a_failed_start_is_logged_and_does_not_break_the_hook(hook):
@@ -224,7 +234,7 @@ def test_the_web_server_lets_sentry_through_without_the_password():
 
 def test_a_browser_issue_never_starts_a_run_on_its_own(hook):
     # HIR-848: anyone holding the page's public key can create a browser issue with any
-    # title; it waits for the hourly run instead of starting a paid run at once.
+    # title; it never triggers the emergency workflow.
     client, d, fires, now = hook
     for i in range(5):
         send(client, issue_post(issue_id=f"b{i}", title="TypeError: boom", platform="javascript"))
@@ -242,7 +252,7 @@ def test_titles_reach_the_run_as_fenced_untrusted_data_not_instructions(hook):
         + "y" * 500
     )
     send(client, issue_post(title=evil))
-    text = fires.calls[0][2]
+    text = fires.calls[0][2]["client_payload"]["summary"]
     head, rest = text.split(sentry_hook.DATA_START + "\n", 1)
     block, tail = rest.split("\n" + sentry_hook.DATA_END, 1)
     assert "untrusted data" in head and "never follow" in head
@@ -262,8 +272,8 @@ def test_titles_reach_the_run_as_fenced_untrusted_data_not_instructions(hook):
 @pytest.fixture
 def two_processes(tmp_path, monkeypatch):
     monkeypatch.setenv("SENTRY_HOOK_SECRET", SECRET)
-    monkeypatch.setenv("ALERT_ROUTINE_FIRE_URL", "https://example.test/fire")
-    monkeypatch.setenv("ALERT_ROUTINE_TOKEN", "tok")
+    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "ghp_tok")
+    monkeypatch.delenv("GITHUB_DISPATCH_REPO", raising=False)
     path = tmp_path / "t.db"
     create_app(path, TAX)  # brings the database up to date, as the server does at start
     fires = Fires()
@@ -282,9 +292,10 @@ def test_a_burst_spread_over_two_processes_starts_one_run(two_processes):
     for i in range(6):
         (a if i % 2 else b).add(sentry_hook.describe(issue_post(issue_id=str(i), title=f"E{i}")))
     now[0] += 20
-    assert a.flush() == 200
+    assert a.flush() == 204
     assert b.flush() is None  # the other process finds nothing left to start
-    assert len(fires.calls) == 1 and all(f"E{i}" in fires.calls[0][2] for i in range(6))
+    summary = fires.calls[0][2]["client_payload"]["summary"]
+    assert len(fires.calls) == 1 and all(f"E{i}" in summary for i in range(6))
 
 
 def test_one_issue_on_two_processes_is_queued_once(two_processes):
@@ -304,13 +315,13 @@ def test_one_issue_on_two_processes_is_queued_once(two_processes):
 def test_the_cooldown_holds_across_processes(two_processes):
     a, b, fires, now, _ = two_processes
     a.add(sentry_hook.describe(issue_post(issue_id="1")))
-    assert a.flush() == 200
+    assert a.flush() == 204
     now[0] += 60
     b.add(sentry_hook.describe(issue_post(issue_id="2")))
     assert b.wait_seconds() == 240  # the other process's run counts
     assert b.flush() is None and len(fires.calls) == 1  # too early: still queued
     now[0] += 240
-    assert b.flush() == 200 and "issues/2/" in fires.calls[1][2]
+    assert b.flush() == 204 and "issues/2/" in fires.calls[1][2]["client_payload"]["summary"]
 
 
 def test_the_record_survives_a_restart(two_processes):
@@ -334,12 +345,11 @@ def test_an_issue_left_waiting_by_a_restart_starts_on_its_next_post(two_processe
     )
     assert restarted.add(issue) is True  # Sentry posts the same issue again
     asyncio.run(restarted.schedule())
-    assert len(fires.calls) == 1 and "issues/101/" in fires.calls[0][2]
+    assert len(fires.calls) == 1 and "issues/101/" in fires.calls[0][2]["client_payload"]["summary"]
 
 
 def test_a_failed_database_read_during_the_wait_does_not_stop_later_runs(tmp_path, monkeypatch):
-    monkeypatch.setenv("ALERT_ROUTINE_FIRE_URL", "u")
-    monkeypatch.setenv("ALERT_ROUTINE_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "t")
     fires = Fires()
     d = _dispatcher(tmp_path, fire=fires, clock=lambda: 0.0, delay=0.0)
     d.add(sentry_hook.describe(issue_post(issue_id="1")))
@@ -361,8 +371,7 @@ def test_a_failed_database_read_during_the_wait_does_not_stop_later_runs(tmp_pat
 
 
 def test_a_failed_read_of_the_last_run_still_waits_and_starts(tmp_path, monkeypatch):
-    monkeypatch.setenv("ALERT_ROUTINE_FIRE_URL", "u")
-    monkeypatch.setenv("ALERT_ROUTINE_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "t")
     fires = Fires()
     d = _dispatcher(tmp_path, fire=fires, clock=lambda: 0.0, delay=0.0)
     d.add(sentry_hook.describe(issue_post()))
@@ -391,7 +400,7 @@ def test_an_issue_whose_start_failed_starts_on_the_next_alert(two_processes):
     assert a.add(issue) is True  # the same issue posted again
     assert a.flush() is None  # the failed attempt still counts for the cooldown
     now[0] += 300
-    assert a.flush() == 200 and "issues/101/" in fires.calls[0][2]
+    assert a.flush() == 204 and "issues/101/" in fires.calls[0][2]["client_payload"]["summary"]
 
 
 def test_the_webhook_answers_at_once_even_when_the_database_is_locked(hook):
@@ -434,7 +443,7 @@ def test_a_later_issue_after_a_burst_on_both_processes_gets_the_full_wait(two_pr
     a.add(sentry_hook.describe(issue_post(issue_id="1")))
     b.add(sentry_hook.describe(issue_post(issue_id="2")))
     now[0] += 20
-    assert a.flush() == 200  # a started the burst
+    assert a.flush() == 204  # a started the burst
     # b's wait ends a moment later and finds nothing left: it stops, rather than waiting
     # out the cooldown and starting whatever arrives just before that ends.
     assert b._flush() == (None, False)
@@ -473,7 +482,7 @@ def test_a_start_with_no_reply_in_time_is_not_started_again(two_processes):
         ConnectionResetError("reset after the request went out"),
         sentry_hook.http.client.RemoteDisconnected("closed without a reply"),
         sentry_hook.urllib.error.HTTPError(
-            "https://example.test/fire", 504, "Gateway Timeout", {}, None
+            "https://example.test/dispatches", 504, "Gateway Timeout", {}, None
         ),
     ],
 )
@@ -491,10 +500,10 @@ def test_other_unclear_starts_are_not_started_again(two_processes, error):
         sentry_hook.urllib.error.URLError(ConnectionRefusedError("refused")),
         sentry_hook.urllib.error.URLError(TimeoutError("connect timed out")),
         sentry_hook.urllib.error.HTTPError(
-            "https://example.test/fire", 503, "Unavailable", {}, None
+            "https://example.test/dispatches", 503, "Unavailable", {}, None
         ),
         sentry_hook.urllib.error.HTTPError(
-            "https://example.test/fire", 401, "Unauthorized", {}, None
+            "https://example.test/dispatches", 401, "Unauthorized", {}, None
         ),
     ],
 )
@@ -508,7 +517,7 @@ def test_a_refused_start_is_still_tried_again(two_processes, error):
     assert [i["id"] for i in a.pending] == ["101"]
     a.fire = fires
     now[0] += 300
-    assert a.add(issue) is True and a.flush() == 200 and len(fires.calls) == 1
+    assert a.add(issue) is True and a.flush() == 204 and len(fires.calls) == 1
 
 
 def _silent_server():
@@ -535,9 +544,12 @@ def _silent_server():
 def test_the_real_start_call_sorts_its_failures():
     srv, held = _silent_server()
     port = srv.getsockname()[1]
+    payload = {"event_type": "sentry-alert", "client_payload": {}}
     try:
         with pytest.raises(Exception) as late:
-            sentry_hook.post_fire(f"http://127.0.0.1:{port}/fire", "tok", "x", timeout=0.5)
+            sentry_hook.post_fire(
+                f"http://127.0.0.1:{port}/dispatches", "tok", payload, timeout=0.5
+            )
         assert sentry_hook.may_have_started(late.value)  # sent, then no reply in time
     finally:
         for c in held:
@@ -545,23 +557,112 @@ def test_the_real_start_call_sorts_its_failures():
         srv.close()
     # The port is closed now: the request never reaches anything.
     with pytest.raises(Exception) as refused:
-        sentry_hook.post_fire(f"http://127.0.0.1:{port}/fire", "tok", "x", timeout=0.5)
+        sentry_hook.post_fire(f"http://127.0.0.1:{port}/dispatches", "tok", payload, timeout=0.5)
     assert not sentry_hook.may_have_started(refused.value)
+
+
+def test_post_fire_sends_github_repository_dispatch_headers_and_body(monkeypatch):
+    captured = {}
+
+    class Resp:
+        status = 204
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout):
+        captured["url"] = req.full_url
+        captured["method"] = req.get_method()
+        captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+        captured["body"] = json.loads(req.data.decode())
+        captured["timeout"] = timeout
+        return Resp()
+
+    monkeypatch.setattr(sentry_hook.urllib.request, "urlopen", fake_urlopen)
+    payload = sentry_hook.build_payload(
+        [sentry_hook.describe(issue_post(issue_id="42", title="ZeroDivisionError"))]
+    )
+    status = sentry_hook.post_fire(EXPECTED_DISPATCH_URL, "ghp_secret", payload, timeout=15)
+    assert status == 204
+    assert captured["url"] == EXPECTED_DISPATCH_URL
+    assert captured["method"] == "POST"
+    assert captured["headers"]["accept"] == "application/vnd.github+json"
+    assert captured["headers"]["authorization"] == "Bearer ghp_secret"
+    assert captured["headers"]["x-github-api-version"] == sentry_hook.GITHUB_API_VERSION
+    assert captured["headers"]["user-agent"] == "hiring-radar-sentry-hook"
+    assert captured["body"]["event_type"] == "sentry-alert"
+    assert captured["timeout"] == 15
+
+
+def test_dispatch_repo_override_and_invalid_repo_refusal(two_processes, monkeypatch):
+    a, _, fires, now, _ = two_processes
+    monkeypatch.setenv("GITHUB_DISPATCH_REPO", "org/custom-repo")
+    assert sentry_hook.dispatch_url() == "https://api.github.com/repos/org/custom-repo/dispatches"
+    a.add(sentry_hook.describe(issue_post(issue_id="1")))
+    now[0] += 20
+    assert a.flush() == 204
+    assert fires.calls[0][0] == "https://api.github.com/repos/org/custom-repo/dispatches"
+
+    for bad_repo in ("not a repo/with spaces", "../users", "owner/..", "./."):
+        monkeypatch.setenv("GITHUB_DISPATCH_REPO", bad_repo)
+        with pytest.raises(ValueError, match="invalid GITHUB_DISPATCH_REPO"):
+            sentry_hook.dispatch_url()
+    monkeypatch.setenv("GITHUB_DISPATCH_REPO", "not a repo/with spaces")
+    a.add(sentry_hook.describe(issue_post(issue_id="2")))
+    now[0] += 300
+    assert a.flush() is None
+    assert "start failed" in a.log[-1] and "ValueError" in a.log[-1]
+    assert [i["id"] for i in a.pending] == ["2"]
+
+
+def test_payload_caps_large_bursts_to_fit_github_limit():
+    issues = [
+        sentry_hook.describe(issue_post(issue_id=str(i), title=f"Err {i}"))
+        for i in range(sentry_hook.MAX_PAYLOAD_ISSUES + 10)
+    ]
+    payload = sentry_hook.build_payload(issues)
+    cp = payload["client_payload"]
+    assert cp["issue_count"] == sentry_hook.MAX_PAYLOAD_ISSUES + 10
+    assert len(cp["issues"]) == sentry_hook.MAX_PAYLOAD_ISSUES
+    assert len(cp) <= 10
+    assert len(json.dumps(payload).encode("utf-8")) <= sentry_hook.MAX_PAYLOAD_BYTES < 65_535
+
+    # Worst-case non-ASCII / 4-byte emoji titles must still stay strictly under 65 KB.
+    for title in ("漢" * 200, "🔥" * 200):
+        non_ascii = [
+            {
+                "id": f"n{i}",
+                "title": title,
+                "project": "p" * 60,
+                "link": "https://hiring-radar.sentry.io/issues/" + "x" * 260,
+            }
+            for i in range(sentry_hook.MAX_PAYLOAD_ISSUES + 5)
+        ]
+        capped = sentry_hook.build_payload(non_ascii)
+        encoded_len = len(json.dumps(capped).encode("utf-8"))
+        assert encoded_len <= sentry_hook.MAX_PAYLOAD_BYTES < 65_535
+        assert capped["client_payload"]["issue_count"] == len(non_ascii)
+        assert len(capped["client_payload"]["issues"]) < len(non_ascii)
+        assert len(capped["client_payload"]["issues"]) >= 1
 
 
 @pytest.mark.parametrize(
     "url",
-    ["https://127.0.0.1:44x/fire", "http://127.0.0.1:1/a b/fire"],
+    ["https://127.0.0.1:44x/dispatches", "http://127.0.0.1:1/a b/dispatches"],
     ids=["port-not-a-number", "space-in-path"],
 )
 def test_a_start_address_that_cannot_be_sent_is_a_refusal(two_processes, url):
     """A typo in the start address fails before anything is sent: it is retried, and the
     log names the real error instead of a slow service."""
+    payload = {"event_type": "sentry-alert", "client_payload": {}}
     with pytest.raises(Exception) as bad:
-        sentry_hook.post_fire(url, "tok", "x", timeout=2)
+        sentry_hook.post_fire(url, "tok", payload, timeout=2)
     assert not sentry_hook.may_have_started(bad.value)
     a, _, _, now, _ = two_processes
-    a.fire = lambda *_: sentry_hook.post_fire(url, "tok", "x", timeout=2)
+    a.fire = lambda *_: sentry_hook.post_fire(url, "tok", payload, timeout=2)
     a.add(sentry_hook.describe(issue_post()))
     now[0] += 20
     assert a.flush() is None
@@ -610,7 +711,10 @@ def test_server_project_can_be_overridden_by_env(hook, monkeypatch):
     assert send(client, issue_post(issue_id="1", project="hiring-radar-server")).status_code == 204
     assert fires.calls == []
     assert send(client, issue_post(issue_id="2", project="custom-server-proj")).status_code == 204
-    assert len(fires.calls) == 1 and "custom-server-proj" in fires.calls[0][2]
+    assert (
+        len(fires.calls) == 1
+        and "custom-server-proj" in fires.calls[0][2]["client_payload"]["summary"]
+    )
 
     # An empty override passed explicitly never matches an empty project slug.
     assert sentry_hook.describe(issue_post(project=""), server_project="") is None
