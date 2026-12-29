@@ -174,7 +174,12 @@ def test_1487_internal_is_not_intern():
         None,
         None,
     )
-    assert settle("AI Intern (m/w/d)", None, None, None)[0] == "junior"
+    assert settle("Internal Tools AI Engineer", "intern", "stated", "Internal") == (
+        None,
+        None,
+        None,
+    )
+    assert settle("AI Intern (m/w/d)", None, None, None)[0] == "intern"
 
 
 # --- stored by the pipeline, and repaired on stored jobs -----------------------------------

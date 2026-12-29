@@ -76,7 +76,7 @@ export function placeMatches(place, q) {
 }
 
 export const COMPARE_DEFAULT = ["Berlin", "San Francisco"];
-export const SENIORITIES = ["junior", "mid", "senior"];
+export const SENIORITIES = ["intern", "junior", "mid", "senior"];
 // The seniority menu's "Not stated": jobs whose posting names no level. A filter value only,
 // never a level a profile or the model holds; the server's name for it is the same
 // (app/queries.py SENIORITY_UNSTATED, checked by tests/test_frontend_lists.py).

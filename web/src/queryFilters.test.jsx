@@ -16,7 +16,7 @@ const DEFAULT = { cities: ["Berlin"], compare: false, seniorities: [], families:
   german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
 const WINDOWS = { open: "Currently open", "30d": "Last 30 days", "90d": "Last 90 days", all: "All" };
 const COUNTS = { total: 98, all: 143, options: {
-  seniorities: { junior: 20, mid: 50, senior: 40, unstated: 33 }, german: { any: 143, not_required: 120 },
+  seniorities: { intern: 10, junior: 20, mid: 50, senior: 40, unstated: 33 }, german: { any: 143, not_required: 120 },
   degree: { any: 143, none: 90, open: 100, required: 43 }, production: { any: 143, none: 100, not_required: 110, required: 33 },
   window: { open: 143, "30d": 150, "90d": 200, all: 400 } } };
 const juniorMid = { ...EMPTY, role: "AI engineer", seniority: ["junior", "mid"], languages: ["English"] };
@@ -58,6 +58,8 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
 
   it("show how many jobs each option keeps, and apply a pick at once", async () => {
     await open("Seniority");
+    expect([...host.querySelectorAll(".qopt .t")].map((t) => t.textContent)).toEqual(["Intern", "Junior", "Mid", "Senior", "Not stated"]);
+    expect(option("Intern").querySelector(".n").textContent).toBe("10");
     expect(option("Senior").querySelector(".n").textContent).toBe("40");
     expect(option("Not stated").getAttribute("aria-pressed")).toBe("true");
     await act(async () => option("Junior").click());
@@ -65,6 +67,7 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     expect(chip("Seniority").textContent).toBe("Mid▾");
     expect(chip("Seniority").className).toBe("qchip on");   // changed this visit: outlined
     // every option on is every job: "Any level", filtering nothing
+    await act(async () => option("Intern").click());
     await act(async () => option("Junior").click());
     await act(async () => option("Senior").click());
     expect(page.filters.seniorities).toEqual([]);

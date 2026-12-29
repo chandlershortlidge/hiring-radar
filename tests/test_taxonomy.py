@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from app.extract import SENIORITY_LEVELS
 from app.taxonomy import Taxonomy, TaxonomyError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -72,8 +73,10 @@ def test_every_golden_has_a_valid_seniority_label():
         if g["seniority"] is None:
             assert g.get("seniority_basis") is None, p.name
             continue
-        assert g["seniority"] in ("junior", "mid", "senior"), p.name
+        assert g["seniority"] in SENIORITY_LEVELS, p.name
         assert g["seniority_basis"] in ("stated", "inferred"), p.name
+        if g["seniority"] == "intern":
+            assert g["seniority_basis"] == "stated", f"{p.name}: intern must be stated"
         sig = g.get("seniority_signal")
         assert sig or g["seniority_basis"] == "inferred", f"{p.name}: stated without a signal"
         if sig:

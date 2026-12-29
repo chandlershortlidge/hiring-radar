@@ -366,6 +366,7 @@ def half_answer(conn):
         """SELECT id FROM job WHERE
         (seniority IS NULL) != (seniority_basis IS NULL)
         OR (seniority_basis = 'stated' AND seniority_signal IS NULL)
+        OR (seniority = 'intern' AND seniority_basis != 'stated')
         OR (german IS NULL) != (german_basis IS NULL)
         OR (german_basis = 'stated' AND german_signal IS NULL)
         OR (degree IS NULL) != (degree_requirement IS NULL)

@@ -96,7 +96,7 @@ def skills_rank_scorer(covered, total):
 # tests/test_fit_cases.py both read it, so a change on one side fails the other's tests.
 #
 # A profile is a dict shaped like the browser's was before HIR-668: {"skills": [skill
-# ids], "seniority": "" | junior | mid | senior, "german": bool, "production": bool,
+# ids], "seniority": "" | intern | junior | mid | senior, "german": bool, "production": bool,
 # "degree": "" | bachelor | master | phd}. The browser now keeps a list of levels and a
 # list of languages; its fit-case test converts these profiles the way it converts an old
 # saved one, and gets the same answers, so the two sides still agree on every case. A job is a dict as app/queries.py's list_jobs returns it (or a job
@@ -108,9 +108,13 @@ GATES = ("german", "production", "degree", "seniority")
 # The same ranks as web/src/format.js's DEGREE_RANK.
 DEGREE_RANK = {"": 0, "bachelor": 1, "master": 2, "phd": 3}
 
-# Level words a title can carry, whole words only (HIR-113): the browser's two lists.
+# Level words a title can carry, whole words only (HIR-113, HIR-241): the browser's lists.
 SENIOR_TITLE = re.compile(r"\b(senior|staff|principal|lead|head)\b", re.IGNORECASE)
-JUNIOR_TITLE = re.compile(r"\b(junior|werkstudent|working student|intern)\b", re.IGNORECASE)
+JUNIOR_TITLE = re.compile(r"\b(junior)\b", re.IGNORECASE)
+INTERN_TITLE = re.compile(
+    r"\b(intern|internship|werkstudent(?:in|en)?|working[\s-]*student|pflichtpraktikum|praktik(?:um|ant(?:in|en)?))\b",
+    re.IGNORECASE,
+)
 
 # The browser's recentJobs window (HIR-391). Neither the site's Best match (since HIR-604)
 # nor match_profile (since HIR-1066) applies it any more; kept equal to the browser's copy.
@@ -123,16 +127,21 @@ MATCH_PCT = 70
 def job_seniority(job):
     """The level a job names: its stored level, else the title's own word, else None.
 
-    A title naming both a senior and a junior word ("Junior Lead") is None, like silence.
+    A title naming more than one level ("Junior Lead", "Junior Intern") is None, like silence.
     """
     if job.get("seniority"):
         return job["seniority"]
     title = job.get("title") or ""
-    senior = bool(SENIOR_TITLE.search(title))
-    junior = bool(JUNIOR_TITLE.search(title))
-    if senior == junior:
-        return None
-    return "senior" if senior else "junior"
+    matched = [
+        level
+        for level, pat in (
+            ("intern", INTERN_TITLE),
+            ("junior", JUNIOR_TITLE),
+            ("senior", SENIOR_TITLE),
+        )
+        if pat.search(title)
+    ]
+    return matched[0] if len(matched) == 1 else None
 
 
 def fails(profile, job, gate):

@@ -76,11 +76,12 @@ describe("the chip words", () => {
   it("name the levels, and 'Not stated' only when it is alone", () => {
     expect(seniorityLabel([])).toBe("Any level");
     expect(seniorityLabel(["mid", "junior", "unstated"])).toBe("Junior + Mid");
+    expect(seniorityLabel(["junior", "intern"])).toBe("Intern + Junior");
     expect(seniorityLabel(["unstated"])).toBe("Level not stated");
   });
 
   it("treat every option on as any level", () => {
-    expect(toggleLevel(["junior", "mid", "unstated"], "senior")).toEqual([]);
+    expect(toggleLevel(["intern", "junior", "mid", "unstated"], "senior")).toEqual([]);
     expect(toggleLevel(["junior"], "junior")).toEqual([]);
     expect(toggleLevel([], "mid")).toEqual(["mid"]);
   });

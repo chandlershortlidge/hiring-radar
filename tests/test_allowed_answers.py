@@ -92,10 +92,10 @@ def test_every_list_matches_its_database_check(conn):
 )
 def test_one_extra_value_fails_and_names_the_column(conn, monkeypatch, module, name, columns):
     """The check above does fail when a list gains a value the database does not have."""
-    monkeypatch.setattr(module, name, getattr(module, name) + ("intern",))
+    monkeypatch.setattr(module, name, getattr(module, name) + ("phantom",))
     found = _mismatches(conn)
     assert [line.split(":")[0] for line in found] == columns
-    assert all("'intern'" in line for line in found)
+    assert all("'phantom'" in line for line in found)
 
 
 def _insert(conn, table: str, column: str, value: str) -> None:

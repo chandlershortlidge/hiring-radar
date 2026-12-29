@@ -8,8 +8,10 @@ at its lowest number and came out junior; "Engineer 5" and "Engineer 1" were nul
 
 Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signal) to store.
   1. The title decides when it names one level: "(Senior)", Senior, Sr., Staff, Principal,
-     Lead, Head → senior ("Member of Technical Staff" is not "Staff"); "(Junior)", Junior, Jr., Intern, Internship, Werkstudent, Working
-     Student, Graduate, Entry level → junior; a level number after the role ("Engineer 1"
+     Lead, Head → senior ("Member of Technical Staff" is not "Staff"); "(Intern)", Intern,
+     Internship, Werkstudent(in), Working Student / Workingstudent, Praktikum,
+     Pflichtpraktikum, Praktikant(in) → intern (always "stated"); "(Junior)", Junior, Jr.,
+     Graduate, Entry level, Trainee → junior; a level number after the role ("Engineer 1"
      or "I" → junior, 2–3 or II–III → mid, 4+ or IV+ → senior); "Associate" → junior.
      An "Associate" is never senior: "Senior Associate" is mid. "Associate Manager" and
      "Associate Director" are not junior, and "Mid-Market" is a sales segment, not "mid":
@@ -27,8 +29,8 @@ Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signa
      From the model's own quoted signal when it inferred the level from years; or, when the
      model gave no level, from the posting text when it holds exactly one such range about
      role experience (HIR-913).
-  3. "Internal" is not "intern": a junior reading whose only signal is the word "internal"
-     is dropped to no level.
+  3. "Internal" is not "intern": an intern or junior reading whose only signal is the word
+     "internal" is dropped to no level. "intern" is also never "inferred".
   4. An Associate is never senior in the posting text either: a senior reading the model
      stated from a sentence naming a "Senior Associate" ("As a Senior Associate, you
      will...") is mid, as the same words in the title are (HIR-747, job 3747). Checked
@@ -38,15 +40,19 @@ Does NOT: call a model, change the model's instructions (the prompt and LABELING
 this midpoint rule as of HIR-634; this rule still enforces it on what is stored), touch the
 database, or change German, degree or production.
 
-Invariants: pure; a level always has a basis, and "stated" always has a signal (the
-database checks both, app/invariants.py).
+Invariants: pure; a level always has a basis, "stated" always has a signal, and "intern" is
+only ever "stated" (the database checks both, app/invariants.py).
 """
 
 import re
 
+_INTERN = re.compile(
+    r"\(intern\)|\bintern(?:ship)?\b|\bwerkstudent(?:in|en)?\b"
+    r"|\bworking[\s-]*student\b|\b(?:pflicht)?praktik(?:um|ant(?:in|en)?)\b",
+    re.I,
+)
 _JUNIOR = re.compile(
-    r"\(junior\)|\bjunior\b|\bjr\.?(?=\s|$)|\bintern\b|\binternship\b|\bwerkstudent(?:in)?\b"
-    r"|\bworking\s+student\b|\bgraduate\b|\bentry[\s-]level\b|\bpraktik(?:um|ant)\b",
+    r"\(junior\)|\bjunior\b|\bjr\.?(?=\s|$)|\bgraduate\b|\bentry[\s-]level\b|\btrainee\b",
     re.I,
 )
 _SENIOR = re.compile(
@@ -179,7 +185,7 @@ def _levels_as_alternatives(title: str) -> bool:
     """True when "/" alternatives in the title name different levels: two level words
     ("Junior/Senior"), or the same role with and without one ("Consultant/Senior
     Consultant"). Pure."""
-    patterns = (("junior", _JUNIOR), ("mid", _MID), ("senior", _SENIOR))
+    patterns = (("intern", _INTERN), ("junior", _JUNIOR), ("mid", _MID), ("senior", _SENIOR))
     for chunk in _CHUNK.split(title):
         parts = [" ".join(p.split()).lower() for p in chunk.split("/")]
         if len(parts) < 2:
@@ -208,7 +214,12 @@ def title_level(title: str | None) -> tuple[str, str] | None:
     if _ALL_LEVELS.search(t) or _levels_as_alternatives(t):
         return None
     found: dict[str, str] = {}
-    for level, pattern in (("junior", _JUNIOR), ("mid", _MID), ("senior", _SENIOR)):
+    for level, pattern in (
+        ("intern", _INTERN),
+        ("junior", _JUNIOR),
+        ("mid", _MID),
+        ("senior", _SENIOR),
+    ):
         m = pattern.search(t)
         if m:
             found[level] = m.group(0)
@@ -293,13 +304,23 @@ def settle(
     """The (level, basis, signal) to store for a job (module docstring). Pure."""
     named = title_level(title)
     if named:
-        if named[0] == level and basis:  # the reading already agrees: keep its own signal
+        if named[0] == level and basis and (level != "intern" or basis == "stated"):
+            # the reading already agrees: keep its own signal
             return level, basis, signal
         return named[0], "stated", named[1]
+    if level == "intern" and basis != "stated":
+        level = basis = signal = None
     if level and basis == "inferred":
         ranged = _range_level(signal)
         if ranged:
             return ranged[0], "inferred", signal
+    if (
+        level in ("intern", "junior")
+        and signal
+        and _INTERNAL.search(signal)
+        and not (_INTERN.search(signal) or _JUNIOR.search(signal))
+    ):
+        level = basis = signal = None
     if level is None:
         t = text or ""
         found: dict[tuple[int, int], tuple[str, bool]] = {}
@@ -323,8 +344,6 @@ def settle(
                 and not (low <= _ALL_LEVELS_LOW and high >= _ALL_LEVELS_HIGH)
             ):
                 return _level_of_years((low + high) / 2), "inferred", raw
-    if level == "junior" and signal and _INTERNAL.search(signal) and not _JUNIOR.search(signal):
-        return None, None, None
     if level == "senior" and basis == "stated" and signal and _SENIOR_ASSOCIATE.search(signal):
         return "mid", "stated", signal
     return level, basis, signal

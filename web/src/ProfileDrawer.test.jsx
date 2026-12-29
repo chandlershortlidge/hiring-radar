@@ -99,7 +99,7 @@ describe("the empty profile drawer", () => {
     open();
     expect(box.textContent).not.toMatch(/professional german/i);
     expect(box.querySelectorAll("select")).toHaveLength(3);   // role, degree level, production
-    expect([...box.querySelectorAll(".levels .opt")].map((b) => b.textContent)).toEqual(["Junior", "Mid", "Senior"]);
+    expect([...box.querySelectorAll(".levels .opt")].map((b) => b.textContent)).toEqual(["Intern", "Junior", "Mid", "Senior"]);
   });
 });
 

@@ -545,7 +545,10 @@ def test_tool_schema_requires_seniority_fields():
         ex.TOOL["input_schema"]["required"]
     )
     levels = ex.TOOL["input_schema"]["properties"]["seniority"]["anyOf"]
-    assert levels == [{"type": "string", "enum": ["junior", "mid", "senior"]}, {"type": "null"}]
+    assert levels == [
+        {"type": "string", "enum": ["intern", "junior", "mid", "senior"]},
+        {"type": "null"},
+    ]
 
 
 def _schema_nodes(node):

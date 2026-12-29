@@ -124,7 +124,7 @@ def test_search_jobs_rejects_what_the_api_rejects(server):
     with pytest.raises(ToolError, match="limit"):
         call(server, "search_jobs", limit=51)
     with pytest.raises(ToolError):  # not one of the schema's values
-        call(server, "search_jobs", seniority=["intern"])
+        call(server, "search_jobs", seniority=["principal"])
 
 
 def test_search_jobs_refuses_a_text_of_only_symbols(server):
@@ -261,7 +261,7 @@ def test_search_postings_rejects_what_search_jobs_rejects_and_an_empty_text(serv
     with pytest.raises(ToolError, match="offset"):
         call(server, "search_postings", text="rag", offset=-1)
     with pytest.raises(ToolError):  # not one of the schema's values
-        call(server, "search_postings", text="rag", seniority=["intern"])
+        call(server, "search_postings", text="rag", seniority=["principal"])
 
 
 @pytest.mark.parametrize(
@@ -592,7 +592,7 @@ def test_skill_demand_matches_the_dashboard_skill_list(db_path, server, args, pa
 
 def test_skill_demand_rejects_what_the_api_rejects(server):
     with pytest.raises(ToolError):  # not one of the schema's values
-        call(server, "skill_demand", seniority=["intern"])
+        call(server, "skill_demand", seniority=["principal"])
     with pytest.raises(ToolError):
         call(server, "skill_demand", window="forever")
 
@@ -829,7 +829,7 @@ def test_single_string_list_filters_are_coerced_across_tools(server):
 
 def test_related_skills_rejects_what_the_api_rejects(server):
     with pytest.raises(ToolError):
-        call(server, "related_skills", skills=["rag"], seniority=["intern"])
+        call(server, "related_skills", skills=["rag"], seniority=["principal"])
     with pytest.raises(ToolError):
         call(server, "related_skills", skills=["rag"], window="forever")
 

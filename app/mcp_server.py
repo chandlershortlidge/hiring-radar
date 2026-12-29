@@ -538,7 +538,7 @@ def build_server(
         - requirement: "required" (default) counts a skill only where the posting requires
           it; "all" also counts it where it is only nice-to-have.
         - city: any of these places; a job in several places matches each of them.
-        - seniority: junior, mid or senior. Leaving it out includes jobs whose seniority
+        - seniority: intern, junior, mid or senior. Leaving it out includes jobs whose seniority
           is unknown; naming any level excludes them.
         - family: ai-engineer, ml-engineer, data-scientist, ml-platform, research,
           forward-deployed-engineer or data-engineer, assigned from the job title.
@@ -799,7 +799,7 @@ def build_server(
         combine with AND. Use search_jobs to see the jobs behind a skill.
 
         - city: any of these places; a job in several places matches each of them.
-        - seniority: junior, mid or senior. Leaving it out includes jobs whose seniority
+        - seniority: intern, junior, mid or senior. Leaving it out includes jobs whose seniority
           is unknown; naming any level excludes them.
         - family: ai-engineer, ml-engineer, data-scientist, ml-platform, research,
           forward-deployed-engineer or data-engineer, assigned from the job title.
@@ -1009,7 +1009,7 @@ def build_server(
         - skills (required): the person's skills, as skill ids or names, e.g. ["python",
           "rag", "langchain"]. Matched to our skill list like search_jobs; an unknown name is
           an error that suggests ids.
-        - seniority: junior, mid or senior, the level the person is applying at. Leave it
+        - seniority: intern, junior, mid or senior, the level the person is applying at. Leave it
           out to never rule a job out on level.
         - german: true if the person works in professional German.
         - production: true if the person has shipped software to production.
