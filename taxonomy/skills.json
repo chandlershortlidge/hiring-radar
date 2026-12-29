@@ -1,5 +1,5 @@
 {
-  "version": 23,
+  "version": 24,
   "skills": [
     {
       "id": "a-b-testing",
@@ -182,12 +182,33 @@
       "reviewed": true
     },
     {
+      "id": "airbyte",
+      "display": "Airbyte",
+      "aliases": [],
+      "parents": [
+        "data-pipelines"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "airflow",
       "display": "Airflow",
       "aliases": [
         "apache airflow"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "amazon-athena",
+      "display": "Amazon Athena",
+      "aliases": [
+        "aws athena"
+      ],
+      "parents": [
+        "aws",
+        "sql"
+      ],
       "reviewed": true
     },
     {
@@ -214,6 +235,19 @@
       "parents": [
         "aws",
         "kubernetes"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "amazon-kinesis",
+      "display": "Amazon Kinesis",
+      "aliases": [
+        "aws kinesis",
+        "kinesis"
+      ],
+      "parents": [
+        "aws",
+        "event-driven-systems"
       ],
       "reviewed": true
     },
@@ -268,6 +302,37 @@
         "anthropic"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "apache-beam",
+      "display": "Apache Beam",
+      "aliases": [],
+      "parents": [
+        "data-pipelines"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "apache-hudi",
+      "display": "Apache Hudi",
+      "aliases": [
+        "hudi"
+      ],
+      "parents": [
+        "data-engineering"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "apache-iceberg",
+      "display": "Apache Iceberg",
+      "aliases": [
+        "iceberg"
+      ],
+      "parents": [
+        "data-engineering"
+      ],
       "reviewed": true
     },
     {
@@ -905,6 +970,15 @@
       "reviewed": true
     },
     {
+      "id": "duckdb",
+      "display": "DuckDB",
+      "aliases": [],
+      "parents": [
+        "sql"
+      ],
+      "reviewed": true
+    },
+    {
       "id": "elasticsearch",
       "display": "Elasticsearch",
       "aliases": [],
@@ -1032,6 +1106,15 @@
         "post-training"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "fivetran",
+      "display": "Fivetran",
+      "aliases": [],
+      "parents": [
+        "data-pipelines"
+      ],
       "reviewed": true
     },
     {
@@ -1241,6 +1324,15 @@
       "aliases": [],
       "parents": [
         "api-design"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "great-expectations",
+      "display": "Great Expectations",
+      "aliases": [],
+      "parents": [
+        "data-engineering"
       ],
       "reviewed": true
     },
@@ -1625,6 +1717,15 @@
         "mcp integrations"
       ],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "metabase",
+      "display": "Metabase",
+      "aliases": [],
+      "parents": [
+        "business-intelligence"
+      ],
       "reviewed": true
     },
     {
@@ -2067,6 +2168,15 @@
       "display": "Phoenix",
       "aliases": [],
       "parents": [],
+      "reviewed": true
+    },
+    {
+      "id": "polars",
+      "display": "Polars",
+      "aliases": [],
+      "parents": [
+        "python"
+      ],
       "reviewed": true
     },
     {
@@ -2657,6 +2767,16 @@
       "aliases": [],
       "parents": [
         "deep-learning"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "trino",
+      "display": "Trino",
+      "aliases": [],
+      "parents": [
+        "sql",
+        "data-engineering"
       ],
       "reviewed": true
     },

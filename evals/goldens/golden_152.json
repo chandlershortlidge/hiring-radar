@@ -67,6 +67,12 @@
       "raw_text": "Model Context Protocol (MCP)"
     },
     {
+      "skill_id": "metabase",
+      "requirement": "nice_to_have",
+      "raw_text": "Experience with Metabase or Tableau is an advantage",
+      "alternative_group": 1
+    },
+    {
       "skill_id": "observability",
       "requirement": "required",
       "raw_text": "model drift monitoring"
@@ -89,12 +95,25 @@
     {
       "skill_id": "tableau",
       "requirement": "nice_to_have",
-      "raw_text": "Experience with Metabase or Tableau is an advantage"
+      "raw_text": "Experience with Metabase or Tableau is an advantage",
+      "alternative_group": 1
     },
     {
       "skill_id": "testing",
       "requirement": "required",
       "raw_text": "regression testing"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1341",
+      "date": "2026-12-29",
+      "change": "added metabase (nice_to_have, alternative_group 1) and grouped tableau (alternative_group 1)",
+      "skill_ids": [
+        "metabase",
+        "tableau"
+      ],
+      "why": "Taxonomy v24: added metabase (nice_to_have, alternative_group 1) and paired existing tableau in alternative_group 1 with identical verbatim raw_text 'Experience with Metabase or Tableau is an advantage'."
     }
   ]
 }

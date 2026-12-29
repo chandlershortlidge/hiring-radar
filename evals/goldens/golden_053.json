@@ -55,6 +55,11 @@
       "raw_text": "dbt"
     },
     {
+      "skill_id": "fivetran",
+      "requirement": "nice_to_have",
+      "raw_text": "Fivetran"
+    },
+    {
       "skill_id": "git",
       "requirement": "nice_to_have",
       "raw_text": "version control"
@@ -101,6 +106,15 @@
         "looker"
       ],
       "why": "Taxonomy v21 Batch 1: parenthetical 'preferably ...' additions soften the product names to nice_to_have (Rule 2, matching bigquery and snowflake)."
+    },
+    {
+      "ticket": "HIR-1341",
+      "date": "2026-12-29",
+      "change": "added fivetran (nice_to_have)",
+      "skill_ids": [
+        "fivetran"
+      ],
+      "why": "Taxonomy v24: added fivetran (nice_to_have, verbatim 'Fivetran') under 'NICE-TO-HAVES' ('modern data stack (Fivetran / Snowflake / dbt / Looker / Hightouch or equivalents)'), matching dbt, looker, and snowflake."
     }
   ]
 }
