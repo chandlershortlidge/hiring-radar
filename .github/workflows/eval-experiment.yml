@@ -178,6 +178,7 @@ jobs:
         id: validate_paths
         run: |
           python3 - <<'PY'
+          import json
           import os
           import sys
           from pathlib import Path
@@ -209,8 +210,27 @@ jobs:
               if not d.is_relative_to(exp_root) or d == exp_root:
                   print(f"::error::judge_existing_run escapes evals/experiments/: {judge_run}")
                   sys.exit(1)
-              if not d.is_dir() or not (d / "predictions.jsonl").is_file():
-                  print(f"::error::judge_existing_run must be a directory containing predictions.jsonl: {judge_run}")
+              preds_link = d / "predictions.jsonl"
+              preds = preds_link.resolve()
+              if not d.is_dir() or not preds.is_file() or not preds.is_relative_to(d):
+                  print(f"::error::judge_existing_run must be a directory containing a local predictions.jsonl: {judge_run}")
+                  sys.exit(1)
+              is_heldout = "_heldout_" in d.name
+              summary_link = d / "summary.json"
+              if summary_link.exists() or summary_link.is_symlink():
+                  summary = summary_link.resolve()
+                  if not summary.is_relative_to(d):
+                      print(f"::error::summary.json escapes run directory: {judge_run}")
+                      sys.exit(1)
+                  if summary.is_file():
+                      try:
+                          meta = (json.loads(summary.read_text(encoding="utf-8")) or {}).get("meta") or {}
+                          if isinstance(meta, dict) and meta.get("split") == "heldout":
+                              is_heldout = True
+                      except (OSError, ValueError):
+                          pass
+              if is_heldout and (os.environ.get("I_AM_RELEASING") or "").strip().lower() != "true":
+                  print("::error::Held-out runs are for release points only; set i_am_releasing=true to judge a held-out run.")
                   sys.exit(1)
               write_out("judge_run_dir", d.relative_to(root).as_posix())
               write_out("judge_run_id", d.name)

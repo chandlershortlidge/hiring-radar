@@ -238,6 +238,86 @@ def test_eval_experiment_checked_out_path_validation_blocks_symlinks(tmp_path: P
         )
         assert r_bad.returncode != 0, f"expected failure for {bad_run}"
 
+    # Symlinked predictions.jsonl inside a valid run directory pointing outside must be rejected.
+    symlink_preds_run = tmp_path / "evals" / "experiments" / "symlink_preds"
+    symlink_preds_run.mkdir(parents=True)
+    (symlink_preds_run / "predictions.jsonl").symlink_to(outside_run / "predictions.jsonl")
+    r_sym_preds = subprocess.run(
+        ["bash", "-e", "-c", path_script],
+        cwd=tmp_path,
+        env={**base_env, "JUDGE_EXISTING_RUN": "evals/experiments/symlink_preds"},
+        capture_output=True,
+        text=True,
+    )
+    assert r_sym_preds.returncode != 0
+
+    # Held-out run by directory name requires I_AM_RELEASING=true.
+    heldout_by_name = tmp_path / "evals" / "experiments" / "20261229T105226Z_heldout_x2-test"
+    heldout_by_name.mkdir(parents=True)
+    (heldout_by_name / "predictions.jsonl").write_text("", encoding="utf-8")
+    r_ho_blocked = subprocess.run(
+        ["bash", "-e", "-c", path_script],
+        cwd=tmp_path,
+        env={
+            **base_env,
+            "I_AM_RELEASING": "false",
+            "JUDGE_EXISTING_RUN": "evals/experiments/20261229T105226Z_heldout_x2-test",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert r_ho_blocked.returncode != 0
+    assert "i_am_releasing=true" in r_ho_blocked.stdout
+
+    r_ho_ok = subprocess.run(
+        ["bash", "-e", "-c", path_script],
+        cwd=tmp_path,
+        env={
+            **base_env,
+            "I_AM_RELEASING": "true",
+            "JUDGE_EXISTING_RUN": "evals/experiments/20261229T105226Z_heldout_x2-test",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert r_ho_ok.returncode == 0
+
+    # Held-out run by summary.json meta.split == "heldout" (even without _heldout_ in dir name)
+    # also requires I_AM_RELEASING=true.
+    heldout_by_meta = tmp_path / "evals" / "experiments" / "renamed_release_run"
+    heldout_by_meta.mkdir(parents=True)
+    (heldout_by_meta / "predictions.jsonl").write_text("", encoding="utf-8")
+    (heldout_by_meta / "summary.json").write_text(
+        json.dumps({"meta": {"split": "heldout"}}),
+        encoding="utf-8",
+    )
+    r_meta_blocked = subprocess.run(
+        ["bash", "-e", "-c", path_script],
+        cwd=tmp_path,
+        env={
+            **base_env,
+            "I_AM_RELEASING": "false",
+            "JUDGE_EXISTING_RUN": "evals/experiments/renamed_release_run",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert r_meta_blocked.returncode != 0
+    assert "i_am_releasing=true" in r_meta_blocked.stdout
+
+    r_meta_ok = subprocess.run(
+        ["bash", "-e", "-c", path_script],
+        cwd=tmp_path,
+        env={
+            **base_env,
+            "I_AM_RELEASING": "true",
+            "JUDGE_EXISTING_RUN": "evals/experiments/renamed_release_run",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert r_meta_ok.returncode == 0
+
 
 # --- 2. scripts/judge_extras_run.py ---------------------------------------------------------
 
@@ -688,7 +768,7 @@ def _seed_hir1330_db(conn: sqlite3.Connection) -> None:
         production="required",
         production_basis="stated",
     )
-    _insert_log(conn, job_id=424, raw_output=json.dumps({"skills": [], "proposed_skills": []}))
+    _insert_log(conn, job_id=424, raw_output=json.dumps({"skills": []}))
 
     _insert_job(
         conn,
@@ -733,7 +813,17 @@ def _seed_hir1330_db(conn: sqlite3.Connection) -> None:
         conn,
         job_id=1001,
         extractor_version="x2-oldversion",
-        raw_output=json.dumps({"skills": [], "proposed_skills": [{"label": "palantir-foundry"}]}),
+        raw_output=json.dumps(
+            {
+                "skills": [
+                    {
+                        "skill_id": "new:Palantir Foundry",
+                        "requirement": "required",
+                        "raw_text": "Palantir Foundry",
+                    }
+                ]
+            }
+        ),
     )
 
     _insert_job(
@@ -893,6 +983,93 @@ def test_audit_hir1330_handles_missing_extraction_log_table(tmp_path: Path) -> N
     text = "\n".join(lines)
     assert "extraction_log table not present in database." in text
     assert "total=1 open=1 closed=0" in text
+
+
+def test_audit_hir1330_current_extractor_version_returns_real_hash() -> None:
+    ver = audit_script._current_extractor_version()
+    assert ver != "unknown"
+    assert ver.startswith("x2-")
+    assert len(ver) == len("x2-") + 10
+
+
+def test_audit_hir1330_classify_raw_output_real_extract_schemas() -> None:
+    # Top-level new:-prefixed proposed skills only -> has_proposed_skills
+    cls, info = audit_script._classify_raw_output(
+        json.dumps(
+            {
+                "skills": [
+                    {"skill_id": "new:Palantir Foundry", "raw_text": "Palantir Foundry"},
+                    {"skill_id": "NEW:Custom Tool", "raw_text": "Custom Tool"},
+                ]
+            }
+        )
+    )
+    assert cls == "has_proposed_skills"
+    assert info["raw_skills_count"] == 0
+    assert info["raw_proposed_count"] == 2
+    assert info["raw_proposed_sample"] == ["Palantir Foundry", "Custom Tool"]
+
+    # Mixed catalog + new: -> has_raw_skills_all_dropped
+    cls, info = audit_script._classify_raw_output(
+        json.dumps(
+            {
+                "skills": [
+                    {"skill_id": "python", "raw_text": "Python"},
+                    {"skill_id": "new:Custom Tool", "raw_text": "Custom Tool"},
+                ]
+            }
+        )
+    )
+    assert cls == "has_raw_skills_all_dropped"
+    assert info["raw_skills_count"] == 1
+    assert info["raw_proposed_count"] == 1
+    assert info["raw_skills_sample"] == ["python"]
+
+    # Short-summary second read (summary_read.skills) with catalog skill -> has_raw_skills_all_dropped
+    cls, info = audit_script._classify_raw_output(
+        json.dumps(
+            {
+                "skills": [],
+                "summary_read": {
+                    "skills": [{"skill_id": "pytorch", "raw_text": "PyTorch"}],
+                },
+            }
+        )
+    )
+    assert cls == "has_raw_skills_all_dropped"
+    assert info["has_summary_read"] is True
+    assert info["raw_skills_count"] == 1
+    assert info["raw_skills_sample"] == ["pytorch"]
+
+    # Short-summary second read with only new:-prefixed proposed skill -> has_proposed_skills
+    cls, info = audit_script._classify_raw_output(
+        json.dumps(
+            {
+                "skills": [],
+                "summary_read": {
+                    "skills": [{"skill_id": "new:Daft", "raw_text": "Daft"}],
+                },
+            }
+        )
+    )
+    assert cls == "has_proposed_skills"
+    assert info["has_summary_read"] is True
+    assert info["raw_proposed_count"] == 1
+    assert info["raw_proposed_sample"] == ["Daft"]
+
+    # Empty skills on both primary and summary_read -> empty_skills_list
+    cls, info = audit_script._classify_raw_output(
+        json.dumps({"skills": [], "summary_read": {"skills": []}})
+    )
+    assert cls == "empty_skills_list"
+    assert info["has_summary_read"] is True
+    assert info["raw_skills_count"] == 0
+    assert info["raw_proposed_count"] == 0
+
+    # Null / unparseable -> null_or_unparseable
+    assert audit_script._classify_raw_output("null")[0] == "null_or_unparseable"
+    assert audit_script._classify_raw_output("not-json")[0] == "null_or_unparseable"
+    assert audit_script._classify_raw_output(None)[0] == "null_or_unparseable"
 
 
 def test_wave2_files_have_no_merge_reviewed_stops() -> None:

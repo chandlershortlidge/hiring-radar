@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app import db  # noqa: E402
-from app.extract import extractor_version  # noqa: E402
+from app.extract import DEFAULT_MODEL, NEW_PREFIX, extractor_version  # noqa: E402
 from app.queries import LEGACY_VERSION, MIN_TEXT_CHARS, open_clause  # noqa: E402
 from app.taxonomy import Taxonomy  # noqa: E402
 
@@ -66,10 +66,7 @@ def _safe_json_str(value: object) -> str:
 
 
 def _current_extractor_version() -> str:
-    try:
-        return extractor_version(Taxonomy.load())
-    except Exception:  # noqa: BLE001
-        return "unknown"
+    return extractor_version(Taxonomy.load(), DEFAULT_MODEL)
 
 
 def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
@@ -85,7 +82,12 @@ def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
 
 
 def _classify_raw_output(raw_output: str | None) -> tuple[str, dict]:
-    """Classify an `extraction_log.raw_output` JSON payload for zero-skill diagnosis."""
+    """Classify an `extraction_log.raw_output` JSON payload for zero-skill diagnosis.
+
+    Matches `app/extract.py`: reads both top-level `skills` and `summary_read.skills`
+    (short-summary second read), splitting `new:`-prefixed entries (proposed skills)
+    from catalog skills.
+    """
     if not raw_output:
         return "null_or_unparseable", {}
     try:
@@ -95,32 +97,40 @@ def _classify_raw_output(raw_output: str | None) -> tuple[str, dict]:
     if not isinstance(parsed, dict):
         return "null_or_unparseable", {}
 
-    raw_skills = parsed.get("skills")
-    skills_list = raw_skills if isinstance(raw_skills, list) else []
-    raw_proposed = parsed.get("proposed_skills") or parsed.get("proposed")
-    proposed_list = raw_proposed if isinstance(raw_proposed, list) else []
+    combined: list = []
+    top_skills = parsed.get("skills")
+    if isinstance(top_skills, list):
+        combined.extend(top_skills)
+    summary_read = parsed.get("summary_read")
+    has_summary_read = isinstance(summary_read, dict)
+    if has_summary_read:
+        summary_skills = summary_read.get("skills")
+        if isinstance(summary_skills, list):
+            combined.extend(summary_skills)
 
-    info = {
-        "raw_skills_count": len(skills_list),
-        "raw_proposed_count": len(proposed_list),
+    catalog_skills: list[str] = []
+    proposed: list[str] = []
+    for item in combined:
+        if isinstance(item, dict):
+            sid = str(item.get("skill_id") or item.get("skill") or item.get("id") or "").strip()
+        else:
+            sid = str(item).strip()
+        if sid.lower().startswith(NEW_PREFIX):
+            proposed.append(sid[len(NEW_PREFIX) :].strip() or sid)
+        else:
+            catalog_skills.append(sid or "?")
+
+    info: dict = {
+        "raw_skills_count": len(catalog_skills),
+        "raw_proposed_count": len(proposed),
     }
-    if skills_list:
-        sample = []
-        for s in skills_list[:5]:
-            if isinstance(s, dict):
-                sample.append(s.get("skill_id") or s.get("skill") or s.get("id") or "?")
-            else:
-                sample.append(str(s))
-        info["raw_skills_sample"] = sample
+    if has_summary_read:
+        info["has_summary_read"] = True
+    if catalog_skills:
+        info["raw_skills_sample"] = catalog_skills[:5]
         return "has_raw_skills_all_dropped", info
-    if proposed_list:
-        sample = []
-        for p in proposed_list[:5]:
-            if isinstance(p, dict):
-                sample.append(p.get("label") or p.get("name") or "?")
-            else:
-                sample.append(str(p))
-        info["raw_proposed_sample"] = sample
+    if proposed:
+        info["raw_proposed_sample"] = proposed[:5]
         return "has_proposed_skills", info
     return "empty_skills_list", info
 
