@@ -1,0 +1,122 @@
+{
+  "id": "golden_171",
+  "split": "dev",
+  "seniority": null,
+  "seniority_basis": null,
+  "seniority_signal": null,
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": "bachelor",
+  "degree_requirement": "required",
+  "degree_or_equivalent": true,
+  "degree_signal": "Du hast ein Studium der Informatik, Wirtschaftsinformatik oder einer vergleichbaren Fachrichtung abgeschlossen oder bringst eine vergleichbare Qualifikation mit entsprechender Praxiserfahrung mit.",
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "Du hast bereits eigenständig Datenstrecken und Data-Warehouse-Lösungen aufgebaut und in den produktiven Einsatz gebracht.",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "15368619dd01531b76b7d70f9e9a000326e3e3d16ce8f4a3085c7c0c08d42ad3",
+  "source_job_id": 1592,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v23 (319 skills); HIR-535 german=null (written in German, no language requirement stated); HIR-572 production=required ('in den produktiven Einsatz gebracht'); 'Zugriffsrechte' maps to required access-control (golden_135/golden_157 precedent); three nice_to_have alternative groups.",
+  "job_description": "Data Engineer – Data Warehouse & AI Foundation (m/w/d)\n\nDas baust du mit uns auf\n\nGute Analysen und hilfreiche KI brauchen eine verlässliche Grundlage. Du baust die Datenstrecken und Wissensbasen dafür mit auf.\n\nWir bauen ein neues digitales Brokerage auf – mit dem Rückhalt der Genossenschaftlichen FinanzGruppe. Als Data Engineer – Data Warehouse & AI Foundation verbindest du Bank-, App-, Marketing- und Marktdaten und machst sie für Fachbereiche und KI-Anwendungen nutzbar. Du entwickelst unser Data Warehouse weiter und gestaltest mit, wie Daten und internes Wissen für neue Anwendungen bereitstehen.\n\nDas wirst du bei uns machen\n\nDiese Stelle besetzen wir zweimal und suchen demnach unterschiedliche Stärken: Du bringst deine Erfahrung im Data Warehouse, in der Datenintegration oder im Aufbau von KI-Wissensbasen ein. Gemeinsam besprechen wir, wo dein Schwerpunkt zu unseren Aufgaben passt.\n\n-\nDu entwickelst unser Data Warehouse weiter, baust Datenstrecken auf und arbeitest auch auf der Datenplattform der Atruvia (DIP).\n\n-\nDu bindest Bank-, App-, Marketing- und Marktdaten an und modellierst Datenprodukte für Fachbereiche und KI-Anwendungen.\n\n-\nDu baust die technische Grundlage einer zentralen KI-Wissensbasis auf und machst freigegebene Regelwerke, Prozesse und Anleitungen strukturiert nutzbar.\n\n-\nDu sicherst die Qualität von Daten und Wissensinhalten durch automatisierte Prüfungen und klärst Abweichungen mit den fachlich Verantwortlichen.\n\n-\nDu überwachst Datenpipelines im Betrieb, analysierst Fehler und sorgst dafür, dass Daten zuverlässig und aktuell bereitstehen.\n\n-\nDu setzt abgestimmte Datenschutz- und Zugriffsanforderungen technisch um und stellst sicher, dass KI-Anwendungen nur die für sie freigegebenen Daten und Inhalte nutzen können.\n\n-\nDu arbeitest eng mit Data Analysts, Data Scientists und GenAI Engineers zusammen und stellst die benötigten Daten und Wissensquellen bereit.\n\n-\nDu übersetzt Anforderungen der Fachbereiche in konkrete Datenlösungen und priorisierst die Umsetzung gemeinsam mit ihnen.\n\n-\nDu testest, versionierst und dokumentierst deine Lösungen so, dass sie nachvollziehbar betrieben und weiterentwickelt werden können.\n\nEin Plus, aber kein Muss\n\n-\nErfahrung mit Databricks, Spark oder Azure-Datendiensten.\n\n-\nErfahrung mit KI-Wissensbasen, beispielsweise Retrieval-Augmented Generation (RAG), Vektorsuche oder der Anbindung von SharePoint-Inhalten.\n\n-\nErfahrung mit Bankdaten oder der Datenplattform der Atruvia (DIP).\n\n-\nKenntnisse der für Daten- und KI-Anwendungen relevanten Datenschutzanforderungen.\n\n-\nKenntnisse in Power BI oder Tableau.\n\nDas bringst du mit\n\n-\nDu hast ein Studium der Informatik, Wirtschaftsinformatik oder einer vergleichbaren Fachrichtung abgeschlossen oder bringst eine vergleichbare Qualifikation mit entsprechender Praxiserfahrung mit.\n\n-\nDu hast bereits eigenständig Datenstrecken und Data-Warehouse-Lösungen aufgebaut und in den produktiven Einsatz gebracht.\n\n-\nDu beherrschst SQL und Python und hast fundierte Erfahrung in der Datenmodellierung sowie der Entwicklung von Datenintegrationsprozessen.\n\n-\nDu hast mit einer Cloud-Datenplattform gearbeitet und kannst dich in neue Plattformen und Werkzeuge einarbeiten.\n\n-\nDu kennst die Anforderungen an einen verlässlichen Betrieb von Datenpipelines und kannst Fehler systematisch analysieren und beheben.\n\n-\nDu verstehst, wie KI-Assistenten Informationen nutzen und welche Anforderungen daraus an Aktualität, Qualität und Zugriffsrechte von Wissensquellen entstehen.\n\n-\nDu kennst die für deine Aufgaben relevanten Anforderungen des EU AI Act.\n\n-\nDu arbeitest mit Versionsverwaltung, testest deinen Code und dokumentierst deine Lösungen nachvollziehbar.\n\n-\nDu klärst fachliche Anforderungen verständlich, arbeitest eigenverantwortlich und setzt gemeinsam mit den Beteiligten klare Prioritäten.\n\nDas erwartet dich bei uns\n\nRaum für deine Ideen: Hier kannst du nicht nur mitreden, sondern mitgestalten. Deine Ideen sind gefragt und du hast die Möglichkeit, wirklich etwas zu bewegen.\n\nWachstum statt Stillstand: Wir haben viel vor und unser Team wächst. Du kannst die nächsten Schritte aktiv mitprägen und gemeinsam mit uns Neues entwickeln.\n\nDas Beste aus zwei Welten: Gestaltungsspielraum und Aufbruchstimmung treffen auf die Sicherheit und Stärke der Genossenschaftlichen FinanzGruppe.\n\nDeine Benefits\n\nNeben einer vielseitigen und abwechslungsreichen Tätigkeit im Herzen von Frankfurt wirst Du Teil eines dynamischen und motivierten Teams, das die Umsetzung eines innovativen Geschäftsmodells mit Fokus auf das Wertpapiergeschäft verfolgt. In diesem Rahmen bieten wir Dir Freiraum für Deine persönliche Entwicklung und fördern Dich dabei über gezielte Fortbildungsmaßnahmen. Durch das Leben flacher Hierarchien kannst Du die Entwicklung des GENO Broker mitgestalten.\n\n-\nBis zu 50 % mobiles Arbeiten inklusive Bereitstellung der notwendigen technischen Ausstattung und Hardware\n\n-\nKostenfreies Deutschlandticket\n\n-\nJobRad-Angebot\n\n-\nEGYM Wellpass für 30 € Eigenbeitrag monatlich\n\n-\nVermögenswirksame Leistungen (VL)\n\n-\nZugang zu den DZ BANK Corporate Benefits\n\n-\nAttraktive Sonderkonditionen innerhalb der genossenschaftlichen FinanzGruppe\n\n-\nBezuschusste Mitarbeiterkantine der DZ BANK\n\n-\nKostenloses Angebot an Kaffee und Wasser im Büro\n\n-\nRegelmäßige Firmenevents\n\nFind more English Speaking Jobs in Germany on Arbeitnow",
+  "expected": [
+    {
+      "skill_id": "access-control",
+      "requirement": "required",
+      "raw_text": "Zugriffsrechte"
+    },
+    {
+      "skill_id": "apache-spark",
+      "requirement": "nice_to_have",
+      "raw_text": "Databricks, Spark oder Azure-Datendiensten",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "azure",
+      "requirement": "nice_to_have",
+      "raw_text": "Databricks, Spark oder Azure-Datendiensten",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "cloud",
+      "requirement": "required",
+      "raw_text": "Cloud-Datenplattform"
+    },
+    {
+      "skill_id": "data-modeling",
+      "requirement": "required",
+      "raw_text": "Datenmodellierung"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "Betrieb von Datenpipelines"
+    },
+    {
+      "skill_id": "data-privacy-and-security",
+      "requirement": "nice_to_have",
+      "raw_text": "Datenschutzanforderungen"
+    },
+    {
+      "skill_id": "data-warehousing",
+      "requirement": "required",
+      "raw_text": "Data-Warehouse-Lösungen"
+    },
+    {
+      "skill_id": "databricks",
+      "requirement": "nice_to_have",
+      "raw_text": "Databricks, Spark oder Azure-Datendiensten",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "git",
+      "requirement": "required",
+      "raw_text": "Versionsverwaltung"
+    },
+    {
+      "skill_id": "power-bi",
+      "requirement": "nice_to_have",
+      "raw_text": "Power BI oder Tableau",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Python"
+    },
+    {
+      "skill_id": "rag",
+      "requirement": "nice_to_have",
+      "raw_text": "Retrieval-Augmented Generation (RAG), Vektorsuche oder der Anbindung von SharePoint-Inhalten",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "SQL"
+    },
+    {
+      "skill_id": "tableau",
+      "requirement": "nice_to_have",
+      "raw_text": "Power BI oder Tableau",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "testing",
+      "requirement": "required",
+      "raw_text": "testest deinen Code"
+    },
+    {
+      "skill_id": "vector-search",
+      "requirement": "nice_to_have",
+      "raw_text": "Retrieval-Augmented Generation (RAG), Vektorsuche oder der Anbindung von SharePoint-Inhalten",
+      "alternative_group": 2
+    }
+  ]
+}
