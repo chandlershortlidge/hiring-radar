@@ -1,0 +1,142 @@
+{
+  "id": "golden_157",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "(Senior) AI System & Agent Architect (w/m/d)",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": "bachelor",
+  "degree_requirement": "required",
+  "degree_or_equivalent": true,
+  "degree_signal": "Ein abgeschlossenes Studium der Informatik, Softwaretechnik oder einer vergleichbaren Fachrichtung bzw. gleichwertige praktische Erfahrung.",
+  "production": "required",
+  "production_basis": "stated",
+  "production_signal": "Nachweisbare Erfahrung in der Konzeption und Implementierung produktiver LLM-Anwendungen und agentenbasierter KI-Systeme mit Tool-Integration.",
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "5b0c86cd8c1a398e173a8ae8633d8f2a0d020aea1014e896a9541056cad5d43e",
+  "source_job_id": 3990,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-816: German-language posting asking only English ('Sehr gute Englischkenntnisse') -> german=null (HIR-535). Persistenz in retry/timeout/rollback context is workflow persistence, not cybersecurity 'persistence'. Semantic Kernel & LangGraph share group 1; Azure & Databricks are nice_to_have via 'idealerweise' with 'und' (no group).",
+  "job_description": "(Senior) AI System & Agent Architect (w/m/d)\n\nJob ID: 32276\n\nUnternehmen: CARIAD SE\n\nStandort: München, DE, 80807\nBerlin, DE, 10178\nIngolstadt, DE, 85053\nWolfsburg, DE, 38442\nMönsheim, DE, 71297\n\nTätigkeitsfeld: IT Softwareentwicklung\n\nKarrierelevel: Berufserfahrene\n\nArbeitsmodell: Vollzeit\n\nVertragsart: Unbefristet\n\nMobiles Arbeiten: Gemäß Betriebsvereinbarung\n\nVeröffentlichungsdatum: 09.12.2026\n\n(Senior) AI System & Agent Architect (w/m/d)\n\nWir sind CARIAD, das Automotive-Software-Unternehmen der Volkswagen Group. Unsere Teams entwickeln Softwareplattformen und digitale Kundenfunktionen für legendäre Marken wie Audi, Volkswagen und Porsche – und unterstützen so die Volkswagen Group auf ihrem Weg zum führenden automobilen Technologiekonzern. CARIDIANS in Softwarezentren in Deutschland, den USA, China, Estland und Indien arbeiten daran, die Automobilität für alle neu zu gestalten.\nDEIN TEAM\n\nDie R&D AI Factory vereint KI-Architektur, Engineering und Produktentwicklung, um den Einsatz von Künstlicher Intelligenz (KI) im gesamten R&D-Bereich skalierbar zu gestalten. Unsere Mission ist es, Standards, Architekturen und wiederverwendbare Grundlagen zu schaffen, die den flächendeckenden Einsatz von KI ermöglichen. Gleichzeitig überführen wir Anwendungsfälle mit hohem Mehrwert in robuste, produktionsreife Lösungen.\nUnser Team begleitet den gesamten KI-Lebenszyklus – von KI-Governance sowie Referenz- und Agentenarchitekturen über KI-Engineering, Plattformintegration, MLOps/LLMOps bis hin zu Deployment, Monitoring und Skalierung. In enger Zusammenarbeit mit den R&D AI Product Teams begleiten wir Anwendungsfälle von der ersten Idee und dem Proof of Concept über die Entwicklung und Produktisierung bis hin zur erfolgreichen Implementierung und Nutzung.\nUnsere Ambition ist klar: Wir wollen KI als skalierbaren Bestandteil der Arbeitsweise im R&D-Bereich etablieren und technologisches Potenzial in messbaren geschäftlichen Mehrwert verwandeln.\n\nDEINE AUFGABEN\n\n• Du konzipierst und implementierst zuverlässige agentenbasierte KI-Systeme zur Automatisierung komplexer Engineering-Workflows und zur Lösung konkreter Produkt- und R&D-Anforderungen.\n• Du definierst Agent-Architekturen, Orchestrierungsstrategien, Zustandsübergänge, Context-Grenzen und Tool-Schnittstellen und entscheidest situationsabhängig zwischen deterministischen und modellgesteuerten Abläufen.\n• Du entwickelst wiederverwendbare Agent-Frameworks und Referenzimplementierungen mit typisierten Eingaben, strukturierten Ausgaben und klar definierten Schnittstellen.\n• Du implementierst kontrollierte Agent-Funktionalitäten durch zugriffsgesteuerte Tool-Ausführung, menschliche Freigabeprozesse, Aktionslimits, Timeouts und zuverlässige Recovery-Mechanismen.\n• Du konzipierst und integrierst Tool-basierte Workflows, APIs und Retrieval-Funktionalitäten und stellst dabei den sicheren Zugriff auf R&D-Systeme sowie die Nachvollziehbarkeit der verwendeten Informationen sicher.\n• Du etablierst Evaluierungsframeworks zur Messung von Aufgabenerfüllung, Tool-Call-Genauigkeit, Systemrobustheit, Latenz und Betriebskosten.\n• Du entwickelst und pflegst Evaluierungsdatensätze, Regressionstests und adversariale Testszenarien, um das Verhalten der Agenten zu validieren und potenzielle Fehlerquellen frühzeitig zu identifizieren.\n• Du stellst eine sichere und nachvollziehbare Ausführung der Agenten sicher und berücksichtigst dabei Risiken wie Prompt Injection, unberechtigte Aktionen und unkontrollierte Autonomie.\n• Du arbeitest eng mit Data & Knowledge Architects, Platform & Integration Architects und Engineering-Teams zusammen, um Agenten in das bestehende R&D-Ökosystem zu integrieren.\n• Du entwickelst und validierst technische Lösungen durch praktische Implementierung, Testing und kontinuierliche Verbesserung und stellst deren Produktionsreife und Betriebszuverlässigkeit sicher.\n• Du dokumentierst Architekturentscheidungen, technische Schnittstellen, Evaluierungsergebnisse und Recovery-Mechanismen und gewährleistest damit Wartbarkeit und Wissenstransfer.\n• Du arbeitest eng mit den Domain Engineers der T-OU-Einheiten und dezentralen KI-Teams zusammen, um Engineering-Anforderungen in skalierbare, wiederverwendbare und produktionsreife Agent-Lösungen zu überführen.\n\nDAS BRINGST DU MIT\n\n• Ein abgeschlossenes Studium der Informatik, Softwaretechnik oder einer vergleichbaren Fachrichtung bzw. gleichwertige praktische Erfahrung.\n• Nachweisbare Erfahrung in der Konzeption und Implementierung produktiver LLM-Anwendungen und agentenbasierter KI-Systeme mit Tool-Integration.\n• Sehr gute Software-Engineering-Kenntnisse in Python, insbesondere in den Bereichen Stateful Workflows, API-Design, typisierte Schnittstellen und Fehlerbehandlung.\n• Fundiertes Verständnis von Agent-Architekturen, Orchestrierungsframeworks, State Management, Tool Calling und strukturierten Ausgaben.\n• Praktische Erfahrung mit Context Engineering, Retrieval-Architekturen, Prompt Engineering und KI-Evaluierungsmethoden.\n• Vertrautheit mit Frameworks zur Agent-Orchestrierung wie Semantic Kernel oder LangGraph oder vergleichbaren Technologien.\n• Verständnis für die sichere Ausführung von Agenten, einschließlich Berechtigungsmanagement, Human-in-the-Loop-Kontrollen, Prompt-Injection-Risiken und nachvollziehbarer Tool-Ausführung.\n• Erfahrung in der Konzeption und Evaluierung komplexer Workflows anhand von Aufgabenerfüllung, Tool-Call-Validierung, Regressionstests und Robustheitsanalysen.\n• Kenntnisse cloudbasierter KI-Services und Runtime-Umgebungen, idealerweise Microsoft Azure und Databricks.\n• Erfahrung in der Entwicklung robuster Systeme mit geeigneter Fehlerbehandlung, Retry-Mechanismen, Timeouts, Persistenz und Rollback-Verfahren.\n• Ausgeprägte analytische Fähigkeiten und Problemlösungskompetenz sowie die Fähigkeit, zu beurteilen, wann deterministische Workflows komplexeren Multi-Agent-Architekturen vorzuziehen sind.\n• Eine ausgeprägte Hands-on-Mentalität, Eigenverantwortung und die Fähigkeit, technische Konzepte in zuverlässige, produktionsreife Lösungen zu überführen.\n• Sehr gute Englischkenntnisse und die Fähigkeit, effektiv mit Engineers und fachlichen Ansprechpartnern zusammenzuarbeiten.\n\nBei CARIAD schätzen wir Individualität und Vielfalt – denn wir sind überzeugt, dass uns unsere Unterschiede stärker machen. Wir setzen uns aktiv dafür ein, Teams mit unterschiedlichen Hintergründen, Perspektiven und Erfahrungen aufzubauen. Unser Ziel ist ein Arbeitsumfeld, in dem sich alle wertgeschätzt fühlen und ihre Stärken einbringen können. Wenn du aufgrund einer Behinderung Unterstützung bei deiner Bewerbung brauchst, melde dich gerne bei uns unter careers@cariad.technology – wir helfen dir gerne weiter.\n\nWir sind CARIAD, das Automotive-Software-Unternehmen der Volkswagen Group. Unsere Teams entwickeln Softwareplattformen und digitale Kundenfunktionen für legendäre Marken wie Audi, Volkswagen und Porsche – und unterstützen so die Volkswagen Group auf ihrem Weg zum führenden automobilen Technologiekonzern. CARIDIANS in Softwarezentren in Deutschland, den USA, China, Estland und Indien arbeiten daran, die Automobilität für alle neu zu gestalten.\nDEIN TEAM\n\nDie R&D AI Factory vereint KI-Architektur, Engineering und Produktentwicklung, um den Einsatz von Künstlicher Intelligenz (KI) im gesamten R&D-Bereich skalierbar zu gestalten. Unsere Mission ist es, Standards, Architekturen und wiederverwendbare Grundlagen zu schaffen, die den flächendeckenden Einsatz von KI ermöglichen. Gleichzeitig überführen wir Anwendungsfälle mit hohem Mehrwert in robuste, produktionsreife Lösungen.\nUnser Team begleitet den gesamten KI-Lebenszyklus – von KI-Governance sowie Referenz- und Agentenarchitekturen über KI-Engineering, Plattformintegration, MLOps/LLMOps bis hin zu Deployment, Monitoring und Skalierung. In enger Zusammenarbeit mit den R&D AI Product Teams begleiten wir Anwendungsfälle von der ersten Idee und dem Proof of Concept über die Entwicklung und Produktisierung bis hin zur erfolgreichen Implementierung und Nutzung.\nUnsere Ambition ist klar: Wir wollen KI als skalierbaren Bestandteil der Arbeitsweise im R&D-Bereich etablieren und technologisches Potenzial in messbaren geschäftlichen Mehrwert verwandeln.\n\nDEINE AUFGABEN\n\n• Du konzipierst und implementierst zuverlässige agentenbasierte KI-Systeme zur Automatisierung komplexer Engineering-Workflows und zur Lösung konkreter Produkt- und R&D-Anforderungen.\n• Du definierst Agent-Architekturen, Orchestrierungsstrategien, Zustandsübergänge, Context-Grenzen und Tool-Schnittstellen und entscheidest situationsabhängig zwischen deterministischen und modellgesteuerten Abläufen.\n• Du entwickelst wiederverwendbare Agent-Frameworks und Referenzimplementierungen mit typisierten Eingaben, strukturierten Ausgaben und klar definierten Schnittstellen.\n• Du implementierst kontrollierte Agent-Funktionalitäten durch zugriffsgesteuerte Tool-Ausführung, menschliche Freigabeprozesse, Aktionslimits, Timeouts und zuverlässige Recovery-Mechanismen.\n• Du konzipierst und integrierst Tool-basierte Workflows, APIs und Retrieval-Funktionalitäten und stellst dabei den sicheren Zugriff auf R&D-Systeme sowie die Nachvollziehbarkeit der verwendeten Informationen sicher.\n• Du etablierst Evaluierungsframeworks zur Messung von Aufgabenerfüllung, Tool-Call-Genauigkeit, Systemrobustheit, Latenz und Betriebskosten.\n• Du entwickelst und pflegst Evaluierungsdatensätze, Regressionstests und adversariale Testszenarien, um das Verhalten der Agenten zu validieren und potenzielle Fehlerquellen frühzeitig zu identifizieren.\n• Du stellst eine sichere und nachvollziehbare Ausführung der Agenten sicher und berücksichtigst dabei Risiken wie Prompt Injection, unberechtigte Aktionen und unkontrollierte Autonomie.\n• Du arbeitest eng mit Data & Knowledge Architects, Platform & Integration Architects und Engineering-Teams zusammen, um Agenten in das bestehende R&D-Ökosystem zu integrieren.\n• Du entwickelst und validierst technische Lösungen durch praktische Implementierung, Testing und kontinuierliche Verbesserung und stellst deren Produktionsreife und Betriebszuverlässigkeit sicher.\n• Du dokumentierst Architekturentscheidungen, technische Schnittstellen, Evaluierungsergebnisse und Recovery-Mechanismen und gewährleistest damit Wartbarkeit und Wissenstransfer.\n• Du arbeitest eng mit den Domain Engineers der T-OU-Einheiten und dezentralen KI-Teams zusammen, um Engineering-Anforderungen in skalierbare, wiederverwendbare und produktionsreife Agent-Lösungen zu überführen.\n\nDAS BRINGST DU MIT\n\n• Ein abgeschlossenes Studium der Informatik, Softwaretechnik oder einer vergleichbaren Fachrichtung bzw. gleichwertige praktische Erfahrung.\n• Nachweisbare Erfahrung in der Konzeption und Implementierung produktiver LLM-Anwendungen und agentenbasierter KI-Systeme mit Tool-Integration.\n• Sehr gute Software-Engineering-Kenntnisse in Python, insbesondere in den Bereichen Stateful Workflows, API-Design, typisierte Schnittstellen und Fehlerbehandlung.\n• Fundiertes Verständnis von Agent-Architekturen, Orchestrierungsframeworks, State Management, Tool Calling und strukturierten Ausgaben.\n• Praktische Erfahrung mit Context Engineering, Retrieval-Architekturen, Prompt Engineering und KI-Evaluierungsmethoden.\n• Vertrautheit mit Frameworks zur Agent-Orchestrierung wie Semantic Kernel oder LangGraph oder vergleichbaren Technologien.\n• Verständnis für die sichere Ausführung von Agenten, einschließlich Berechtigungsmanagement, Human-in-the-Loop-Kontrollen, Prompt-Injection-Risiken und nachvollziehbarer Tool-Ausführung.\n• Erfahrung in der Konzeption und Evaluierung komplexer Workflows anhand von Aufgabenerfüllung, Tool-Call-Validierung, Regressionstests und Robustheitsanalysen.\n• Kenntnisse cloudbasierter KI-Services und Runtime-Umgebungen, idealerweise Microsoft Azure und Databricks.\n• Erfahrung in der Entwicklung robuster Systeme mit geeigneter Fehlerbehandlung, Retry-Mechanismen, Timeouts, Persistenz und Rollback-Verfahren.\n• Ausgeprägte analytische Fähigkeiten und Problemlösungskompetenz sowie die Fähigkeit, zu beurteilen, wann deterministische Workflows komplexeren Multi-Agent-Architekturen vorzuziehen sind.\n• Eine ausgeprägte Hands-on-Mentalität, Eigenverantwortung und die Fähigkeit, technische Konzepte in zuverlässige, produktionsreife Lösungen zu überführen.\n• Sehr gute Englischkenntnisse und die Fähigkeit, effektiv mit Engineers und fachlichen Ansprechpartnern zusammenzuarbeiten.\n\nBei CARIAD schätzen wir Individualität und Vielfalt – denn wir sind überzeugt, dass uns unsere Unterschiede stärker machen. Wir setzen uns aktiv dafür ein, Teams mit unterschiedlichen Hintergründen, Perspektiven und Erfahrungen aufzubauen. Unser Ziel ist ein Arbeitsumfeld, in dem sich alle wertgeschätzt fühlen und ihre Stärken einbringen können. Wenn du aufgrund einer Behinderung Unterstützung bei deiner Bewerbung brauchst, melde dich gerne bei uns unter careers@cariad.technology – wir helfen dir gerne weiter.\n\nJob ID: 32276\n\nUnternehmen: CARIAD SE\n\nStandort: München, DE, 80807\nBerlin, DE, 10178\nIngolstadt, DE, 85053\nWolfsburg, DE, 38442\nMönsheim, DE, 71297\n\nTätigkeitsfeld: IT Softwareentwicklung\n\nKarrierelevel: Berufserfahrene\n\nArbeitsmodell: Vollzeit\n\nVertragsart: Unbefristet\n\nMobiles Arbeiten: Gemäß Betriebsvereinbarung\n\nVeröffentlichungsdatum: 09.12.2026\n\nWas CARIAD ausmacht\nWir sind überzeugt: Wie wir zusammenarbeiten, ist genauso wichtig wie die Technologien, die wir entwickeln. Wir handeln mit einer Can-Do-Mentalität und setzen auf Tempo statt Perfektion. Gegenseitiges Vertrauen und Eigenverantwortung prägen unsere Zusammenarbeit. Dabei legen wir Wert auf Transparenz und schätzen vielfältige Perspektiven – denn nur so können wir gemeinsam lernen, wachsen und uns weiterentwickeln.",
+  "expected": [
+    {
+      "skill_id": "access-control",
+      "requirement": "required",
+      "raw_text": "Berechtigungsmanagement"
+    },
+    {
+      "skill_id": "agent-architecture",
+      "requirement": "required",
+      "raw_text": "Agent-Architekturen"
+    },
+    {
+      "skill_id": "agent-state-management",
+      "requirement": "required",
+      "raw_text": "State Management"
+    },
+    {
+      "skill_id": "agents",
+      "requirement": "required",
+      "raw_text": "agentenbasierter KI-Systeme"
+    },
+    {
+      "skill_id": "api-design",
+      "requirement": "required",
+      "raw_text": "API-Design"
+    },
+    {
+      "skill_id": "azure",
+      "requirement": "nice_to_have",
+      "raw_text": "idealerweise Microsoft Azure und Databricks"
+    },
+    {
+      "skill_id": "cloud",
+      "requirement": "required",
+      "raw_text": "cloudbasierter KI-Services"
+    },
+    {
+      "skill_id": "context-engineering",
+      "requirement": "required",
+      "raw_text": "Context Engineering"
+    },
+    {
+      "skill_id": "databricks",
+      "requirement": "nice_to_have",
+      "raw_text": "idealerweise Microsoft Azure und Databricks"
+    },
+    {
+      "skill_id": "evaluation",
+      "requirement": "required",
+      "raw_text": "KI-Evaluierungsmethoden"
+    },
+    {
+      "skill_id": "langgraph",
+      "requirement": "required",
+      "raw_text": "LangGraph",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "llm-orchestration",
+      "requirement": "required",
+      "raw_text": "Orchestrierungsframeworks"
+    },
+    {
+      "skill_id": "llms",
+      "requirement": "required",
+      "raw_text": "produktiver LLM-Anwendungen"
+    },
+    {
+      "skill_id": "multi-agent-systems",
+      "requirement": "required",
+      "raw_text": "Multi-Agent-Architekturen"
+    },
+    {
+      "skill_id": "prompt-engineering",
+      "requirement": "required",
+      "raw_text": "Prompt Engineering"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Python"
+    },
+    {
+      "skill_id": "rag",
+      "requirement": "required",
+      "raw_text": "Retrieval-Architekturen"
+    },
+    {
+      "skill_id": "semantic-kernel",
+      "requirement": "required",
+      "raw_text": "Semantic Kernel",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "software-engineering",
+      "requirement": "required",
+      "raw_text": "Software-Engineering-Kenntnisse"
+    },
+    {
+      "skill_id": "structured-outputs",
+      "requirement": "required",
+      "raw_text": "strukturierten Ausgaben"
+    },
+    {
+      "skill_id": "testing",
+      "requirement": "required",
+      "raw_text": "Regressionstests"
+    },
+    {
+      "skill_id": "tool-calling",
+      "requirement": "required",
+      "raw_text": "Tool Calling"
+    }
+  ]
+}

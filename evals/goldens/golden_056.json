@@ -1,0 +1,42 @@
+{
+  "id": "golden_056",
+  "split": "dev",
+  "seniority": "intern",
+  "seniority_basis": "stated",
+  "seniority_signal": "Machine Learning Researcher - Intern",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": null,
+  "degree_requirement": null,
+  "degree_or_equivalent": false,
+  "degree_signal": null,
+  "production": null,
+  "production_basis": null,
+  "production_signal": null,
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "fb2201a9406383c71cdc8cb3cd63511e02fa04d55d09d6e355eb7f2bbcc5af8c",
+  "source_job_id": 542,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-241: unparked NY intern golden labeled under current evals/LABELING.md + taxonomy v23. seniority='intern' (HIR-241); degree=null (HIR-571 enrolled PhD student); DESIRABLE CANDIDATES stays required per HIR-375; Python/R share group 1 (Matlab not in taxonomy); ML/NLP/CV/testing/evaluation appear only in JOB DESCRIPTION responsibilities.",
+  "job_description": "Machine Learning Researcher - Intern\n\nJOB DESCRIPTION\n\nResearchers are responsible for applying, adapting, and extending existing results in the broad field of machine learning, while also conducting novel research as required. We are interested in all aspects of ML including: predictive modelling, clustering, time series analysis, natural language processing, and computer vision. Successful researchers manage all aspects of the research process including methodology selection, data collection and analysis, implementation and testing, prototyping, and performance evaluation.\n\nSome successful researchers have joined us from similar backgrounds at other firms. Others have joined from related fields or directly from academia and have thrived with hands on guidance from our large team of experienced portfolio managers and researchers. Our most exceptional team members combine strong technical skills and a passion for problem solving with an intense curiosity about financial markets and human behavior.\n\nDESIRABLE CANDIDATES\n\n- Students enrolled in a PhD program in machine learning, computer science, statistics, or a related field.\n\n- Superb analytical and quantitative skills, along with a healthy streak of creativity.\n\n- Demonstrated ability to conduct independent research utilizing large data sets.\n\n- Passion for seeing research through from initial conception to eventual application.\n\n- Curiosity about financial markets\n\n- Strong scientific programming in Python, R or Matlab.\n\n- Empirical, detail-oriented mindset.\n\n- Sense of ownership of his/her work, working well both independently and within a small collaborative team.\n\nWe’re looking for exceptional colleagues with unparalleled passion. If you’d like your resume to stand out, tell us about your exceptional personal achievements, even if they have nothing to do with finance. Of course we love to hear more about specific engineering or data projects that you’ve worked outside of school, or as part of your curriculum. If you’re proud of the work you did we want to hear about it. In addition to exceptional statisticians and engineers, we work with talented musicians, writers, mathematicians, and founders of non-profits; we’d love to learn more about what excites you.",
+  "expected": [
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Python",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "r-lang",
+      "requirement": "required",
+      "raw_text": "R",
+      "alternative_group": 1
+    }
+  ]
+}
