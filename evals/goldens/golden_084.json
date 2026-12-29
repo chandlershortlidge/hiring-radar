@@ -139,6 +139,11 @@
       "alternative_group": 2
     },
     {
+      "skill_id": "multimodal-models",
+      "requirement": "nice_to_have",
+      "raw_text": "multimodal AI systems"
+    },
+    {
       "skill_id": "observability",
       "requirement": "nice_to_have",
       "raw_text": "production observability"
@@ -230,6 +235,15 @@
         ]
       },
       "reason": "Added 5 alternative groups: 1 (ai-ml, software-engineering; machine-learning leaves because asked standalone in bullet 5), 2 (agents, anthropic-api, mcp, openai-api, rag, vector-databases for 'including OpenAI, Claude, MCP, agent frameworks, vector databases, or retrieval systems'; existing requirement values kept unchanged per evals/LABELING.md), 3 (knowledge-graphs, vector-search; rag already required), 4 (fine-tuning, knowledge-distillation, reinforcement-learning), and 5 (aws, azure, gcp; broad parent cloud excluded); marked groups_reviewed=true."
+    },
+    {
+      "ticket": "HIR-1337",
+      "date": "2026-12-28",
+      "change": "added multimodal-models",
+      "skill_ids": [
+        "multimodal-models"
+      ],
+      "why": "Taxonomy v22 Batch 2: 'Familiarity with multimodal AI systems and frontier foundation models' under Preferred Qualifications -> Applied AI (Rule 1 -> nice_to_have; joined with 'and', so ungrouped)."
     }
   ]
 }

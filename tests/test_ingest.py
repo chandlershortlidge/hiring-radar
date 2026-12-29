@@ -660,11 +660,12 @@ HIR_536_CASES = [
     # not AI: frontend
     ("Senior AI Enabled Product Engineer — Frontend Focus (fmd)", SWE),  # 2137
     ("AI-Native Software Engineer (Frontend/Web) (m/w/d)", SWE),  # 1046
-    # not AI: data and analytics engineering
-    ("Senior Data Engineer- Data & AI Platform (f/m/d)", SWE),  # 2209
-    ("AI-First Analytics Engineer (m/f/d)", SWE),  # 393
-    ("Data Engineer (m/w/d) Data Platforms & AI", SWE),  # 2132
-    ("Middle AI Analytics Engineer", SWE),  # 1063
+    # data and analytics engineering: previously parked in non-ai-other (HIR-536/HIR-1298),
+    # now their own live career track data-engineer (HIR-399)
+    ("Senior Data Engineer- Data & AI Platform (f/m/d)", "data-engineer"),  # 2209
+    ("AI-First Analytics Engineer (m/f/d)", "data-engineer"),  # 393
+    ("Data Engineer (m/w/d) Data Platforms & AI", "data-engineer"),  # 2132
+    ("Middle AI Analytics Engineer", "data-engineer"),  # 1063
     # not AI: chip and board design
     ("AI Accelerator Module Design Engineer - High-Speed PCB", SWE),  # 2760
     ("Senior STA Engineer — AI-Driven Timing & Sign-off", SWE),  # 2785

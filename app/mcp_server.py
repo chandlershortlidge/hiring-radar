@@ -540,8 +540,8 @@ def build_server(
         - city: any of these places; a job in several places matches each of them.
         - seniority: intern, junior, mid or senior. Leaving it out includes jobs whose seniority
           is unknown; naming any level excludes them.
-        - family: ai-engineer, ml-engineer, data-scientist, ml-platform, research or
-          forward-deployed-engineer, assigned from the job title.
+        - family: ai-engineer, ml-engineer, data-scientist, ml-platform, research,
+          forward-deployed-engineer or data-engineer, assigned from the job title.
         - window: "open" (default) = still being advertised; "30d" / "90d" = seen in the
           last 30 / 90 days, open or closed; "all" = every job ever collected.
         - german / production: "any" (default); "none" = the posting does not mention it;
@@ -660,8 +660,9 @@ def build_server(
           counts in each, so these can add up to more than total. With a city filter, only
           the chosen places appear.
         - by_family: matching jobs per career track (ai-engineer, ml-engineer,
-          data-scientist, ml-platform, research), largest first. A job with no track counts
-          in total only. Places and tracks with no match are left out.
+          data-scientist, ml-platform, research, forward-deployed-engineer, data-engineer),
+          largest first. A job with no track counts in total only. Places and tracks with
+          no match are left out.
         - offset, and jobs: the matching jobs, in the same shape as search_jobs (id,
           company, title, places, family, seniority, first_seen, last_seen, status, url,
           required_skills, nice_to_have_skills, german, degree, production, read, salary);
@@ -800,8 +801,8 @@ def build_server(
         - city: any of these places; a job in several places matches each of them.
         - seniority: intern, junior, mid or senior. Leaving it out includes jobs whose seniority
           is unknown; naming any level excludes them.
-        - family: ai-engineer, ml-engineer, data-scientist, ml-platform, research or
-          forward-deployed-engineer, assigned from the job title.
+        - family: ai-engineer, ml-engineer, data-scientist, ml-platform, research,
+          forward-deployed-engineer or data-engineer, assigned from the job title.
         - requirement: "required" (default) counts a skill only where the posting requires
           it; "all" also counts it where it is only nice-to-have.
         - window: "open" (default) = still being advertised; "30d" / "90d" = seen in the
@@ -940,8 +941,8 @@ def build_server(
 
         - city: any of these places; leave it out for every place we have collected long
           enough to compare (see places below).
-        - family: ai-engineer, ml-engineer, data-scientist, ml-platform, research or
-          forward-deployed-engineer, assigned from the job title.
+        - family: ai-engineer, ml-engineer, data-scientist, ml-platform, research,
+          forward-deployed-engineer or data-engineer, assigned from the job title.
         - requirement: "required" (default) counts a skill only where the posting requires
           it; "all" also counts it where it is only nice-to-have.
         Only these three filters apply, so both periods have as many jobs behind them as
@@ -1023,8 +1024,8 @@ def build_server(
           (usually one first seen today) has no known skills or hard asks, so it is left
           out rather than shown as a fit with nothing to fail; not_read_yet counts them.
         - city: any of these places; family: ai-engineer, ml-engineer, data-scientist,
-          ml-platform, research or forward-deployed-engineer, assigned from the job title.
-          Both optional.
+          ml-platform, research, forward-deployed-engineer or data-engineer, assigned from
+          the job title. Both optional.
         - since: an ISO date, e.g. "2026-11-22": only jobs we first saw on or after that
           day (UTC). For a morning digest pass yesterday's date.
         - limit: jobs returned, 1 to 50 (default 20).

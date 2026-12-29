@@ -63,5 +63,6 @@
   "065_non_ai_other_family.sql": "2fdd8262d4a24fb7475aab062d13ea62a11f397c45460b9a8f4683c7fbda8736",
   "066_extraction_batch_kind.sql": "17e2258e6a38d1c37bc5709beb1a5d913b84844a1b4d40211b083e91dbd7f3c4",
   "067_job_unreadable_version.sql": "2973cf91035da8343c648d8182c62265c8beecffa860889d82dbee92e2cf21ae",
-  "068_intern_seniority.sql": "53b4209fa397f71d018797d3a3217fc7e6e02f164badbc0049a7db6ab1149c86"
+  "068_data_engineer.sql": "fe647411115a8699ea7d27b42b7e436fd8285b32d7697b198e94b758ed7ab094",
+  "069_intern_seniority.sql": "74b3d9ab086c1e9ec1f5d10c5b73336eb1a84334759716a9ee212cace359b6e2"
 }

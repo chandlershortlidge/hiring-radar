@@ -272,7 +272,7 @@ describe("Connect Claude", () => {
 
   it("names no single assistant on the pill", () => {
     const html = renderToStaticMarkup(<ConnectPill />);
-    expect(html).toContain(">Connect your AI</a>");
+    expect(html).toContain(">Connect MCP</a>");
     expect(html).not.toContain("Claude");
   });
 

@@ -40,7 +40,7 @@ const follow = (onOpen) => (e) => {
 };
 
 export function ConnectPill({ onOpen }) {
-  return <a className="pill connect" href="/connect" onClick={follow(onOpen)}>Connect your AI</a>;
+  return <a className="pill connect" href="/connect" onClick={follow(onOpen)}>Connect MCP</a>;
 }
 
 function CopyAddress() {

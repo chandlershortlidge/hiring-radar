@@ -63,7 +63,7 @@
       "skill_id": "kserve",
       "requirement": "required",
       "raw_text": "Ray Serve, KServe",
-      "alternative_group": 1
+      "alternative_group": 2
     },
     {
       "skill_id": "llm-orchestration",
@@ -73,7 +73,8 @@
     {
       "skill_id": "llms",
       "requirement": "required",
-      "raw_text": "deploying or optimizing LLM"
+      "raw_text": "deploying or optimizing LLM",
+      "alternative_group": 1
     },
     {
       "skill_id": "model-serving",
@@ -84,7 +85,7 @@
       "skill_id": "nvidia-dynamo",
       "requirement": "required",
       "raw_text": "NVIDIA Dynamo, Ray Serve",
-      "alternative_group": 1
+      "alternative_group": 2
     },
     {
       "skill_id": "python",
@@ -110,13 +111,13 @@
       "skill_id": "ray-serve",
       "requirement": "required",
       "raw_text": "Ray Serve",
-      "alternative_group": 1
+      "alternative_group": 2
     },
     {
       "skill_id": "sglang",
       "requirement": "required",
       "raw_text": "stack such as vLLM, SGLang",
-      "alternative_group": 1
+      "alternative_group": 2
     },
     {
       "skill_id": "speculative-decoding",
@@ -127,7 +128,7 @@
       "skill_id": "tensorrt",
       "requirement": "required",
       "raw_text": "stack such as vLLM, SGLang, TensorRT-LLM",
-      "alternative_group": 1
+      "alternative_group": 2
     },
     {
       "skill_id": "tool-calling",
@@ -138,13 +139,31 @@
       "skill_id": "triton-inference-server",
       "requirement": "required",
       "raw_text": "Triton Inference Server, NVIDIA Dynamo, Ray Serve",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "vision-language-models",
+      "requirement": "required",
+      "raw_text": "deploying or optimizing LLM, VLM",
       "alternative_group": 1
     },
     {
       "skill_id": "vllm",
       "requirement": "required",
       "raw_text": "inference stack such as vLLM",
-      "alternative_group": 1
+      "alternative_group": 2
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1337",
+      "date": "2026-12-28",
+      "change": "added vision-language-models, grouped llms and vision-language-models in alternative_group 1, renumbered inference stack group -> alternative_group 2",
+      "skill_ids": [
+        "llms",
+        "vision-language-models"
+      ],
+      "why": "Taxonomy v22 Batch 2: 'deploying or optimizing LLM, VLM, or high-throughput transformer inference systems' under Required Qualifications is an 'X, Y, or Z' alternative ask; with vision-language-models now in taxonomy alongside llms (neither asked standalone in qualifications or tech stack), both form alternative_group 1 as required, and the inference-stack group moves to alternative_group 2 in document order."
     }
   ]
 }

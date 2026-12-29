@@ -902,3 +902,144 @@ def test_hir351_hir360_turned_down_city_labels_stay_out():
         "Feast",
     ):
         assert tax.resolve(label) is None, label
+
+
+def test_hir1338_taxonomy_v21_batch1_skills_added():
+    """HIR-1338: all 9 Global Top-40 Batch 1 skills landed in v21 with expected parents."""
+    tax = Taxonomy.load()
+    assert tax.version >= 21
+    assert len(tax.skills) >= 304
+    expected = [
+        ("a2a", ("agents",), ["A2A", "agent-to-agent", "agent2agent", "a2a protocol"]),
+        (
+            "amazon-ecs",
+            ("aws", "containerization"),
+            [
+                "Amazon ECS",
+                "aws ecs",
+                "amazon elastic container service",
+                "elastic container service",
+            ],
+        ),
+        (
+            "amazon-redshift",
+            ("aws", "data-warehousing"),
+            ["Amazon Redshift", "redshift", "aws redshift"],
+        ),
+        ("aws-lambda", ("aws", "serverless"), ["AWS Lambda", "amazon lambda"]),
+        ("django", ("python",), ["Django"]),
+        ("grpc", ("apis",), ["gRPC", "grpc"]),
+        ("looker", ("business-intelligence",), ["Looker"]),
+        (
+            "microsoft-copilot-studio",
+            ("agents",),
+            ["Microsoft Copilot Studio", "copilot studio"],
+        ),
+        (
+            "vision-language-action-models",
+            ("deep-learning",),
+            [
+                "Vision-Language-Action Models",
+                "vla",
+                "vlas",
+                "vision-language-action",
+                "vision language action models",
+                "vision language action",
+            ],
+        ),
+    ]
+    for sid, parents, labels in expected:
+        assert sid in tax.skills, sid
+        entry = tax.skills[sid]
+        assert entry.reviewed is True, sid
+        assert entry.parents == parents, (sid, entry.parents)
+        for alias in entry.aliases:
+            assert len(alias) >= 3, (sid, alias)
+            assert alias == alias.strip().lower(), (sid, alias)
+        for label in labels:
+            assert tax.resolve(label) == sid, (label, sid)
+
+    assert {"aws", "cloud", "containerization"} <= tax.ancestors("amazon-ecs")
+    assert {"aws", "cloud", "data-warehousing"} <= tax.ancestors("amazon-redshift")
+    assert {"aws", "cloud", "serverless"} <= tax.ancestors("aws-lambda")
+    assert "agents" in tax.ancestors("a2a")
+    assert "agents" in tax.ancestors("microsoft-copilot-studio")
+    assert "deep-learning" in tax.ancestors("vision-language-action-models")
+
+
+def test_hir1338_alias_guardrails_stay_out():
+    """HIR-1338: collision-prone bare aliases stay unmapped or keep their existing target."""
+    tax = Taxonomy.load()
+    for label in ("lambda", "Lambda", "ecs", "ECS", "Microsoft Copilot", "Looker Studio"):
+        assert tax.resolve(label) is None, label
+    # Bare "copilot" stays on github-copilot, never microsoft-copilot-studio.
+    assert tax.resolve("copilot") == "github-copilot"
+
+
+def test_hir1337_taxonomy_v22_batch2_skills_added():
+    """HIR-1337: multimodal-models, ocr, and vision-language-models landed in v22."""
+    tax = Taxonomy.load()
+    assert tax.version >= 22
+    assert len(tax.skills) >= 307
+    expected = [
+        (
+            "multimodal-models",
+            ("deep-learning",),
+            [
+                "Multimodal Models",
+                "multimodal ai",
+                "multimodal ai systems",
+                "multimodal llms",
+                "multimodal llm",
+                "multimodal machine learning",
+                "multimodal model",
+                "multi-modal models",
+                "multi-modal ai",
+            ],
+        ),
+        (
+            "ocr",
+            ("computer-vision",),
+            ["OCR", "ocr", "optical character recognition"],
+        ),
+        (
+            "vision-language-models",
+            ("computer-vision", "llms"),
+            [
+                "Vision-Language Models",
+                "vlm",
+                "vlms",
+                "vision language models",
+                "vision-language model",
+                "vision language model",
+            ],
+        ),
+    ]
+    for sid, parents, labels in expected:
+        assert sid in tax.skills, sid
+        entry = tax.skills[sid]
+        assert entry.reviewed is True, sid
+        assert entry.parents == parents, (sid, entry.parents)
+        for alias in entry.aliases:
+            assert len(alias) >= 3, (sid, alias)
+            assert alias == alias.strip().lower(), (sid, alias)
+        for label in labels:
+            assert tax.resolve(label) == sid, (label, sid)
+
+    assert "deep-learning" in tax.ancestors("multimodal-models")
+    assert {"computer-vision", "deep-learning"} <= tax.ancestors("ocr")
+    assert {"computer-vision", "deep-learning", "llms"} <= tax.ancestors("vision-language-models")
+
+
+def test_hir1337_alias_guardrails_stay_out():
+    """HIR-1337: bare multimodal/multi-modal and non-AI phrases never map to multimodal-models."""
+    tax = Taxonomy.load()
+    for label in (
+        "multimodal",
+        "Multimodal",
+        "multi-modal",
+        "Multi-modal",
+        "Multimodal Neurons",
+        "multi-modal data fusion",
+    ):
+        assert tax.resolve(label) is None, label

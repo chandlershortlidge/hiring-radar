@@ -143,26 +143,34 @@ def test_seniority_settle_rejects_inferred_intern_and_guards_false_positives():
     assert seniority.title_level("Working Student / Junior AI Engineer") is None
 
 
-# --- 3. Migration 068, pipeline storage, queries, API, MCP, flags, invariants ---------------
+# --- 3. Migration 069, pipeline storage, queries, API, MCP, flags, invariants ---------------
 
 
-def test_migration_068_preserves_rows_and_indexes_and_allows_intern(tmp_path):
-    """Apply migrations 001..067, insert existing rows, then apply 068 and verify everything survives."""
+def test_migration_069_preserves_rows_and_indexes_and_allows_intern(tmp_path):
+    """Apply migrations 001..068, insert existing rows (including data-engineer), then apply 069 and verify everything survives."""
     pre_dir = tmp_path / "pre"
     pre_dir.mkdir()
     for f in sorted(db.MIGRATIONS_DIR.glob("*.sql")):
-        if int(f.name[:3]) < 68:
+        if int(f.name[:3]) < 69:
             (pre_dir / f.name).write_bytes(f.read_bytes())
 
     conn = db.connect(tmp_path / "mig.db")
     db.migrate(conn, pre_dir)
-    for idx, lvl in enumerate(("junior", "mid", "senior", None), start=1):
+    for idx, (lvl, fam) in enumerate(
+        (
+            ("junior", "ai-engineer"),
+            ("mid", "data-engineer"),
+            ("senior", "ml-engineer"),
+            (None, "data-engineer"),
+        ),
+        start=1,
+    ):
         conn.execute(
-            "INSERT INTO job (id, company, title, title_key, city, description_text,"
+            "INSERT INTO job (id, company, title, title_key, city, family, description_text,"
             " first_seen, last_seen, seniority, seniority_basis, seniority_signal)"
-            " VALUES (?, 'Co', 'AI Engineer', ?, 'Berlin', ?, '2026-12-01T00:00:00Z',"
+            " VALUES (?, 'Co', 'AI Engineer', ?, 'Berlin', ?, ?, '2026-12-01T00:00:00Z',"
             " '2026-12-01T00:00:00Z', ?, ?, ?)",
-            (idx, f"k{idx}", "x" * 500, lvl, "stated" if lvl else None, lvl),
+            (idx, f"k{idx}", fam, "x" * 500, lvl, "stated" if lvl else None, lvl),
         )
     conn.commit()
     with pytest.raises(sqlite3.IntegrityError):
@@ -173,13 +181,13 @@ def test_migration_068_preserves_rows_and_indexes_and_allows_intern(tmp_path):
         )
 
     applied = db.migrate(conn)
-    assert applied == [68]
-    rows = conn.execute("SELECT id, seniority FROM job ORDER BY id").fetchall()
-    assert [(r["id"], r["seniority"]) for r in rows] == [
-        (1, "junior"),
-        (2, "mid"),
-        (3, "senior"),
-        (4, None),
+    assert applied == [69]
+    rows = conn.execute("SELECT id, family, seniority FROM job ORDER BY id").fetchall()
+    assert [(r["id"], r["family"], r["seniority"]) for r in rows] == [
+        (1, "ai-engineer", "junior"),
+        (2, "data-engineer", "mid"),
+        (3, "ml-engineer", "senior"),
+        (4, "data-engineer", None),
     ]
     indexes = {
         r[0]
@@ -187,13 +195,15 @@ def test_migration_068_preserves_rows_and_indexes_and_allows_intern(tmp_path):
             "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='job'"
         )
     }
-    assert {"job_seniority", "job_filter"} <= indexes
-    # Now 'intern' inserts cleanly.
+    assert {"job_family", "job_seniority", "job_filter"} <= indexes
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert [r[0] for r in conn.execute("PRAGMA integrity_check").fetchall()] == ["ok"]
+    # Now 'intern' + 'data-engineer' inserts cleanly.
     conn.execute(
-        "INSERT INTO job (company, title, title_key, city, description_text,"
+        "INSERT INTO job (company, title, title_key, city, family, description_text,"
         " first_seen, last_seen, seniority, seniority_basis, seniority_signal)"
-        " VALUES ('Co', 'AI Intern', 'ki', 'Berlin', 'x', '2026-12-01T00:00:00Z',"
-        " '2026-12-01T00:00:00Z', 'intern', 'stated', 'AI Intern')"
+        " VALUES ('Co', 'Data Engineering Intern', 'ki', 'Berlin', 'data-engineer', 'x',"
+        " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', 'intern', 'stated', 'Intern')"
     )
     conn.commit()
     assert conn.execute("SELECT count(*) FROM job WHERE seniority='intern'").fetchone()[0] == 1
