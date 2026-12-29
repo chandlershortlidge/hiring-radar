@@ -14,27 +14,27 @@ Every choice behind it, and what was rejected, is written down in
 [DECISIONS.md](DECISIONS.md) (choices up to 16 Nov 2026) and [decisions/](decisions/) (one
 file per choice after that).
 
-**Status, as of 24 Dec 2026:**
+**Status, as of 29 Dec 2026:**
 
 - **Live and open to anyone (no password):** the read-only dashboard at
   [hiringradar.app](https://hiringradar.app) (open since 30 Nov 2026), the MCP server at
   `https://hiringradar.app/mcp` ([below](#connect-your-ai-assistant-mcp)), optional visitor
   account routes (`/api/auth/*`, `/api/me*`), and the `/impressum`, `/datenschutz` and
   `/about-the-data` pages ([`deploy/Caddyfile`](deploy/Caddyfile)). Collection, extraction
-  and evaluation run every day; the extractor runs on Claude Haiku 5.5 (`x2-50cf16a3e1`).
+  and evaluation run every day; the extractor runs on Claude Haiku 5.5 (`x2-029b652215`).
 - **Behind Basic Auth:** `/admin` and write routes.
 
-**Snapshot, as of 24 Dec 2026:**
+**Snapshot, as of 29 Dec 2026:**
 
 | | |
 |---|---|
 | Markets | 15: 14 cities in 4 countries (Germany, United States, United Kingdom, Netherlands), plus remote jobs open across the EU |
-| Feeds polled | 143 enabled (161 configured) |
-| Jobs | 3,360 open (4,895 stored total, as of 24 Dec 2026, after folding Axon `#1542` into `#1386`) |
-| Extractor | Claude Haiku 5.5 (`claude-haiku-5-5`, `x2-50cf16a3e1`), taxonomy v14 (255 skills) |
-| Labelled postings | 134: 74 for tuning (`dev`), 60 held out |
-| Latest tuning (`dev`) F1 | 0.935 (precision 0.946, recall 0.925), measured 20 Dec 2026 across 74 postings, 3 repeats (`evals/results/20261220T061144Z_dev_x2-50cf16a3e1`) |
-| Held-out F1 | 0.945, measured 20 Nov 2026 for Claude Haiku 5.5, the extractor's model since 25 Nov ([why it won](#2-a-cheaper-model-that-could-have-looked-better-than-it-is)). By city (labelled postings behind each): Berlin 0.946 (21), Munich 0.951 (15), Hamburg 0.946 (14), San Francisco 0.890 (5) |
+| Feeds polled | 228 enabled (246 configured) |
+| Jobs | 3,360 open (4,895 stored total, as of the 24 Dec 2026 DB snapshot) |
+| Extractor | Claude Haiku 5.5 (`claude-haiku-5-5`, `x2-029b652215`), taxonomy v24 (331 skills) |
+| Labelled postings | 165: 105 for tuning (`dev`), 60 held out |
+| Latest tuning (`dev`) F1 | 0.936 (precision 0.929, recall 0.943) on the 78-posting committed baseline (`evals/results/20261229T091823Z_dev_x2-029b652215`, 3 repeats); 0.934 (P 0.939, R 0.928) across the expanded 105-posting benchmark including 20 Data Engineer keys (`evals/experiments/20261229T105226Z_dev_x2-029b652215`, 3 repeats) |
+| Held-out F1 | 0.916 (precision 0.922, recall 0.911) on the v24 release check (`evals/experiments/20261229T105227Z_heldout_x2-029b652215`, 60 postings, 3 repeats). By city (keys): Berlin 0.918 (21), Munich 0.933 (15), Hamburg 0.882 (14), San Francisco 0.877 (5), Remote (EU) 0.971 (1), not recorded 0.932 (4). *(The historical 20 Nov run that selected Haiku 5.5 over Sonnet 5.5 scored 0.945 vs 0.922.)* |
 
 What that looks like: Python is required by 70% of open AI and data jobs in Berlin, 56% in
 San Francisco and 65% in London. RAG (building answers from retrieved documents) is
@@ -49,15 +49,16 @@ loosen that for one visit. The Compare cities tab puts two or three cities side 
 More screens are in
 [docs/screens/](docs/screens/).
 
-Each job also gets its seniority, whether it requires German, what degree it asks for,
-and whether it asks for production experience. Jobs are sorted into six families by
-title: AI Engineer, ML Engineer, Data Scientist, ML Platform, Research and Forward Deployed
-Engineer.
+Each job also gets its seniority (including `intern`), whether it requires German, what degree it asks for,
+and whether it asks for production experience. Jobs are sorted into seven live families by
+title: AI Engineer, ML Engineer, Data Scientist, ML Platform, Research, Forward Deployed
+Engineer, and Data Engineer (with Software Engineer incubating in the background).
 
 You can describe yourself once (role, seniority, German, degree, the skills you have).
 The dashboard then shows how much of each job's ask you cover and which in-demand skills
-you are missing. Your profile stays in your browser. The server never sees it, so there
-is no account.
+you are missing. By default your profile stays in your browser with no account required;
+if you choose to sign in (Google, GitHub, or email link), your profile and saved jobs sync
+across devices. Your CV is still read only in the browser and never reaches the server.
 
 **What it is not:** it does not rewrite your CV, read your email, count applicants or use
 LinkedIn. The predecessor did some of that, and it was cut on purpose (DECISIONS.md,
@@ -96,26 +97,29 @@ changed to the lowest level a posting names (story 1 below); and "these are mean
 indicative, not hard requirements" above a list was checked by hand and kept as is: it does
 not on its own make the list nice-to-have.
 
-**A held-out split.** 71 of the labelled postings are used to tune the extractor. The
-other 60 are sealed: nobody tunes against them, and they are read only at release points.
+**A held-out split.** The labelled set now has 165 postings: 105 for tuning (`dev`) and
+60 sealed (`heldout`) that nobody tunes against and that are read only at release points.
 A score on postings you tuned on can turn into a score of how well you memorised them;
-the sealed set checks for that. The last sealed run of the model live today, Claude Haiku
-5.5, scored **F1 0.945** (precision 0.974, recall 0.917) on 20 Nov; that run decided the
-switch (story 2 below). The extractor as it runs today, with one more extraction rule, scored
-F1 0.928 on the tuning set on 25 Nov (`evals/results/20261125T091600Z_dev_x2-600d0bfc50`).
+the sealed set checks for that. The historical 20 Nov run that switched the live model to
+Claude Haiku 5.5 scored **F1 0.945** (precision 0.974, recall 0.917) against Sonnet's 0.922
+(story 2 below). The latest release check on taxonomy v24 (331 skills + `intern`,
+29 Dec 2026, `evals/experiments/20261229T105227Z_heldout_x2-029b652215`) scored
+**F1 0.916** (precision 0.922, recall 0.911), and Haiku 5.5 also beat Sonnet 5.5 on the
+expanded 105-posting `dev` benchmark (0.934 vs 0.925 F1, 0.902 vs 0.679 `group_f1`, at
+9.25× lower cost: `$0.0020` vs `$0.0183`/reading).
 
-The sealed score is also read city by city, so a city the model reads worse cannot hide
+The latest sealed v24 score, city by city, so a city the model reads worse cannot hide
 inside the pooled number:
 
 | City | Sealed postings | Precision | Recall | F1 |
 |---|---|---|---|---|
-| Berlin | 21 | 0.966 | 0.926 | 0.946 |
-| Munich | 15 | 0.987 | 0.917 | 0.951 |
-| Hamburg | 14 | 0.978 | 0.916 | 0.946 |
-| San Francisco | 5 | 0.964 | 0.827 | 0.890 |
-| Remote (EU) | 1 | 1.000 | 0.933 | 0.966 |
-| City not recorded (older labels) | 4 | 0.947 | 0.947 | 0.947 |
-| All | 60 | 0.974 | 0.917 | 0.945 |
+| Berlin | 21 | 0.915 | 0.921 | 0.918 |
+| Munich | 15 | 0.930 | 0.936 | 0.933 |
+| Hamburg | 14 | 0.917 | 0.849 | 0.882 |
+| San Francisco | 5 | 0.910 | 0.846 | 0.877 |
+| Remote (EU) | 1 | 1.000 | 0.944 | 0.971 |
+| City not recorded (older labels) | 4 | 0.902 | 0.965 | 0.932 |
+| All | 60 | 0.922 | 0.911 | 0.916 |
 
 Five San Francisco postings give an indication, not a score: the lower recall there is a
 reason to look, not a measured gap.
@@ -138,7 +142,7 @@ chart can be traced back to the posting's own words.
 ![One job opened: required and nice-to-have skills, and the quote behind one of them](docs/screens/05-job-quotes.jpg)
 
 **A review queue for unknown skills.** The skill list is a versioned file
-([taxonomy/skills.json](taxonomy/skills.json), 255 skills), not part of the prompt. When
+([taxonomy/skills.json](taxonomy/skills.json), 331 skills), not part of the prompt. When
 the model finds a skill that is not on the list, it never reaches the chart. It goes to a
 review queue instead (804 waiting on 22 Nov). A skill joins the list only after review.
 
@@ -245,7 +249,10 @@ A posting under 400 characters is a fragment and stays out of the chart.
 SQLite, one file, with numbered migrations. React 18 and Vite for the dashboard, with no
 chart library (the bars are CSS), served by the same process.
 
-**Deployment.** One small Google Cloud VM in Frankfurt runs the app behind Caddy (HTTPS).
+**Deployment.** One small Google Cloud VM (`e2-small`) in Frankfurt runs the app behind
+Caddy (HTTPS) and Cloudflare's proxy (`hiringradar.app`), with cookieless Cloudflare Web
+Analytics enabled ([`decisions/2026-12-29-hir-82-cloudflare-web-analytics.md`](decisions/2026-12-29-hir-82-cloudflare-web-analytics.md),
+[`decisions/2026-12-29-hir-803-launch-on-e2-small.md`](decisions/2026-12-29-hir-803-launch-on-e2-small.md)).
 On it:
 
 - **Two collections a day**: Europe at 07:00 Berlin time, the US at 07:00 New York time.
@@ -257,14 +264,15 @@ On it:
 
 From GitHub Actions:
 
-- **CI on every pull request**: the Python tests, a frontend build, the regression gate
-  above, and a rules gate (below). A pull request that changes the dashboard also gets
-  before-and-after screenshots against the live data.
+- **CI on every pull request**: Python and web tests, a frontend build, the test bench
+  (known jobs end to end), the robot visitor, the eval gate, and the rules gate (below).
 - **Deploy on merge**: every merge to `main` is deployed to the VM.
 - **A robot visitor after each deploy**: a headless browser walks the live site's main
   paths. If it fails, the site is rolled back to the last version that passed, and a
   ticket is filed. It also runs every morning after the collection.
-- **An uptime check** every five minutes from outside the VM.
+- **Uptime & error alerts**: Google Cloud Monitoring checks `/api/stats` every 5 minutes
+  from outside the VM; high-priority server errors in Sentry file a Linear ticket and
+  dispatch the Gemini emergency workflow (`agent-factory.yml`) via `/hooks/sentry`.
 
 How to operate, rebuild and restore it: [deploy/README.md](deploy/README.md).
 
@@ -323,14 +331,19 @@ It is open without sign-in; the web server's setup for it is in
 
 ## Status and roadmap
 
-**Now (as of 24 Dec 2026):** collection, extraction, evaluation and the dashboard run
-every day on the VM, at [hiringradar.app](https://hiringradar.app). The read-only
+**Now (as of 29 Dec 2026):** collection, extraction, evaluation and the dashboard run
+every day on the `e2-small` VM in Frankfurt, at [hiringradar.app](https://hiringradar.app),
+behind Cloudflare's proxy with cookieless Cloudflare Web Analytics enabled. The read-only
 dashboard (open since 30 Nov 2026), the MCP server, optional visitor account routes
 (`/api/auth/*`, `/api/me*`), and the `/impressum`, `/datenschutz` and `/about-the-data`
 pages are open without a password; `/admin` and write routes stay behind Basic Auth
 ([`deploy/Caddyfile`](deploy/Caddyfile)). Public `/api/*` reads are rate-limited per IP
 ([`app/rate_limit.py`](app/rate_limit.py)), and the web API adds no job and calls no
-model. The extractor has run on Claude Haiku 5.5 since 25 Nov.
+model. Seven career tracks are live (AI Engineer, ML Engineer, Data Scientist, ML Platform,
+Research, Forward Deployed Engineer, and Data Engineer) across 15 markets, including `intern`
+seniority. The extractor runs on Claude Haiku 5.5 (`x2-029b652215`, taxonomy v24, 331 skills),
+and high-priority server errors in Sentry auto-file Linear tickets and dispatch the Gemini
+emergency workflow (`HIR-1346`).
 
 **Fixes-only mode is off.** It was planned for the break from 16 December, with agents
 fixing only what breaks
@@ -453,7 +466,7 @@ while the mode is on.
 | `app/api.py` | FastAPI routes: the reads and the job flag |
 | `app/mcp_server.py` | the MCP server and its rate limit |
 | `app/caretaker.py` | the daily job-source check |
-| `taxonomy/skills.json` | the skill list, source of truth (v14, 255 skills) |
+| `taxonomy/skills.json` | the skill list, source of truth (v24, 331 skills) |
 | `evals/goldens/` | the labelled postings, split into tuning (`dev`) and held-out |
 | `config/feeds.json` | which boards and feeds get polled |
 | `config/lead_agent.json` | the lead agent's limits, and fixes-only mode |
