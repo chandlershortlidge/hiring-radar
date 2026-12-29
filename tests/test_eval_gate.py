@@ -19,20 +19,21 @@ spec.loader.exec_module(eg)
 
 RESULT = "evals/results/20261112T101500Z_dev_x2-abc123/summary.json"
 EXTRACTOR = ("modified", "app/extract.py")
+TAXONOMY = ("modified", "app/taxonomy.py")
 SKILLS = ("modified", "taxonomy/skills.json")
 
 
 # --- the four branches the ticket names ----------------------------------------------
 
 
-@pytest.mark.parametrize("touched", [EXTRACTOR, SKILLS])
+@pytest.mark.parametrize("touched", [EXTRACTOR, TAXONOMY, SKILLS])
 def test_gated_file_with_a_new_dev_result_passes(touched):
     ok, message = eg.decide([touched, ("added", RESULT)], version_match=False)
     assert ok
     assert RESULT in message
 
 
-@pytest.mark.parametrize("touched", [EXTRACTOR, SKILLS])
+@pytest.mark.parametrize("touched", [EXTRACTOR, TAXONOMY, SKILLS])
 def test_gated_file_with_no_result_and_a_different_extractor_fails(touched):
     ok, message = eg.decide([touched, ("modified", "README.md")], version_match=False)
     assert not ok
@@ -43,6 +44,17 @@ def test_gated_file_with_no_result_passes_when_the_baseline_already_measured_it(
     ok, message = eg.decide([EXTRACTOR], version_match=True)
     assert ok
     assert "MATCH" in message
+
+
+def test_taxonomy_change_is_gated_and_passes_with_match_or_dev_result():
+    """HIR-309: app/taxonomy.py (Taxonomy.resolve / CASE_SENSITIVE) triggers the eval gate."""
+    assert eg.needs_version_check([TAXONOMY])
+    ok, message = eg.decide([TAXONOMY], version_match=False)
+    assert not ok and "app/taxonomy.py" in message
+    ok_match, msg_match = eg.decide([TAXONOMY], version_match=True)
+    assert ok_match and "MATCH" in msg_match
+    ok_res, msg_res = eg.decide([TAXONOMY, ("added", RESULT)], version_match=False)
+    assert ok_res and RESULT in msg_res
 
 
 @pytest.mark.parametrize("version_match", [True, False])

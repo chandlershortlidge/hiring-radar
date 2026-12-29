@@ -286,11 +286,14 @@ def _uses(defs, root):
 
 def test_the_guarded_list_names_everything_the_reader_reads():
     """HIR-995: the extractor's version stamp is built from everything that changes what
-    the model reads (prompt, tool schema, the summary question and who is asked it). Each
-    definition it reads must be on the merge check's list, so a new instruction text the
+    the model reads (prompt, tool schema, the summary question and who is asked it), plus
+    post-processing stamps explicitly listed in NOT_SENT_TO_THE_MODEL (HIR-309 RULES_VERSION).
+    Each definition it reads must be on one of those lists, so a new instruction text the
     list does not name fails here rather than merging without Chandler."""
     defs = _extract_definitions(EXTRACT)
-    missing = sorted(_uses(defs, "extractor_version") - set(mr.GUARDED_EXTRACTOR))
+    missing = sorted(
+        _uses(defs, "extractor_version") - set(mr.GUARDED_EXTRACTOR) - set(mr.NOT_SENT_TO_THE_MODEL)
+    )
     assert missing == [], f"add to GUARDED_EXTRACTOR in scripts/merge_reviewed.py: {missing}"
     # And every name on the list still exists, so a rename does not silently unguard it.
     assert sorted(set(mr.GUARDED_EXTRACTOR) - set(defs)) == []
@@ -2675,6 +2678,10 @@ def test_eval_gate_ok_requires_eval_gate_and_dev_eval_success():
         ["taxonomy/skills.json"],
         [("Eval gate", "completed", "success"), ("Dev eval", "completed", "success")],
     )
+    assert ok is True
+    ok, why = mr.eval_gate_ok(["app/taxonomy.py"], [])
+    assert ok is False and "Eval gate" in why
+    ok, _ = mr.eval_gate_ok(["app/taxonomy.py"], [("Eval gate", "completed", "success")])
     assert ok is True
 
 

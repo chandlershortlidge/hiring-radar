@@ -711,7 +711,8 @@ eval, which is how skill-list v6 and v7 merged unmeasured and left v8's small dr
 untraceable to any one change.
 
 The trigger is mechanical, so nobody has to judge it: **the diff touches
-`app/extract.py` or `taxonomy/skills.json`** — the two inputs to `extractor_version`.
+`app/extract.py`, `app/taxonomy.py`, or `taxonomy/skills.json`** — the three inputs to
+`extractor_version` (prompts, answer-checking/tidy-up rules, and the skill list; HIR-309).
 Then, before the PR is reviewable:
 
 1. `uv run python scripts/run_eval.py` on the branch: dev split, **3 repeats**, about 20

@@ -1,20 +1,21 @@
-"""The eval gate's CI half: an extractor or skill-list change must bring a dev eval result.
+"""The eval gate's CI half: an extractor, taxonomy-resolver, or skill-list change must bring a dev eval result.
 
-AGENTS.md "The eval gate" (HIR-133): a PR whose diff touches `app/extract.py` or
-`taxonomy/skills.json` runs the dev eval and commits `evals/results/<run_id>/` as the next
-baseline. Until HIR-134 only the reviewer agent enforced that, by reading the PR body — so a
-PR opened by hand, or by any path that skips the agent, passed CI with no eval at all. This
-script is the cheap half CI can check with no key and no model call: did the PR add a dev
-result, or does the committed baseline already cover this exact extractor?
+AGENTS.md "The eval gate" (HIR-133, HIR-309): a PR whose diff touches `app/extract.py`,
+`app/taxonomy.py`, or `taxonomy/skills.json` runs the dev eval and commits
+`evals/results/<run_id>/` as the next baseline. Until HIR-134 only the reviewer agent
+enforced that, by reading the PR body — so a PR opened by hand, or by any path that skips
+the agent, passed CI with no eval at all. This script is the cheap half CI can check with
+no key and no model call: did the PR add a dev result, or does the committed baseline
+already cover this exact extractor?
 
 Usage (from CI, see the `eval-gate` job in .github/workflows/ci.yml):
 
     uv run python scripts/eval_gate.py --changes-file changes.txt
 
 `changes.txt` holds one `<status><TAB><path>` line per changed file, the status being
-GitHub's (`added`, `modified`, `removed`, `renamed`, ...). Exit 0: the PR touches neither
-file, or adds a new `evals/results/*_dev_*/summary.json`, or the version check says MATCH.
-Exit 1 otherwise, with the rule and the two commands to run.
+GitHub's (`added`, `modified`, `removed`, `renamed`, ...). Exit 0: the PR touches none of
+those files, or adds a new `evals/results/*_dev_*/summary.json`, or the version check says
+MATCH. Exit 1 otherwise, with the rule and the two commands to run.
 
 The exemption is `scripts/eval_table.py`'s own `version_check`, called only when it would
 decide the outcome, so there is one definition of MATCH and no phrase or label to fake.
@@ -29,8 +30,9 @@ import fnmatch
 import sys
 from pathlib import Path
 
-# The two inputs to `extractor_version` — the same trigger AGENTS.md names.
-GATED_FILES = ("app/extract.py", "taxonomy/skills.json")
+# The three inputs to `extractor_version` (prompts, answer-checking/tidy-up rules, and the
+# skill list) — the same trigger AGENTS.md names (HIR-309).
+GATED_FILES = ("app/extract.py", "app/taxonomy.py", "taxonomy/skills.json")
 
 # A dev run's summary. Held-out runs (`*_heldout_*`) never satisfy the gate.
 RESULT_PATTERN = "evals/results/*_dev_*/summary.json"
