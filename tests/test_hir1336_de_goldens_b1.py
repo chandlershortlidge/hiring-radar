@@ -84,7 +84,10 @@ EXPECTED_GROUPS = {
         1: ["model-serving", "openai-api"],
         2: ["triton-inference-server", "vllm"],
     },
-    "golden_165": {1: ["kubernetes", "ray", "slurm"]},
+    "golden_165": {
+        1: ["apache-spark", "ray"],
+        2: ["kubernetes", "slurm"],
+    },
     "golden_166": {
         1: ["data-engineering", "software-engineering"],
         2: [
@@ -198,7 +201,9 @@ def test_hir1336_batch1_key_attribute_and_skill_rulings() -> None:
     g165_by_id = {c["skill_id"]: c for c in g165["expected"]}
     assert g165["seniority"] == "senior"
     assert g165["production"] is None
-    for sid in ("apache-spark", "docker", "vector-databases"):
+    for sid in ("apache-spark", "ray", "kubernetes", "slurm"):
+        assert g165_by_id[sid]["requirement"] == "required"
+    for sid in ("docker", "vector-databases"):
         assert g165_by_id[sid]["requirement"] == "nice_to_have"
     assert "data-governance" not in g165_by_id
     assert "observability" not in g165_by_id
