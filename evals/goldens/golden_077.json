@@ -29,8 +29,13 @@
   "expected": [
     {
       "skill_id": "business-intelligence",
-      "requirement": "nice_to_have",
+      "requirement": "required",
       "raw_text": "Business Intelligence"
+    },
+    {
+      "skill_id": "data-engineering",
+      "requirement": "required",
+      "raw_text": "Data Engineering"
     }
   ],
   "relabeled": [
@@ -55,6 +60,16 @@
         "requirement": "nice_to_have",
         "raw_text": "beispielsweise aus der Datenanalyse, dem Data Engineering, Business Intelligence oder als Data Scientist"
       }
+    },
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added data-engineering (required) and promoted business-intelligence nice_to_have -> required",
+      "skill_ids": [
+        "business-intelligence",
+        "data-engineering"
+      ],
+      "reason": "HIR-1336 --extras-judge audit: added data-engineering (required, verbatim 'Data Engineering') and promoted existing business-intelligence from nice_to_have to required for 'beispielsweise aus der Datenanalyse, dem Data Engineering, Business Intelligence oder als Data Scientist' under 'Das bringst Du mit:' (LABELING.md line 249 / HIR-507: two taxonomy-ID options keep the ask's required label; groups_reviewed unset)."
     }
   ]
 }

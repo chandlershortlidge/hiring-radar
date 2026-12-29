@@ -46,6 +46,11 @@
       "raw_text": "vorzugsweise auf Microsoft Azure"
     },
     {
+      "skill_id": "azure-openai",
+      "requirement": "nice_to_have",
+      "raw_text": "idealerweise erste praktische Erfahrung mit Azure OpenAI"
+    },
+    {
       "skill_id": "backend-development",
       "requirement": "required",
       "raw_text": "Backend-Entwicklung"
@@ -111,11 +116,6 @@
       "raw_text": "die Bereitschaft, Deployment, Logging, Monitoring und Fehleranalyse für die eigenen Anwendungen mitzuverantworten"
     },
     {
-      "skill_id": "openai-api",
-      "requirement": "nice_to_have",
-      "raw_text": "idealerweise erste praktische Erfahrung mit Azure OpenAI"
-    },
-    {
       "skill_id": "prompt-engineering",
       "requirement": "nice_to_have",
       "raw_text": "Prompt Engineering"
@@ -177,6 +177,24 @@
         "fastapi"
       ],
       "why": "Taxonomy v21 Batch 1: with both django and fastapi now in taxonomy under 'Das wünschen wir uns', HIR-507 (two or more options with ids keep the ask's label) makes both required."
+    },
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added azure-openai (nice_to_have) and removed stale parent openai-api",
+      "skill_ids": [
+        "azure-openai",
+        "openai-api"
+      ],
+      "removed": [
+        "openai-api"
+      ],
+      "was": {
+        "skill_id": "openai-api",
+        "requirement": "nice_to_have",
+        "raw_text": "idealerweise erste praktische Erfahrung mit Azure OpenAI"
+      },
+      "reason": "HIR-1336 --extras-judge audit: added azure-openai (nice_to_have, verbatim 'idealerweise erste praktische Erfahrung mit Azure OpenAI') under 'Das wünschen wir uns' (LABELING.md Rule 2 'idealerweise') and removed stale parent openai-api, whose only quote was 'Azure OpenAI' (LABELING.md lines 41-45: never add a broad/parent skill the text does not name)."
     }
   ]
 }

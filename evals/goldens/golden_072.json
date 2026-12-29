@@ -62,6 +62,16 @@
       "raw_text": "Backend: You have experience"
     },
     {
+      "skill_id": "context-engineering",
+      "requirement": "required",
+      "raw_text": "orchestration and context engineering"
+    },
+    {
+      "skill_id": "datadog",
+      "requirement": "nice_to_have",
+      "raw_text": "Datadog"
+    },
+    {
       "skill_id": "evaluation",
       "requirement": "required",
       "raw_text": "Evaluation: you know how to make a non-deterministic system measurable"
@@ -105,6 +115,11 @@
       "skill_id": "mysql",
       "requirement": "nice_to_have",
       "raw_text": "MySQL"
+    },
+    {
+      "skill_id": "nestjs",
+      "requirement": "nice_to_have",
+      "raw_text": "Nest.js"
     },
     {
       "skill_id": "node-js",
@@ -155,6 +170,19 @@
       "skill_id": "vertex-ai",
       "requirement": "nice_to_have",
       "raw_text": "Google Vertex"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added context-engineering (required), datadog (nice_to_have), and nestjs (nice_to_have)",
+      "skill_ids": [
+        "context-engineering",
+        "datadog",
+        "nestjs"
+      ],
+      "reason": "HIR-1336 --extras-judge audit: added context-engineering (required, verbatim 'orchestration and context engineering') under ABOUT YOU (LABELING.md Rule 1; joined with 'and', ungrouped), plus datadog ('Datadog') and nestjs ('Nest.js') as nice_to_have under OUR TECH STACK (LABELING.md Rule 4, matching node-js, mysql, and postgresql)."
     }
   ]
 }

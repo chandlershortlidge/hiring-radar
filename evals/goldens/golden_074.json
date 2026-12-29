@@ -47,6 +47,12 @@
       "alternative_group": 2
     },
     {
+      "skill_id": "azure-ai-foundry",
+      "requirement": "nice_to_have",
+      "raw_text": "n8n, Azure AI Foundry",
+      "alternative_group": 4
+    },
+    {
       "skill_id": "ci-cd",
       "requirement": "required",
       "raw_text": "CI/CD pipelines"
@@ -114,7 +120,8 @@
     {
       "skill_id": "n8n",
       "requirement": "nice_to_have",
-      "raw_text": "n8n"
+      "raw_text": "n8n",
+      "alternative_group": 4
     },
     {
       "skill_id": "nlp",
@@ -151,6 +158,18 @@
       "skill_id": "workflow-automation",
       "requirement": "nice_to_have",
       "raw_text": "workflow automation tools"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added azure-ai-foundry (nice_to_have, alternative_group 4) and grouped n8n into alternative_group 4",
+      "skill_ids": [
+        "azure-ai-foundry",
+        "n8n"
+      ],
+      "reason": "HIR-1336 --extras-judge audit: added azure-ai-foundry (nice_to_have, alternative_group 4, verbatim 'n8n, Azure AI Foundry') and placed existing n8n ('n8n') into alternative_group 4 for 'workflow automation tools (n8n, Azure AI Foundry, or similar)' under A plus for this role (LABELING.md Rule 1 and alternative_group lines 232-234: broad parent workflow-automation stays ungrouped; groups 1-4 remain contiguous in document order)."
     }
   ]
 }

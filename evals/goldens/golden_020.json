@@ -51,6 +51,11 @@
       "raw_text": "initial experience or a very strong interest in designing algorithms and building Generative AI applications"
     },
     {
+      "skill_id": "machine-learning",
+      "requirement": "required",
+      "raw_text": "ML libraries"
+    },
+    {
       "skill_id": "numpy",
       "requirement": "required",
       "raw_text": "Proficient in Python (pandas, NumPy), SQL, and data visualization"
@@ -92,6 +97,15 @@
       "from": "nice_to_have",
       "to": "required",
       "reason": "Option 2: 'initial experience or a very strong interest in designing algorithms and building Generative AI applications' under Your Profile asks for one of the two."
+    },
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added machine-learning (required)",
+      "skill_ids": [
+        "machine-learning"
+      ],
+      "reason": "HIR-1336 --extras-judge audit: added machine-learning (required, verbatim 'ML libraries') from 'You have basic knowledge of ML libraries (e.g., scikit-learn)' under Your Profile (LABELING.md Rules 1, 3, and HIR-507: broad skill keeps the ask's required label while lone example scikit-learn stays nice_to_have)."
     }
   ]
 }
