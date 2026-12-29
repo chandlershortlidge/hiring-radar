@@ -619,6 +619,11 @@ def test_hir1341_dev_goldens_updated_for_taxonomy_v24():
         "golden_068": {"apache-beam"},
         "golden_152": {"metabase"},
         "golden_154": {"trino"},
+        "golden_176": {"apache-iceberg", "trino"},
+        "golden_177": {"trino"},
+        "golden_178": {"apache-iceberg"},
+        "golden_179": {"amazon-athena"},
+        "golden_180": {"apache-iceberg"},
     }
     for path in sorted((ROOT / "evals" / "goldens").glob("golden_*.json")):
         g = json.loads(path.read_text())

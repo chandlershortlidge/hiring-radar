@@ -1,0 +1,113 @@
+{
+  "id": "golden_178",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "inferred",
+  "seniority_signal": "4–7 Jahre Berufserfahrung im Big-Data-Engineering-, Data-Warehousing- oder ETL-Umfeld",
+  "seniority_reviewed": false,
+  "german": "required",
+  "german_basis": "stated",
+  "german_signal": "Sehr gute Deutsch- und Englischkenntnisse (mindestens C1)",
+  "degree": "bachelor",
+  "degree_requirement": "required",
+  "degree_or_equivalent": true,
+  "degree_signal": "Erfolgreich abgeschlossenes Studium der Informatik, Wirtschaftsinformatik oder eine vergleichbare Qualifikation",
+  "production": null,
+  "production_basis": null,
+  "production_signal": null,
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "c15e10a8e58c6096580147456808348daff02a4c82967d5107f63aa7e79607c4",
+  "source_job_id": 112,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v24 (331 skills); uses v24 apache-iceberg (required); 4–7 Jahre midpoint 5.5 -> senior inferred (HIR-634); Snowflake/Cloud/Kafka/dbt appear only in title/Deine Aufgaben and not in Dein Skillset (omitted per Rule 5).",
+  "job_description": "Berater Snowflake Data Engineer - AI & Data (w/m/d)\n\nRequisition ID: 1727716\n\nAre you ready to shape your future with confidence?\nGemeinsam die Welt jeden Tag ein bisschen besser machen. Für diesen Anspruch setzen wir bei EY alles in Bewegung und gehen als Team „all in“. Schließlich haben wir ein klares Ziel vor Augen: nachhaltigen Wert und Wachstum zu schaffen – für unsere Mandant:innen, Mitarbeitenden und die gesamte Gesellschaft. Unser globales Netzwerk aus rund 400.000 Mitarbeitenden weltweit bietet dir alle Möglichkeiten zu wachsen, dich zu entwickeln, dich zu spezialisieren sowie deine Stärken und Interessen beruflich zu verfolgen. Wir glauben daran, dass der richtige Karriereweg so individuell ist wie du.\n\nDeine Aufgaben\nAls Snowflake Data Engineer unterstützt du unsere Kund:innen dabei, komplexe geschäftliche Herausforderungen mithilfe datengetriebener Technologien zu lösen. Dabei entwickelst du moderne Datenplattformen und erschließt Mehrwert in zentralen Geschäftsbereichen wie Supply Chain, Operations, Procurement und Finance und übernimmst folgende Aufgaben:\n\n- In dieser Rolle entwickelst und betreibst du skalierbare Big-Data-Pipelines in Cloud-Umgebungen mit Schwerpunkt auf dem Snowflake Cloud Data Warehouse.\n- Bestehende On-Premises-ETL-Prozesse analysierst, modernisierst und migrierst du auf zukunftsfähige Cloud-Plattformen.\n- Geschäftsanforderungen erarbeitest du gemeinsam mit Kund:innen und relevanten Stakeholder:innen und unterstützt deren technische Umsetzung.\n- Für eine optimale Performance entwickelst du leistungsfähige Datenmodelle, führst Performance-Tuning durch und setzt fortgeschrittene Snowflake-Funktionen ein.\n- Moderne Datenpipelines für Batch- und Echtzeitverarbeitung realisierst du mit Technologien wie Kafka, NiFi, DBT, Matillion, Palantir oder Informatica.\n\nDein Skillset\n\n- Erfolgreich abgeschlossenes Studium der Informatik, Wirtschaftsinformatik oder eine vergleichbare Qualifikation sowie 4–7 Jahre Berufserfahrung im Big-Data-Engineering-, Data-Warehousing- oder ETL-Umfeld.\n- Fundierte Kenntnisse von Azure- und/oder AWS-Data-Plattformen sowie Erfahrung in der Datenmodellierung, mit verteilten Systemen, SQL- und NoSQL-Datenbanken sowie in der Batch- und Echtzeitdatenverarbeitung.\n- Sehr gute Deutsch- und Englischkenntnisse (mindestens C1) sowie praktische Erfahrung mit Python, Java oder Scala, agilen Delivery-Methoden, DevOps, Containerisierung, Apache Iceberg und Datenformaten wie ORC, Parquet und AVRO.\n\nDein Mindset\n\n- Agil: Du bist der Meinung, dass eine flexible Denkweise genauso wichtig für den Erfolg ist wie Wissen und Fähigkeiten.\n- Neugierig: Du bist ambitioniert und engagiert. Wir suchen Menschen, die in Chancen und nicht in Herausforderungen denken und durch gezielte Fragen bessere Lösungen finden.\n- Teamorientiert : Du schätzt vielfältige Perspektiven und arbeitest gerne im Team. Wir suchen Menschen, die gemeinsam mit uns etwas erreichen und ein vertrauensvolles Arbeitsumfeld schaffen wollen.\n\nDeine Benefits\nBei EY arbeitest du in leistungsstarken, interdisziplinären Teams mit innovativen Technologien. In einem flexiblen und inklusiven Arbeitsumfeld unterstützen wir dich in deinen unterschiedlichen Lebenssituationen. Inspirierende Kolleg:innen sowie Trainings- und Entwicklungsmöglichkeiten on- und off-the-Job helfen dir dabei, über dich hinauszuwachsen und die Fähigkeiten weiterzuentwickeln, die du zukünftig brauchst. Eine steile Lernkurve ist dir garantiert.Mehr über unsere Benefits .\n\nBewirb dich noch heute!\nMehr Informationen zum Bewerbungsprozess bei EY findest du auf unsererKarriereseite .\nBei EY leben wir Vielfalt und begrüßen alle Bewerbungen. Sag uns gerne frühzeitig Bescheid, wenn wir dich hinsichtlich eines barrierefreien Bewerbungsprozesses unterstützen können.\nDu hast noch Fragen? Unser Recruitment Center beantwortet diese gerne unter +49 6196 996 10005.",
+  "expected": [
+    {
+      "skill_id": "apache-iceberg",
+      "requirement": "required",
+      "raw_text": "Apache Iceberg"
+    },
+    {
+      "skill_id": "aws",
+      "requirement": "required",
+      "raw_text": "Azure- und/oder AWS-Data-Plattformen",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "azure",
+      "requirement": "required",
+      "raw_text": "Azure- und/oder AWS-Data-Plattformen",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "containerization",
+      "requirement": "required",
+      "raw_text": "Containerisierung"
+    },
+    {
+      "skill_id": "data-engineering",
+      "requirement": "required",
+      "raw_text": "Big-Data-Engineering-, Data-Warehousing- oder ETL-Umfeld",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "data-modeling",
+      "requirement": "required",
+      "raw_text": "Datenmodellierung"
+    },
+    {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "Big-Data-Engineering-, Data-Warehousing- oder ETL-Umfeld",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "data-warehousing",
+      "requirement": "required",
+      "raw_text": "Big-Data-Engineering-, Data-Warehousing- oder ETL-Umfeld",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "devops",
+      "requirement": "required",
+      "raw_text": "DevOps"
+    },
+    {
+      "skill_id": "distributed-systems",
+      "requirement": "required",
+      "raw_text": "verteilten Systemen"
+    },
+    {
+      "skill_id": "java",
+      "requirement": "required",
+      "raw_text": "Python, Java oder Scala",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "nosql",
+      "requirement": "required",
+      "raw_text": "NoSQL"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Python, Java oder Scala",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "scala",
+      "requirement": "required",
+      "raw_text": "Python, Java oder Scala",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "SQL"
+    }
+  ]
+}

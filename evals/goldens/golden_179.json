@@ -1,0 +1,170 @@
+{
+  "id": "golden_179",
+  "split": "dev",
+  "seniority": "senior",
+  "seniority_basis": "stated",
+  "seniority_signal": "Senior Data Engineer",
+  "seniority_reviewed": false,
+  "german": null,
+  "german_basis": null,
+  "german_signal": null,
+  "degree": "master",
+  "degree_requirement": "required",
+  "degree_or_equivalent": true,
+  "degree_signal": "Master's degree in Computer Science, Data Engineering, or related field (or equivalent experience).",
+  "production": null,
+  "production_basis": null,
+  "production_signal": null,
+  "production_reviewed": false,
+  "attrs_reviewed": false,
+  "groups_reviewed": true,
+  "source_sha256": "5e9ea4f8010dd89a824c2635ce4897c730e24a236a63c455bb8983764ba20033",
+  "source_job_id": 4920,
+  "labeled_by": [
+    "antigravity-worker"
+  ],
+  "label_note": "HIR-1336: labeled under evals/LABELING.md and taxonomy v24 (331 skills); uses v24 amazon-athena in required alternative_group 3; aws is nice_to_have via HIR-507 (single cloud platform example after 'such as'); per _stronger/_settle_groups first occurrence at equal strength wins, so kafka stays in group 3 (MSK/Kafka), apache-spark and dbt stay in group 2, and sole remaining streaming member flink (all partners on taxonomy) drops its singleton group as required (golden_074/162 precedent); responsibilities-only tools omitted (Rule 5).",
+  "job_description": "Senior Data Engineer - Modern Data Platform & AI (all genders)\n\nResponsibilities\n\nWith a mission to empower 15.6 million house owners across Germany and the broader DACH region, we at Aroundhome are building a platform where every strategic decision is powered by data. We're a team of around 250 people, and to accelerate our journey, we're looking for an experienced Senior Data Engineer (Modern Data Platform & AI) to contribute in shaping our data foundation together with our Data Engineers.\n\nYou will report to the Data Platform Team Lead and work closely with different stakeholders to ensure a reliable, scalable, and accessible data platform for the whole company. Touchpoints with other functional areas include Product, Marketing, Finance and Product Analytics.\n\n- Data Modeling & Transformation:\n\n- Design necessary data models and transformations to curate raw data.\n\n- Develop, optimize and maintain existing data models, pipelines, and transformations to support analytics, reporting, and AI use cases such as but not limited to curating, transforming, annotating and modeling data.\n\n- Data Platform Architecture:\n\n- Architect and contribute in implementing a scalable, modern data platform, including data lakehouse or warehouse, to support real-time/near-real-time data flows from Kafka to downstream consumers.\n\n- Optimize ETL/ELT pipelines using tools like DBT, Spark, or Airflow, bridging upstream (e.g., Debezium, MSK) and downstream processes.\n\n- Evaluate and integrate new technologies to support hybrid monolith-microservices architecture and ML and AI enablement.\n\n- Ensure seamless migrations and minimal disruptions during platform evolution.\n\n- Real-Time Data Integration: Build and optimize real-time data pipelines using Kafka, Spark, and Delta Live Tables.\n\n- Data Governance & Quality:\n\n- Support the Team Lead in establishing and enforcing data governance frameworks, including data lineage, quality standards, catalogue, metadata management, SSOT for business glossaries/CBC terms, and policies to ensure reliable reporting.\n\n- Ensure the existence of, or adaptation to, full Data Life Cycle Management (DLCM) and end-to-end testing.\n\n- AI/ML Enablement: Collaborate with the team to integrate AI/ML capabilities, such as feature engineering and model serving, to accelerate data products for market penetration and operational efficiency, as well as operationalizing ML models and integrate AI into business processes.\n\n- Knowledge Sharing: Mentor the team on best practices, modern tools (e.g., Databricks, Snowflake, AI adaptation and integrations like Cursor/CodeRabbit), and cloud-native scalability. And last but not least foster a culture of innovation and continuous improvement.\n\n- Stakeholder Collaboration: Collaborate with Product Analytics, domain teams, and business to deliver data solutions that drive value and are aligned with business needs.\n\nSkills\n\n- Master's degree in Computer Science, Data Engineering, or related field (or equivalent experience).\n\n- 10+ years of experience in data engineering, with 5+ years in senior roles focused on modern architectures.\n\n- Excellent communication and collaboration skills, the ability to drive change and influence stakeholders, and a passion for mentoring, coaching, and sharing knowledge.\n\n- Proven expertise in designing, developing & maintaining data lakehouses/DWH (e.g., Databricks Delta Lake, Snowflake) and transformations (e.g., DBT, SQL/Python/Spark).\n\n- Strong experience with cloud platforms such as AWS services (S3, Athena, MSK/Kafka, Terraform) and real-time streaming (e.g., Kafka, Spark Structured Streaming, Flink).\n\n- Hands-on knowledge of data governance tools (e.g., Unity Catalog, Collibra) for lineage, quality, catalogs, and SSOT.\n\n- Familiarity in AI/ML pipelines and MLOps (e.g., MLflow, feature stores) and complex system integration within modern data technologies.\n\n- Proficiency in CI/CD for data, and tools like Git, Airflow, or dbt Cloud.\n\n- Experience with large-scale data modeling (DataVault, dimensional, schema-on-read) and optimizing for self-service analytics.\n\nWhat we offer\n\nHybrid Work // Stay flexible: Decide freely whether you want to work from our office in Berlin, from home throughout Germany, or fully remote from Portugal. Additionally, we offer you the possibility to work up to 30 days per year from selected EU countries.\n\nRoom to grow // Stay curious: In regular/annual feedback meetings, you design your own personal development path together with your team lead. In addition, we offer monthly Tech Talks, an annual training budget, as well as great workshops to seek new input and specific training for your personal development.\n\nMental & physical health // Stay healthy & active: We care about your well-being and support your health with a discounted membership at Urban Sports Club. In addition, our cooperation partner “Fürstenberg Institute” is available to you and your family members with advice and support when it comes to mental health & coaching.\n\nTaking responsibility // We #care: We care for our planet and the people who are living on it. To make our world a little bit better, our ESG Team (Environmental, Social & Governance) promotes our awareness for environmentally friendly behavior. In addition, we work with JobRad, offer a discounted BVG ticket, and actively support social projects in Berlin at our annual Social Day to give something back.\n\nTeamspirit // Stay connected: What drives us is our sense of community. That's why we celebrate our Company Day once a month in our office at Potsdamer Platz, where everyone gets together in person. In addition to a comprehensive update of our C-Board, the main focus is on togetherness and the exchange of ideas over lunch and dinner together.\n\nFind Jobs in Germany on Arbeitnow",
+  "expected": [
+    {
+      "skill_id": "ai-ml",
+      "requirement": "required",
+      "raw_text": "AI/ML pipelines"
+    },
+    {
+      "skill_id": "airflow",
+      "requirement": "required",
+      "raw_text": "tools like Git, Airflow, or dbt Cloud",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "amazon-athena",
+      "requirement": "required",
+      "raw_text": "cloud platforms such as AWS services (S3, Athena, MSK/Kafka, Terraform)",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "apache-spark",
+      "requirement": "required",
+      "raw_text": "transformations (e.g., DBT, SQL/Python/Spark)",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "aws",
+      "requirement": "nice_to_have",
+      "raw_text": "cloud platforms such as AWS services"
+    },
+    {
+      "skill_id": "aws-s3",
+      "requirement": "required",
+      "raw_text": "cloud platforms such as AWS services (S3, Athena, MSK/Kafka, Terraform)",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "ci-cd",
+      "requirement": "required",
+      "raw_text": "CI/CD for data"
+    },
+    {
+      "skill_id": "cloud",
+      "requirement": "required",
+      "raw_text": "cloud platforms"
+    },
+    {
+      "skill_id": "data-engineering",
+      "requirement": "required",
+      "raw_text": "10+ years of experience in data engineering"
+    },
+    {
+      "skill_id": "data-governance",
+      "requirement": "required",
+      "raw_text": "data governance tools"
+    },
+    {
+      "skill_id": "data-modeling",
+      "requirement": "required",
+      "raw_text": "large-scale data modeling (DataVault, dimensional, schema-on-read)"
+    },
+    {
+      "skill_id": "data-warehousing",
+      "requirement": "required",
+      "raw_text": "data lakehouses/DWH"
+    },
+    {
+      "skill_id": "databricks",
+      "requirement": "required",
+      "raw_text": "data lakehouses/DWH (e.g., Databricks Delta Lake, Snowflake)",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "dbt",
+      "requirement": "required",
+      "raw_text": "transformations (e.g., DBT, SQL/Python/Spark)",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "delta-lake",
+      "requirement": "required",
+      "raw_text": "data lakehouses/DWH (e.g., Databricks Delta Lake, Snowflake)",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "feature-stores",
+      "requirement": "required",
+      "raw_text": "MLOps (e.g., MLflow, feature stores)",
+      "alternative_group": 4
+    },
+    {
+      "skill_id": "flink",
+      "requirement": "required",
+      "raw_text": "real-time streaming (e.g., Kafka, Spark Structured Streaming, Flink)"
+    },
+    {
+      "skill_id": "git",
+      "requirement": "required",
+      "raw_text": "tools like Git, Airflow, or dbt Cloud",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "kafka",
+      "requirement": "required",
+      "raw_text": "cloud platforms such as AWS services (S3, Athena, MSK/Kafka, Terraform)",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "mlflow",
+      "requirement": "required",
+      "raw_text": "MLOps (e.g., MLflow, feature stores)",
+      "alternative_group": 4
+    },
+    {
+      "skill_id": "mlops",
+      "requirement": "required",
+      "raw_text": "MLOps"
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "transformations (e.g., DBT, SQL/Python/Spark)",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "snowflake",
+      "requirement": "required",
+      "raw_text": "data lakehouses/DWH (e.g., Databricks Delta Lake, Snowflake)",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "sql",
+      "requirement": "required",
+      "raw_text": "transformations (e.g., DBT, SQL/Python/Spark)",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "terraform",
+      "requirement": "required",
+      "raw_text": "cloud platforms such as AWS services (S3, Athena, MSK/Kafka, Terraform)",
+      "alternative_group": 3
+    }
+  ]
+}
