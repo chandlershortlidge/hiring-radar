@@ -42,6 +42,11 @@
       "raw_text": "Advanced knowledge of Kubernetes for orchestrating containerized ML workloads"
     },
     {
+      "skill_id": "data-pipelines",
+      "requirement": "required",
+      "raw_text": "data pipelines"
+    },
+    {
       "skill_id": "deep-learning",
       "requirement": "nice_to_have",
       "raw_text": "Familiarity with deep learning frameworks such as TensorFlow or PyTorch"
@@ -96,6 +101,15 @@
       "from": "required",
       "to": "nice_to_have",
       "reason": "'ideally in Python or Java' softens an addition to 'Strong programming skills'."
+    },
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added data-pipelines (required)",
+      "skill_ids": [
+        "data-pipelines"
+      ],
+      "reason": "HIR-1336 extras-judge audit (Batch 1): 'data pipelines' appears under Required Skills and Qualifications ('Hands-on expertise with AWS cloud services for ML applications and data pipelines.'; LABELING.md Rule 1 -> required, matching aws)."
     }
   ]
 }

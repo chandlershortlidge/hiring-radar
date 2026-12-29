@@ -72,6 +72,11 @@
       "skill_id": "software-engineering",
       "requirement": "required",
       "raw_text": "Software engineering fundamentals: Solid understanding of API design, data modeling, async processing, error handling, and building distributed systems that scale efficiently"
+    },
+    {
+      "skill_id": "testing",
+      "requirement": "required",
+      "raw_text": "comprehensive testing"
     }
   ],
   "relabeled": [
@@ -83,6 +88,15 @@
         "apis"
       ],
       "reason": "HIR-87 rule 3: OpenAI/Anthropic APIs (model API -> llms already present)."
+    },
+    {
+      "ticket": "HIR-1336",
+      "date": "2026-12-29",
+      "change": "added testing (required)",
+      "skill_ids": [
+        "testing"
+      ],
+      "reason": "HIR-1336 extras-judge audit (Batch 1): 'comprehensive testing' appears under Must-haves ('Strong Python engineering skills: Experience building production AI systems with clean, maintainable code, comprehensive testing, and performance optimization at scale.'; LABELING.md Rule 1 & One criterion per skill per JD -> required)."
     }
   ]
 }
