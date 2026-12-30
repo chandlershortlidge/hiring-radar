@@ -52,6 +52,7 @@ from app import (
     queries as q,
     rate_limit,
     robot_sign_in,
+    seo,
 )
 from app import sentry_hook
 from app.response_cache import ResponseCache, data_version, file_fingerprint
@@ -759,19 +760,75 @@ def create_app(
             task.add_done_callback(background.discard)
         return Response(status_code=204)
 
+    # --- search & crawler discovery (HIR-1356, app/seo.py) ----------------------------
+    # Registered before the SPA catch-all so /robots.txt and /sitemap.xml never answer
+    # with index.html. A real file at WEB_DIST/robots.txt still wins if present.
+
+    @app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
+    def get_robots_txt():
+        static_robots = WEB_DIST / "robots.txt"
+        if WEB_DIST.exists() and static_robots.is_file():
+            return FileResponse(static_robots, media_type="text/plain; charset=utf-8")
+        return Response(
+            content=seo.robots_txt(),
+            media_type="text/plain; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    def _build_sitemap(_key) -> bytes:
+        with db.readonly(db_path) as c:
+            return seo.sitemap_xml(c, now_iso())
+
+    sitemap_cache = ResponseCache(_build_sitemap, fingerprint, max_age=3600, stale_ok=False)
+
+    @app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
+    async def get_sitemap_xml():
+        return Response(
+            content=await sitemap_cache.aget("sitemap"),
+            media_type="application/xml; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
     # --- frontend -------------------------------------------------------------------
+
+    def _render_page(key) -> tuple[bytes, int]:
+        index_str, _mtime_ns, route = key
+        template = Path(index_str).read_text(encoding="utf-8")
+        if "</head>" not in template:
+            status = 404 if route.kind == "not_found" else 200
+            return template.encode("utf-8"), status
+        now = now_iso()
+        with fill_slots, db.readonly(db_path) as c:
+            meta = seo.page_meta(c, route, now, tax)
+        rendered = seo.inject_html(template, meta)
+        return rendered.encode("utf-8"), meta.status_code
+
+    page_cache = ResponseCache(
+        _render_page,
+        fingerprint,
+        max_age=300,
+        stale_ok=False,
+        max_bytes=8 * 1024 * 1024,
+    )
 
     if WEB_DIST.exists():
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
 
-        @app.get("/{path:path}", include_in_schema=False)
-        def spa(path: str):
+        @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+        async def spa(path: str, request: Request):
             # Unknown /.well-known/* paths (not registered in discovery.OPEN_PATHS) must
             # return 404, not index.html (HIR-1281): MCP clients probe OAuth metadata paths
             # expecting 404 when the server does not use OAuth.
             norm = path.lstrip("/")
             if norm == ".well-known" or norm.startswith(".well-known/"):
                 raise HTTPException(404, "no such route")
+            raw_path = request.scope.get("raw_path", b"").decode("latin1")
+            decoded_path = request.scope.get("path", "/" + path)
+            index_path = WEB_DIST / "index.html"
+            # Preserve existing 200 SPA fallback for traversal/null-byte/overlong probes
+            # (HIR-931, HIR-971, HIR-983).
+            if seo.is_unsafe_path(raw_path, decoded_path):
+                return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
             # Only serve files inside the built site; any other path gets the page.
             root = WEB_DIST.resolve()
             try:
@@ -781,7 +838,19 @@ def create_app(
                 is_site_file = False
             if is_site_file:
                 return FileResponse(target)
-            return FileResponse(WEB_DIST / "index.html", headers={"Cache-Control": "no-cache"})
+            route = seo.parse_route(decoded_path)
+            # Collapse all unknown paths into one cache key so scanners cannot fill the cache.
+            cache_route = (
+                seo.ParsedRoute(kind="not_found", path="/") if route.kind == "not_found" else route
+            )
+            mtime_ns = index_path.stat().st_mtime_ns
+            body, status_code = await page_cache.aget((str(index_path), mtime_ns, cache_route))
+            return Response(
+                content=body,
+                status_code=status_code,
+                media_type="text/html; charset=utf-8",
+                headers={"Cache-Control": "no-cache"},
+            )
 
     return app
 

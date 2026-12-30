@@ -517,13 +517,26 @@ export default function App() {
   // filled by the job list into the box the tabs leave for it (HIR-627).
   const cityJobs = market.view === "city" && !onMarket;
   const [toolsEl, setToolsEl] = useState(null);
-  // The browser tab names the Skill demand tab as the tab itself does (HIR-627).
+  // Keep the browser tab title aligned with server-rendered metadata (HIR-627, HIR-1356).
   useEffect(() => {
-    if (!onMarket) return undefined;
+    if (route.view === "job") return undefined;
+    let next = "Hiring Radar — AI, ML & Data Job Market Skills";
+    if (pageAbout) next = "About the data · Hiring Radar";
+    else if (pageConnect) next = "Connect MCP · Hiring Radar";
+    else if (pageAccount) next = "Account · Hiring Radar";
+    else if (onMarket) {
+      next = `${SKILL_DEMAND}${placeName ? ` · ${placeName}` : ""} · Hiring Radar`;
+    } else if (market.view === "compare") {
+      next = `${compareCities.join(" vs ")} AI & Data Skills · Hiring Radar`;
+    } else if (market.view === "city" && placeName) {
+      next = market.family
+        ? `${familyLabel(market.family)} Jobs in ${placeName} · Hiring Radar`
+        : `${placeName} AI & Data Jobs · Hiring Radar`;
+    }
     const before = document.title;
-    document.title = `${SKILL_DEMAND}${placeName ? ` · ${placeName}` : ""} · Hiring Radar`;
+    document.title = next;
     return () => { document.title = before; };
-  }, [onMarket, placeName]);
+  }, [route.view, pageAbout, pageConnect, pageAccount, onMarket, market.view, market.family, placeName, compareCities]);
   const cityLabel = filters.compare ? compareCities.join(" + ") : placeName || PLACE_NAMES.join(" + ");
   // What the chart's heading calls the roles: the chosen family, or every role we track.
   const roleLabel = roleJobs(market.family);
