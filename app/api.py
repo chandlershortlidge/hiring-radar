@@ -53,6 +53,7 @@ from app import (
     rate_limit,
     robot_sign_in,
     seo,
+    seo_render,
 )
 from app import sentry_hook
 from app.response_cache import ResponseCache, data_version, file_fingerprint
@@ -791,6 +792,12 @@ def create_app(
 
     # --- frontend -------------------------------------------------------------------
 
+    def _cached_skills_for_seo(f: q.Filters):
+        cf = _canonical_filters(f)
+        if cf in KEPT_SKILLS:
+            return json.loads(kept.get(cf))
+        return None
+
     def _render_page(key) -> tuple[bytes, int]:
         index_str, _mtime_ns, route = key
         template = Path(index_str).read_text(encoding="utf-8")
@@ -799,8 +806,22 @@ def create_app(
             return template.encode("utf-8"), status
         now = now_iso()
         with fill_slots, db.readonly(db_path) as c:
-            meta = seo.page_meta(c, route, now, tax)
-        rendered = seo.inject_html(template, meta)
+            job = None
+            job_loaded = False
+            if route.kind in ("job", "city_job") and route.job_id is not None:
+                job = q.job_detail(c, route.job_id, now)
+                job_loaded = True
+            meta = seo.page_meta(c, route, now, tax, job=job, job_loaded=job_loaded)
+            body_html = seo_render.render_body(
+                c,
+                route,
+                now,
+                tax,
+                job=job,
+                job_loaded=job_loaded,
+                cached_skills=_cached_skills_for_seo,
+            )
+        rendered = seo.inject_html(template, meta, body_html=body_html)
         return rendered.encode("utf-8"), meta.status_code
 
     page_cache = ResponseCache(
@@ -808,7 +829,7 @@ def create_app(
         fingerprint,
         max_age=300,
         stale_ok=False,
-        max_bytes=8 * 1024 * 1024,
+        max_bytes=12 * 1024 * 1024,
     )
 
     if WEB_DIST.exists():
