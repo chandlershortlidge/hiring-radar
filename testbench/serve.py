@@ -57,6 +57,7 @@ BLANKED = (
     "JSEARCH_API_KEY",
     "BRAVE_API_KEY",
     "OPENAI_API_KEY",
+    "INDEXNOW_KEY",
 )
 
 

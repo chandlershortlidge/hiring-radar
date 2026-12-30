@@ -223,6 +223,28 @@ def cmd_import_labels(args):
     print(import_answers(open_db()).line())
 
 
+def cmd_indexnow(args):
+    """Submit canonical public open job and live market URLs to IndexNow (HIR-1358)."""
+    from app import indexnow
+
+    conn = open_db()
+    try:
+        urls = indexnow.urls_for_open_site(conn, now_iso(), limit=args.limit)
+    finally:
+        conn.close()
+    res = indexnow.submit(urls, dry_run=args.dry_run)
+    if res["skipped"]:
+        print(f"indexnow: skipped ({res['reason']}; {len(urls)} URL(s) collected)")
+    elif res["errors"]:
+        print(
+            f"indexnow: submitted {res['sent']}/{len(urls)} URL(s) with errors: {', '.join(res['errors'])}"
+        )
+    else:
+        print(
+            f"indexnow: submitted {res['sent']} URL(s) in {res['batches']} batch(es) ({res['statuses']})"
+        )
+
+
 def cmd_poll(args):
     if not args.no_extract:
         require_anthropic_key()  # before the fetch, so no job is stored that cannot then be read
@@ -259,6 +281,10 @@ def cmd_poll(args):
     # New jobs first, as a small batch of their own: on 9 Dec the day's 40 new postings sat
     # in one batch with 2,800 re-reads and showed "not read yet" until all of it ended.
     read_new_jobs(conn)
+    if r.new_job_ids:
+        from app import indexnow
+
+        indexnow.notify_after_poll(conn, r.new_job_ids)
     # A poll of named boards reads only what has never been read; re-reads after a
     # version bump belong to the full daily poll (HIR-576) or batched re-read (HIR-1289).
     if args.first_reads_only:
@@ -1479,6 +1505,13 @@ def main(argv=None):
         "import-labels",
         help="load each labeller's own answer from evals/labeling/<run>/raw into the database",
     ).set_defaults(fn=cmd_import_labels)
+    p = sub.add_parser(
+        "indexnow",
+        help="submit canonical open public job and live market URLs to IndexNow (HIR-1358)",
+    )
+    p.add_argument("--dry-run", action="store_true", help="print URL count without submitting")
+    p.add_argument("--limit", type=int, default=None, help="maximum number of URLs to submit")
+    p.set_defaults(fn=cmd_indexnow)
     p = sub.add_parser("serve", help="run the dashboard API (and web/dist if built)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))

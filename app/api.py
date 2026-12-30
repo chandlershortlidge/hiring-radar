@@ -48,12 +48,14 @@ from app import (
     db,
     discovery,
     flags,
+    indexnow,
     mcp_server,
     queries as q,
     rate_limit,
     robot_sign_in,
     seo,
     seo_render,
+    seo_schema,
 )
 from app import sentry_hook
 from app.response_cache import ResponseCache, data_version, file_fingerprint
@@ -790,6 +792,18 @@ def create_app(
             headers={"Cache-Control": "public, max-age=3600"},
         )
 
+    # Optional IndexNow ownership verification file (HIR-1358); inert when unset.
+    indexnow_key = indexnow.configured_key()
+    if indexnow_key:
+
+        @app.api_route(f"/{indexnow_key}.txt", methods=["GET", "HEAD"], include_in_schema=False)
+        def get_indexnow_key():
+            return Response(
+                content=indexnow_key,
+                media_type="text/plain; charset=utf-8",
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+
     # --- frontend -------------------------------------------------------------------
 
     def _cached_skills_for_seo(f: q.Filters):
@@ -808,10 +822,21 @@ def create_app(
         with fill_slots, db.readonly(db_path) as c:
             job = None
             job_loaded = False
+            stats_data = None
             if route.kind in ("job", "city_job") and route.job_id is not None:
                 job = q.job_detail(c, route.job_id, now)
                 job_loaded = True
-            meta = seo.page_meta(c, route, now, tax, job=job, job_loaded=job_loaded)
+            elif route.kind in ("home", "city", "market", "about"):
+                stats_data = q.stats(c, now, skills_tracked=len(tax.skills))
+            meta = seo.page_meta(
+                c,
+                route,
+                now,
+                tax,
+                job=job,
+                job_loaded=job_loaded,
+                stats_data=stats_data,
+            )
             body_html = seo_render.render_body(
                 c,
                 route,
@@ -821,7 +846,15 @@ def create_app(
                 job_loaded=job_loaded,
                 cached_skills=_cached_skills_for_seo,
             )
-        rendered = seo.inject_html(template, meta, body_html=body_html)
+            last_updated = (stats_data or {}).get("last_updated")
+            date_modified = last_updated[:10] if last_updated and len(last_updated) >= 10 else None
+            head_extra = seo_schema.head_jsonld(
+                route,
+                meta,
+                job=job,
+                date_modified=date_modified,
+            )
+        rendered = seo.inject_html(template, meta, head_extra=head_extra, body_html=body_html)
         return rendered.encode("utf-8"), meta.status_code
 
     page_cache = ResponseCache(
