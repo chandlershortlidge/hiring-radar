@@ -57,14 +57,18 @@ def urls_for_jobs(conn: sqlite3.Connection, job_ids: list[int]) -> list[str]:
     urls: list[str] = []
     public_ids: list[int] = []
 
+    public_rule, public_params = q.public_clause()
     for raw_id in job_ids:
         jid = int(raw_id)
-        if not q.is_public(conn, jid):
+        row = conn.execute(
+            f"SELECT j.family FROM job j WHERE j.id = ? AND {public_rule}",
+            [jid] + public_params,
+        ).fetchone()
+        if not row:
             continue
         public_ids.append(jid)
         urls.append(f"{seo.SITE}/jobs/{jid}")
-        row = conn.execute("SELECT family FROM job WHERE id = ?", (jid,)).fetchone()
-        family = row["family"] if row and row["family"] in live_tracks else None
+        family = row["family"] if row["family"] in live_tracks else None
         place_rows = conn.execute("SELECT place FROM job_place WHERE job_id = ?", (jid,)).fetchall()
         for pr in place_rows:
             place = pr["place"]

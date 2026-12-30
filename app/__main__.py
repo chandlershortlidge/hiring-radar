@@ -281,10 +281,11 @@ def cmd_poll(args):
     # New jobs first, as a small batch of their own: on 9 Dec the day's 40 new postings sat
     # in one batch with 2,800 re-reads and showed "not read yet" until all of it ended.
     read_new_jobs(conn)
-    if r.new_job_ids:
+    new_job_ids = getattr(r, "new_job_ids", None)
+    if new_job_ids:
         from app import indexnow
 
-        indexnow.notify_after_poll(conn, r.new_job_ids)
+        indexnow.notify_after_poll(conn, new_job_ids)
     # A poll of named boards reads only what has never been read; re-reads after a
     # version bump belong to the full daily poll (HIR-576) or batched re-read (HIR-1289).
     if args.first_reads_only:
