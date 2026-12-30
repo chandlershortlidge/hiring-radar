@@ -310,7 +310,8 @@ def test_unknown_and_missing_routes_return_404_noindex_html(site, path):
     assert r.status_code == 404, path
     assert r.headers["content-type"].startswith("text/html")
     assert '<meta name="robots" content="noindex, follow" />' in r.text
-    assert '<div id="root"></div>' in r.text
+    assert '<div id="root">' in r.text
+    assert "ssr-snapshot" in r.text
 
 
 def test_incubating_job_returns_404(site):
