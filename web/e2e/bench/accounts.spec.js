@@ -557,12 +557,6 @@ test("Google and GitHub sign-in buttons redirect to each provider's authorizatio
 
 test("saving the three new track roles persists to the account without 422 (HIR-1360)", async ({ page, request, problems }) => {
   await emptyMailbox(request);
-  const statuses = [];
-  page.on("response", (r) => {
-    if (new URL(r.url()).pathname === "/api/me/profile" && r.request().method() === "PUT") {
-      statuses.push(r.status());
-    }
-  });
 
   await page.goto("/berlin");
   await waitForList(page);
@@ -575,11 +569,14 @@ test("saving the three new track roles persists to the account without 422 (HIR-
     await expect(drawer.locator(".drawer-head p")).toHaveText("Saved in this browser and in your account.");
     await drawer.locator("#role").selectOption(role);
     if (i === 0) await drawer.getByRole("button", { name: "Mid", exact: true }).click();
+    const putDone = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/api/me/profile" && r.request().method() === "PUT",
+    );
     await drawer.getByRole("button", { name: "Show my jobs", exact: true }).click();
+    expect((await putDone).status()).toBe(200);
     await expect(drawer).toBeHidden();
     await expect.poll(async () => (await readApi(page, "/api/me/profile")).profile?.role).toBe(role);
   }
-  expect(statuses).toEqual([200, 200, 200]);
   const drawer = await openProfileDrawer(page);
   await expect(drawer.locator(".drawer-head p")).toHaveText("Saved in this browser and in your account.");
 });
