@@ -50,7 +50,17 @@ from app.accounts import SESSION_COOKIE, Settings, session_user, site_check
 # The profile drawer's roles (web/src/ProfileDrawer.jsx ROLES); "" is a profile with no role
 # picked yet. Levels and degrees as web/src/profile.js and web/src/format.js store them ("" is
 # "None / bootcamp").
-ROLES = ("", "AI engineer", "ML engineer", "Data scientist", "LLM / applied scientist", "Other")
+ROLES = (
+    "",
+    "AI engineer",
+    "ML engineer",
+    "Forward deployed engineer",
+    "Data scientist",
+    "Data engineer",
+    "ML platform",
+    "LLM / applied scientist",
+    "Other",
+)
 LEVELS = q.SENIORITIES
 DEGREES = ("", "bachelor", "master", "phd")
 FIELDS = ("role", "seniority", "languages", "degree", "degree_field", "production", "skills")

@@ -390,12 +390,17 @@ export function findDegree(cvText, { year = new Date().getFullYear() } = {}) {
 // One role must be named, or two joined as one title ("Junior Data Scientist / ML
 // Engineer", "Data Scientist & ML Engineer"): then the first is taken (HIR-1024, Kofi's CV).
 // Two roles apart from each other, or three, are left for the visitor. The labels are the
-// drawer's own role choices.
+// drawer's own role choices. Overlapping matches on one title are resolved before joining:
+// Forward deployed engineer always outranks overlapping tracks (matching app/scope.py),
+// otherwise the longer span wins, then earlier start, then pattern order (HIR-1360).
 const ROLE_PATTERNS = [
-  ["AI engineer", /\b(?:ai|a\.i\.|llm|genai|generative ai|applied ai)\s+engineer\b/i],
-  ["ML engineer", /\b(?:ml|machine[- ]learning|mlops)\s+engineer\b/i],
-  ["Data scientist", /\bdata\s+scientist\b/i],
-  ["LLM / applied scientist", /\b(?:applied|research|llm|ai|nlp)\s+scientist\b/i],
+  ["Forward deployed engineer", /\b(?:forward[- ]deploy(?:ed|ment)(?:\s+(?:ai|ml|data|software|solutions?|systems?)){0,2}\s+engineer|deployed\s+(?:(?:ai|ml|data|software)\s+)?engineer|fde)\b/i],
+  ["ML platform", /\b(?:(?:ml[\s-]?ops|ml\s+platform|machine[- ]learning\s+(?:platform|infra(?:structure)?)|ml\s+infra(?:structure)?|ai\s*\/\s*ml\s+(?:platform|infra(?:structure)?)|ai\s+(?:platform|infra(?:structure)?))\s+(?:engineer|architect|lead|intern|werkstudent(?:in)?|working[- ]student)|ai\s+infrastructure\s+reliability\s+engineer)\b/i],
+  ["AI engineer", /\b(?:ai\s*[\/&]\s*ml|ai|a\.i\.|llm|genai|generative ai|applied ai)\s+engineer\b/i],
+  ["ML engineer", /\b(?:ml\s*[\/&]\s*ai|ml|machine[- ]learning)\s+engineer\b/i],
+  ["Data scientist", /\b(?:data\s+scientist|(?:working[- ]student|werkstudent(?:in)?|intern|internship|praktik(?:um|ant(?:in)?)|head\s+of|lead|director\s+of|vp\s+(?:of\s+)?|manager(?:\s+of)?)(?:\s*[-–—,:]\s*|\s+(?:in\s+|for\s+)?)data\s+science|data\s+science\s+(?:intern|working[- ]student|werkstudent(?:in)?|lead|manager|head|director))\b/i],
+  ["Data engineer", /\b(?:(?:data|analytics|data\s+platform|data\s+pipeline|etl(?:\s*[\/&]\s*elt)?(?:\s+pipeline)?)\s+engineer|daten[- ]?ingenieur(?:in)?)\b/i],
+  ["LLM / applied scientist", /\b(?:(?:applied|research|llm|ai|nlp)\s+scientist|(?:(?:ai|ml|nlp|llm|applied)\s+)?research\s+intern|applied\s+science\s+intern)\b/i],
 ];
 const HEADINGS_SRC = "summary|profile|about me|skills|experience|professional experience|work experience|education|projects|selected projects|berufserfahrung|kenntnisse|ausbildung";
 const HEADER_END = new RegExp(`\\b(?:${HEADINGS_SRC})\\b\\s*:?\\s*(?:\\n|$)`, "i");
@@ -414,12 +419,25 @@ export function findRole(cvText) {
   const ends = [text.search(HEADER_END), text.search(HEADER_END_CAPS)].filter((i) => i > 0);
   const end = ends.length ? Math.min(...ends) : -1;
   const header = text.slice(0, end > 0 ? Math.min(end, 600) : 300);
-  const hits = ROLE_PATTERNS.map(([role, re]) => ({ role, m: re.exec(header) }))
-    .filter((h) => h.m).sort((a, b) => a.m.index - b.m.index);
+  const raw = ROLE_PATTERNS.map(([role, re], priority) => {
+    const m = re.exec(header);
+    return m ? { role, start: m.index, end: m.index + m[0].length, priority } : null;
+  }).filter(Boolean);
+  raw.sort((a, b) =>
+    Number(b.role === "Forward deployed engineer") - Number(a.role === "Forward deployed engineer")
+    || (b.end - b.start) - (a.end - a.start)
+    || a.start - b.start
+    || a.priority - b.priority
+  );
+  const hits = [];
+  for (const h of raw) {
+    if (!hits.some((k) => h.start < k.end && k.start < h.end)) hits.push(h);
+  }
+  hits.sort((a, b) => a.start - b.start);
   if (hits.length === 1) return hits[0].role;
   if (hits.length !== 2) return "";
   const [a, b] = hits;
-  return ROLE_JOIN.test(header.slice(a.m.index + a.m[0].length, b.m.index)) ? a.role : "";
+  return ROLE_JOIN.test(header.slice(a.end, b.start)) ? a.role : "";
 }
 
 // --- the whole CV ------------------------------------------------------------------------

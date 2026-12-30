@@ -33,7 +33,16 @@ export function withinLimits(p) {
   return { ...p, languages: parseLanguages((p.languages || []).join(",")), degree_field: (p.degree_field || "").slice(0, DEGREE_FIELD_CHARS) };
 }
 
-const ROLES = ["AI engineer", "ML engineer", "Data scientist", "LLM / applied scientist", "Other"];
+export const ROLES = [
+  "AI engineer",
+  "ML engineer",
+  "Forward deployed engineer",
+  "Data scientist",
+  "Data engineer",
+  "ML platform",
+  "LLM / applied scientist",
+  "Other",
+];
 
 // What "+ Add a language" offers as you type: the language names the CV reader knows
 // (HIR-670), in English. Names only, as on a CV (spec §7a: no levels). Not a closed list:

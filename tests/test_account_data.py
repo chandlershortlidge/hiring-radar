@@ -173,6 +173,21 @@ def test_the_profile_is_stored_and_read_back(env):
     assert rows(env, "SELECT count(*) FROM user_profile") == [(1,)]
 
 
+@pytest.mark.parametrize(
+    "role",
+    ["Forward deployed engineer", "Data engineer", "ML platform"],
+)
+def test_the_new_track_roles_save_and_read_back(env, role):
+    from app.taxonomy import Taxonomy
+
+    profile = PROFILE | {"role": role}
+    assert account_data.check_profile(profile, Taxonomy.load().skills) == profile
+    c = signed_in(env)
+    r = c.put("/api/me/profile", json=profile, headers=ORIGIN)
+    assert r.status_code == 200 and r.json()["profile"] == profile
+    assert c.get("/api/me/profile").json()["profile"] == profile
+
+
 def test_clearing_the_profile_removes_it(env):
     c = signed_in(env)
     c.put("/api/me/profile", json=PROFILE, headers=ORIGIN)

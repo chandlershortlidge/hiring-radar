@@ -19,7 +19,10 @@ export const SUGGEST_MAX = 6;
 export const ROLE_FAMILY = {
   "AI engineer": "ai-engineer",
   "ML engineer": "ml-engineer",
+  "Forward deployed engineer": "forward-deployed-engineer",
   "Data scientist": "data-scientist",
+  "Data engineer": "data-engineer",
+  "ML platform": "ml-platform",
   "LLM / applied scientist": "research",
 };
 

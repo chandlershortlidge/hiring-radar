@@ -34,7 +34,11 @@ describe("the filters a profile sets", () => {
 
   it("start the page on the profile's role", () => {
     expect(roleFamily("AI engineer")).toBe("ai-engineer");
+    expect(roleFamily("ML engineer")).toBe("ml-engineer");
+    expect(roleFamily("Forward deployed engineer")).toBe("forward-deployed-engineer");
     expect(roleFamily("Data scientist")).toBe("data-scientist");
+    expect(roleFamily("Data engineer")).toBe("data-engineer");
+    expect(roleFamily("ML platform")).toBe("ml-platform");
     expect(roleFamily("LLM / applied scientist")).toBe("research");
     expect(roleFamily("Other")).toBeNull();
     expect(roleFamily("")).toBeNull();

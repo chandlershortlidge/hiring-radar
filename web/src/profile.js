@@ -98,7 +98,15 @@ export function useProfile() {
 // Berlin" starts on the profile's role). Postings with "scientist" in the title other than
 // data scientists are filed under Research, so an applied scientist starts there. "Other"
 // and an empty role have no family: the page keeps its own default.
-const ROLE_FAMILY = { "ai engineer": "ai-engineer", "ml engineer": "ml-engineer", "data scientist": "data-scientist", "llm / applied scientist": "research" };
+const ROLE_FAMILY = {
+  "ai engineer": "ai-engineer",
+  "ml engineer": "ml-engineer",
+  "forward deployed engineer": "forward-deployed-engineer",
+  "data scientist": "data-scientist",
+  "data engineer": "data-engineer",
+  "ml platform": "ml-platform",
+  "llm / applied scientist": "research",
+};
 export const roleFamily = (role) => ROLE_FAMILY[(role || "").trim().toLowerCase()] || null;
 
 // --- fit --------------------------------------------------------------------------------

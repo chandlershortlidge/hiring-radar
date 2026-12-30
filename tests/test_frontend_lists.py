@@ -38,7 +38,7 @@ from pathlib import Path
 
 import pytest
 
-from app import discover, geo, mcp_server, pay_text, queries, scope
+from app import account_data, discover, geo, mcp_server, pay_text, queries, scope
 
 WEB = Path(__file__).resolve().parent.parent / "web" / "src"
 
@@ -299,3 +299,38 @@ def test_an_incubating_place_drops_out_of_the_mcp_description(monkeypatch):
     named = _instruction_places(mcp_server.instructions())
     assert "Chicago" not in named
     assert named == list(scope.live_places())
+
+
+# --- profile roles: drawer, server validation, and family maps (HIR-1360) -----------------
+
+
+def js_object(file: str, name: str) -> dict[str, str]:
+    """The string key/value pairs of a flat JS object literal, in source order."""
+    body = _body(_source(file), name, "{", "}")
+    assert "{" not in body, f"{name} in {file} is nested; this reader only handles flat objects"
+    pairs = re.findall(
+        r"""(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$]*))\s*:\s*(?:"([^"]*)"|'([^']*)')""",
+        body,
+    )
+    assert pairs, f"{name} in {file} parsed as no string pairs; it is no longer a flat map"
+    return {ka or kb or kc: va or vb for ka, kb, kc, va, vb in pairs}
+
+
+def test_profile_drawer_roles_match_account_data_roles():
+    drawer = js_array("ProfileDrawer.jsx", "ROLES")
+    server = tuple(r for r in account_data.ROLES if r)
+    assert drawer == server
+
+
+def test_role_family_maps_cover_every_live_family():
+    drawer_tracks = tuple(r for r in js_array("ProfileDrawer.jsx", "ROLES") if r != "Other")
+    expected_families = set(queries.FAMILIES)
+
+    suggest_map = js_object("suggest.js", "ROLE_FAMILY")
+    assert set(suggest_map) == set(drawer_tracks)
+    assert set(suggest_map.values()) == expected_families
+
+    profile_map = js_object("profile.js", "ROLE_FAMILY")
+    assert set(profile_map) == {r.lower() for r in drawer_tracks}
+    assert set(profile_map.values()) == expected_families
+    assert {k.lower(): v for k, v in suggest_map.items()} == profile_map
