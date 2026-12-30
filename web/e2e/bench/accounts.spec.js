@@ -552,3 +552,34 @@ test("Google and GitHub sign-in buttons redirect to each provider's authorizatio
   expect(githubUrl.searchParams.get("code_challenge_method")).toBe("S256");
   expect(githubUrl.searchParams.get("state")).toBeTruthy();
 });
+
+// --- 10. Newly added live track roles (HIR-1360) -------------------------------------------
+
+test("saving the three new track roles persists to the account without 422 (HIR-1360)", async ({ page, request, problems }) => {
+  await emptyMailbox(request);
+  const statuses = [];
+  page.on("response", (r) => {
+    if (new URL(r.url()).pathname === "/api/me/profile" && r.request().method() === "PUT") {
+      statuses.push(r.status());
+    }
+  });
+
+  await page.goto("/berlin");
+  await waitForList(page);
+  await signInByEmailUI(page, "grace-roles@bench.test");
+
+  const newRoles = ["Data engineer", "Forward deployed engineer", "ML platform"];
+  for (let i = 0; i < newRoles.length; i++) {
+    const role = newRoles[i];
+    const drawer = await openProfileDrawer(page);
+    await expect(drawer.locator(".drawer-head p")).toHaveText("Saved in this browser and in your account.");
+    await drawer.locator("#role").selectOption(role);
+    if (i === 0) await drawer.getByRole("button", { name: "Mid", exact: true }).click();
+    await drawer.getByRole("button", { name: "Show my jobs", exact: true }).click();
+    await expect(drawer).toBeHidden();
+    await expect.poll(async () => (await readApi(page, "/api/me/profile")).profile?.role).toBe(role);
+  }
+  expect(statuses).toEqual([200, 200, 200]);
+  const drawer = await openProfileDrawer(page);
+  await expect(drawer.locator(".drawer-head p")).toHaveText("Saved in this browser and in your account.");
+});

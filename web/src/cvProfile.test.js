@@ -354,6 +354,46 @@ describe("findRole: the one role a CV's header names", () => {
     expect(findRole("Jane Doe\nData Scientist / Senior ML Engineer\nExperience\n")).toBe("Data scientist");
     expect(findRole("Jane Doe\nData Scientist & Junior ML Engineer\nExperience\n")).toBe("Data scientist");
   });
+
+  // HIR-1360: all seven live tracks, FDE precedence, MLOps -> ML platform, overlap deduplication.
+  it("reads the three newly added live tracks from the header", () => {
+    expect(findRole("Jane Doe\nForward Deployed Engineer\nExperience\n")).toBe("Forward deployed engineer");
+    expect(findRole("Jane Doe\nJunior FDE\nSummary\n")).toBe("Forward deployed engineer");
+    expect(findRole("Jane Doe\nData Engineer\nSummary\n")).toBe("Data engineer");
+    expect(findRole("Jane Doe\nSenior Data Platform Engineer\nSkills\n")).toBe("Data engineer");
+    expect(findRole("Jane Doe\nAnalytics Engineer\nExperience\n")).toBe("Data engineer");
+    expect(findRole("Jane Doe\nETL/ELT Engineer\nExperience\n")).toBe("Data engineer");
+    expect(findRole("Max Mustermann\nDateningenieurin\nBerufserfahrung\n")).toBe("Data engineer");
+    expect(findRole("Jane Doe\nML Platform Engineer\nSummary\n")).toBe("ML platform");
+    expect(findRole("Jane Doe\nAI/ML Platform Engineer\nSummary\n")).toBe("ML platform");
+    expect(findRole("Jane Doe\nAI Infrastructure Reliability Engineer\nSummary\n")).toBe("ML platform");
+    expect(findRole("Jane Doe\nMLOps Engineer\nSummary\n")).toBe("ML platform");
+    expect(findRole("Jane Doe\nMLOps / ML Platform Intern\nProfile\n")).toBe("ML platform");
+  });
+
+  it("lets Forward deployed engineer outrank overlapping AI and Data engineer matches", () => {
+    expect(findRole("Alexander Weiss\nSenior Forward Deployed AI Engineer\nSummary\n")).toBe("Forward deployed engineer");
+    expect(findRole("Jane Doe\nForward Deployed Data Engineer\nSummary\n")).toBe("Forward deployed engineer");
+  });
+
+  it("resolves AI/ML and ML/AI Engineer overlaps by longer span", () => {
+    expect(findRole("Jane Doe\nAI/ML Engineer\nSummary\n")).toBe("AI engineer");
+    expect(findRole("Jane Doe\nML/AI Engineer\nSummary\n")).toBe("ML engineer");
+  });
+
+  it("reads Data Science role nouns and Research / Applied Science interns", () => {
+    expect(findRole("Mia Hoffmann\nWorking Student Data Science\nProfile\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nHead of Data Science\nSummary\n")).toBe("Data scientist");
+    expect(findRole("Clara Neumann\nResearch Intern - NLP & LLMs\nProfile\n")).toBe("LLM / applied scientist");
+    expect(findRole("Jane Doe\nResearch Intern\nProfile\n")).toBe("LLM / applied scientist");
+    expect(findRole("Jane Doe\nApplied Science Intern\nProfile\n")).toBe("LLM / applied scientist");
+  });
+
+  it("does not match degrees or analyst titles as roles", () => {
+    expect(findRole("Jane Doe\nM.Sc. in Data Science\nExperience\n")).toBe("");
+    expect(findRole("Jane Doe\nData Analyst\nExperience\n")).toBe("");
+    expect(findRole("Jane Doe\nBI Analyst\nExperience\n")).toBe("");
+  });
 });
 
 describe("fillFromCv and the role", () => {

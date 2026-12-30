@@ -78,6 +78,9 @@ describe("the row", () => {
 describe("which jobs are asked about", () => {
   it("the role's jobs in the city on screen, else Berlin's, counting required skills", () => {
     expect(suggestFilters("ML engineer", ["Munich"])).toMatchObject({ cities: ["Munich"], families: ["ml-engineer"], requirement: "required", window: "open" });
+    expect(suggestFilters("Forward deployed engineer", ["London"])).toMatchObject({ cities: ["London"], families: ["forward-deployed-engineer"] });
+    expect(suggestFilters("Data engineer", ["Hamburg"])).toMatchObject({ cities: ["Hamburg"], families: ["data-engineer"] });
+    expect(suggestFilters("ML platform", ["Berlin"])).toMatchObject({ cities: ["Berlin"], families: ["ml-platform"] });
     expect(suggestFilters("LLM / applied scientist", [])).toMatchObject({ cities: ["Berlin"], families: ["research"] });
     expect(suggestFilters("Other", ["Berlin"]).families).toEqual([]);
     expect(suggestFilters("", undefined)).toMatchObject({ cities: ["Berlin"], families: [] });
