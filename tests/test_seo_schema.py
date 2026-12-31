@@ -147,6 +147,8 @@ def test_every_non_remote_live_city_has_postal_address():
         if p != seo_schema.REMOTE_EU and p not in seo_schema.CITY_ADDRESS
     ]
     assert missing == []
+    for city, (locality, region, country) in seo_schema.CITY_ADDRESS.items():
+        assert locality and region and country, f"incomplete address for {city}"
 
 
 def test_home_market_and_about_emit_website_dataset_and_breadcrumbs(site):
@@ -179,6 +181,7 @@ def test_canonical_open_job_emits_valid_job_posting_jsonld(site):
     assert jp["jobLocation"]["address"] == {
         "@type": "PostalAddress",
         "addressLocality": "Berlin",
+        "addressRegion": "BE",
         "addressCountry": "DE",
     }
     assert jp["baseSalary"] == {
@@ -198,10 +201,13 @@ def test_remote_eu_job_sets_telecommute_and_equal_salary_value(site):
     jp = next(b for b in blocks if b["@type"] == "JobPosting")
     assert jp["directApply"] is False
     assert jp["jobLocationType"] == "TELECOMMUTE"
-    assert jp["applicantLocationRequirements"] == {
-        "@type": "AdministrativeArea",
-        "name": "European Union",
-    }
+    reqs = jp["applicantLocationRequirements"]
+    assert isinstance(reqs, list)
+    assert len(reqs) == 27
+    assert all(r.get("@type") == "Country" and bool(r.get("name")) for r in reqs)
+    names = {r["name"] for r in reqs}
+    assert "Germany" in names and "France" in names
+    assert all(r.get("@type") not in ("AdministrativeArea", "State") for r in reqs)
     assert jp["baseSalary"]["value"] == {
         "@type": "QuantitativeValue",
         "unitText": "YEAR",
@@ -225,3 +231,51 @@ def test_jsonld_escapes_script_closing_tag_and_html_comment(site):
     blocks = _jsonld_blocks(html_text)
     jp = next(b for b in blocks if b["@type"] == "JobPosting")
     assert "</script>" in jp["description"]
+
+
+def test_placeless_job_omits_job_posting_jsonld():
+    job = {
+        "id": 999,
+        "status": "open",
+        "title": "AI Engineer",
+        "company": "Acme AI",
+        "description_text": "Build production ML systems.",
+        "first_seen": NOW,
+        "sources": [],
+        "places": [],
+        "city": None,
+    }
+    assert seo_schema.job_posting_jsonld(job) is None
+
+
+def test_job_posting_jsonld_satisfies_google_validator_rules(site):
+    allowed_units = {"HOUR", "DAY", "WEEK", "MONTH", "YEAR"}
+    for job_id in (site["berlin_id"], site["remote_id"]):
+        blocks = _jsonld_blocks(site["client"].get(f"/jobs/{job_id}").text)
+        jp = next(b for b in blocks if b["@type"] == "JobPosting")
+
+        assert jp["title"]
+        assert jp["description"]
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", jp["datePosted"])
+        assert jp["hiringOrganization"]["name"]
+
+        has_location = "jobLocation" in jp
+        is_remote = jp.get("jobLocationType") == "TELECOMMUTE"
+        assert has_location or is_remote
+
+        if has_location:
+            locs = jp["jobLocation"] if isinstance(jp["jobLocation"], list) else [jp["jobLocation"]]
+            for loc in locs:
+                addr = loc["address"]
+                assert addr["addressLocality"]
+                assert addr["addressRegion"]
+                assert addr["addressCountry"]
+
+        if is_remote:
+            reqs = jp["applicantLocationRequirements"]
+            reqs_list = reqs if isinstance(reqs, list) else [reqs]
+            assert reqs_list
+            assert all(r["@type"] == "Country" and r["name"] for r in reqs_list)
+
+        if "baseSalary" in jp:
+            assert jp["baseSalary"]["value"]["unitText"] in allowed_units
