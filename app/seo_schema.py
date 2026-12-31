@@ -23,10 +23,42 @@ DIRECT_BOARD_SOURCES = frozenset({"greenhouse", "lever", "ashby"})
 SALARY_UNITS = {"year": "YEAR", "month": "MONTH", "hour": "HOUR"}
 REMOTE_EU = "Remote (EU)"
 
-# PostalAddress tuple per non-remote live city: (locality, region_or_None, country_code).
-CITY_ADDRESS: dict[str, tuple[str, str | None, str]] = {
-    "Berlin": ("Berlin", None, "DE"),
-    "Hamburg": ("Hamburg", None, "DE"),
+# 27 EU member states as Country objects for Remote (EU) applicantLocationRequirements
+# (Google's JobPosting validator rejects AdministrativeArea and State).
+EU_COUNTRIES: tuple[str, ...] = (
+    "Austria",
+    "Belgium",
+    "Bulgaria",
+    "Croatia",
+    "Cyprus",
+    "Czechia",
+    "Denmark",
+    "Estonia",
+    "Finland",
+    "France",
+    "Germany",
+    "Greece",
+    "Hungary",
+    "Ireland",
+    "Italy",
+    "Latvia",
+    "Lithuania",
+    "Luxembourg",
+    "Malta",
+    "Netherlands",
+    "Poland",
+    "Portugal",
+    "Romania",
+    "Slovakia",
+    "Slovenia",
+    "Spain",
+    "Sweden",
+)
+
+# PostalAddress tuple per non-remote live city: (locality, region, country_code).
+CITY_ADDRESS: dict[str, tuple[str, str, str]] = {
+    "Berlin": ("Berlin", "BE", "DE"),
+    "Hamburg": ("Hamburg", "HH", "DE"),
     "Frankfurt": ("Frankfurt am Main", "HE", "DE"),
     "Munich": ("Munich", "BY", "DE"),
     "San Francisco": ("San Francisco", "CA", "US"),
@@ -37,8 +69,8 @@ CITY_ADDRESS: dict[str, tuple[str, str | None, str]] = {
     "Los Angeles": ("Los Angeles", "CA", "US"),
     "Chicago": ("Chicago", "IL", "US"),
     "San Jose": ("San Jose", "CA", "US"),
-    "London": ("London", None, "GB"),
-    "Amsterdam": ("Amsterdam", None, "NL"),
+    "London": ("London", "England", "GB"),
+    "Amsterdam": ("Amsterdam", "North Holland", "NL"),
 }
 
 
@@ -196,20 +228,23 @@ def job_posting_jsonld(job: dict[str, Any] | None) -> dict[str, Any] | None:
         postal: dict[str, Any] = {
             "@type": "PostalAddress",
             "addressLocality": locality,
+            "addressRegion": region,
             "addressCountry": country,
         }
-        if region:
-            postal["addressRegion"] = region
         locations.append({"@type": "Place", "address": postal})
+
+    is_remote_eu = REMOTE_EU in places
+    if not locations and not is_remote_eu:
+        return None
+
     if locations:
         obj["jobLocation"] = locations[0] if len(locations) == 1 else locations
 
-    if REMOTE_EU in places:
+    if is_remote_eu:
         obj["jobLocationType"] = "TELECOMMUTE"
-        obj["applicantLocationRequirements"] = {
-            "@type": "AdministrativeArea",
-            "name": "European Union",
-        }
+        obj["applicantLocationRequirements"] = [
+            {"@type": "Country", "name": country} for country in EU_COUNTRIES
+        ]
 
     salary = _base_salary(job.get("salary"))
     if salary is not None:
