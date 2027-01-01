@@ -1,0 +1,1589 @@
+{
+ "jobs": 2707,
+ "track": [],
+ "level": [],
+ "ranking": {
+  "LLM engineer (mid-level)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    11,
+    11
+   ]
+  },
+  "ML engineer (senior)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    28,
+    28
+   ]
+  },
+  "data scientist (junior, speaks German)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    22,
+    22
+   ]
+  }
+ },
+ "reading": {
+  "read": 144,
+  "failed": [],
+  "postings": {
+   "100": {
+    "lost": [
+     "api-design"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "187": {
+    "lost": [],
+    "gained": [
+     "data-visualization",
+     "frontend-development",
+     "machine-learning"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "323": {
+    "lost": [
+     "frontend-development"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "416": {
+    "lost": [
+     "machine-learning"
+    ],
+    "gained": [
+     "data-science",
+     "data-warehousing"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "510": {
+    "lost": [
+     "software-architecture"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "degree",
+      "bachelor",
+      null
+     ]
+    ]
+   },
+   "530": {
+    "lost": [
+     "machine-learning"
+    ],
+    "gained": [
+     "red-team-tooling"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "566": {
+    "lost": [
+     "software-architecture"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "613": {
+    "lost": [
+     "software-architecture"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "696": {
+    "lost": [
+     "agents",
+     "embeddings",
+     "mlops",
+     "openai-api",
+     "rag"
+    ],
+    "gained": [
+     "ai-deployment",
+     "llm-orchestration"
+    ],
+    "flipped": [
+     [
+      "gemini",
+      "required",
+      "nice_to_have"
+     ]
+    ],
+    "attributes": []
+   },
+   "697": {
+    "lost": [
+     "data-privacy-and-security"
+    ],
+    "gained": [
+     "deepspeed",
+     "fsdp",
+     "megatron-lm",
+     "openai-api"
+    ],
+    "flipped": [
+     [
+      "gemini",
+      "nice_to_have",
+      "required"
+     ],
+     [
+      "vertex-ai",
+      "nice_to_have",
+      "required"
+     ]
+    ],
+    "attributes": []
+   },
+   "762": {
+    "lost": [],
+    "gained": [
+     "ai-deployment"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "831": {
+    "lost": [],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "degree",
+      null,
+      "bachelor"
+     ]
+    ]
+   },
+   "841": {
+    "lost": [],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "german",
+      "required",
+      null
+     ]
+    ]
+   },
+   "844": {
+    "lost": [],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "degree",
+      "bachelor",
+      null
+     ]
+    ]
+   },
+   "847": {
+    "lost": [],
+    "gained": [
+     "ai-ml"
+    ],
+    "flipped": [],
+    "attributes": [
+     [
+      "german",
+      "required",
+      null
+     ]
+    ]
+   },
+   "852": {
+    "lost": [
+     "ai-deployment"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "seniority",
+      "mid",
+      "senior"
+     ]
+    ]
+   },
+   "894": {
+    "lost": [
+     "evaluation",
+     "llm-orchestration",
+     "python"
+    ],
+    "gained": [
+     "data-pipelines"
+    ],
+    "flipped": [],
+    "attributes": [
+     [
+      "degree",
+      "bachelor",
+      null
+     ]
+    ]
+   },
+   "934": {
+    "lost": [],
+    "gained": [
+     "ci-cd"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "985": {
+    "lost": [],
+    "gained": [
+     "cybersecurity"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1001": {
+    "lost": [
+     "openai-api"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "1096": {
+    "lost": [
+     "data-modeling"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "1098": {
+    "lost": [
+     "ai-deployment",
+     "fine-tuning",
+     "frontend-development",
+     "mcp",
+     "tool-calling"
+    ],
+    "gained": [
+     "microservices"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1114": {
+    "lost": [],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "seniority",
+      "senior",
+      null
+     ]
+    ]
+   },
+   "1127": {
+    "lost": [],
+    "gained": [
+     "ai-ml"
+    ],
+    "flipped": [],
+    "attributes": [
+     [
+      "production",
+      "required",
+      null
+     ]
+    ]
+   },
+   "1153": {
+    "lost": [
+     "mlops"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "1231": {
+    "lost": [],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "degree",
+      null,
+      "bachelor"
+     ]
+    ]
+   },
+   "1313": {
+    "lost": [],
+    "gained": [
+     "async-processing",
+     "software-engineering",
+     "statistics"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1380": {
+    "lost": [
+     "context-engineering"
+    ],
+    "gained": [
+     "access-control",
+     "agent-harnesses",
+     "data-privacy-and-security",
+     "fine-tuning",
+     "secrets-management"
+    ],
+    "flipped": [
+     [
+      "kafka",
+      "required",
+      "nice_to_have"
+     ]
+    ],
+    "attributes": []
+   },
+   "1407": {
+    "lost": [
+     "evaluation"
+    ],
+    "gained": [
+     "hallucination-detection",
+     "networking",
+     "red-team-tooling"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1458": {
+    "lost": [
+     "model-development"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "1460": {
+    "lost": [],
+    "gained": [
+     "ai-infrastructure"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1466": {
+    "lost": [],
+    "gained": [
+     "ml-engineering"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1491": {
+    "lost": [],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "production",
+      "required",
+      null
+     ]
+    ]
+   },
+   "1549": {
+    "lost": [],
+    "gained": [
+     "data-engineering",
+     "mlops"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1613": {
+    "lost": [],
+    "gained": [
+     "machine-learning",
+     "openai-api"
+    ],
+    "flipped": [
+     [
+      "explainable-ai",
+      "nice_to_have",
+      "required"
+     ],
+     [
+      "mlflow",
+      "required",
+      "nice_to_have"
+     ]
+    ],
+    "attributes": []
+   },
+   "1626": {
+    "lost": [
+     "model-development"
+    ],
+    "gained": [
+     "ai-ml"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1646": {
+    "lost": [
+     "data-privacy-and-security",
+     "machine-learning"
+    ],
+    "gained": [
+     "object-storage"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1698": {
+    "lost": [
+     "workflow-automation"
+    ],
+    "gained": [
+     "access-control",
+     "data-privacy-and-security",
+     "llm-orchestration"
+    ],
+    "flipped": [],
+    "attributes": [
+     [
+      "production",
+      null,
+      "required"
+     ]
+    ]
+   },
+   "1768": {
+    "lost": [
+     "sql"
+    ],
+    "gained": [],
+    "flipped": [
+     [
+      "devops",
+      "nice_to_have",
+      "required"
+     ]
+    ],
+    "attributes": []
+   },
+   "1791": {
+    "lost": [
+     "llms"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "1820": {
+    "lost": [
+     "software-architecture"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "1826": {
+    "lost": [],
+    "gained": [
+     "software-engineering"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1842": {
+    "lost": [
+     "agents",
+     "evaluation",
+     "llms",
+     "open-source-llms",
+     "prompt-engineering",
+     "tool-calling"
+    ],
+    "gained": [
+     "ai-developer-tooling",
+     "model-selection"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1843": {
+    "lost": [],
+    "gained": [
+     "software-engineering"
+    ],
+    "flipped": [
+     [
+      "networking",
+      "required",
+      "nice_to_have"
+     ]
+    ],
+    "attributes": []
+   },
+   "1851": {
+    "lost": [],
+    "gained": [],
+    "flipped": [
+     [
+      "docker",
+      "nice_to_have",
+      "required"
+     ]
+    ],
+    "attributes": []
+   },
+   "1853": {
+    "lost": [
+     "software-engineering"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "1859": {
+    "lost": [],
+    "gained": [
+     "agents",
+     "multi-agent-systems"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1870": {
+    "lost": [
+     "feature-engineering"
+    ],
+    "gained": [
+     "data-pipelines"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1871": {
+    "lost": [],
+    "gained": [
+     "ai-deployment",
+     "llmops"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "1878": {
+    "lost": [
+     "machine-learning"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "degree",
+      "bachelor",
+      null
+     ]
+    ]
+   },
+   "1879": {
+    "lost": [
+     "data-engineering"
+    ],
+    "gained": [
+     "software-engineering"
+    ],
+    "flipped": [],
+    "attributes": [
+     [
+      "production",
+      "required",
+      null
+     ]
+    ]
+   },
+   "1903": {
+    "lost": [
+     "software-engineering"
+    ],
+    "gained": [
+     "claude-code",
+     "git",
+     "github-copilot"
+    ],
+    "flipped": [],
+    "attributes": [
+     [
+      "german",
+      "required",
+      null
+     ]
+    ]
+   },
+   "1946": {
+    "lost": [
+     "backend-development"
+    ],
+    "gained": [
+     "software-engineering"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "2048": {
+    "lost": [],
+    "gained": [
+     "software-engineering"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "2116": {
+    "lost": [
+     "event-driven-systems",
+     "hadoop"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "2149": {
+    "lost": [
+     "mlops"
+    ],
+    "gained": [
+     "agent-state-management",
+     "ai-developer-tooling",
+     "cloud",
+     "cybersecurity",
+     "llm-guardrails",
+     "testing",
+     "vector-search"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "2160": {
+    "lost": [],
+    "gained": [],
+    "flipped": [
+     [
+      "data-warehousing",
+      "required",
+      "nice_to_have"
+     ]
+    ],
+    "attributes": []
+   },
+   "2169": {
+    "lost": [
+     "ai-ml"
+    ],
+    "gained": [
+     "knowledge-graphs"
+    ],
+    "flipped": [],
+    "attributes": [
+     [
+      "production",
+      "required",
+      null
+     ]
+    ]
+   },
+   "2237": {
+    "lost": [
+     "agent-architecture",
+     "software-engineering"
+    ],
+    "gained": [],
+    "flipped": [
+     [
+      "llms",
+      "nice_to_have",
+      "required"
+     ]
+    ],
+    "attributes": [
+     [
+      "production",
+      "nice_to_have",
+      null
+     ]
+    ]
+   },
+   "2239": {
+    "lost": [],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "german",
+      "required",
+      null
+     ]
+    ]
+   },
+   "2271": {
+    "lost": [
+     "software-engineering"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "2572": {
+    "lost": [
+     "llms",
+     "rag"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "production",
+      null,
+      "required"
+     ]
+    ]
+   },
+   "2583": {
+    "lost": [
+     "software-engineering"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "2584": {
+    "lost": [
+     "cybersecurity"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "2585": {
+    "lost": [],
+    "gained": [
+     "ai-ml",
+     "node-js"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "2595": {
+    "lost": [
+     "software-engineering"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "2603": {
+    "lost": [],
+    "gained": [
+     "data-pipelines",
+     "machine-learning",
+     "software-architecture"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "2649": {
+    "lost": [],
+    "gained": [
+     "ai-developer-tooling"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "2682": {
+    "lost": [],
+    "gained": [],
+    "flipped": [
+     [
+      "cloud",
+      "required",
+      "nice_to_have"
+     ]
+    ],
+    "attributes": []
+   },
+   "2703": {
+    "lost": [
+     "prompt-engineering",
+     "vector-search"
+    ],
+    "gained": [
+     "workflow-automation"
+    ],
+    "flipped": [
+     [
+      "aws",
+      "nice_to_have",
+      "required"
+     ],
+     [
+      "azure",
+      "nice_to_have",
+      "required"
+     ],
+     [
+      "gcp",
+      "nice_to_have",
+      "required"
+     ]
+    ],
+    "attributes": []
+   },
+   "2780": {
+    "lost": [],
+    "gained": [
+     "tool-calling"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "2805": {
+    "lost": [],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "seniority",
+      "junior",
+      null
+     ]
+    ]
+   },
+   "2951": {
+    "lost": [],
+    "gained": [
+     "ci-cd"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "2956": {
+    "lost": [],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "seniority",
+      "senior",
+      null
+     ]
+    ]
+   },
+   "2958": {
+    "lost": [
+     "aws",
+     "event-driven-systems",
+     "grafana",
+     "model-serving",
+     "opentelemetry",
+     "prometheus"
+    ],
+    "gained": [
+     "backend-development",
+     "cybersecurity",
+     "inference-optimization",
+     "mlops"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "2960": {
+    "lost": [
+     "ai-deployment"
+    ],
+    "gained": [
+     "gemini"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3022": {
+    "lost": [
+     "data-engineering"
+    ],
+    "gained": [
+     "agents",
+     "ai-ml"
+    ],
+    "flipped": [],
+    "attributes": [
+     [
+      "degree",
+      "bachelor",
+      null
+     ]
+    ]
+   },
+   "3066": {
+    "lost": [
+     "containerization"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "3071": {
+    "lost": [
+     "ai-ml"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "3147": {
+    "lost": [
+     "rust"
+    ],
+    "gained": [
+     "machine-learning"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3153": {
+    "lost": [],
+    "gained": [
+     "full-stack-development"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3182": {
+    "lost": [],
+    "gained": [
+     "ai-ml"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3322": {
+    "lost": [],
+    "gained": [
+     "software-engineering"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3327": {
+    "lost": [],
+    "gained": [
+     "data-science",
+     "machine-learning",
+     "mlops"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3337": {
+    "lost": [
+     "cybersecurity"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "3364": {
+    "lost": [],
+    "gained": [],
+    "flipped": [
+     [
+      "claude-code",
+      "nice_to_have",
+      "required"
+     ]
+    ],
+    "attributes": []
+   },
+   "3377": {
+    "lost": [
+     "agents",
+     "ai-deployment"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "3385": {
+    "lost": [
+     "multi-agent-systems",
+     "software-engineering"
+    ],
+    "gained": [
+     "observability"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3414": {
+    "lost": [
+     "ai-ml"
+    ],
+    "gained": [
+     "snowflake"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3429": {
+    "lost": [
+     "agents",
+     "evaluation",
+     "software-architecture"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": [
+     [
+      "production",
+      "required",
+      null
+     ]
+    ]
+   },
+   "3437": {
+    "lost": [
+     "ml-engineering"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "3472": {
+    "lost": [
+     "ai-ml"
+    ],
+    "gained": [
+     "apis"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3509": {
+    "lost": [
+     "ai-infrastructure",
+     "software-engineering"
+    ],
+    "gained": [
+     "ai-developer-tooling",
+     "frontend-development"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3518": {
+    "lost": [
+     "apis",
+     "software-engineering"
+    ],
+    "gained": [
+     "api-design",
+     "cybersecurity"
+    ],
+    "flipped": [],
+    "attributes": []
+   },
+   "3544": {
+    "lost": [
+     "azure",
+     "cloud",
+     "data-pipelines",
+     "observability",
+     "python",
+     "vector-search"
+    ],
+    "gained": [],
+    "flipped": [],
+    "attributes": []
+   },
+   "3578": {
+    "lost": [],
+    "gained": [
+     "ai-ml"
+    ],
+    "flipped": [
+     [
+      "agents",
+      "nice_to_have",
+      "required"
+     ],
+     [
+      "azure-ai-foundry",
+      "nice_to_have",
+      "required"
+     ],
+     [
+      "llms",
+      "nice_to_have",
+      "required"
+     ]
+    ],
+    "attributes": []
+   },
+   "3598": {
+    "lost": [
+     "model-selection"
+    ],
+    "gained": [
+     "agents"
+    ],
+    "flipped": [],
+    "attributes": []
+   }
+  },
+  "cities": {
+   "Amsterdam": [
+    [
+     "python",
+     "azure",
+     "apis",
+     "aws",
+     "cloud",
+     "full-stack-development",
+     "gcp",
+     "llms",
+     "rag",
+     "software-engineering"
+    ],
+    [
+     "python",
+     "ai-developer-tooling",
+     "azure",
+     "cloud",
+     "agents",
+     "apis",
+     "aws",
+     "full-stack-development",
+     "gcp",
+     "llms"
+    ]
+   ],
+   "Austin": [
+    [
+     "python",
+     "llms",
+     "pytorch",
+     "rag",
+     "cloud",
+     "cpp",
+     "evaluation",
+     "tensorflow",
+     "agents",
+     "airflow"
+    ],
+    [
+     "python",
+     "pytorch",
+     "cpp",
+     "llms",
+     "machine-learning",
+     "rag",
+     "tensorflow",
+     "agents",
+     "airflow",
+     "apis"
+    ]
+   ],
+   "Berlin": [
+    [
+     "python",
+     "llms",
+     "ai-developer-tooling",
+     "apis",
+     "evaluation",
+     "typescript",
+     "agents",
+     "containerization",
+     "docker",
+     "java"
+    ],
+    [
+     "python",
+     "llms",
+     "machine-learning",
+     "ai-developer-tooling",
+     "apis",
+     "evaluation",
+     "typescript",
+     "agents",
+     "docker",
+     "java"
+    ]
+   ],
+   "Boston": [
+    [
+     "python",
+     "pytorch",
+     "software-engineering",
+     "cloud",
+     "data-pipelines",
+     "git",
+     "agents",
+     "ai-infrastructure",
+     "ci-cd",
+     "containerization"
+    ],
+    [
+     "python",
+     "pytorch",
+     "agents",
+     "cloud",
+     "data-pipelines",
+     "full-stack-development",
+     "git",
+     "ai-ml",
+     "ci-cd",
+     "containerization"
+    ]
+   ],
+   "Chicago": [
+    [
+     "python",
+     "cloud",
+     "evaluation",
+     "software-engineering",
+     "agents",
+     "data-pipelines",
+     "observability",
+     "prompt-engineering",
+     "vector-search",
+     "agent-architecture"
+    ],
+    [
+     "agents",
+     "evaluation",
+     "python",
+     "ai-ml",
+     "cloud",
+     "software-engineering",
+     "tool-calling",
+     "agent-architecture",
+     "ai-deployment",
+     "anthropic-api"
+    ]
+   ],
+   "Frankfurt": [
+    [
+     "python",
+     "llms",
+     "cloud",
+     "rag",
+     "agents",
+     "apis",
+     "ci-cd",
+     "langchain",
+     "llamaindex",
+     "git"
+    ],
+    [
+     "python",
+     "llms",
+     "ci-cd",
+     "cloud",
+     "rag",
+     "agents",
+     "apis",
+     "langchain",
+     "llamaindex",
+     "ai-ml"
+    ]
+   ],
+   "Hamburg": [
+    [
+     "prompt-engineering",
+     "agents",
+     "ai-ml",
+     "apis",
+     "azure",
+     "cloud",
+     "csharp",
+     "devops",
+     "llms",
+     "machine-learning"
+    ],
+    [
+     "agents",
+     "ai-ml",
+     "llms",
+     "prompt-engineering",
+     "apis",
+     "azure",
+     "cloud",
+     "csharp",
+     "devops",
+     "machine-learning"
+    ]
+   ],
+   "London": [
+    [
+     "python",
+     "machine-learning",
+     "evaluation",
+     "pytorch",
+     "aws",
+     "azure",
+     "cloud",
+     "cuda",
+     "gcp",
+     "jax"
+    ],
+    [
+     "python",
+     "machine-learning",
+     "software-engineering",
+     "evaluation",
+     "pytorch",
+     "aws",
+     "azure",
+     "cloud",
+     "cuda",
+     "gcp"
+    ]
+   ],
+   "Los Angeles": [
+    [
+     "python",
+     "cloud",
+     "llms",
+     "machine-learning",
+     "mlops",
+     "observability",
+     "apache-spark",
+     "feature-engineering",
+     "java",
+     "ml-engineering"
+    ],
+    [
+     "python",
+     "mlops",
+     "cloud",
+     "machine-learning",
+     "observability",
+     "apache-spark",
+     "data-pipelines",
+     "java",
+     "llms",
+     "ml-engineering"
+    ]
+   ],
+   "Munich": [
+    [
+     "python",
+     "cloud",
+     "llms",
+     "evaluation",
+     "agents",
+     "ai-ml",
+     "aws",
+     "azure",
+     "backend-development",
+     "context-engineering"
+    ],
+    [
+     "llms",
+     "python",
+     "cloud",
+     "agents",
+     "ai-ml",
+     "aws",
+     "azure",
+     "backend-development",
+     "ci-cd",
+     "context-engineering"
+    ]
+   ],
+   "New York": [
+    [
+     "apis",
+     "python",
+     "agents",
+     "ai-ml",
+     "llms",
+     "rag",
+     "sql",
+     "ai-deployment",
+     "api-design",
+     "aws"
+    ],
+    [
+     "apis",
+     "python",
+     "agents",
+     "ai-ml",
+     "llms",
+     "rag",
+     "sql",
+     "ai-deployment",
+     "api-design",
+     "aws"
+    ]
+   ],
+   "Other": [
+    [
+     "llms",
+     "python",
+     "rag",
+     "gcp",
+     "langchain",
+     "software-engineering",
+     "cloud",
+     "embeddings",
+     "llamaindex",
+     "mlops"
+    ],
+    [
+     "llms",
+     "python",
+     "software-engineering",
+     "gcp",
+     "langchain",
+     "openai-api",
+     "rag",
+     "cloud",
+     "llamaindex",
+     "prompt-engineering"
+    ]
+   ],
+   "Remote (EU)": [
+    [
+     "python",
+     "aws",
+     "azure",
+     "cloud",
+     "llms",
+     "software-engineering",
+     "typescript",
+     "agents",
+     "ai-ml",
+     "apis"
+    ],
+    [
+     "python",
+     "aws",
+     "azure",
+     "cloud",
+     "llms",
+     "software-engineering",
+     "typescript",
+     "agents",
+     "apis",
+     "ci-cd"
+    ]
+   ],
+   "San Francisco": [
+    [
+     "cloud",
+     "python",
+     "software-architecture",
+     "llms",
+     "machine-learning",
+     "a-b-testing",
+     "agent-harnesses",
+     "agents",
+     "ai-ml",
+     "apis"
+    ],
+    [
+     "cloud",
+     "python",
+     "data-science",
+     "a-b-testing",
+     "agent-harnesses",
+     "ai-developer-tooling",
+     "ai-ml",
+     "apis",
+     "aws",
+     "azure"
+    ]
+   ],
+   "San Jose": [
+    [
+     "python",
+     "cpp",
+     "deep-learning",
+     "pytorch",
+     "software-engineering",
+     "llms",
+     "machine-learning",
+     "agent-harnesses",
+     "agents",
+     "computer-vision"
+    ],
+    [
+     "python",
+     "software-engineering",
+     "cpp",
+     "deep-learning",
+     "pytorch",
+     "llms",
+     "machine-learning",
+     "agent-harnesses",
+     "agents",
+     "computer-vision"
+    ]
+   ],
+   "Seattle": [
+    [
+     "agents",
+     "ai-developer-tooling",
+     "distributed-systems",
+     "llms",
+     "backend-development",
+     "containerization",
+     "observability",
+     "software-architecture",
+     "apis",
+     "ci-cd"
+    ],
+    [
+     "agents",
+     "ai-developer-tooling",
+     "distributed-systems",
+     "llms",
+     "containerization",
+     "observability",
+     "software-architecture",
+     "software-engineering",
+     "api-design",
+     "backend-development"
+    ]
+   ]
+  }
+ }
+}

@@ -1,0 +1,70 @@
+{
+ "jobs": 2572,
+ "track": [
+  [
+   "4512",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "4508",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "4475",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "3880",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "3762",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "2706",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1588",
+   "ai-engineer",
+   "software-engineer"
+  ]
+ ],
+ "level": [],
+ "ranking": {
+  "LLM engineer (mid-level)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    27,
+    27
+   ]
+  },
+  "ML engineer (senior)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    52,
+    52
+   ]
+  },
+  "data scientist (junior, speaks German)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    41,
+    41
+   ]
+  }
+ }
+}

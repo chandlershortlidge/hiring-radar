@@ -1,0 +1,82 @@
+{
+ "started": "2026-12-18T14:16:26Z",
+ "mode": "run",
+ "respondents": 200,
+ "samples": 2,
+ "question": "How likely are you to use this site in your job search? Answer in your own words.",
+ "direct_question": "How likely are you to use this site in your job search? Answer with a single number from 1 to 5.",
+ "cap_eur": 15.0,
+ "pages": {
+  "home": {
+   "key": "home",
+   "name": "Home page",
+   "path": "/",
+   "description": "This is the home page of Hiring Radar, a website that lists AI and data jobs in Germany and shows which skills employers ask for. You pick a kind of job and a city, then open the matching jobs.",
+   "url": "https://hiringradar.app/",
+   "height": 900,
+   "shown": 900,
+   "cut": false,
+   "files": [
+    "home-1.png"
+   ]
+  },
+  "berlin": {
+   "key": "berlin",
+   "name": "Berlin city page",
+   "path": "/berlin",
+   "description": "This is the Berlin page of Hiring Radar: the AI and data jobs open in Berlin now, with filters such as seniority and the German level a job needs. A second tab shows which skills Berlin employers ask for most, and you can add your own skills to see how well each job matches you.",
+   "url": "https://hiringradar.app/berlin",
+   "height": 2834,
+   "shown": 2834,
+   "cut": false,
+   "files": [
+    "berlin-1.png",
+    "berlin-2.png"
+   ]
+  }
+ },
+ "probe": {
+  "claude-sonnet-5-5": {
+   "ok": false,
+   "error": "Messages.create() got an unexpected keyword argument 'temperature'"
+  },
+  "gemini-4-hydrogen": {
+   "ok": true,
+   "answer": "The largest heading on this page is \"See what skills employers actually want.\""
+  }
+ },
+ "status": "probe-failed",
+ "finished": "2026-12-18T14:16:28Z",
+ "settings": {
+  "claude-sonnet-5-5": {
+   "used": {
+    "temperature": 0.5,
+    "top_p": 0.9
+   },
+   "refused": {},
+   "model_ids": []
+  },
+  "gemini-4-hydrogen": {
+   "used": {
+    "temperature": 0.5,
+    "top_p": 0.9,
+    "candidates": 2,
+    "thinking": "low"
+   },
+   "refused": {},
+   "model_ids": [
+    "gemini-4-hydrogen"
+   ]
+  }
+ },
+ "spend_eur": 0.0,
+ "usage": {
+  "gemini-4-hydrogen": {
+   "input": 1162,
+   "cache_write": 0,
+   "cache_read": 0,
+   "output": 79,
+   "calls": 1
+  }
+ }
+}

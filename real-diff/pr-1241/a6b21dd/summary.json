@@ -1,0 +1,40 @@
+{
+ "jobs": 2092,
+ "track": [
+  [
+   "680",
+   "ai-engineer",
+   "ml-platform"
+  ]
+ ],
+ "level": [],
+ "ranking": {
+  "LLM engineer (mid-level)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    25,
+    25
+   ]
+  },
+  "ML engineer (senior)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    48,
+    48
+   ]
+  },
+  "data scientist (junior, speaks German)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    40,
+    40
+   ]
+  }
+ }
+}

@@ -1,0 +1,127 @@
+{
+ "started": "2026-12-18T15:10:02Z",
+ "mode": "run",
+ "respondents": 200,
+ "samples": 2,
+ "question": "How likely are you to use this site in your job search? Answer in your own words.",
+ "direct_question": "How likely are you to use this site in your job search? Answer with a single number from 1 to 5.",
+ "cap_eur": 15.0,
+ "pages": {
+  "home": {
+   "key": "home",
+   "name": "Home page",
+   "path": "/",
+   "description": "This is the home page of Hiring Radar, a website that lists AI and data jobs in Germany and shows which skills employers ask for. You pick a kind of job and a city, then open the matching jobs.",
+   "url": "https://hiringradar.app/",
+   "height": 900,
+   "shown": 900,
+   "cut": false,
+   "files": [
+    "home-1.png"
+   ]
+  },
+  "berlin": {
+   "key": "berlin",
+   "name": "Berlin city page",
+   "path": "/berlin",
+   "description": "This is the Berlin page of Hiring Radar: the AI and data jobs open in Berlin now, with filters such as seniority and the German level a job needs. A second tab shows which skills Berlin employers ask for most, and you can add your own skills to see how well each job matches you.",
+   "url": "https://hiringradar.app/berlin",
+   "height": 2834,
+   "shown": 2834,
+   "cut": false,
+   "files": [
+    "berlin-1.png",
+    "berlin-2.png"
+   ]
+  }
+ },
+ "probe": {
+  "claude-sonnet-5-5": {
+   "ok": true,
+   "answer": "The largest heading reads, \"See what skills employers actually want.\""
+  },
+  "gemini-4-hydrogen": {
+   "ok": true,
+   "answer": "The largest heading on this page is \"See what skills employers actually want.\""
+  }
+ },
+ "estimate": {
+  "lines": [
+   {
+    "page": "home",
+    "model": "claude-sonnet-5-5",
+    "prompt_tokens": 1937,
+    "calls": 600,
+    "eur": 1.91
+   },
+   {
+    "page": "home",
+    "model": "gemini-4-hydrogen",
+    "prompt_tokens": 1309,
+    "calls": 400,
+    "eur": 2.13
+   },
+   {
+    "page": "berlin",
+    "model": "claude-sonnet-5-5",
+    "prompt_tokens": 5553,
+    "calls": 600,
+    "eur": 3.73
+   },
+   {
+    "page": "berlin",
+    "model": "gemini-4-hydrogen",
+    "prompt_tokens": 2446,
+    "calls": 400,
+    "eur": 2.77
+   }
+  ],
+  "embeddings_eur": 0.004,
+  "themes_eur": 0.59,
+  "total_eur": 11.13
+ },
+ "status": "stopped-at-cap",
+ "finished": "2026-12-18T15:32:37Z",
+ "settings": {
+  "claude-sonnet-5-5": {
+   "used": {},
+   "refused": {
+    "temperature": "Messages.create() got an unexpected keyword argument 'temperature'",
+    "top_p": "Messages.create() got an unexpected keyword argument 'top_p'"
+   },
+   "model_ids": [
+    "claude-sonnet-5-5"
+   ]
+  },
+  "gemini-4-hydrogen": {
+   "used": {
+    "temperature": 0.5,
+    "top_p": 0.9,
+    "thinking": "low"
+   },
+   "refused": {
+    "candidates": "HTTP 400: {\n  \"error\": {\n    \"code\": 400,\n    \"message\": \"Multiple candidates is not enabled for this model\",\n    \"status\": \"INVALID_ARGUMENT\"\n  }\n}\n"
+   },
+   "model_ids": [
+    "gemini-4-hydrogen"
+   ]
+  }
+ },
+ "spend_eur": 15.05,
+ "usage": {
+  "claude-sonnet-5-5": {
+   "input": 34022,
+   "cache_write": 1476924,
+   "cache_read": 2995054,
+   "output": 529874,
+   "calls": 1201
+  },
+  "gemini-4-hydrogen": {
+   "input": 1933719,
+   "cache_write": 0,
+   "cache_read": 0,
+   "output": 523690,
+   "calls": 1086
+  }
+ }
+}
