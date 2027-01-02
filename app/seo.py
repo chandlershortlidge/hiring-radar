@@ -203,12 +203,19 @@ def parse_route(path: str) -> ParsedRoute:
 
 
 def robots_txt() -> str:
-    """Plain-text crawler policy allowing public pages and pointing to the sitemap."""
+    """Plain-text crawler policy allowing public pages and SPA read APIs (HIR-1371).
+
+    Public `/api/*` reads must stay crawlable so Googlebot's Web Rendering Service can
+    execute the React app without hitting blocked-fetch errors (`X-Robots-Tag: noindex`
+    on `/api/*` responses keeps raw JSON endpoints out of search results).
+    """
     return (
         "User-agent: *\n"
         "Allow: /\n"
-        "Disallow: /api/\n"
+        "Allow: /api/auth/state\n"
         "Disallow: /account\n"
+        "Disallow: /api/auth/\n"
+        "Disallow: /api/me\n"
         "\n"
         f"Sitemap: {SITE}/sitemap.xml\n"
     )

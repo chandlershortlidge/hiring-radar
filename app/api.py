@@ -95,6 +95,35 @@ ANSWERS_MAX_BYTES = int(os.environ.get("HIRING_RADAR_ANSWERS_MB", "32")) * 1024 
 PUBLIC_CACHE = {"Cache-Control": "public, max-age=60, stale-while-revalidate=300"}
 
 
+class _ApiNoindexMiddleware:
+    """ASGI middleware: add `X-Robots-Tag: noindex, nofollow` to `/api/*` responses (HIR-1371).
+
+    `/robots.txt` allows public `/api/*` reads so Googlebot's Web Rendering Service can
+    hydrate the React SPA without hitting blocked-fetch errors; this header ensures raw JSON
+    API endpoints are never indexed as standalone search results.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        if path != "/api" and not path.startswith("/api/"):
+            return await self.app(scope, receive, send)
+
+        async def send_with_noindex(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers") or [])
+                if not any(k.lower() == b"x-robots-tag" for k, _ in headers):
+                    headers.append((b"x-robots-tag", b"noindex, nofollow"))
+                    message = {**message, "headers": headers}
+            await send(message)
+
+        return await self.app(scope, receive, send_with_noindex)
+
+
 def _json_bytes(body) -> bytes:
     """Cached readers already return JSON values. Serialize once without copying the tree."""
     return JSONResponse(body).body
@@ -331,6 +360,9 @@ def create_app(
     # addresses (HIR-1030) are refused before they are read (app/body_limit.py). Added
     # after busy/rate-limit so a refused request is never counted as busy.
     app.add_middleware(body_limit.BodyLimit)
+    # Keep raw JSON `/api/*` endpoints out of search results while `/robots.txt` allows
+    # crawlers to fetch them for SPA rendering (HIR-1371).
+    app.add_middleware(_ApiNoindexMiddleware)
     # Outermost middleware (HIR-471): unwrap Cloudflare's CF-Connecting-IP only when the
     # connecting peer is in Cloudflare's published ranges, so every rate limiter (/api/*,
     # /mcp, /api/auth/email) counts per real visitor and ignores spoofed headers.
