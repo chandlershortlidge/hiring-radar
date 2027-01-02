@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import io
 import json
 import urllib.error
@@ -105,6 +106,8 @@ def test_client_reuses_session_and_retries_429_with_retry_after() -> None:
     assert payload == {"total": 5}
     assert sleeps == [3.0]
     assert seen_headers[0]["User-agent"] == mcp_audit.USER_AGENT
+    assert seen_headers[0]["X-hiring-radar-agent"] == mcp_audit.AGENT_HEADER_VALUE
+    assert seen_headers[1]["X-hiring-radar-agent"] == mcp_audit.AGENT_HEADER_VALUE
     assert seen_headers[1]["Mcp-session-id"] == "sess-123"
     assert seen_headers[2]["Mcp-session-id"] == "sess-123"
 
@@ -279,3 +282,150 @@ def test_client_initializes_once_even_without_session_id() -> None:
     assert client.call_tool("search_postings", {"text": "GBP", "limit": 0}) == {"ok": True}
     assert client.call_tool("search_postings", {"text": "USD", "limit": 0}) == {"ok": True}
     assert methods == ["initialize", "tools/call", "tools/call"]
+
+
+def test_client_retries_timeout_and_http_exception_and_wraps_exhaustion() -> None:
+    sleeps: list[float] = []
+    responses: list[object] = [
+        _FakeResponse(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}),
+            {"Mcp-Session-Id": "sid-1"},
+        ),
+        http.client.RemoteDisconnected("closed"),
+        TimeoutError("read timed out"),
+        _FakeResponse(
+            json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"structuredContent": {"id": 1327}}}),
+            {"Mcp-Session-Id": "sid-1"},
+        ),
+    ]
+
+    def fake_open(_req, timeout=30.0):
+        item = responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    client = mcp_audit.MCPClient(max_retries=2, opener=fake_open, sleep_fn=sleeps.append)
+    assert client.call_tool("get_job", {"job_id": 1327}) == {"id": 1327}
+    assert sleeps == [1.0, 2.0]
+
+    # Exhaustion wraps in MCPError so fetch_jobs isolates per-ID failures instead of crashing.
+    fail_responses: list[object] = [
+        _FakeResponse(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}),
+            {"Mcp-Session-Id": "sid-2"},
+        ),
+        http.client.RemoteDisconnected("drop 1"),
+        TimeoutError("timeout 2"),
+        _FakeResponse(
+            json.dumps({"jsonrpc": "2.0", "id": 3, "result": {"structuredContent": {"id": 713}}}),
+            {"Mcp-Session-Id": "sid-2"},
+        ),
+    ]
+
+    def fake_open_fail(_req, timeout=30.0):
+        item = fail_responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    client2 = mcp_audit.MCPClient(max_retries=1, opener=fake_open_fail, sleep_fn=lambda _s: None)
+    bundle = mcp_audit.fetch_jobs(client2, [1327, 713])
+    assert bundle["summary"] == {"requested": 2, "ok": 1, "errors": 1}
+    assert "Network error" in bundle["jobs"]["1327"]["error"]
+    assert bundle["jobs"]["713"] == {"id": 713}
+
+
+def test_summarize_jobs_excludes_closed_jobs_from_open_metrics() -> None:
+    today = dt.date(2027, 1, 2)
+    jobs = [
+        {
+            "id": 99,
+            "status": "closed",
+            "first_seen": "2026-11-10",
+            "last_seen": "2026-11-20",
+            "read": False,
+        },
+        {
+            "id": 100,
+            "status": "open",
+            "first_seen": "2027-01-01",
+            "last_seen": "2027-01-02",
+            "read": True,
+        },
+        {
+            "id": 101,
+            "status": "open",
+            "first_seen": "2026-12-20",
+            "last_seen": "2026-12-20",
+            "read": True,
+        },
+    ]
+    summary = mcp_audit.summarize_jobs(jobs, today)
+    assert summary["count"] == 3
+    assert summary["open_count"] == 2
+    assert summary["stale_over_7d"] == 1
+    assert summary["stale_pct"] == 50.0
+    assert summary["past_close_over_30d"] == 0
+    assert summary["past_close_ids"] == []
+    assert summary["unread_over_2d"] == 0
+    assert summary["unread_over_2d_ids"] == []
+
+
+def test_client_reinitializes_and_replays_even_with_zero_retries_or_after_429() -> None:
+    # Case 1: max_retries=0 still replays after one-time session reinit on 404.
+    responses_zero: list[object] = [
+        _FakeResponse(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}),
+            {"Mcp-Session-Id": "old-sid"},
+        ),
+        _http_error(404, "unknown session"),
+        _FakeResponse(
+            json.dumps({"jsonrpc": "2.0", "id": 3, "result": {}}),
+            {"Mcp-Session-Id": "new-sid"},
+        ),
+        _FakeResponse(
+            json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"structuredContent": {"ok": 1}}}),
+            {"Mcp-Session-Id": "new-sid"},
+        ),
+    ]
+
+    def fake_open_zero(_req, timeout=30.0):
+        item = responses_zero.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    client_zero = mcp_audit.MCPClient(
+        max_retries=0, opener=fake_open_zero, sleep_fn=lambda _s: None
+    )
+    assert client_zero.call_tool("get_job", {"job_id": 1}) == {"ok": 1}
+    assert client_zero._session_id == "new-sid"
+
+    # Case 2: max_retries=1 exhausted by a 429, then 404 still re-initializes and replays.
+    responses_after_429: list[object] = [
+        _FakeResponse(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}),
+            {"Mcp-Session-Id": "old-sid-2"},
+        ),
+        _http_error(429, "slow down", {"Retry-After": "1"}),
+        _http_error(404, "unknown session"),
+        _FakeResponse(
+            json.dumps({"jsonrpc": "2.0", "id": 3, "result": {}}),
+            {"Mcp-Session-Id": "fresh-sid-2"},
+        ),
+        _FakeResponse(
+            json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"structuredContent": {"ok": 2}}}),
+            {"Mcp-Session-Id": "fresh-sid-2"},
+        ),
+    ]
+
+    def fake_open_429(_req, timeout=30.0):
+        item = responses_after_429.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    client_429 = mcp_audit.MCPClient(max_retries=1, opener=fake_open_429, sleep_fn=lambda _s: None)
+    assert client_429.call_tool("get_job", {"job_id": 2}) == {"ok": 2}
+    assert client_429._session_id == "fresh-sid-2"

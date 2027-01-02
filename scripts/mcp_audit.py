@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import http.client
 import json
 import os
 import sys
@@ -32,6 +33,8 @@ DEFAULT_MCP_URL = "https://hiringradar.app/mcp"
 BERLIN_TZ = ZoneInfo("Europe/Berlin")
 PROTOCOL_VERSION = "2025-03-26"
 USER_AGENT = "hiring-radar-audit/1.0"
+AGENT_HEADER = "X-Hiring-Radar-Agent"
+AGENT_HEADER_VALUE = "data-quality-audit"
 CLIENT_INFO = {"name": "hiring-radar-audit", "version": "1.0"}
 PAGE_SIZE = 50
 MAX_PAGES = 200  # hard safety cap (10,000 jobs) against infinite loops
@@ -171,11 +174,13 @@ class MCPClient:
     def _post(self, payload: dict[str, Any], *, allow_reinit: bool = True) -> dict[str, Any]:
         body_bytes = json.dumps(payload).encode("utf-8")
         reinitialized = False
-        for attempt in range(self.max_retries + 1):
+        attempt = 0
+        while True:
             headers = {
                 "Content-Type": "application/json",
                 "Accept": "application/json, text/event-stream",
                 "User-Agent": USER_AGENT,
+                AGENT_HEADER: AGENT_HEADER_VALUE,
             }
             if self._session_id:
                 headers["Mcp-Session-Id"] = self._session_id
@@ -193,9 +198,11 @@ class MCPClient:
                 if status == 429 and attempt < self.max_retries:
                     delay = _retry_after_seconds(exc.headers)
                     self._sleep(delay)
+                    attempt += 1
                     continue
                 if status in (502, 503, 504) and attempt < self.max_retries:
                     self._sleep(min(2.0**attempt, 16.0))
+                    attempt += 1
                     continue
                 if status in (400, 404) and allow_reinit and self._session_id and not reinitialized:
                     reinitialized = True
@@ -209,12 +216,12 @@ class MCPClient:
                 except Exception:
                     pass
                 raise MCPError(f"HTTP {status} from {self.url}: {detail}") from exc
-            except urllib.error.URLError as exc:
+            except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
                 if attempt < self.max_retries:
                     self._sleep(min(2.0**attempt, 16.0))
+                    attempt += 1
                     continue
                 raise MCPError(f"Network error contacting {self.url}: {exc}") from exc
-        raise MCPError(f"Exhausted retries contacting {self.url}")
 
     def initialize(self) -> dict[str, Any]:
         req_id = self._next_id
@@ -263,16 +270,20 @@ def _date_prefix(value: Any) -> str | None:
 
 
 def summarize_jobs(jobs: list[dict[str, Any]], today: dt.date) -> dict[str, Any]:
-    """Compute exact unread (>2d), stale (>7d), and past-close (>30d) counts."""
+    """Compute exact open-job unread (>2d), stale (>7d), and past-close (>30d) counts."""
     cutoff_2d = (today - dt.timedelta(days=2)).isoformat()
     cutoff_7d = (today - dt.timedelta(days=7)).isoformat()
     cutoff_30d = (today - dt.timedelta(days=30)).isoformat()
 
+    open_count = 0
     unread_over_2d: list[int] = []
     stale_over_7d = 0
     past_close_over_30d: list[int] = []
 
     for job in jobs:
+        if job.get("status", "open") != "open":
+            continue
+        open_count += 1
         job_id = job.get("id")
         first_seen = _date_prefix(job.get("first_seen"))
         last_seen = _date_prefix(job.get("last_seen"))
@@ -286,10 +297,11 @@ def summarize_jobs(jobs: list[dict[str, Any]], today: dt.date) -> dict[str, Any]
                 past_close_over_30d.append(job_id)
 
     total = len(jobs)
-    stale_pct = round(100.0 * stale_over_7d / total, 1) if total else 0.0
+    stale_pct = round(100.0 * stale_over_7d / open_count, 1) if open_count else 0.0
     return {
         "today": today.isoformat(),
         "count": total,
+        "open_count": open_count,
         "stale_cutoff": cutoff_7d,
         "stale_over_7d": stale_over_7d,
         "stale_pct": stale_pct,
