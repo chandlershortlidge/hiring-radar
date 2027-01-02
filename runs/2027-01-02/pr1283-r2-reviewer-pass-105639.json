@@ -1,0 +1,69 @@
+{
+  "base_commit": "081cc6496addee55fc59402eb333cc480583ed84",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 1146,
+  "duration_s": 120,
+  "effort": null,
+  "ended_at": "2027-01-02T10:56:39Z",
+  "files": [
+    "process/scheduled/daily-data-audit.md",
+    "scripts/mcp_audit.py",
+    "tests/test_mcp_audit.py"
+  ],
+  "findings": [],
+  "id": "pr1283-r2-reviewer-pass-105639",
+  "inputs_seen": [
+    "Linear HIR-1369 (RetrieveEntities)",
+    "PR #1283 diff at 3a6992274227b615c8c4d20b31317d8bb3395004",
+    "PR #1283 comments and check-runs",
+    "origin/main:AGENTS.md",
+    "origin/main:config/lead_agent.json",
+    "origin/main:scripts/rules_gate.py",
+    "origin/main:scripts/merge_reviewed.py",
+    "process/roles/reviewer.md",
+    "app/mcp_server.py",
+    "app/langsmith_live.py"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": "3797f38b6dc8",
+  "pr": 1283,
+  "previous_findings": [
+    {
+      "claim": "Missing X-Hiring-Radar-Agent header pollutes LangSmith visitor traces & error alerts (HIR-724)",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Transient TimeoutError and http.client.HTTPException are unretried and crash fetch_jobs() / main()",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "summarize_jobs() flags status='closed' jobs as stale, past-close, and unread on --window 30d / --window 90d",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    },
+    {
+      "claim": "Session re-initialization on HTTP 400/404 on the final attempt reinitializes then fails without retrying the request",
+      "outcome": "accepted",
+      "reason": null,
+      "round": 1
+    }
+  ],
+  "prompt_version": "80c00392c9fd",
+  "role": "reviewer",
+  "round": 2,
+  "source": "reviewer",
+  "started_at": "2027-01-02T10:54:39Z",
+  "tokens": null,
+  "verdict": "pass"
+}
