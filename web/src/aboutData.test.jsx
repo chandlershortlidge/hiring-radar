@@ -52,6 +52,12 @@ describe("the About the data page", () => {
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
   });
+
+  it("states the CC BY 4.0 license for aggregated skill-demand statistics only (HIR-1370)", () => {
+    expect(html).toContain('href="https://creativecommons.org/licenses/by/4.0/"');
+    expect(html).toContain("CC BY 4.0");
+    expect(html).toContain("original job postings remain the property of their employers");
+  });
 });
 
 describe("the links to it", () => {

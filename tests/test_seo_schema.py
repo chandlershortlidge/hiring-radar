@@ -159,11 +159,13 @@ def test_home_market_and_about_emit_website_dataset_and_breadcrumbs(site):
     about = _jsonld_blocks(site["client"].get("/about-the-data").text)
     assert [b["@type"] for b in about] == ["Dataset"]
     assert about[0]["dateModified"] == "2026-12-29"
+    assert about[0]["license"] == seo_schema.DATASET_LICENSE
 
     market = _jsonld_blocks(site["client"].get("/berlin/ai-engineer/market").text)
     assert [b["@type"] for b in market] == ["Dataset", "BreadcrumbList"]
     assert "AI Engineer Skill Demand in Berlin" in market[0]["name"]
     assert market[0]["dateModified"] == "2026-12-29"
+    assert market[0]["license"] == seo_schema.DATASET_LICENSE
     assert len(market[1]["itemListElement"]) == 4
 
 

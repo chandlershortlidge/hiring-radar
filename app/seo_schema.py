@@ -22,6 +22,7 @@ from app import seo
 DIRECT_BOARD_SOURCES = frozenset({"greenhouse", "lever", "ashby"})
 SALARY_UNITS = {"year": "YEAR", "month": "MONTH", "hour": "HOUR"}
 REMOTE_EU = "Remote (EU)"
+DATASET_LICENSE = "https://creativecommons.org/licenses/by/4.0/"
 
 # 27 EU member states as Country objects for Remote (EU) applicantLocationRequirements
 # (Google's JobPosting validator rejects AdministrativeArea and State).
@@ -122,6 +123,7 @@ def dataset_jsonld(
             "name": seo.SITE_NAME,
             "url": f"{seo.SITE}/",
         },
+        "license": DATASET_LICENSE,
     }
     if date_modified:
         obj["dateModified"] = date_modified
