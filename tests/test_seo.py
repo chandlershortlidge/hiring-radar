@@ -164,10 +164,25 @@ def test_robots_txt_allows_public_and_points_to_sitemap(site):
     body = client.get("/robots.txt").text
     assert "User-agent: *" in body
     assert "Allow: /" in body
-    assert "Disallow: /api/" in body
+    assert "Allow: /api/auth/state" in body
+    assert "Disallow: /api/\n" not in body
     assert "Disallow: /account" in body
+    assert "Disallow: /api/auth/" in body
+    assert "Disallow: /api/me" in body
     assert "Sitemap: https://hiringradar.app/sitemap.xml" in body
     assert "admin" not in body.lower()
+
+
+def test_api_responses_send_x_robots_tag_noindex_while_html_does_not(site):
+    client = site["client"]
+    for api_path in ("/api/stats", "/api/taxonomy", f"/api/jobs/{site['open_id']}", "/api/missing"):
+        r = client.get(api_path)
+        assert r.headers.get("x-robots-tag") == "noindex, nofollow", api_path
+
+    for page_path in ("/", "/berlin", f"/jobs/{site['open_id']}", "/about-the-data"):
+        r = client.get(page_path)
+        assert r.status_code == 200
+        assert "x-robots-tag" not in {k.lower() for k in r.headers}, page_path
 
 
 def test_robots_txt_serves_static_file_when_present(site):
