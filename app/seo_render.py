@@ -456,6 +456,10 @@ def render_about(tax: Taxonomy) -> str:
         "<p>The skill list, model instructions, and accuracy checks are public on "
         '<a href="https://github.com/chandlershortlidge/hiring-radar" target="_blank" '
         'rel="noopener noreferrer">GitHub</a>.</p>'
+        "<p>Aggregated skill-demand statistics are licensed under "
+        '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" '
+        'rel="noopener noreferrer">CC BY 4.0</a>; original job postings remain '
+        "the property of their employers.</p>"
     )
 
 

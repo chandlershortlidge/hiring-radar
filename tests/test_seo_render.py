@@ -220,6 +220,8 @@ def test_about_and_connect_snapshots(site):
     assert "<h1>About the data</h1>" in about_snap
     assert f"list of {len(TAX.skills)} skills" in about_snap
     assert "github.com/chandlershortlidge/hiring-radar" in about_snap
+    assert "https://creativecommons.org/licenses/by/4.0/" in about_snap
+    assert "original job postings remain the property of their employers" in about_snap
 
     connect_snap = _snapshot(site["client"].get("/connect").text)
     assert "<h1>Connect MCP</h1>" in connect_snap
