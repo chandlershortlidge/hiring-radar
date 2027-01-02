@@ -1,0 +1,35 @@
+{
+  "base_commit": "081cc6496addee55fc59402eb333cc480583ed84",
+  "bug_memory": {
+    "loaded": [],
+    "used": []
+  },
+  "diff_loc": 1146,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2027-01-02T10:56:27Z",
+  "files": [
+    "process/scheduled/daily-data-audit.md",
+    "scripts/mcp_audit.py",
+    "tests/test_mcp_audit.py"
+  ],
+  "findings": [],
+  "id": "pr1283-r2-reviewer-pass-105627",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 1283,
+  "previous_findings": [],
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
